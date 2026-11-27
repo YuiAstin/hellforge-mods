@@ -26,7 +26,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -92,7 +92,14 @@ static void RecordFrame(void)
 static void OnWeapon(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfWeaponEvent* w = (const HfWeaponEvent*)info;
-    if (!w->avatar || w->avatar != atomic_load(&g_avatar) || g_lines >= 3000) return;
+    /* 0.1.1: her Helldiver from the weapon event too (played: in a mission no spawn event came, so the ship's stayed) */
+    if (w->avatar && w->avatar != atomic_load(&g_avatar))
+    {
+        atomic_store(&g_avatar, w->avatar);
+        g_have = 0;
+        Log("%7.2f her Helldiver: entity %u (from a weapon event)", T(), w->avatar);
+    }
+    if (!w->avatar || g_lines >= 3000) return;
     char keys[96];
     Keys(keys, sizeof keys);
     g_lines++;
