@@ -28,7 +28,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -248,6 +248,12 @@ static void Away(void)
     g_s = S_AWAY; g_at = g_now + 1.0;
 }
 
+/* 0.1.1: her Helldiver from the weapon event (played: in a mission no spawn event came, so the ship's stayed) */
+static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfWeaponEvent* w = (const HfWeaponEvent*)info;
+    if (w->avatar && w->avatar != atomic_load(&g_avatar)) { atomic_store(&g_avatar, w->avatar); g_alive = 1; Log("her Helldiver: entity %u (from a weapon event)", w->avatar); }
+}
 static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfPlayerEvent* p = (const HfPlayerEvent*)info;
@@ -313,7 +319,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log("try %s: %016llx; try %s: %016llx (0: refused, the line before says why)", kTry[0], (unsigned long long)g_try[0], kTry[1], (unsigned long long)g_try[1]);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     if (api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL)) Log("the entities' event is unavailable: no report");
-    int ok = api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
+    int ok = api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
     if (!ok) Log("events or the game thread are unavailable");
     return 0;
 }
