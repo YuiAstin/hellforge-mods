@@ -107,6 +107,36 @@ local function learn_mode(s, st, rare)
 end
 
 local held = {}        -- entity -> {u = unit or nil, off = bool}
+-- 0.1.6 (Yui: at a 70% hold their animation plays at normal speed, only their movement is slowed; the state machine
+-- switched off does not stop the pose): for the first 3 enemies held, 8 frames of what Unit.animation_get_state and
+-- Unit.animation_layer_info give, and whether the machine was off, to find the animation's time and slow it ourselves
+local dumped, dumping = 0, nil
+local function nums(...)
+    local n, out = select('#', ...), {}
+    for i = 1, math.min(n, 40) do
+        local v = select(i, ...)
+        out[#out + 1] = type(v) == 'number' and (v == math.floor(v) and tostring(v) or ('%.3f'):format(v)) or tostring(v)
+    end
+    return n, table.concat(out, ' ')
+end
+local function dump_frame(s)
+    local d = dumping
+    if not d then return end
+    local okA, alive = pcall(s.Unit.alive, d.u)
+    if not okA or alive ~= true then dumping = nil; return end
+    local n, text = nums(pcall(s.Unit.animation_get_state, d.u))
+    local line = ('anim dump %d.%d (machine %s): get_state -> %d values: %s'):format(d.no, d.frame, d.h.off and 'off' or 'on', n - 1, text)
+    if d.frame == 0 then
+        for layer = 0, 3 do
+            local m, t = nums(pcall(s.Unit.animation_layer_info, d.u, layer))
+            line = line .. (' | layer_info(%d) -> %s'):format(layer, t)
+        end
+        line = line .. ' | update_animations ' .. type(s.Unit.update_animations) .. ', blender ' .. type(s.Unit.animation_blender_component)
+    end
+    log(line)
+    d.frame = d.frame + 1
+    if d.frame >= 8 then dumping = nil end
+end
 local last_seq, can = -1, nil
 local toggles, fails, flips, frames, report_t, last_hold, fail_told = 0, 0, 0, 0, 0, nil, 0
 local function set_off(s, h, off)
@@ -179,6 +209,10 @@ local function step(dt)
     local off = st.pose_hold ~= 0
     if off ~= last_hold then flips = flips + 1; last_hold = off end
     for _, h in pairs(held) do set_off(s, h, off) end
+    if not dumping and dumped < 3 then
+        for _, h in pairs(held) do if h.u then dumped = dumped + 1; dumping = {u = h.u, h = h, frame = 0, no = dumped} break end end
+    end
+    dump_frame(s)
     frames = frames + 1
     report_t = report_t + dt
     if report_t >= 2 then

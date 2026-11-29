@@ -19,6 +19,8 @@
  *
  * 0.1.0 (played 2026-11-30): Yui saw no slowing. The zone kept where it was turned on took nobody twice (he had turned);
  *   later 5 held, pose switches far fewer than the pulse asks, 3 pins in 2 s.
+ * 0.1.6 (Yui: at a 70% hold the animation plays at normal speed, only the movement slows): the Lua half logs, for the
+ *   first 3 enemies held, 8 frames of their animation state (Unit.animation_get_state, animation_layer_info).
  * 0.1.5 (0.1.4 played: the game takes the hit reaction, flag 8 right after every call, but mode D saw one stagger at
  *   100 and four interrupts, as only newly caught enemies get one): Numpad 1 gives the Numpad 9 stagger to every held
  *   enemy at once.
@@ -52,7 +54,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
