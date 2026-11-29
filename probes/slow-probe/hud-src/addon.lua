@@ -108,8 +108,7 @@ end
 
 local held = {}        -- entity -> {u = unit or nil, off = bool}
 -- 0.1.6 (Yui: at a 70% hold their animation plays at normal speed, only their movement is slowed; the state machine
--- switched off does not stop the pose): for the first 3 enemies held, 8 frames of what Unit.animation_get_state and
--- Unit.animation_layer_info give, and whether the machine was off, to find the animation's time and slow it ourselves
+-- switched off does not stop the pose): for the first 3 enemies held, 8 frames of what Unit.animation_get_state gives, and whether the machine was off, to find the animation's time and slow it ourselves
 local dumped, dumping = 0, nil
 local function nums(...)
     local n, out = select('#', ...), {}
@@ -126,11 +125,9 @@ local function dump_frame(s)
     if not okA or alive ~= true then dumping = nil; return end
     local n, text = nums(pcall(s.Unit.animation_get_state, d.u))
     local line = ('anim dump %d.%d (machine %s): get_state -> %d values: %s'):format(d.no, d.frame, d.h.off and 'off' or 'on', n - 1, text)
+    -- 0.1.7: animation_layer_info(unit, 0) crashed the game (0.1.6: helldivers2.exe+0x41185e reading past a table,
+    -- index -1: layers count from 1 in the game's Lua); not called now
     if d.frame == 0 then
-        for layer = 0, 3 do
-            local m, t = nums(pcall(s.Unit.animation_layer_info, d.u, layer))
-            line = line .. (' | layer_info(%d) -> %s'):format(layer, t)
-        end
         line = line .. ' | update_animations ' .. type(s.Unit.update_animations) .. ', blender ' .. type(s.Unit.animation_blender_component)
     end
     log(line)
