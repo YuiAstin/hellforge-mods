@@ -14,10 +14,14 @@
  *   Numpad 7  what is held: A pose and place, B place only, C pose only, D nothing (the stagger alone)
  *   Numpad 9  as an enemy is caught, once: the game's hit reaction at stagger 30, 60 or 100, the ability interrupt
  *             alone, or nothing
+ *   Numpad 1  that stagger now, to every enemy held (to see it again on enemies already caught)
  * Every 2 s the log gives the held enemies' mean speed (and, before the zone, the same enemies' speed for comparison).
  *
  * 0.1.0 (played 2026-11-30): Yui saw no slowing. The zone kept where it was turned on took nobody twice (he had turned);
  *   later 5 held, pose switches far fewer than the pulse asks, 3 pins in 2 s.
+ * 0.1.5 (0.1.4 played: the game takes the hit reaction, flag 8 right after every call, but mode D saw one stagger at
+ *   100 and four interrupts, as only newly caught enemies get one): Numpad 1 gives the Numpad 9 stagger to every held
+ *   enemy at once.
  * 0.1.4 (0.1.3 played: nothing seen from Numpad 9): mode D holds nothing, so a stagger can be seen on its own (in A
  *   and C the pose hold may freeze the reaction as it starts); and the log says, of the enemies given a hit reaction, how
  *   many have no HitReact record, how many are not ready for one (its flag 1 off), already reacting (flag 8), and how
@@ -48,7 +52,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -300,7 +304,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[5];
+    static int prev[6];
     g_now += dt;
     if (!game) return;
     uintptr_t pool = Pointer(game + 0x347CEA8);
@@ -314,8 +318,8 @@ static void Tick(HfMod* mod, float dt, void* user)
         return;
     }
     int f = Focused();
-    int k[5] = {f && (GetAsyncKeyState(VK_NUMPAD4) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD5) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD6) & 0x8000),
-                f && (GetAsyncKeyState(VK_NUMPAD7) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD9) & 0x8000)};
+    int k[6] = {f && (GetAsyncKeyState(VK_NUMPAD4) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD5) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD6) & 0x8000),
+                f && (GetAsyncKeyState(VK_NUMPAD7) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD9) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD1) & 0x8000)};
     if (k[0] && !prev[0])
     {
         float me[3], aim[3];
@@ -332,6 +336,17 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (k[1] && !prev[1]) { g_share = (g_share + 1) % 3; Log("Numpad 5: held %.0f%% of each pulse (they should move at about %.0f%% of their speed)", kShare[g_share] * 100, (1 - kShare[g_share]) * 100); }
     if (k[2] && !prev[2]) { g_pulse = (g_pulse + 1) % 3; Log("Numpad 6: the pulse %.0f ms", kPulse[g_pulse] * 1000); }
     if (k[3] && !prev[3]) { g_mode = (g_mode + 1) % 4; Log("Numpad 7: mode %s%s", kMode[g_mode], g_zone ? "" : " (for the next zone)"); }
+    if (k[5] && !prev[5])
+    {
+        int n = 0;
+        if (g_stagger < 4)
+            for (int j = 0; j < TARGETS; j++)
+            {
+                float p[3];
+                if (g_held[j].entity && UnitNode(g_held[j].unit, 0, p)) { Stagger(g_held[j].entity, p); n++; }
+            }
+        Log("Numpad 1: %s to %d held", kStaggerName[g_stagger], n);
+    }
     if (k[4] && !prev[4]) { g_stagger = (g_stagger + 1) % 5; Log("Numpad 9: stagger as caught: %s", kStaggerName[g_stagger]); }
     memcpy(prev, k, sizeof prev);
     g_state.share = kShare[g_share];
@@ -356,7 +371,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         g_interrupt = (InterruptFn)(game + 0x7CB610);
     Log("stagger: hit reaction %s, ability interrupt %s", g_react ? "ready" : "off (not the reviewed code)", g_interrupt ? "ready" : "off (not the reviewed code)");
     if (!g_setPosition || !g_setVelocity) Log("the warp setters are not the reviewed code: modes A and B won't keep enemies in place");
-    Log("ready: in a mission, Numpad 4 the zone (25 x 25 m ahead), Numpad 5 the share held, Numpad 6 the pulse, Numpad 7 what is held, Numpad 9 the stagger as caught");
+    Log("ready: in a mission, Numpad 4 the zone (25 x 25 m ahead), Numpad 5 the share held, Numpad 6 the pulse, Numpad 7 what is held, Numpad 9 the stagger as caught, Numpad 1 that stagger to all held now");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
