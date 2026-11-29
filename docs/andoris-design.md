@@ -146,15 +146,19 @@ As every GFL2 kit: more health and stamina; stamina run to 0 sets off a Hellbomb
 
 ## The stick bug model
 
-Yui's description: a cylinder spine between two ball joints (`--o-----o`): the gun, a small head, sticks forward from
-the front joint; each joint carries a pair of two-segment legs. Mostly legs and a torso, metal.
+Yui's description, revised from a reference image (2026-11-29): a four-legged turret. The gun is the spine: one long
+angular body lying level (a barrel shroud forward, a stock behind) on a hub under its middle; four stick legs out of
+the hub's corners, each a short upper segment rising to a high knee and a long thin lower one down to a pointed foot.
+Dark gunmetal, near-black legs, blue lights on the gun's flanks and the hub. (The first block-out, a spine between two
+ball joints with a leg pair on each, is in the history.)
 
 `tools/blender/andoris_stickbug.py` builds the block-out in Blender 4.x/5.x (Scripting tab, Run Script): one rigidly
-weighted mesh and its rig: root, spine, two joints, the head, 8 leg segments, a `muzzle` bone (where her bolts start)
-and an IK target on the ground for each leg, so the feet stay planted while the body moves. Its sizes are numbers at
-its top; it replaces its own objects when run again. Tested in Blender 5.3 (the body lowered 10 cm, the feet held).
+weighted mesh and its 16-bone rig: root, hub, gun (turns on the hub's post to aim), a `muzzle` bone (where her bolts
+start), 8 leg segments and an IK target on the ground for each leg, so the feet stay planted while the body moves. Its
+sizes are numbers at its top; it replaces its own objects when run again. Tested in Blender 5.3 (the hub lowered 10
+cm, the feet held).
 
-Animations, easiest first: aim (the head), fire (the head's kick), idle (the spine's bob, legs by IK), deploy (the
+Animations, easiest first: aim (the gun), fire (the gun's kick), idle (the hub's bob, legs by IK), deploy (the
 legs unfolding).
 
 ## Open
