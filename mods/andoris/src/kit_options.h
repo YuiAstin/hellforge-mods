@@ -68,6 +68,8 @@ static const OpRow kOpRows[] = {
      "Seconds between its pulls on the enemies targeting her (0: never).", NULL, 1, OP_LIVE},
     {"taunt_radius", "Stick Bug", "Draws Fire Within", OP_SLIDER, 0, 200, 1,
      "Metres around a stick bug that its pull reaches.", NULL, 1, OP_LIVE},
+    {"bug_catchup", "Stick Bug", "Catches Up Past", OP_SLIDER, 0, 200, 1,
+     "Metres behind her before it is put back beside her (0: never).", NULL, 1, OP_LIVE},
     {"ms_range", "Momentum Support", "Range", OP_SLIDER, 0, 200, 1,
      "Metres from the enemy a stick bug strikes from.", NULL, 1, OP_LIVE},
     {"nc_seconds", "Negative Charge", "Time", OP_SLIDER, 0, 120, 1,

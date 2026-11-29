@@ -19,6 +19,7 @@
  *   passive's last part: her hits on a Negative-Charged enemy heal her nc_heal (nc_heal_every s apart).
  * 0.3.3: her arcs are the GL-52 De-Escalator's burst (explosion 41), jumping on to the enemies near.
  * 0.3.4: her stick bugs' hits give Negative Charge.
+ * 0.3.5: a stick bug more than bug_catchup m behind her is put beside her (they fell behind at her charged speed).
  *   Simplified Decision (key_s1, default Z): her next shot that lands on an enemy is an Electric shot: it deals
  *     sd_mult times more (1.1: +110%), an arc goes off on the hit (arc_explosion: the G-31 Arc grenade's), and the enemy
  *     is Electrocharged for ec_seconds s. Cooldown sd_cooldown s from the shot.
@@ -49,7 +50,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.4"
+#define VERSION "0.3.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -78,7 +79,7 @@ static int s_srOn = 1, s_dullMax = 8;
 static float s_dullPer = 0.03f, s_dullDecay = 2, s_hurtHeal = 0.05f, s_hurtEvery = 1;
 static float s_rpCd = 60, s_rpHeal = 0.2f, s_rpShed = 2, s_rpSeconds = 10, s_rpDr = 0.2f, s_rpDrEc = 0.35f, s_pcSeconds = 15, s_pcRadius = 30,
              s_pcHeal = 0.04f, s_pcHealNear = 0.05f, s_pcNear = 3, s_pcMult = 0.2f, s_pcNeg = 0.35f, s_pcSpeed = 1.15f, s_ncHeal = 0.2f, s_ncHealEvery = 3;
-static float s_ncEvery = 1, s_toCd = 20, s_toRefund = 10, s_bugFollow = 5, s_msRange = 25, s_msMult = 1, s_ncSeconds = 10, s_tauntEvery = 3, s_tauntRadius = 40;
+static float s_bugCatchup = 15, s_ncEvery = 1, s_toCd = 20, s_toRefund = 10, s_bugFollow = 5, s_msRange = 25, s_msMult = 1, s_ncSeconds = 10, s_tauntEvery = 3, s_tauntRadius = 40;
 static int s_toMax = 3, s_bugHealth = 600, s_bugArmour = 4, s_ncArcs = 1;
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -88,7 +89,7 @@ static const KbSetting kSettings[] = {
     KB_I("dull_max", s_dullMax, 0, 50), KB_F("dull_per", s_dullPer, 0, 0.2), KB_F("dull_decay", s_dullDecay, 0.1, 60),
     KB_F("hurt_heal", s_hurtHeal, 0, 1), KB_F("hurt_every", s_hurtEvery, 0, 60),
     KB_F("to_cooldown", s_toCd, 0, 600), KB_I("to_max", s_toMax, 1, 3), KB_F("to_refund", s_toRefund, 0, 600), KB_I("bug_health", s_bugHealth, 1, 100000),
-    KB_I("bug_armour", s_bugArmour, 0, 10), KB_F("bug_follow", s_bugFollow, 2, 50), KB_F("taunt_every", s_tauntEvery, 0, 60), KB_F("taunt_radius", s_tauntRadius, 0, 200),
+    KB_I("bug_armour", s_bugArmour, 0, 10), KB_F("bug_follow", s_bugFollow, 2, 50), KB_F("bug_catchup", s_bugCatchup, 0, 200), KB_F("taunt_every", s_tauntEvery, 0, 60), KB_F("taunt_radius", s_tauntRadius, 0, 200),
     KB_F("ms_range", s_msRange, 0, 200), KB_F("ms_mult", s_msMult, 0, 20), KB_F("nc_seconds", s_ncSeconds, 0, 120), KB_I("nc_arcs", s_ncArcs, 0, 1), KB_F("nc_every", s_ncEvery, 0, 60), KB_F("nc_heal", s_ncHeal, 0, 1), KB_F("nc_heal_every", s_ncHealEvery, 0, 60),
     KB_F("rp_cooldown", s_rpCd, 0, 600), KB_F("rp_heal", s_rpHeal, 0, 1), KB_F("rp_shed", s_rpShed, 0, 30), KB_F("rp_seconds", s_rpSeconds, 0, 120),
     KB_F("rp_dr", s_rpDr, 0, 0.95f), KB_F("rp_dr_ec", s_rpDrEc, 0, 0.95f), KB_F("pc_seconds", s_pcSeconds, 0, 120), KB_F("pc_radius", s_pcRadius, 0, 200),
@@ -119,7 +120,8 @@ fprintf(f, "; Andoris %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; cooldown to_cooldown s, cut by to_refund s when one is destroyed. Its body: bug_health health, armour bug_armour\n"
                "; (from the next start of the game). It is sent to her when more than bug_follow m away. Every taunt_every s the\n"
                "; enemies within taunt_radius m of a stick bug that target her switch to it (0: never).\n"
-               "to_cooldown = %g\nto_max = %d\nto_refund = %g\nbug_health = %d\nbug_armour = %d\nbug_follow = %g\ntaunt_every = %g\ntaunt_radius = %g\n"
+               "; One more than bug_catchup m behind her is put beside her (0: never).\n"
+               "to_cooldown = %g\nto_max = %d\nto_refund = %g\nbug_health = %d\nbug_armour = %d\nbug_follow = %g\nbug_catchup = %g\ntaunt_every = %g\ntaunt_radius = %g\n"
                "; Momentum Support: when her Electric shot lands, each stick bug within ms_range m of the enemy strikes it too (ms_mult\n"
                "; of her shot's damage, an arc) and gives it Negative Charge for nc_seconds s. With nc_arcs 1, any of her hits on a\n"
                "; Negative-Charged enemy sends an arc to every other Negative-Charged enemy, at most once each nc_every s.\n"
@@ -142,7 +144,7 @@ fprintf(f, "; Andoris %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sdCd, (double)s_sdMult, s_arcRow,
         (double)s_ecSeconds, (double)s_ecHeal, (double)s_ecMult, (double)s_ecSpread, (double)s_ecRadius,
         s_srOn, (double)s_srArm, (double)s_srHealth, s_dullMax, (double)s_dullPer, (double)s_dullDecay, (double)s_hurtHeal, (double)s_hurtEvery,
-        (double)s_toCd, s_toMax, (double)s_toRefund, s_bugHealth, s_bugArmour, (double)s_bugFollow, (double)s_tauntEvery, (double)s_tauntRadius,
+        (double)s_toCd, s_toMax, (double)s_toRefund, s_bugHealth, s_bugArmour, (double)s_bugFollow, (double)s_bugCatchup, (double)s_tauntEvery, (double)s_tauntRadius,
         (double)s_msRange, (double)s_msMult, (double)s_ncSeconds, s_ncArcs, (double)s_ncEvery, (double)s_ncHeal, (double)s_ncHealEvery,
         (double)s_rpCd, (double)s_rpHeal, (double)s_rpShed, (double)s_rpSeconds, (double)s_rpDr, (double)s_rpDrEc, (double)s_pcSeconds, (double)s_pcRadius,
         (double)s_pcHeal, (double)s_pcHealNear, (double)s_pcNear, (double)s_pcMult, (double)s_pcNeg, (double)s_pcSpeed,
@@ -245,11 +247,11 @@ static void SimplifiedDecision(void)
 #define BUGS 3
 static uint64_t g_bugRes;                 /* the stick bug's resource; 0: the copy was refused (the plain trooper) */
 static uint64_t BugRes(void) { return g_bugRes ? g_bugRes : SEAF; }
-typedef struct Bug { uint32_t e, net; double since; int dead; } Bug;
+typedef struct Bug { uint32_t e, net; double since, caughtUp; int dead; } Bug;
 static Bug g_bugs[BUGS];
 static int g_bugWant;                     /* a stick bug asked for: its package first */
 static double g_bugWantAt, g_cdTo;
-static unsigned g_ncBug, g_ncOnHits, g_ncOnPairs, g_bugSpared, g_bugsMade, g_bugsLost, g_bugGuarded, g_taunted, g_msStrikes, g_ncArcsSent;
+static unsigned g_catchups, g_ncBug, g_ncOnHits, g_ncOnPairs, g_bugSpared, g_bugsMade, g_bugsLost, g_bugGuarded, g_taunted, g_msStrikes, g_ncArcsSent;
 typedef struct NegCharge { uint32_t e; double until; } NegCharge;
 static NegCharge g_nc[CHARGES];
 
@@ -360,6 +362,19 @@ static void BugFollowFrame(void)
         /* to her left, right and back, half a metre along the way she's moving */
         float sx = i == 0 ? -way[1] : i == 1 ? way[1] : -way[0], sy = i == 0 ? way[0] : i == 1 ? -way[0] : -way[1];
         float to[3] = {me[0] + way[0] * 0.5f + sx * 1.5f, me[1] + way[1] * 0.5f + sy * 1.5f, me[2]};
+        /* it can't keep up with her (Positive Charge's speed, her sprint: Yui, 2026-11-29): past bug_catchup m it is put
+         * at its place beside her (the warp setter, on a walking unit only: it crashed on a rider and a dead enemy),
+         * at most once each 3 s */
+        if (s_bugCatchup > 0 && g_setPosition && Dist2(me, p) > s_bugCatchup * s_bugCatchup && g_now >= b->caughtUp)
+        {
+            float at[3] = {to[0], to[1], me[2] + 0.3f};
+            g_setPosition(NULL, b->e, at);
+            b->caughtUp = g_now + 3;
+            g_catchups++;
+            static unsigned told;
+            if (told++ < 5) Log("stick bug %u: %.0f m behind her, put beside her", b->e, sqrt(Dist2(me, p)));
+            continue;
+        }
         g_setDest(NULL, b->e, to);
     }
 }
@@ -868,13 +883,13 @@ static void Reset(const char* why)
         Log("%s: Simplified Decision %u; %u hits on Electrocharged enemies, %u spreads; %u hits on her eased by Dullness, %u Self-Repairs, %u own arcs spared her",
             why, g_casts[0], g_ecHits, g_spreads, g_dullHits, g_repairs, g_selfSpared);
         Log("%s: heals %u (hurt) + %u (Electrocharge) + %u (Negative Charge), %.0f health in all", why, g_healsHurt, g_healsEc, g_ncHeals, g_healed);
-        Log("%s: stick bugs %u made, %u destroyed, %u enemies drawn to them, %u of their hits on friends and %u Helldiver hits on them cancelled; "
+        Log("%s: stick bugs %u made, %u destroyed, %u put back beside her, %u enemies drawn to them, %u of their hits on friends and %u Helldiver hits on them cancelled; "
             "%u Momentum Support strikes; Negative Charge: %u from stick bug hits, %u of her hits on a charged enemy, %u with another charged one to arc to, %u arcs",
-            why, g_bugsMade, g_bugsLost, g_taunted, g_bugGuarded, g_bugSpared, g_msStrikes, g_ncBug, g_ncOnHits, g_ncOnPairs, g_ncArcsSent);
+            why, g_bugsMade, g_bugsLost, g_catchups, g_taunted, g_bugGuarded, g_bugSpared, g_msStrikes, g_ncBug, g_ncOnHits, g_ncOnPairs, g_ncArcsSent);
         Log("%s: Reinforced Program %u; %u hits eased by Reinforced Posture, %u fire or bleeding hits shed; Positive Charge %u heals (%u on others), "
             "%u charged allies' hits strengthened", why, g_rpCasts, g_postureHits, g_shed, g_posHeals, g_posHealsOther, g_posHits);
     }
-    g_ncBug = g_ncOnHits = g_ncOnPairs = g_posHealsOther = 0;
+    g_catchups = g_ncBug = g_ncOnHits = g_ncOnPairs = g_posHealsOther = 0;
     Speed(0);
     memset(g_pos, 0, sizeof g_pos);
     g_cdRp = g_postureUntil = g_shedUntil = 0;
@@ -1038,7 +1053,7 @@ static const KbOption kOptions[] = {
     {"dull_max", NULL, &s_dullMax}, {"dull_per", &s_dullPer, NULL}, {"dull_decay", &s_dullDecay, NULL}, {"hurt_heal", &s_hurtHeal, NULL}, {"hurt_every", &s_hurtEvery, NULL},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL}, {"hellbomb_on_exhaustion", NULL, &s_hellbomb},
     {"to_cooldown", &s_toCd, NULL}, {"to_max", NULL, &s_toMax}, {"to_refund", &s_toRefund, NULL}, {"bug_health", NULL, &s_bugHealth}, {"bug_armour", NULL, &s_bugArmour},
-    {"bug_follow", &s_bugFollow, NULL}, {"taunt_every", &s_tauntEvery, NULL}, {"taunt_radius", &s_tauntRadius, NULL}, {"ms_range", &s_msRange, NULL},
+    {"bug_follow", &s_bugFollow, NULL}, {"bug_catchup", &s_bugCatchup, NULL}, {"taunt_every", &s_tauntEvery, NULL}, {"taunt_radius", &s_tauntRadius, NULL}, {"ms_range", &s_msRange, NULL},
     {"ms_mult", &s_msMult, NULL}, {"nc_seconds", &s_ncSeconds, NULL}, {"nc_arcs", NULL, &s_ncArcs}, {"nc_every", &s_ncEvery, NULL}, {"nc_heal", &s_ncHeal, NULL}, {"nc_heal_every", &s_ncHealEvery, NULL},
     {"rp_cooldown", &s_rpCd, NULL}, {"rp_heal", &s_rpHeal, NULL}, {"rp_shed", &s_rpShed, NULL}, {"rp_seconds", &s_rpSeconds, NULL}, {"rp_dr", &s_rpDr, NULL},
     {"rp_dr_ec", &s_rpDrEc, NULL}, {"pc_seconds", &s_pcSeconds, NULL}, {"pc_radius", &s_pcRadius, NULL}, {"pc_heal", &s_pcHeal, NULL},

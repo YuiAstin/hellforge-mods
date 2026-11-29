@@ -189,6 +189,15 @@
    {
     "step": 0.05
    }
+  ],
+  [
+   "bug_catchup",
+   "Stick Bug",
+   "Catches Up Past",
+   "Metres behind her before it is put back beside her (0: never).",
+   {
+    "step": 1
+   }
   ]
  ],
  "hidden": [
