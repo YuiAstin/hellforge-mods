@@ -47,7 +47,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -245,7 +245,7 @@ typedef struct Bug { uint32_t e, net; double since; int dead; } Bug;
 static Bug g_bugs[BUGS];
 static int g_bugWant;                     /* a stick bug asked for: its package first */
 static double g_bugWantAt, g_cdTo;
-static unsigned g_bugSpared, g_bugsMade, g_bugsLost, g_bugGuarded, g_taunted, g_msStrikes, g_ncArcsSent;
+static unsigned g_ncOnHits, g_ncOnPairs, g_bugSpared, g_bugsMade, g_bugsLost, g_bugGuarded, g_taunted, g_msStrikes, g_ncArcsSent;
 typedef struct NegCharge { uint32_t e; double until; } NegCharge;
 static NegCharge g_nc[CHARGES];
 
@@ -455,7 +455,12 @@ static double MomentumSupport(uint32_t target, const float at[3])
 static void NegChain(uint32_t target)
 {
     static double next;
-    if (!s_ncArcs || g_now < next || !NegOf(target)) return;
+    if (!s_ncArcs || !NegOf(target)) return;
+    g_ncOnHits++;
+    int other = 0;
+    for (int i = 0; i < CHARGES; i++) other += g_nc[i].until > g_now && g_nc[i].e != target;
+    if (other) g_ncOnPairs++;
+    if (g_now < next) return;
     int arcs = 0;
     for (int i = 0; i < CHARGES && arcs < 8; i++)
     {
@@ -522,7 +527,7 @@ typedef struct PosCharge { uint32_t e; double until; } PosCharge;
 static PosCharge g_pos[POS];
 static double g_cdRp, g_postureUntil, g_shedUntil;
 static int g_speedOn;
-static unsigned g_rpCasts, g_posHeals, g_postureHits, g_posHits, g_shed, g_ncHeals;
+static unsigned g_rpCasts, g_posHeals, g_postureHits, g_posHits, g_shed, g_ncHeals, g_posHealsOther;
 
 static PosCharge* PosOf(uint32_t e)
 {
@@ -618,7 +623,11 @@ static void PosFrame(void)
             !ReadAt(c, &top, 4) || top <= 0 || !ReadAt(r + 20, &hp, 4) || hp <= 0 || hp >= top) continue;
         int32_t to = hp + (int32_t)ceil(share * top);
         if (to > top) to = top;
-        if (!hf->write(r + 20, &to, 4)) g_posHeals++;
+        if (!hf->write(r + 20, &to, 4))
+        {
+            g_posHeals++;
+            if (g_posHealsOther++ < 3) Log("Positive Charge: %u healed %d -> %d (of %d)", e, hp, to, top);
+        }
     }
 }
 /* Reinforced Posture's share on a hit (1: none) */
@@ -837,13 +846,19 @@ static void Reset(const char* why)
 {
     int start = !strcmp(why, "mission start");
     if (start) KitDecide();
-    if (g_casts[0] || g_casts[1] || g_dullHits || g_repairs)
-        Log("%s: Simplified Decision %u; %u hits on Electrocharged enemies, %u spreads; %u hits on her eased by Dullness, %u Self-Repairs, %u own arcs spared her; "
-            "heals %u (hurt) + %u (Electrocharge), %.0f health in all; stick bugs %u made, %u destroyed, %u enemies drawn to them, %u friendly hits cancelled, "
-            "%u Momentum Support strikes, %u Negative Charge arcs, %u Helldiver hits on stick bugs cancelled, %u Negative Charge heals; Reinforced Program %u: "
-            "%u hits eased by Reinforced Posture, %u fire or bleeding hits shed, %u Positive Charge heals, %u charged allies' hits strengthened",
-            why, g_casts[0], g_ecHits, g_spreads, g_dullHits, g_repairs, g_selfSpared, g_healsHurt, g_healsEc, g_healed, g_bugsMade, g_bugsLost, g_taunted,
-            g_bugGuarded, g_msStrikes, g_ncArcsSent, g_bugSpared, g_ncHeals, g_rpCasts, g_postureHits, g_shed, g_posHeals, g_posHits);
+    /* (four lines: one line of it all was cut at the log's line length, 0.3.0) */
+    if (g_casts[0] || g_casts[1] || g_casts[2] || g_dullHits || g_repairs)
+    {
+        Log("%s: Simplified Decision %u; %u hits on Electrocharged enemies, %u spreads; %u hits on her eased by Dullness, %u Self-Repairs, %u own arcs spared her",
+            why, g_casts[0], g_ecHits, g_spreads, g_dullHits, g_repairs, g_selfSpared);
+        Log("%s: heals %u (hurt) + %u (Electrocharge) + %u (Negative Charge), %.0f health in all", why, g_healsHurt, g_healsEc, g_ncHeals, g_healed);
+        Log("%s: stick bugs %u made, %u destroyed, %u enemies drawn to them, %u of their hits on friends and %u Helldiver hits on them cancelled; "
+            "%u Momentum Support strikes; Negative Charge: %u of her hits on a charged enemy, %u with another charged one to arc to, %u arcs",
+            why, g_bugsMade, g_bugsLost, g_taunted, g_bugGuarded, g_bugSpared, g_msStrikes, g_ncOnHits, g_ncOnPairs, g_ncArcsSent);
+        Log("%s: Reinforced Program %u; %u hits eased by Reinforced Posture, %u fire or bleeding hits shed; Positive Charge %u heals (%u on others), "
+            "%u charged allies' hits strengthened", why, g_rpCasts, g_postureHits, g_shed, g_posHeals, g_posHealsOther, g_posHits);
+    }
+    g_ncOnHits = g_ncOnPairs = g_posHealsOther = 0;
     Speed(0);
     memset(g_pos, 0, sizeof g_pos);
     g_cdRp = g_postureUntil = g_shedUntil = 0;
@@ -1039,7 +1054,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_damage_dealt = DamageDealt;
     LoadSettings();
     KbOptionsStart(api, mod, "andoris", "Andoris", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
-    api->log(mod, "Andoris %s: keys %s / %s / %s (Simplified Decision, Tender Offensive; Reinforced Program not in this build)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
+    api->log(mod, "Andoris %s: keys %s / %s / %s (Simplified Decision, Tender Offensive, Reinforced Program)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
     if (s_badKey) api->log(mod, "andoris.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     if (api->add_entity)
