@@ -158,6 +158,16 @@ start), 8 leg segments and an IK target on the ground for each leg, so the feet 
 sizes are numbers at its top; it replaces its own objects when run again. Tested in Blender 5.3 (the hub lowered 10
 cm, the feet held).
 
+**In game (2026-11-29, a test pack over the SEAF trooper's unit, HD2SDK CE 3.12 in Blender 4.0):** the block-out,
+weighted to the trooper's bones (gun `chest`, hub `hips`, legs `l/r_shoulder`, `l/r_elbow`, `l/r_thigh`, `l/r_knee`),
+copied onto the trooper body's place (Copy/Paste HD2 Properties from `8500519467319350019_lod0`: MeshInfoIndex 17,
+BoneInfoIndex 0; the SDK writes it into all 18 of the unit's meshes) and saved into a `9ba626afa44a3aa3` patch, **shows
+and moves with the trooper's animations**. Learned on the way: one material slot only (the SDK made one section per
+slot and only the first drew); the object's own transform must be applied (the SDK saves the raw mesh); the leg rods
+were invisible while their UVs sampled the trooper texture's cut-out areas (all UVs on one solid spot showed them):
+the real model needs its own HD2 material and texture atlas. Still to do: its own unit id (`0x4023FEAC01C93D06`,
+yui/andoris/stick_bug_unit) so real SEAF keep theirs, the trooper's rifle, and its own animations.
+
 Animations, easiest first: aim (the gun), fire (the gun's kick), idle (the hub's bob, legs by IK), deploy (the
 legs unfolding).
 
