@@ -31,7 +31,7 @@ Mostima of Arknights (6★ Splash Caster), keeper of the Black Lock and the Whit
 - **Enemies a blast hits are slowed by about 70%**, the same time trick.
 - The fan reaches **30 m**; a wave every **1.5 s**; a hit enemy stays slowed **1.75 s**, so the waves keep chaining
   the slow on anything still in reach, and it wears off once out of reach.
-- **Cooldown 120 s.** How long the waves keep coming (S3's 27 s?): to confirm.
+- **Lasts 27 s** (S3's: about 18 waves). **Cooldown 120 s.**
 
 ### Z
 
@@ -41,8 +41,8 @@ Mostima of Arknights (6★ Splash Caster), keeper of the Black Lock and the Whit
 
 - **Subjective Time Dilation:** enemies near her slowed **15%** (the time trick). Her module's 30% is kept for the kit
   upgrade system later.
-- **Skill Aura:** faster cooldowns for **her and her allies** (their kits' skills in co-op). How much (Arknights: +0.4 SP
-  a second, about +40%) and how near: to confirm.
+- **Skill Aura:** cooldowns **50% faster** (flat, for now) for **her and her allies** (their kits' skills in co-op). How
+  near allies must be: to settle.
 
 ## The time trick, partly
 
@@ -63,6 +63,6 @@ Mostima of Arknights (6★ Splash Caster), keeper of the Black Lock and the Whit
 
 ## Open
 
-- C: how long the waves keep coming.
-- Skill Aura: how much faster, and the reach for allies.
-- The pulse slow: probe first.
+- Skill Aura: the reach for allies.
+- The pulse slow: **Slow Probe** (`probes/slow-probe`, 0.1.0, 2026-11-30) first: a 25 x 25 m zone ahead holds enemies
+  in pulses (70/50/90% of each 100/200/50 ms; pose and place, place only, pose only) and logs their speed.

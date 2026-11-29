@@ -1,0 +1,198 @@
+-- Slow Probe, its Lua half (mods/yui/slow_probe): research for Mostima. slow_probe.dll picks the enemies in its zone
+-- and says each frame whether their pose is held (slow_state().pose_hold); this finds each one's unit in the game's Lua
+-- and switches its animation state machine off while the pose is held and on again while it is let go (the pulse). The
+-- way a held enemy's unit is found (by the unit object's address, or its id, learned once from the player's own unit;
+-- else by place among units of rare types) and the rare-type rule (reading the place of a mass-instanced unit has
+-- crashed the game: Exo Autopilot's finding, marti) are W's (mods/w/hud-src/w_hud.lua). Logs through slow_probe.dll.
+local OWNER = 'mods/yui/slow_probe'
+
+local ffi = require('ffi')
+pcall(ffi.cdef, [[
+typedef struct sp1_target { uint32_t entity, unit; uint64_t object; float pos[3]; } sp1_target;
+typedef struct sp1_state { uint32_t version, seq, count, pose_hold, rare_max, in_mission; uint32_t player_unit, pad;
+    uint64_t player_object; float player_pos[3], share; sp1_target t[48]; } sp1_state;
+typedef int (*sp1_log)(unsigned int version, const char *text);
+void *sp1_GetModuleHandleA(const char *name) __asm__("GetModuleHandleA");
+void *sp1_GetProcAddress(void *module, const char *name) __asm__("GetProcAddress");
+]])
+local k32 = ffi.load('kernel32')
+
+local state, logfn, pending, lines = nil, nil, {}, 0
+local function log(m)
+    m = tostring(m)
+    lines = lines + 1
+    if lines > 2000 then return end
+    pcall(print, '[Slow Probe] ' .. m)
+    if logfn then pcall(logfn, 1, m) elseif #pending < 100 then pending[#pending + 1] = m end
+end
+local find_wait = 0
+local function connect(dt)
+    if state ~= nil then return state end
+    find_wait = find_wait - dt
+    if find_wait > 0 then return nil end
+    find_wait = 2
+    local module = k32.sp1_GetModuleHandleA('slow_probe.dll')
+    if module == nil then return nil end
+    local p1, p2 = k32.sp1_GetProcAddress(module, 'slow_state'), k32.sp1_GetProcAddress(module, 'slow_log')
+    if p1 == nil or p2 == nil then return nil end
+    local s = ffi.cast('sp1_state *(*)(void)', p1)()
+    if s == nil or s.version ~= 1 then return nil end
+    logfn = ffi.cast('sp1_log', p2)
+    state = s
+    for _, m in ipairs(pending) do pcall(logfn, 1, m) end
+    pending = {}
+    log('connected to the DLL')
+    return state
+end
+
+local function S_() return rawget(_G, 'stingray') end
+local RI
+local function upos(s, u)
+    if not RI then
+        local okI, off = pcall(function() return s.Script.index_offset() end)
+        RI = okI and type(off) == 'number' and off or 1
+    end
+    local okP, v = pcall(s.Unit.world_position, u, RI)
+    if not okP or not v then return nil end
+    local x, y, z = s.Vector3.to_elements(v)
+    return x, y, z
+end
+local function uptr(u)
+    local okF, str = pcall(string.format, '%p', u)
+    local hex = okF and type(str) == 'string' and (str:match('0x(%x+)') or str:match('^(%x+)$')) or nil
+    if not hex then
+        local okT, text = pcall(tostring, u)
+        hex = okT and type(text) == 'string' and text:match('0x(%x+)') or nil
+    end
+    return hex and tonumber(hex, 16) or nil
+end
+local function rare_units(s, all, most)
+    local res, count = {}, {}
+    for i, u in ipairs(all) do
+        local okR, r = pcall(s.Unit.resource_name, u)
+        r = okR and tostring(r) or '?'
+        res[i] = r
+        count[r] = (count[r] or 0) + 1
+    end
+    local out = {}
+    for i, u in ipairs(all) do if res[i] ~= '?' and count[res[i]] <= most then out[#out + 1] = u end end
+    return out
+end
+local function has_machine(s, u)
+    local okH, has = pcall(s.Unit.has_animation_state_machine, u)
+    return okH and has == true
+end
+local mode, shift, low, high = nil, 0, 0, 0
+local function learn_mode(s, st, rare)
+    local px, py, pz = st.player_pos[0], st.player_pos[1], st.player_pos[2]
+    local anchor, best = nil, 0.09
+    for _, u in ipairs(rare) do
+        local x, y, z = upos(s, u)
+        if x then
+            local d2 = (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2
+            if d2 < best and has_machine(s, u) then anchor, best = u, d2 end
+        end
+    end
+    if not anchor then return end
+    local P, U, O = uptr(anchor), st.player_unit, tonumber(st.player_object)
+    if P and P == O then mode = 'object'
+    elseif P then
+        for k = 0, 24 do
+            if math.floor(P / 2 ^ k) % 2 ^ 32 == U then mode, shift, low, high = 'id', k, P % 2 ^ k, math.floor(P / 2 ^ (k + 32)) break end
+        end
+    end
+    if mode == nil then mode = false end
+    log('a Lua unit value ' .. (mode == 'object' and 'is the unit object\'s address' or mode == 'id' and ('holds the unit id at bit ' .. shift) or
+        'is neither: units are found by place only'))
+end
+
+local held = {}        -- entity -> {u = unit or nil, off = bool}
+local last_seq, can = -1, nil
+local toggles, frames, report_t = 0, 0, 0
+local function set_off(s, h, off)
+    if not h.u or h.off == off then return end
+    local f = off and s.Unit.disable_animation_state_machine or s.Unit.enable_animation_state_machine
+    if pcall(f, h.u) then h.off = off; toggles = toggles + 1 end
+end
+local function sync(s, st)
+    last_seq = st.seq
+    local want, fresh = {}, {}
+    for k = 0, st.count - 1 do
+        local t = st.t[k]
+        want[t.entity] = true
+        if not held[t.entity] then fresh[#fresh + 1] = {e = t.entity, unit = t.unit, object = tonumber(t.object), x = t.pos[0], y = t.pos[1], z = t.pos[2]} end
+    end
+    for e, h in pairs(held) do
+        if not want[e] then
+            local okA, alive = pcall(s.Unit.alive, h.u)
+            if h.off and okA and alive == true then pcall(s.Unit.enable_animation_state_machine, h.u) end
+            held[e] = nil
+        end
+    end
+    if #fresh == 0 then return end
+    local okW, w = pcall(s.Application.main_world)
+    if not okW or not w then return end
+    local okU, all = pcall(s.World.units, w)
+    if not okU or type(all) ~= 'table' then return end
+    local rare = nil
+    if mode == nil then rare = rare_units(s, all, st.rare_max); learn_mode(s, st, rare) end
+    local found = 0
+    if mode then
+        local byptr = {}
+        for _, u in ipairs(all) do local p = uptr(u); if p then byptr[p] = u end end
+        for _, t in ipairs(fresh) do
+            local key = mode == 'object' and t.object or (high * 2 ^ (shift + 32) + t.unit * 2 ^ shift + low)
+            local u = key and byptr[key]
+            if u then t.u = u; found = found + 1 end
+        end
+    end
+    if found < #fresh then
+        rare = rare or rare_units(s, all, st.rare_max)
+        for _, u in ipairs(rare) do
+            local x, y, z = upos(s, u)
+            if x then
+                for _, t in ipairs(fresh) do
+                    if not t.u and (x - t.x) ^ 2 + (y - t.y) ^ 2 + (z - t.z) ^ 2 < 0.25 and has_machine(s, u) then t.u = u; found = found + 1 break end
+                end
+            end
+        end
+    end
+    for _, t in ipairs(fresh) do held[t.e] = {u = (t.u and has_machine(s, t.u)) and t.u or nil, off = false} end
+    log(('%d new held (%d units found), %d in all'):format(#fresh, found, st.count))
+end
+local function step(dt)
+    local st = connect(dt)
+    if not st then return end
+    local s = S_()
+    if type(s) ~= 'table' or not (s.Unit and s.World and s.Application and s.Vector3) then return end
+    if can == nil then
+        can = type(s.Unit.disable_animation_state_machine) == 'function' and type(s.Unit.enable_animation_state_machine) == 'function'
+        if not can then log('Unit.disable_animation_state_machine / enable_animation_state_machine are not in this game\'s Lua: no pose pulse') end
+    end
+    if not can then return end
+    if st.seq ~= last_seq then sync(s, st) end
+    local off = st.pose_hold ~= 0
+    for _, h in pairs(held) do set_off(s, h, off) end
+    frames = frames + 1
+    report_t = report_t + dt
+    if report_t >= 2 then
+        local n = 0
+        for _ in pairs(held) do n = n + 1 end
+        if n > 0 then log(('pose: %d held, %d switches in %d frames (%.0f fps)'):format(n, toggles, frames, frames / report_t)) end
+        toggles, frames, report_t = 0, 0, 0
+    end
+end
+
+local ok, hd2 = pcall(require, 'mods/skyeshade/hd2runtime')
+if not ok or type(hd2) ~= 'table' or type(hd2.ui) ~= 'table' or type(hd2.ui.overlay) ~= 'function' then
+    log('HD2Runtime with hd2.ui.overlay is not available: no pose pulse (' .. tostring(hd2) .. ')')
+    return
+end
+local overlay = hd2.ui.overlay({id = 'slow_probe', owner = OWNER})
+local failed = false
+overlay:draw(function(d, dt)
+    if failed then return end
+    local okS, err = pcall(step, tonumber(dt) or 0)
+    if not okS then failed = true; log('failed, off for this session: ' .. tostring(err)) end
+end)
+log('ready (waiting for slow_probe.dll)')

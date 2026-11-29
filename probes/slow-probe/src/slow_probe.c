@@ -1,0 +1,289 @@
+/* Slow Probe (research, for Mostima): enemies slowed, not stopped, by holding them in pulses.
+ *
+ * Mostima's X and C slow enemies (a 70% slow; her passive 15%). The freeze we have holds an enemy fully: W's King of
+ * Hearts and the Time Stop Probe switch its animation state machine off (the pose: the Lua half, hud-src/addon.lua) and
+ * keep it where it stands (the warp setter, its velocity zeroed). This holds them in pulses instead: within each pulse
+ * (100 ms) an enemy is held for its first 70% and let go for the rest, so it should move at about 30% of its speed. The
+ * question is how that looks up close (a stutter?) and whether the measured speed follows the share.
+ *
+ * In a mission (solo or host):
+ *   Numpad 4  the zone on or off: 25 x 25 m in front of you (as you face when it is turned on, kept there); enemies in it
+ *             are held in pulses, and let go a second after they leave it
+ *   Numpad 5  the share held: 70, 50, 90%
+ *   Numpad 6  the pulse: 100, 200, 50 ms
+ *   Numpad 7  what is held: A pose and place, B place only, C pose only
+ * Every 2 s the log gives the held enemies' mean speed (and, before the zone, the same enemies' speed for comparison).
+ *
+ * 0.1.0 (untested).
+ */
+#include <math.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdatomic.h>
+#include <windows.h>
+#include "hellforge_mod.h"
+#include "hellforge_content.h"
+#include "hellforge_functions.h"
+#include "hellforge_globals.h"
+
+#define VERSION "0.1.0"
+#define BUILD "25480438"
+#include "kitbase/kb_core.h"
+#include "kitbase/kb_player.h"
+#include "kitbase/kb_friends.h"
+#include "kitbase/kb_world.h"
+
+#define TARGETS 48
+static const float kShare[3] = {0.7f, 0.5f, 0.9f};
+static const float kPulse[3] = {0.1f, 0.2f, 0.05f};
+static const char* const kMode[3] = {"A (pose and place)", "B (place only)", "C (pose only)"};
+static int g_share, g_pulse, g_mode, g_zone;
+static float g_zoneAt[3], g_zoneFwd[2];
+
+typedef struct Held { uint32_t entity, unit; float pos[3], last[3]; double until, since; float moved, movedFree; } Held;
+static Held g_held[TARGETS];
+
+/* the Lua half's view: the held enemies and whether their pose is held this frame */
+typedef struct STarget { uint32_t entity, unit; uint64_t object; float pos[3]; } STarget;
+typedef struct SState
+{
+    uint32_t version, seq, count, pose_hold, rare_max, in_mission;
+    uint32_t player_unit, pad;
+    uint64_t player_object;
+    float player_pos[3], share;
+    STarget t[TARGETS];
+} SState;
+static SState g_state = {.version = 1, .rare_max = 6};
+HF_MOD_EXPORT SState* slow_state(void) { return &g_state; }
+HF_MOD_EXPORT int slow_log(unsigned version, const char* text)
+{
+    static unsigned lines;
+    if (version != 1 || !text) return 0;
+    if (lines++ < 3000) Log("[lua] %.480s", text);
+    return 1;
+}
+
+static void Publish(void)
+{
+    uint8_t d[24];
+    float me[3];
+    uint32_t n = 0, avatar = atomic_load(&g_avatar);
+    for (int k = 0; k < TARGETS; k++)
+    {
+        const Held* h = &g_held[k];
+        if (!h->entity) continue;
+        STarget* t = &g_state.t[n++];
+        t->entity = h->entity; t->unit = h->unit; t->object = UnitObject(h->unit); memcpy(t->pos, h->last, 12);
+    }
+    if (Descriptor(avatar, d) && PlayerPose(me, NULL))
+    {
+        g_state.player_unit = Word(d + 12);
+        g_state.player_object = UnitObject(g_state.player_unit);
+        memcpy(g_state.player_pos, me, 12);
+    }
+    g_state.count = n;
+    g_state.seq++;
+}
+
+/* inside the zone: its own frame (forward, side) from where it was turned on */
+static int InZone(const float p[3])
+{
+    float dx = p[0] - g_zoneAt[0], dy = p[1] - g_zoneAt[1];
+    float f = dx * g_zoneFwd[0] + dy * g_zoneFwd[1], s = -dx * g_zoneFwd[1] + dy * g_zoneFwd[0];
+    return f >= 0 && f <= 25 && fabsf(s) <= 12.5f && fabsf(p[2] - g_zoneAt[2]) < 15;
+}
+static void Gather(void)
+{
+    static double next;
+    if (g_now < next) return;
+    next = g_now + 0.25;
+    int changed = 0;
+    for (unsigned i = 0; i < FOES; i++)
+    {
+        uint32_t e = g_foe[i];
+        uint8_t d[24];
+        float p[3];
+        if (!e || !Descriptor(e, d) || Quad(d) != g_foeRes[i] || !UnitNode(Word(d + 12), 0, p) || !InZone(p) || !Alive(e)) continue;
+        int room = -1, have = 0;
+        for (int k = 0; k < TARGETS; k++)
+        {
+            if (g_held[k].entity == e) { g_held[k].until = g_now + 1; have = 1; break; }
+            if (!g_held[k].entity && room < 0) room = k;
+        }
+        if (have || room < 0) continue;
+        Held* h = &g_held[room];
+        memset(h, 0, sizeof *h);
+        h->entity = e; h->unit = Word(d + 12); memcpy(h->pos, p, 12); memcpy(h->last, p, 12); h->until = g_now + 1; h->since = g_now;
+        changed = 1;
+    }
+    if (changed) Publish();
+}
+/* the pulse: held for the first share of each pulse */
+static int Holding(void)
+{
+    float pulse = kPulse[g_pulse];
+    return fmod(g_now, pulse) < kShare[g_share] * pulse;
+}
+static unsigned g_pins, g_heldFrames, g_freeFrames;
+static void HoldFrame(void)
+{
+    static const float zero[3] = {0, 0, 0};
+    int hold = Holding(), changed = 0, idle = g_setPosition && QueryIdle();
+    int place = g_mode != 2, pose = g_mode != 1;
+    g_state.pose_hold = hold && pose;
+    if (hold) g_heldFrames++; else g_freeFrames++;
+    for (int k = 0; k < TARGETS; k++)
+    {
+        Held* h = &g_held[k];
+        uint8_t d[24];
+        float p[3];
+        if (!h->entity) continue;
+        if (g_now >= h->until || !Descriptor(h->entity, d) || Word(d + 12) != h->unit || !Alive(h->entity) || !UnitNode(h->unit, 0, p)) { h->entity = 0; changed = 1; continue; }
+        float step = sqrtf(Dist2(p, h->last));
+        if (step < 5) h->moved += step;
+        memcpy(h->last, p, 12);
+        /* the place: kept while held (only this machine's, only one with a navigation record: the warp setter crashed
+         * on a rider and on a dead enemy); let go, it walks on from wherever it is */
+        if (!place || !idle || !(Word(d + 20) & 1) || !Walks(h->entity)) { memcpy(h->pos, p, 12); continue; }
+        if (hold)
+        {
+            g_setVelocity(NULL, h->entity, zero);
+            if (Dist2(p, h->pos) > 0.02f * 0.02f) { g_setPosition(NULL, h->entity, h->pos); memcpy(h->last, h->pos, 12); g_pins++; }
+        }
+        else memcpy(h->pos, p, 12);
+    }
+    if (changed) Publish();
+}
+/* every 2 s: the held enemies' mean speed */
+static void Report(void)
+{
+    static double next;
+    if (g_now < next) return;
+    next = g_now + 2;
+    int n = 0;
+    float sum = 0;
+    for (int k = 0; k < TARGETS; k++) if (g_held[k].entity) { sum += g_held[k].moved / 2.0f; g_held[k].moved = 0; n++; }
+    if (!g_zone && !n) return;
+    Log("zone %s: %d held, mean speed %.2f m/s; share %.0f%%, pulse %.0f ms, mode %s; %u pins, frames held %u / free %u",
+        g_zone ? "on" : "off", n, n ? sum / n : 0.0, kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode], g_pins, g_heldFrames, g_freeFrames);
+    g_pins = g_heldFrames = g_freeFrames = 0;
+}
+/* 0.1.0 baseline: with the zone off, the same reading on the enemies a zone would take (25 x 25 m ahead of you), so
+ * there is a normal speed to compare with */
+static void Baseline(void)
+{
+    static double next;
+    static float last[FOES][3];
+    static uint8_t have[FOES];
+    if (g_zone || g_now < next) return;
+    next = g_now + 2;
+    float me[3], aim[3];
+    if (!PlayerPose(me, aim)) return;
+    float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+    if (h < 0.01f) return;
+    float at[3], fwd[2] = {aim[0] / h, aim[1] / h};
+    memcpy(at, g_zoneAt, 12); float f0 = g_zoneFwd[0], f1 = g_zoneFwd[1];
+    memcpy(g_zoneAt, me, 12); g_zoneFwd[0] = fwd[0]; g_zoneFwd[1] = fwd[1];
+    int n = 0;
+    float sum = 0;
+    for (unsigned i = 0; i < FOES; i++)
+    {
+        uint32_t e = g_foe[i];
+        uint8_t d[24];
+        float p[3];
+        if (!e || !Descriptor(e, d) || Quad(d) != g_foeRes[i] || !UnitNode(Word(d + 12), 0, p)) { have[i] = 0; continue; }
+        if (have[i] && InZone(p) && Dist2(p, last[i]) < 25 * 25) { sum += sqrtf(Dist2(p, last[i])) / 2.0f; n++; }
+        memcpy(last[i], p, 12);
+        have[i] = 1;
+    }
+    memcpy(g_zoneAt, at, 12); g_zoneFwd[0] = f0; g_zoneFwd[1] = f1;
+    static unsigned told;
+    if (n && told++ < 30) Log("baseline (zone off): %d enemies ahead, mean speed %.2f m/s", n, sum / n);
+}
+static void Release(const char* why)
+{
+    int n = 0;
+    for (int k = 0; k < TARGETS; k++) if (g_held[k].entity) { g_held[k].entity = 0; n++; }
+    g_state.pose_hold = 0;
+    Publish();
+    if (n) Log("let go of %d (%s)", n, why);
+}
+
+static void OnKill(HfMod* mod, const HfEventInfo* info, void* user) { DropFoe(((const HfKillEvent*)info)->victim); }
+static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
+    if (!s->authority) return;
+    g_spawnEntity[g_spawnNext % 8] = s->entity;
+    g_spawnNet[g_spawnNext % 8] = s->network;
+    g_spawnNext++;
+    LearnNet();
+}
+static void Tick(HfMod* mod, float dt, void* user)
+{
+    static int prev[4];
+    g_now += dt;
+    if (!game) return;
+    uintptr_t pool = Pointer(game + 0x347CEA8);
+    uint8_t running = 0;
+    int was = g_inMission;
+    g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
+    g_state.in_mission = (uint32_t)g_inMission;
+    if (!g_inMission)
+    {
+        if (was) { Release("the mission is over"); g_zone = 0; memset(g_foe, 0, sizeof g_foe); }
+        return;
+    }
+    int f = Focused();
+    int k[4] = {f && (GetAsyncKeyState(VK_NUMPAD4) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD5) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD6) & 0x8000),
+                f && (GetAsyncKeyState(VK_NUMPAD7) & 0x8000)};
+    if (k[0] && !prev[0])
+    {
+        float me[3], aim[3];
+        if (!g_zone && PlayerPose(me, aim))
+        {
+            float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+            memcpy(g_zoneAt, me, 12);
+            g_zoneFwd[0] = h > 0.01f ? aim[0] / h : 1; g_zoneFwd[1] = h > 0.01f ? aim[1] / h : 0;
+            g_zone = 1;
+            Log("Numpad 4: the zone ON, 25 x 25 m ahead of you (held %.0f%% of each %.0f ms, mode %s)", kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode]);
+        }
+        else if (g_zone) { g_zone = 0; Release("Numpad 4: the zone OFF"); }
+    }
+    if (k[1] && !prev[1]) { g_share = (g_share + 1) % 3; Log("Numpad 5: held %.0f%% of each pulse (they should move at about %.0f%% of their speed)", kShare[g_share] * 100, (1 - kShare[g_share]) * 100); }
+    if (k[2] && !prev[2]) { g_pulse = (g_pulse + 1) % 3; Log("Numpad 6: the pulse %.0f ms", kPulse[g_pulse] * 1000); }
+    if (k[3] && !prev[3]) { g_mode = (g_mode + 1) % 3; Log("Numpad 7: mode %s", kMode[g_mode]); }
+    memcpy(prev, k, sizeof prev);
+    g_state.share = kShare[g_share];
+    if (g_zone) Gather();
+    HoldFrame();
+    Baseline();
+    Report();
+}
+static void Loaded(HfMod* mod, HfEvent event, void* user)
+{
+    size_t gs = 0, xs = 0;
+    uintptr_t g = hf->module_base("game.dll", &gs), x = hf->module_base("helldivers2.exe", &xs);
+    if (!g || !x || gs != 74727424u || xs != 60719104u) { Log("REFUSED: not build " BUILD); return; }
+    game = g;
+    exe = x;
+    KbWorldInstall();
+    if (!g_setPosition || !g_setVelocity) Log("the warp setters are not the reviewed code: modes A and B won't keep enemies in place");
+    Log("ready: in a mission, Numpad 4 the zone (25 x 25 m ahead), Numpad 5 the share held, Numpad 6 the pulse, Numpad 7 what is held");
+}
+HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
+{
+    hf = api;
+    self = mod;
+    if (!api || api->version < 16 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
+    Log("Slow Probe " VERSION ": research for Mostima (enemies slowed by holding them in pulses)");
+    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    int ok = api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
+             api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
+    if (!ok) Log("events or the game thread are unavailable");
+    return 0;
+}
