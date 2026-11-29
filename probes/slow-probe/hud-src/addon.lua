@@ -135,6 +135,57 @@ local function dump_frame(s)
     if d.frame >= 8 then dumping = nil end
 end
 local last_seq, can = -1, nil
+-- 0.1.9: animation speed variables. The Helldiver's graph has attack_speed, read as playback speed (Ascalon's faster
+-- melee; JumpTest found it by name with Unit.animation_find_variable: an index, 0 when absent). Each enemy type held is
+-- scanned once for these names and what it has is logged; a held enemy's playback-speed ones (SPEED) are set to
+-- (1 - share) of their value while held and put back when let go, so with mode B (the place held in pulses) it should
+-- move and animate slower
+local NAMES = {'attack_speed', 'anim_speed', 'animation_speed', 'playback_speed', 'play_speed', 'time_scale', 'timescale',
+    'speed_scale', 'speed_multiplier', 'speed_mult', 'anim_rate', 'animation_rate', 'rate', 'speed', 'global_speed',
+    'anim_speed_mult', 'move_speed', 'walk_speed', 'run_speed', 'locomotion_speed', 'movement_speed', 'move_anim_speed',
+    'turn_speed', 'aim_speed', 'fire_rate', 'reload_speed', 'melee_speed', 'charge_speed', 'speed_modifier', 'slowdown',
+    'slow', 'slowed', 'frozen', 'stun', 'stagger', 'stagger_strength', 'hit_react', 'move_angle', 'velocity', 'move_blend'}
+local SPEED = {attack_speed = true, anim_speed = true, animation_speed = true, playback_speed = true, play_speed = true,
+    time_scale = true, timescale = true, speed_scale = true, speed_multiplier = true, speed_mult = true, anim_rate = true,
+    animation_rate = true, rate = true, global_speed = true, anim_speed_mult = true, move_anim_speed = true}
+local scanned, varsets = {}, 0
+local function vars_of(s, u)
+    local okR, r = pcall(s.Unit.resource_name, u)
+    r = okR and tostring(r) or '?'
+    local v = scanned[r]
+    if v then return v end
+    v = {}
+    local found = {}
+    for _, name in ipairs(NAMES) do
+        local okF, idx = pcall(s.Unit.animation_find_variable, u, name)
+        if okF and idx and idx ~= 0 then
+            local okG, val = pcall(s.Unit.animation_get_variable, u, idx)
+            found[#found + 1] = ('%s=%s'):format(name, okG and (type(val) == 'number' and ('%.2f'):format(val) or tostring(val)) or '?')
+            if SPEED[name] then v[#v + 1] = name end
+        end
+    end
+    scanned[r] = v
+    log(('animation variables of %s: %s'):format(r, #found > 0 and table.concat(found, ' ') or 'none of the ' .. #NAMES .. ' names'))
+    return v
+end
+local function slow_vars(s, h, factor)
+    if not h.u or h.vars then return end
+    h.vars = {}
+    for _, name in ipairs(vars_of(s, h.u)) do
+        local okF, idx = pcall(s.Unit.animation_find_variable, h.u, name)
+        local okG, was = pcall(s.Unit.animation_get_variable, h.u, idx)
+        if okF and idx and idx ~= 0 and okG and type(was) == 'number' and pcall(s.Unit.animation_set_variable, h.u, idx, was * factor) then
+            h.vars[#h.vars + 1] = {idx = idx, was = was}
+            varsets = varsets + 1
+        end
+    end
+end
+local function restore_vars(s, h)
+    if not h.vars then return end
+    local okA, alive = pcall(s.Unit.alive, h.u)
+    if okA and alive == true then for _, v in ipairs(h.vars) do pcall(s.Unit.animation_set_variable, h.u, v.idx, v.was) end end
+    h.vars = nil
+end
 local toggles, fails, flips, frames, report_t, last_hold, fail_told = 0, 0, 0, 0, 0, nil, 0
 local function set_off(s, h, off)
     if not h.u or h.off == off then return end
@@ -158,6 +209,7 @@ local function sync(s, st)
         if not want[e] then
             local okA, alive = pcall(s.Unit.alive, h.u)
             if h.off and okA and alive == true then pcall(s.Unit.enable_animation_state_machine, h.u) end
+            restore_vars(s, h)
             held[e] = nil
         end
     end
@@ -205,7 +257,7 @@ local function step(dt)
     if st.seq ~= last_seq then sync(s, st) end
     local off = st.pose_hold ~= 0
     if off ~= last_hold then flips = flips + 1; last_hold = off end
-    for _, h in pairs(held) do set_off(s, h, off) end
+    for _, h in pairs(held) do set_off(s, h, off); slow_vars(s, h, math.max(0.05, 1 - st.share)) end
     -- 0.1.8: the dump is off: 0.1.7 crashed right after the first frame of it; animation_get_state gave 23 whole
     -- numbers (true 11 0 0 24 1 4 0 2 0 0 10 4 0 5 2 5 1 1 0 0 1 0 2: states, no time to slow) and Unit has no
     -- update_animations
@@ -214,7 +266,8 @@ local function step(dt)
     if report_t >= 2 then
         local n, nu = 0, 0
         for _, h in pairs(held) do n = n + 1; if h.u then nu = nu + 1 end end
-        if n > 0 then log(('pose: %d held (%d with a unit), %d switches, %d failed, the pulse changed %d times, in %d frames (%.0f fps)'):format(n, nu, toggles, fails, flips, frames, frames / report_t)) end
+        if n > 0 then log(('pose: %d held (%d with a unit), %d switches, %d failed, the pulse changed %d times, in %d frames (%.0f fps); speed variables set %d'):format(n, nu, toggles, fails, flips, frames, frames / report_t, varsets)) end
+        varsets = 0
         toggles, fails, flips, frames, report_t = 0, 0, 0, 0, 0
     end
 end

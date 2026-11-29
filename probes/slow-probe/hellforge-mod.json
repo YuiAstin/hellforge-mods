@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.slow-probe",
   "name": "Slow Probe (research)",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Research only, for Mostima: can enemies be slowed (not stopped) by holding them in pulses, the pose freeze on and off many times a second? In a mission: Numpad 4 turns a 25 x 25 m zone in front of you on or off (it follows you); enemies in it are held 70% of each 100 ms. Numpad 5 changes how much (70, 50, 90%), Numpad 6 the pulse (100, 200, 50 ms), Numpad 7 what is held (A: pose and place, B: place only, C: pose only, D: nothing, the stagger alone), Numpad 9 what an enemy gets as it is caught (the game's hit reaction at stagger 30, 60 or 100, the ability interrupt alone, or nothing). Numpad 1 gives that stagger to every held enemy at once. Change modes before turning the zone on. Logs how fast the held enemies move. Fire a shot first (the probe learns your Helldiver from it). Keys away from the Flight Probe's Numpad 8/2. Solo or host. Its Lua half (the pose) needs Bingus Shared Loader and HD2Runtime. Turn off when done.",
   "gameplay": false,
   "code": {
