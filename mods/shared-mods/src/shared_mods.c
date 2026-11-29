@@ -287,21 +287,22 @@ static void ReadIni(const char* path, int kits)
 
 /* ---- the drop notice (a screen of its own, no key: opened for a few seconds when a mod drops) ----------------------- */
 static int g_notice;                /* its screen */
-static struct { char title[64], line[96]; int rarity; double t; } g_note;
+static struct { char title[64], line[96]; int rarity; unsigned long long at; int closing; } g_note;   /* at: GetTickCount64 of the drop */
 static SRWLOCK g_noteLock = SRWLOCK_INIT;
 static const HfColour kRarityRgb[3] = {HF_RGBA(225, 228, 230, 255), HF_RGBA(90, 170, 255, 255), HF_RGBA(255, 150, 40, 255)};
 static HfColour Fade(HfColour c, float a) { return (c & 0x00FFFFFFu) | ((uint32_t)(((c >> 24) & 255) * a) << 24); }
 static int NoticeDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
 {
-    if (in->closing) return 0;
+    /* 0.2.0 counted dt from the screen's first frame, which came minutes after it was made: past 5 s at once, it closed
+     * and was opened again every frame for the rest of the mission. Now the clock, and a close asked once. */
+    if (in->closing) { g_note.closing = 0; return 0; }
     AcquireSRWLockExclusive(&g_noteLock);
-    g_note.t += dt;
-    double t = g_note.t;
+    double t = (double)(GetTickCount64() - g_note.at) / 1000.0;
     char title[64], line[96];
     memcpy(title, g_note.title, sizeof title); memcpy(line, g_note.line, sizeof line);
     int r = g_note.rarity;
     ReleaseSRWLockExclusive(&g_noteLock);
-    if (t > 5) { hf->screen_show(self, g_notice, 0); return 0; }
+    if (t >= 5) { if (!g_note.closing) { g_note.closing = 1; hf->screen_show(self, g_notice, 0); } return 1; }
     float a = t < 0.2 ? (float)(t / 0.2) : t > 4.4 ? (float)((5 - t) / 0.6) : 1;
     const float w = 460, x1 = d->width - 40, x0 = x1 - w, y0 = 250, y1 = y0 + 84;
     d->rect(x0, y0, x1, y1, HF_RGBA(14, 16, 18, (uint32_t)(225 * a)), Fade(kRarityRgb[r], a), 2);
@@ -316,9 +317,10 @@ static void Notice(int rarity, const char* title, const char* line)
     snprintf(g_note.title, sizeof g_note.title, "%s", title);
     snprintf(g_note.line, sizeof g_note.line, "%s", line);
     g_note.rarity = rarity;
-    g_note.t = 0;
+    g_note.at = GetTickCount64();
+    g_note.closing = 0;
     ReleaseSRWLockExclusive(&g_noteLock);
-    if (g_notice) hf->screen_show(self, g_notice, 1);
+    if (g_notice) hf->screen_show(self, g_notice, 1);   /* already open: it shows the new drop for another 5 s */
 }
 
 /* ---- the mission --------------------------------------------------------------------------------------------------- */
@@ -380,6 +382,8 @@ static void Settle(int keep, const char* why)
     ReleaseSRWLockExclusive(&g_lock);
     if (keep) g_kept += (unsigned)carried; else g_lost += (unsigned)carried;
     Log("mission over (%s): %s%s; %u kills credited here (%u heavies)", why, carried ? (keep ? "kept " : "lost ") : "no mods carried", list, g_kills, g_heavies);
+    Log("this mission's Helldiver mods: Gun Damage %u hits (+%.0f damage), Armor Piercing %u hits, Resistance %u hits (-%.0f damage)", g_gunHits, g_gunExtra,
+        g_pierced, g_resisted, g_resistedDamage);
     if (carried) atomic_store(&g_dirty, 1);
     if (carried) Notice(keep ? R_UNCOMMON : R_COMMON, keep ? "MODS EXTRACTED" : "MODS LOST", list);
 }
@@ -727,9 +731,6 @@ static void Tick(HfMod* mod, float dt, void* user)
         else
         {
             g_endWait = 600;   /* the exit hook may come a little after the state changed */
-            if (g_resisted) Log("Resistance: %u hits on her, %.0f damage kept off", g_resisted, g_resistedDamage);
-            if (g_gunHits) Log("Gun Damage: %u hits, %.0f damage added", g_gunHits, g_gunExtra);
-            if (g_pierced) Log("Armor Piercing: %u hits pierced harder", g_pierced);
             Log("this mission: %u common, %u uncommon, %u rare dropped; %u kept, %u lost so far this session", g_found[0], g_found[1], g_found[2], g_kept, g_lost);
         }
     }
