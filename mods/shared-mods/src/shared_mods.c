@@ -329,7 +329,7 @@ static int g_kits;                  /* a kit installed, this mission */
 /* the Helldiver's loadout this mission (read at its start) */
 static float g_gun = 1, g_taken = 1, g_ap;
 static char g_acting[32];
-static unsigned g_kills, g_heavies, g_resisted, g_gunHits, g_pierced, g_gunByLookup, g_gunByHook;
+static unsigned g_kills, g_heavies, g_resisted, g_gunHits, g_pierced, g_gunByLookup, g_gunByHook, g_gunOwnedNot;
 static double g_resistedDamage, g_gunExtra;
 static int g_settled;               /* this mission's carried mods were kept or lost */
 static int g_endWait;               /* game updates left to wait for the exit hook after a mission */
@@ -382,8 +382,8 @@ static void Settle(int keep, const char* why)
     ReleaseSRWLockExclusive(&g_lock);
     if (keep) g_kept += (unsigned)carried; else g_lost += (unsigned)carried;
     Log("mission over (%s): %s%s; %u kills credited here (%u heavies)", why, carried ? (keep ? "kept " : "lost ") : "no mods carried", list, g_kills, g_heavies);
-    Log("this mission's Helldiver mods: Gun Damage %u hits (+%.0f damage; %u known by the dealer, %u by the hit hook), Armor Piercing %u hits, Resistance %u hits "
-        "(-%.0f damage)", g_gunHits, g_gunExtra, g_gunByLookup, g_gunByHook, g_pierced, g_resisted, g_resistedDamage);
+    Log("this mission's Helldiver mods: Gun Damage %u hits (+%.0f damage; %u known by the dealer, %u by the hit hook; %u gun-kind hits she owns not counted), Armor Piercing %u hits, Resistance %u hits "
+        "(-%.0f damage)", g_gunHits, g_gunExtra, g_gunByLookup, g_gunByHook, g_gunOwnedNot, g_pierced, g_resisted, g_resistedDamage);
     if (carried) atomic_store(&g_dirty, 1);
     if (carried) Notice(keep ? R_UNCOMMON : R_COMMON, keep ? "MODS EXTRACTED" : "MODS LOST", list);
 }
@@ -514,7 +514,23 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
         d->amount = a < 1 ? 1 : (int32_t)a;
         return;
     }
-    if (g_gun <= 1 || !GunHit(d)) return;
+    if (g_gun <= 1) return;
+    if (!GunHit(d))
+    {
+        /* a gun-kind hit her Helldiver owns, not counted as hers (a sentry's, a dog's, or one missed): how many, and the first few */
+        if ((d->kind == 0 || d->kind == 1 || d->kind == 3) && NetOk(g_avatarNet) && d->owner == g_avatarNet)
+        {
+            g_gunOwnedNot++;
+            if (g_gunOwnedNot <= 6)
+            {
+                uint32_t e = hf->entity_of_network(self, d->dealer), by = 0;
+                int held = e != 0xFFFFFFFFu && WielderOf(e, &by);
+                Log("an owned gun-kind hit not counted: kind %u, dealer network %u (entity %u, %s %u), %d damage", d->kind, d->dealer, e,
+                    held ? "held by" : "held by nothing", by, d->amount);
+            }
+        }
+        return;
+    }
     double a = floor(d->amount * (double)g_gun + 0.5);
     g_gunHits++;
     g_gunExtra += a - d->amount;
@@ -553,7 +569,7 @@ static void Fitted(const Loadout* l, char* out, size_t size)
 }
 static void MissionStart(void)
 {
-    g_kills = g_heavies = g_resisted = g_gunHits = g_pierced = g_gunByLookup = g_gunByHook = 0;
+    g_kills = g_heavies = g_resisted = g_gunHits = g_pierced = g_gunByLookup = g_gunByHook = g_gunOwnedNot = 0;
     g_resistedDamage = g_gunExtra = 0;
     g_settled = 0;
     memset(g_found, 0, sizeof g_found);
