@@ -11,13 +11,18 @@
  *             are held in pulses, and let go a second after they leave it
  *   Numpad 5  the share held: 70, 50, 90%
  *   Numpad 6  the pulse: 100, 200, 50 ms
- *   Numpad 7  what is held: A pose and place, B place only, C pose only
+ *   Numpad 7  what is held: A pose and place, B place only, C pose only, D nothing (the stagger alone)
  *   Numpad 9  as an enemy is caught, once: the game's hit reaction at stagger 30, 60 or 100, the ability interrupt
  *             alone, or nothing
  * Every 2 s the log gives the held enemies' mean speed (and, before the zone, the same enemies' speed for comparison).
  *
  * 0.1.0 (played 2026-11-30): Yui saw no slowing. The zone kept where it was turned on took nobody twice (he had turned);
  *   later 5 held, pose switches far fewer than the pulse asks, 3 pins in 2 s.
+ * 0.1.4 (0.1.3 played: nothing seen from Numpad 9): mode D holds nothing, so a stagger can be seen on its own (in A
+ *   and C the pose hold may freeze the reaction as it starts); and the log says, of the enemies given a hit reaction, how
+ *   many have no HitReact record, how many are not ready for one (its flag 1 off), already reacting (flag 8), and how
+ *   many are reacting right after the call (flag 8 set: the game took it). The record: the manager's table at +0x20
+ *   (entity -> index), records of 20 bytes at *(+0x50), flags at +0xC (as 0x942A40 reads them).
  * 0.1.3 (0.1.2 played: the stun status did nothing to see, breach calls went on): the stun status is not a stagger. A
  *   stagger is the game's hit reaction, 0x941A20(the HitReact manager *(game+0x3326490), entity, &direction, stagger,
  *   0, hit entity), called by the combat queue's drain at 0x12A75BD for a local enemy; it picks the enemy's strongest
@@ -43,7 +48,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -53,11 +58,11 @@
 #define TARGETS 48
 static const float kShare[3] = {0.7f, 0.5f, 0.9f};
 static const float kPulse[3] = {0.1f, 0.2f, 0.05f};
-static const char* const kMode[3] = {"A (pose and place)", "B (place only)", "C (pose only)"};
+static const char* const kMode[4] = {"A (pose and place)", "B (place only)", "C (pose only)", "D (nothing held: the stagger alone)"};
 static int g_share, g_pulse, g_mode, g_zone, g_stagger;
 static const int kStagger[3] = {30, 60, 100};
 static const char* const kStaggerName[5] = {"hit reaction 30", "hit reaction 60", "hit reaction 100", "interrupt only", "none"};
-static unsigned g_staggers;
+static unsigned g_staggers, g_rxNone, g_rxNotReady, g_rxAlready, g_rxTook, g_rxNot;
 typedef void (*ReactFn)(void* mgr, uint32_t entity, const float* dir, int stagger, uint8_t flag, uint32_t hitEntity);
 typedef void (*InterruptFn)(void* mgr, uint32_t entity, int a, int b);
 static ReactFn g_react;
@@ -116,6 +121,16 @@ static int InZone(const float p[3])
     float f = dx * g_zoneFwd[0] + dy * g_zoneFwd[1], s = -dx * g_zoneFwd[1] + dy * g_zoneFwd[0];
     return f >= 0 && f <= 25 && fabsf(s) <= 12.5f && fabsf(p[2] - g_zoneAt[2]) < 15;
 }
+/* 0.1.4: an enemy's HitReact flags (1 ready, 8 reacting); 0 when it has no record */
+static int ReactFlags(uintptr_t mgr, uint32_t e, uint32_t* flags)
+{
+    uint32_t idx;
+    uintptr_t rec = Pointer(mgr + 0x50);
+    uint8_t f[4];
+    if (!rec || !Lookup(mgr + 0x20, e, 1u << 20, &idx) || idx > 1u << 20 || !ReadAt(rec + 20u * idx + 0xC, f, 4)) return 0;
+    *flags = Word(f);
+    return 1;
+}
 /* 0.1.3: the stagger as caught (game thread; the host's, as every enemy is offline) */
 static void Stagger(uint32_t e, const float* p)
 {
@@ -129,7 +144,13 @@ static void Stagger(uint32_t e, const float* p)
             float dx = p[0] - me[0], dy = p[1] - me[1], h = sqrtf(dx * dx + dy * dy);
             if (h > 0.01f) { dir[0] = dx / h; dir[1] = dy / h; }
         }
+        uint32_t before = 0, after = 0;
+        if (!ReactFlags((uintptr_t)mgr, e, &before)) { g_rxNone++; g_staggers++; return; }
+        if (!(before & 1)) g_rxNotReady++;
+        else if (before & 8) g_rxAlready++;
         g_react(mgr, e, dir, kStagger[g_stagger], 0, e);
+        if (ReactFlags((uintptr_t)mgr, e, &after) && (after & 8) && !(before & 8)) g_rxTook++;
+        else if (before & 1 && !(before & 8)) g_rxNot++;
     }
     else
     {
@@ -184,7 +205,7 @@ static void HoldFrame(void)
 {
     static const float zero[3] = {0, 0, 0};
     int hold = Holding(), changed = 0, idle = g_setPosition && QueryIdle();
-    int place = g_mode != 2, pose = g_mode != 1;
+    int place = g_mode == 0 || g_mode == 1, pose = g_mode == 0 || g_mode == 2;
     g_state.pose_hold = hold && pose;
     if (hold) g_heldFrames++; else g_freeFrames++;
     for (int k = 0; k < TARGETS; k++)
@@ -220,9 +241,9 @@ static void Report(void)
     float sum = 0;
     for (int k = 0; k < TARGETS; k++) if (g_held[k].entity) { sum += g_held[k].moved / 2.0f; g_held[k].moved = 0; n++; }
     if (!g_zone && !n) return;
-    Log("zone %s: %d held, mean speed %.2f m/s; share %.0f%%, pulse %.0f ms, mode %s, stagger %s (%u given); %u pins, frames held %u / free %u; place kept %u, can't %u (enemy-frames)",
-        g_zone ? "on" : "off", n, n ? sum / n : 0.0, kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode], kStaggerName[g_stagger], g_staggers, g_pins, g_heldFrames, g_freeFrames, g_placeable, g_unplaceable);
-    g_staggers = 0;
+    Log("zone %s: %d held, mean speed %.2f m/s; share %.0f%%, pulse %.0f ms, mode %s, stagger %s (%u given: no record %u, not ready %u, already reacting %u, reacting after %u, ready but not taken %u); %u pins, frames held %u / free %u; place kept %u, can't %u (enemy-frames)",
+        g_zone ? "on" : "off", n, n ? sum / n : 0.0, kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode], kStaggerName[g_stagger], g_staggers, g_rxNone, g_rxNotReady, g_rxAlready, g_rxTook, g_rxNot, g_pins, g_heldFrames, g_freeFrames, g_placeable, g_unplaceable);
+    g_staggers = g_rxNone = g_rxNotReady = g_rxAlready = g_rxTook = g_rxNot = 0;
     g_pins = g_heldFrames = g_freeFrames = g_placeable = g_unplaceable = 0;
 }
 /* 0.1.0 baseline: with the zone off, the same reading on the enemies a zone would take (25 x 25 m ahead of you), so
@@ -310,7 +331,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     if (k[1] && !prev[1]) { g_share = (g_share + 1) % 3; Log("Numpad 5: held %.0f%% of each pulse (they should move at about %.0f%% of their speed)", kShare[g_share] * 100, (1 - kShare[g_share]) * 100); }
     if (k[2] && !prev[2]) { g_pulse = (g_pulse + 1) % 3; Log("Numpad 6: the pulse %.0f ms", kPulse[g_pulse] * 1000); }
-    if (k[3] && !prev[3]) { g_mode = (g_mode + 1) % 3; Log("Numpad 7: mode %s%s", kMode[g_mode], g_zone ? "" : " (for the next zone)"); }
+    if (k[3] && !prev[3]) { g_mode = (g_mode + 1) % 4; Log("Numpad 7: mode %s%s", kMode[g_mode], g_zone ? "" : " (for the next zone)"); }
     if (k[4] && !prev[4]) { g_stagger = (g_stagger + 1) % 5; Log("Numpad 9: stagger as caught: %s", kStaggerName[g_stagger]); }
     memcpy(prev, k, sizeof prev);
     g_state.share = kShare[g_share];
