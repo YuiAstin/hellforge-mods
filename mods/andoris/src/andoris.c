@@ -19,6 +19,7 @@
  *   passive's last part: her hits on a Negative-Charged enemy heal her nc_heal (nc_heal_every s apart).
  * 0.3.3: her arcs are the GL-52 De-Escalator's burst (explosion 41), jumping on to the enemies near.
  * 0.3.4: her stick bugs' hits give Negative Charge.
+ * 0.4.1: a speed probe at the game's start (the trooper's and the stick bug's speed records, logged).
  * 0.4.0: the stick bug's own model (bug_model, off): HellForge 0.5 refuses a mesh on the trooper's unit ("the model's main
  *   bone is bound rotated or scaled; HellForge cannot replace it yet"); the spec waits in models/hellforge-data.json.off.
  * 0.3.5: a stick bug more than bug_catchup m behind her is put beside her (they fell behind at her charged speed).
@@ -52,7 +53,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.4.0"
+#define VERSION "0.4.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -500,8 +501,36 @@ static void NegChain(uint32_t target)
 
 /* ---- the stick bug's numbers: its own health record (bug_health, armour bug_armour; every damage zone armour
  * bug_armour and its health x4, so no part of it falls to one shot: Escort Probe 0.4.0) ------------------------------- */
+/* 0.4.1 research: what sets a trooper's speed (Yui: speed the stick bugs up instead of putting them back beside her).
+ * Logs, for the trooper and the stick bug, the records of the components that carry move speeds; nothing is changed. */
+static void SpeedProbe(void)
+{
+    static const struct { const char* name; uint32_t off[6]; const char* what[6]; } C[] = {
+        {"AvatarComponentData", {0x0C, 0x10, 0x14}, {"walk", "jog", "sprint"}},
+        {"AiEnemyComponentData", {0x24, 0x64, 0x7C, 0xF4, 0x114}, {"patrol", "combat", "strafe", "retreat", "charge"}},
+        {"LocomotionComponentData", {0x1170, 0x1174}, {"acceleration", "deceleration"}},
+    };
+    const uint64_t who[2] = {SEAF, g_bugRes};
+    for (int w = 0; w < 2; w++)
+        for (unsigned c = 0; c < sizeof C / sizeof *C; c++)
+        {
+            uint32_t stride = 0;
+            uintptr_t r = who[w] && hf->component_record ? hf->component_record(C[c].name, who[w], &stride) : 0;
+            if (!r) { Log("speed probe: %s has no %s record", w ? "the stick bug" : "the trooper", C[c].name); continue; }
+            char line[256];
+            int n = snprintf(line, sizeof line, "speed probe: %s's %s (%u bytes):", w ? "the stick bug" : "the trooper", C[c].name, stride);
+            for (int k = 0; k < 6 && C[c].what[k] && n < (int)sizeof line - 32; k++)
+            {
+                float f = 0;
+                ReadAt(r + C[c].off[k], &f, 4);
+                n += snprintf(line + n, sizeof line - n, " %s %.2f", C[c].what[k], (double)f);
+            }
+            Log("%s", line);
+        }
+}
 static void BugNumbers(HfMod* mod, HfEvent event, void* user)
 {
+    SpeedProbe();
     uint32_t stride = 0;
     uintptr_t h = g_bugRes && hf->component_record ? hf->component_record("HealthComponentData", g_bugRes, &stride) : 0;
     uintptr_t base = hf->component_record ? hf->component_record("HealthComponentData", SEAF, &stride) : 0;
