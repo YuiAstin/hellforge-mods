@@ -17,6 +17,8 @@
  *   Electrocharged attacker; her stick bugs too); Positive Charge pc_seconds s on her, the Helldivers and SEAF within
  *   pc_radius m and her stick bugs (heals, speed, pc_mult more damage, pc_neg on Negative-Charged enemies). And her
  *   passive's last part: her hits on a Negative-Charged enemy heal her nc_heal (nc_heal_every s apart).
+ * 0.3.3: her arcs are the GL-52 De-Escalator's burst (explosion 41), jumping on to the enemies near.
+ * 0.3.4: her stick bugs' hits give Negative Charge.
  *   Simplified Decision (key_s1, default Z): her next shot that lands on an enemy is an Electric shot: it deals
  *     sd_mult times more (1.1: +110%), an arc goes off on the hit (arc_explosion: the G-31 Arc grenade's), and the enemy
  *     is Electrocharged for ec_seconds s. Cooldown sd_cooldown s from the shot.
@@ -47,7 +49,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.3"
+#define VERSION "0.3.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -247,7 +249,7 @@ typedef struct Bug { uint32_t e, net; double since; int dead; } Bug;
 static Bug g_bugs[BUGS];
 static int g_bugWant;                     /* a stick bug asked for: its package first */
 static double g_bugWantAt, g_cdTo;
-static unsigned g_ncOnHits, g_ncOnPairs, g_bugSpared, g_bugsMade, g_bugsLost, g_bugGuarded, g_taunted, g_msStrikes, g_ncArcsSent;
+static unsigned g_ncBug, g_ncOnHits, g_ncOnPairs, g_bugSpared, g_bugsMade, g_bugsLost, g_bugGuarded, g_taunted, g_msStrikes, g_ncArcsSent;
 typedef struct NegCharge { uint32_t e; double until; } NegCharge;
 static NegCharge g_nc[CHARGES];
 
@@ -728,7 +730,18 @@ static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
             g_posHits++;
         }
     }
-    if (from >= 0) return;
+    if (from >= 0)
+    {
+        /* a stick bug's hit on an enemy gives it Negative Charge (Yui, 2026-11-29: GFL2's turrets apply it; one enemy at a
+         * time from Momentum Support gave her arcs nothing to jump to) */
+        uint8_t t[24];
+        if (d->amount > 0 && BugOfEntity(d->target) < 0 && !(Descriptor(d->target, t) && (Quad(t) == AVATAR || FriendRes(Quad(t)))))
+        {
+            if (!NegOf(d->target) && g_ncBug++ < 5) Log("Negative Charge: stick bug %u's hit on %u", g_bugs[from].e, d->target);
+            NegCharge_(d->target);
+        }
+        return;
+    }
     if (d->amount <= 0 || BugOfEntity(d->target) < 0) return;
     /* a stick bug takes no damage from the Helldivers (Yui, 2026-11-29): their bullets and grenades (dealer or owner a
      * Helldiver), and her own arcs and explosions beside it */
@@ -856,12 +869,12 @@ static void Reset(const char* why)
             why, g_casts[0], g_ecHits, g_spreads, g_dullHits, g_repairs, g_selfSpared);
         Log("%s: heals %u (hurt) + %u (Electrocharge) + %u (Negative Charge), %.0f health in all", why, g_healsHurt, g_healsEc, g_ncHeals, g_healed);
         Log("%s: stick bugs %u made, %u destroyed, %u enemies drawn to them, %u of their hits on friends and %u Helldiver hits on them cancelled; "
-            "%u Momentum Support strikes; Negative Charge: %u of her hits on a charged enemy, %u with another charged one to arc to, %u arcs",
-            why, g_bugsMade, g_bugsLost, g_taunted, g_bugGuarded, g_bugSpared, g_msStrikes, g_ncOnHits, g_ncOnPairs, g_ncArcsSent);
+            "%u Momentum Support strikes; Negative Charge: %u from stick bug hits, %u of her hits on a charged enemy, %u with another charged one to arc to, %u arcs",
+            why, g_bugsMade, g_bugsLost, g_taunted, g_bugGuarded, g_bugSpared, g_msStrikes, g_ncBug, g_ncOnHits, g_ncOnPairs, g_ncArcsSent);
         Log("%s: Reinforced Program %u; %u hits eased by Reinforced Posture, %u fire or bleeding hits shed; Positive Charge %u heals (%u on others), "
             "%u charged allies' hits strengthened", why, g_rpCasts, g_postureHits, g_shed, g_posHeals, g_posHealsOther, g_posHits);
     }
-    g_ncOnHits = g_ncOnPairs = g_posHealsOther = 0;
+    g_ncBug = g_ncOnHits = g_ncOnPairs = g_posHealsOther = 0;
     Speed(0);
     memset(g_pos, 0, sizeof g_pos);
     g_cdRp = g_postureUntil = g_shedUntil = 0;
