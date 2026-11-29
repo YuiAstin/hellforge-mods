@@ -12,10 +12,13 @@
  *   Numpad 5  the share held: 70, 50, 90%
  *   Numpad 6  the pulse: 100, 200, 50 ms
  *   Numpad 7  what is held: A pose and place, B place only, C pose only
+ *   Numpad 9  a stagger as an enemy is caught (the game's stun status, once): small, medium, large, none
  * Every 2 s the log gives the held enemies' mean speed (and, before the zone, the same enemies' speed for comparison).
  *
  * 0.1.0 (played 2026-11-30): Yui saw no slowing. The zone kept where it was turned on took nobody twice (he had turned);
  *   later 5 held, pose switches far fewer than the pulse asks, 3 pins in 2 s.
+ * 0.1.2 (Yui: mode A slowed them about 75% but they jitter in place; his idea: stagger them first, so a breach call or a
+ *   shot is interrupted before the hold): Numpad 9, a stun status once as each enemy is caught (small by default).
  * 0.1.1: the zone follows her (where she stands and faces, every quarter second, as Mostima's X would); the log says
  *   how many held enemies can be kept in place (a navigation record, this machine's) and the Lua half how many switches
  *   failed and how often it saw the pulse change.
@@ -33,7 +36,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -44,7 +47,10 @@
 static const float kShare[3] = {0.7f, 0.5f, 0.9f};
 static const float kPulse[3] = {0.1f, 0.2f, 0.05f};
 static const char* const kMode[3] = {"A (pose and place)", "B (place only)", "C (pose only)"};
-static int g_share, g_pulse, g_mode, g_zone;
+static int g_share, g_pulse, g_mode, g_zone, g_stagger;
+static const unsigned kStagger[3] = {HF_STATUS_STUN_SMALL, HF_STATUS_STUN_MEDIUM, HF_STATUS_STUN_LARGE};
+static const char* const kStaggerName[4] = {"small", "medium", "large", "none"};
+static unsigned g_staggers;
 static float g_zoneAt[3], g_zoneFwd[2];
 
 typedef struct Held { uint32_t entity, unit; float pos[3], last[3]; double until, since; float moved, movedFree; } Held;
@@ -128,6 +134,7 @@ static void Gather(void)
         Held* h = &g_held[room];
         memset(h, 0, sizeof *h);
         h->entity = e; h->unit = Word(d + 12); memcpy(h->pos, p, 12); memcpy(h->last, p, 12); h->until = g_now + 1; h->since = g_now;
+        if (g_stagger < 3 && hf->apply_status) { hf->apply_status(self, e, kStagger[g_stagger], 100.0f); g_staggers++; }
         changed = 1;
     }
     if (changed) Publish();
@@ -179,8 +186,9 @@ static void Report(void)
     float sum = 0;
     for (int k = 0; k < TARGETS; k++) if (g_held[k].entity) { sum += g_held[k].moved / 2.0f; g_held[k].moved = 0; n++; }
     if (!g_zone && !n) return;
-    Log("zone %s: %d held, mean speed %.2f m/s; share %.0f%%, pulse %.0f ms, mode %s; %u pins, frames held %u / free %u; place kept %u, can't %u (enemy-frames)",
-        g_zone ? "on" : "off", n, n ? sum / n : 0.0, kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode], g_pins, g_heldFrames, g_freeFrames, g_placeable, g_unplaceable);
+    Log("zone %s: %d held, mean speed %.2f m/s; share %.0f%%, pulse %.0f ms, mode %s, stagger %s (%u given); %u pins, frames held %u / free %u; place kept %u, can't %u (enemy-frames)",
+        g_zone ? "on" : "off", n, n ? sum / n : 0.0, kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode], kStaggerName[g_stagger], g_staggers, g_pins, g_heldFrames, g_freeFrames, g_placeable, g_unplaceable);
+    g_staggers = 0;
     g_pins = g_heldFrames = g_freeFrames = g_placeable = g_unplaceable = 0;
 }
 /* 0.1.0 baseline: with the zone off, the same reading on the enemies a zone would take (25 x 25 m ahead of you), so
@@ -237,7 +245,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[4];
+    static int prev[5];
     g_now += dt;
     if (!game) return;
     uintptr_t pool = Pointer(game + 0x347CEA8);
@@ -251,8 +259,8 @@ static void Tick(HfMod* mod, float dt, void* user)
         return;
     }
     int f = Focused();
-    int k[4] = {f && (GetAsyncKeyState(VK_NUMPAD4) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD5) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD6) & 0x8000),
-                f && (GetAsyncKeyState(VK_NUMPAD7) & 0x8000)};
+    int k[5] = {f && (GetAsyncKeyState(VK_NUMPAD4) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD5) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD6) & 0x8000),
+                f && (GetAsyncKeyState(VK_NUMPAD7) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD9) & 0x8000)};
     if (k[0] && !prev[0])
     {
         float me[3], aim[3];
@@ -268,7 +276,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     if (k[1] && !prev[1]) { g_share = (g_share + 1) % 3; Log("Numpad 5: held %.0f%% of each pulse (they should move at about %.0f%% of their speed)", kShare[g_share] * 100, (1 - kShare[g_share]) * 100); }
     if (k[2] && !prev[2]) { g_pulse = (g_pulse + 1) % 3; Log("Numpad 6: the pulse %.0f ms", kPulse[g_pulse] * 1000); }
-    if (k[3] && !prev[3]) { g_mode = (g_mode + 1) % 3; Log("Numpad 7: mode %s", kMode[g_mode]); }
+    if (k[3] && !prev[3]) { g_mode = (g_mode + 1) % 3; Log("Numpad 7: mode %s%s", kMode[g_mode], g_zone ? "" : " (for the next zone)"); }
+    if (k[4] && !prev[4]) { g_stagger = (g_stagger + 1) % 4; Log("Numpad 9: stagger as caught: %s", kStaggerName[g_stagger]); }
     memcpy(prev, k, sizeof prev);
     g_state.share = kShare[g_share];
     if (g_zone) Gather();
@@ -285,7 +294,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     KbWorldInstall();
     if (!g_setPosition || !g_setVelocity) Log("the warp setters are not the reviewed code: modes A and B won't keep enemies in place");
-    Log("ready: in a mission, Numpad 4 the zone (25 x 25 m ahead), Numpad 5 the share held, Numpad 6 the pulse, Numpad 7 what is held");
+    Log("ready: in a mission, Numpad 4 the zone (25 x 25 m ahead), Numpad 5 the share held, Numpad 6 the pulse, Numpad 7 what is held, Numpad 9 the stagger as caught");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
