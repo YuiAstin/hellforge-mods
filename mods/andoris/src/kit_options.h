@@ -61,6 +61,8 @@ static const OpRow kOpRows[] = {
     {"nc_seconds", "Negative Charge", "Time", OP_SLIDER, 0, 120, 1,
      "Seconds an enemy stays Negative-Charged.", NULL, 1, OP_LIVE},
     {"nc_arcs", "Negative Charge", "Arcs", OP_TOGGLE, 0, 1, 1,
-     "Her Electric shot on a Negative-Charged enemy arcs to every other one.", NULL, 1, OP_LIVE},
+     "Any of her hits on a Negative-Charged enemy arcs to every other one.", NULL, 1, OP_LIVE},
+    {"nc_every", "Negative Charge", "Arcs At Most Every", OP_SLIDER, 0, 60, 0.5f,
+     "Seconds between its arcs at the least.", NULL, 1, OP_LIVE},
 };
 static const char* const kOpKeyLabels[3] = {"Simplified Decision", "Tender Offensive", "Reinforced Program"};

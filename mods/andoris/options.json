@@ -89,7 +89,16 @@
    "nc_arcs",
    "Negative Charge",
    "Arcs",
-   "Her Electric shot on a Negative-Charged enemy arcs to every other one."
+   "Any of her hits on a Negative-Charged enemy arcs to every other one."
+  ],
+  [
+   "nc_every",
+   "Negative Charge",
+   "Arcs At Most Every",
+   "Seconds between its arcs at the least.",
+   {
+    "step": 0.5
+   }
   ]
  ],
  "hidden": [

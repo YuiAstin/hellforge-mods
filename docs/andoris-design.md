@@ -86,6 +86,8 @@ A stick bug: one more of her companions, placed where she aims (6 m at most) or 
   (one share per stick bug within 25 m) with one arc on the enemy, and Negative Charge's 30% is an arc (the G-31's) on
   each other Negative-Charged enemy. Drawing fire is the Escort Probe's taunt, every 3 s, on the enemies targeting her
   within 40 m of a stick bug. Its weak gun is the trooper's own rifle.
+- 0.2.1 (Yui, 2026-11-29): Negative Charge's arcs come on **any** of her hits on a Negative-Charged enemy (at most once
+  a second), and the stick bugs take **no damage from Helldivers** (their shots and grenades, her arcs beside them).
 
 ### C: Reinforced Program (ultimate)
 
