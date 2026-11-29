@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "archives": ["792b2a2ba11ae85d"],
+      "resources": [
+        {
+          "type": "unit",
+          "copy": "0x75F7E96AF7DCD303",
+          "name": "yui/andoris/stick_bug_unit",
+          "mesh": { "obj": "models/stickbug.obj", "scale": 1, "yUp": true }
+        }
+      ]
+    }
+  ]
+}

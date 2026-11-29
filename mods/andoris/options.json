@@ -198,6 +198,12 @@
    {
     "step": 1
    }
+  ],
+  [
+   "bug_model",
+   "Stick Bug",
+   "Own Model",
+   "1: the stick bug's own model; 0: the SEAF trooper's look. From the next start of the game."
   ]
  ],
  "hidden": [
@@ -208,6 +214,7 @@
  "when": {
   "hp_mult": "mission",
   "bug_health": "restart",
-  "bug_armour": "restart"
+  "bug_armour": "restart",
+  "bug_model": "restart"
  }
 }

@@ -70,6 +70,8 @@ static const OpRow kOpRows[] = {
      "Metres around a stick bug that its pull reaches.", NULL, 1, OP_LIVE},
     {"bug_catchup", "Stick Bug", "Catches Up Past", OP_SLIDER, 0, 200, 1,
      "Metres behind her before it is put back beside her (0: never).", NULL, 1, OP_LIVE},
+    {"bug_model", "Stick Bug", "Own Model", OP_TOGGLE, 0, 1, 1,
+     "1: the stick bug's own model; 0: the SEAF trooper's look. From the next start of the game.", NULL, 1, OP_RESTART},
     {"ms_range", "Momentum Support", "Range", OP_SLIDER, 0, 200, 1,
      "Metres from the enemy a stick bug strikes from.", NULL, 1, OP_LIVE},
     {"nc_seconds", "Negative Charge", "Time", OP_SLIDER, 0, 120, 1,

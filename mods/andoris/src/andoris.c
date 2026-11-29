@@ -19,6 +19,8 @@
  *   passive's last part: her hits on a Negative-Charged enemy heal her nc_heal (nc_heal_every s apart).
  * 0.3.3: her arcs are the GL-52 De-Escalator's burst (explosion 41), jumping on to the enemies near.
  * 0.3.4: her stick bugs' hits give Negative Charge.
+ * 0.4.0: the stick bug's own model (bug_model, off): HellForge 0.5 refuses a mesh on the trooper's unit ("the model's main
+ *   bone is bound rotated or scaled; HellForge cannot replace it yet"); the spec waits in models/hellforge-data.json.off.
  * 0.3.5: a stick bug more than bug_catchup m behind her is put beside her (they fell behind at her charged speed).
  *   Simplified Decision (key_s1, default Z): her next shot that lands on an enemy is an Electric shot: it deals
  *     sd_mult times more (1.1: +110%), an arc goes off on the hit (arc_explosion: the G-31 Arc grenade's), and the enemy
@@ -50,7 +52,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.5"
+#define VERSION "0.4.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -80,7 +82,7 @@ static float s_dullPer = 0.03f, s_dullDecay = 2, s_hurtHeal = 0.05f, s_hurtEvery
 static float s_rpCd = 60, s_rpHeal = 0.2f, s_rpShed = 2, s_rpSeconds = 10, s_rpDr = 0.2f, s_rpDrEc = 0.35f, s_pcSeconds = 15, s_pcRadius = 30,
              s_pcHeal = 0.04f, s_pcHealNear = 0.05f, s_pcNear = 3, s_pcMult = 0.2f, s_pcNeg = 0.35f, s_pcSpeed = 1.15f, s_ncHeal = 0.2f, s_ncHealEvery = 3;
 static float s_bugCatchup = 15, s_ncEvery = 1, s_toCd = 20, s_toRefund = 10, s_bugFollow = 5, s_msRange = 25, s_msMult = 1, s_ncSeconds = 10, s_tauntEvery = 3, s_tauntRadius = 40;
-static int s_toMax = 3, s_bugHealth = 600, s_bugArmour = 4, s_ncArcs = 1;
+static int s_bugModel = 0, s_toMax = 3, s_bugHealth = 600, s_bugArmour = 4, s_ncArcs = 1;
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("sd_cooldown", s_sdCd, 0, 600), KB_F("sd_mult", s_sdMult, 0, 20), KB_I("arc_explosion", s_arcRow, 0, 100000),
@@ -89,7 +91,7 @@ static const KbSetting kSettings[] = {
     KB_I("dull_max", s_dullMax, 0, 50), KB_F("dull_per", s_dullPer, 0, 0.2), KB_F("dull_decay", s_dullDecay, 0.1, 60),
     KB_F("hurt_heal", s_hurtHeal, 0, 1), KB_F("hurt_every", s_hurtEvery, 0, 60),
     KB_F("to_cooldown", s_toCd, 0, 600), KB_I("to_max", s_toMax, 1, 3), KB_F("to_refund", s_toRefund, 0, 600), KB_I("bug_health", s_bugHealth, 1, 100000),
-    KB_I("bug_armour", s_bugArmour, 0, 10), KB_F("bug_follow", s_bugFollow, 2, 50), KB_F("bug_catchup", s_bugCatchup, 0, 200), KB_F("taunt_every", s_tauntEvery, 0, 60), KB_F("taunt_radius", s_tauntRadius, 0, 200),
+    KB_I("bug_armour", s_bugArmour, 0, 10), KB_F("bug_follow", s_bugFollow, 2, 50), KB_F("bug_catchup", s_bugCatchup, 0, 200), KB_I("bug_model", s_bugModel, 0, 1), KB_F("taunt_every", s_tauntEvery, 0, 60), KB_F("taunt_radius", s_tauntRadius, 0, 200),
     KB_F("ms_range", s_msRange, 0, 200), KB_F("ms_mult", s_msMult, 0, 20), KB_F("nc_seconds", s_ncSeconds, 0, 120), KB_I("nc_arcs", s_ncArcs, 0, 1), KB_F("nc_every", s_ncEvery, 0, 60), KB_F("nc_heal", s_ncHeal, 0, 1), KB_F("nc_heal_every", s_ncHealEvery, 0, 60),
     KB_F("rp_cooldown", s_rpCd, 0, 600), KB_F("rp_heal", s_rpHeal, 0, 1), KB_F("rp_shed", s_rpShed, 0, 30), KB_F("rp_seconds", s_rpSeconds, 0, 120),
     KB_F("rp_dr", s_rpDr, 0, 0.95f), KB_F("rp_dr_ec", s_rpDrEc, 0, 0.95f), KB_F("pc_seconds", s_pcSeconds, 0, 120), KB_F("pc_radius", s_pcRadius, 0, 200),
@@ -120,8 +122,9 @@ fprintf(f, "; Andoris %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; cooldown to_cooldown s, cut by to_refund s when one is destroyed. Its body: bug_health health, armour bug_armour\n"
                "; (from the next start of the game). It is sent to her when more than bug_follow m away. Every taunt_every s the\n"
                "; enemies within taunt_radius m of a stick bug that target her switch to it (0: never).\n"
-               "; One more than bug_catchup m behind her is put beside her (0: never).\n"
-               "to_cooldown = %g\nto_max = %d\nto_refund = %g\nbug_health = %d\nbug_armour = %d\nbug_follow = %g\nbug_catchup = %g\ntaunt_every = %g\ntaunt_radius = %g\n"
+               "; One more than bug_catchup m behind her is put beside her (0: never). bug_model 1: its own model (the stick bug),\n"
+               "; 0: the SEAF trooper's look (from the next start of the game).\n"
+               "to_cooldown = %g\nto_max = %d\nto_refund = %g\nbug_health = %d\nbug_armour = %d\nbug_follow = %g\nbug_catchup = %g\nbug_model = %d\ntaunt_every = %g\ntaunt_radius = %g\n"
                "; Momentum Support: when her Electric shot lands, each stick bug within ms_range m of the enemy strikes it too (ms_mult\n"
                "; of her shot's damage, an arc) and gives it Negative Charge for nc_seconds s. With nc_arcs 1, any of her hits on a\n"
                "; Negative-Charged enemy sends an arc to every other Negative-Charged enemy, at most once each nc_every s.\n"
@@ -144,7 +147,7 @@ fprintf(f, "; Andoris %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sdCd, (double)s_sdMult, s_arcRow,
         (double)s_ecSeconds, (double)s_ecHeal, (double)s_ecMult, (double)s_ecSpread, (double)s_ecRadius,
         s_srOn, (double)s_srArm, (double)s_srHealth, s_dullMax, (double)s_dullPer, (double)s_dullDecay, (double)s_hurtHeal, (double)s_hurtEvery,
-        (double)s_toCd, s_toMax, (double)s_toRefund, s_bugHealth, s_bugArmour, (double)s_bugFollow, (double)s_bugCatchup, (double)s_tauntEvery, (double)s_tauntRadius,
+        (double)s_toCd, s_toMax, (double)s_toRefund, s_bugHealth, s_bugArmour, (double)s_bugFollow, (double)s_bugCatchup, s_bugModel, (double)s_tauntEvery, (double)s_tauntRadius,
         (double)s_msRange, (double)s_msMult, (double)s_ncSeconds, s_ncArcs, (double)s_ncEvery, (double)s_ncHeal, (double)s_ncHealEvery,
         (double)s_rpCd, (double)s_rpHeal, (double)s_rpShed, (double)s_rpSeconds, (double)s_rpDr, (double)s_rpDrEc, (double)s_pcSeconds, (double)s_pcRadius,
         (double)s_pcHeal, (double)s_pcHealNear, (double)s_pcNear, (double)s_pcMult, (double)s_pcNeg, (double)s_pcSpeed,
@@ -1053,7 +1056,7 @@ static const KbOption kOptions[] = {
     {"dull_max", NULL, &s_dullMax}, {"dull_per", &s_dullPer, NULL}, {"dull_decay", &s_dullDecay, NULL}, {"hurt_heal", &s_hurtHeal, NULL}, {"hurt_every", &s_hurtEvery, NULL},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL}, {"hellbomb_on_exhaustion", NULL, &s_hellbomb},
     {"to_cooldown", &s_toCd, NULL}, {"to_max", NULL, &s_toMax}, {"to_refund", &s_toRefund, NULL}, {"bug_health", NULL, &s_bugHealth}, {"bug_armour", NULL, &s_bugArmour},
-    {"bug_follow", &s_bugFollow, NULL}, {"bug_catchup", &s_bugCatchup, NULL}, {"taunt_every", &s_tauntEvery, NULL}, {"taunt_radius", &s_tauntRadius, NULL}, {"ms_range", &s_msRange, NULL},
+    {"bug_follow", &s_bugFollow, NULL}, {"bug_catchup", &s_bugCatchup, NULL}, {"bug_model", NULL, &s_bugModel}, {"taunt_every", &s_tauntEvery, NULL}, {"taunt_radius", &s_tauntRadius, NULL}, {"ms_range", &s_msRange, NULL},
     {"ms_mult", &s_msMult, NULL}, {"nc_seconds", &s_ncSeconds, NULL}, {"nc_arcs", NULL, &s_ncArcs}, {"nc_every", &s_ncEvery, NULL}, {"nc_heal", &s_ncHeal, NULL}, {"nc_heal_every", &s_ncHealEvery, NULL},
     {"rp_cooldown", &s_rpCd, NULL}, {"rp_heal", &s_rpHeal, NULL}, {"rp_shed", &s_rpShed, NULL}, {"rp_seconds", &s_rpSeconds, NULL}, {"rp_dr", &s_rpDr, NULL},
     {"rp_dr_ec", &s_rpDrEc, NULL}, {"pc_seconds", &s_pcSeconds, NULL}, {"pc_radius", &s_pcRadius, NULL}, {"pc_heal", &s_pcHeal, NULL},
@@ -1096,6 +1099,10 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         HfEntity bug = {sizeof bug};
         bug.base = SEAF;
         bug.name = "yui/andoris/stick_bug";
+        /* 0.4.0: its own model, the stick bug block-out (tools/blender/andoris_stickbug.py, exported to
+         * models/stickbug.obj): a copy of the trooper's unit (0x75F7E96AF7DCD303, bundle 792b2a2ba11ae85d) with that mesh,
+         * built by HellForge from hellforge-data.json; the troopers keep theirs. bug_model 0: the trooper's look. */
+        if (s_bugModel) bug.unit = "yui/andoris/stick_bug_unit";
         bug.own_components = own;
         g_bugRes = api->add_entity(mod, &bug);
         if (!g_bugRes) api->log(mod, "stick bug: the trooper copy was refused: her stick bugs are plain SEAF troopers");
