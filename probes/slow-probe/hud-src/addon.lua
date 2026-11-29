@@ -108,11 +108,16 @@ end
 
 local held = {}        -- entity -> {u = unit or nil, off = bool}
 local last_seq, can = -1, nil
-local toggles, frames, report_t = 0, 0, 0
+local toggles, fails, flips, frames, report_t, last_hold, fail_told = 0, 0, 0, 0, 0, nil, 0
 local function set_off(s, h, off)
     if not h.u or h.off == off then return end
     local f = off and s.Unit.disable_animation_state_machine or s.Unit.enable_animation_state_machine
-    if pcall(f, h.u) then h.off = off; toggles = toggles + 1 end
+    local okF, err = pcall(f, h.u)
+    if okF then h.off = off; toggles = toggles + 1
+    else
+        fails = fails + 1
+        if fail_told < 5 then fail_told = fail_told + 1; log('a switch failed: ' .. tostring(err)) end
+    end
 end
 local function sync(s, st)
     last_seq = st.seq
@@ -172,14 +177,15 @@ local function step(dt)
     if not can then return end
     if st.seq ~= last_seq then sync(s, st) end
     local off = st.pose_hold ~= 0
+    if off ~= last_hold then flips = flips + 1; last_hold = off end
     for _, h in pairs(held) do set_off(s, h, off) end
     frames = frames + 1
     report_t = report_t + dt
     if report_t >= 2 then
-        local n = 0
-        for _ in pairs(held) do n = n + 1 end
-        if n > 0 then log(('pose: %d held, %d switches in %d frames (%.0f fps)'):format(n, toggles, frames, frames / report_t)) end
-        toggles, frames, report_t = 0, 0, 0
+        local n, nu = 0, 0
+        for _, h in pairs(held) do n = n + 1; if h.u then nu = nu + 1 end end
+        if n > 0 then log(('pose: %d held (%d with a unit), %d switches, %d failed, the pulse changed %d times, in %d frames (%.0f fps)'):format(n, nu, toggles, fails, flips, frames, frames / report_t)) end
+        toggles, fails, flips, frames, report_t = 0, 0, 0, 0, 0
     end
 end
 

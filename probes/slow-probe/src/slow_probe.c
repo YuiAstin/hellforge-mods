@@ -14,7 +14,11 @@
  *   Numpad 7  what is held: A pose and place, B place only, C pose only
  * Every 2 s the log gives the held enemies' mean speed (and, before the zone, the same enemies' speed for comparison).
  *
- * 0.1.0 (untested).
+ * 0.1.0 (played 2026-11-30): Yui saw no slowing. The zone kept where it was turned on took nobody twice (he had turned);
+ *   later 5 held, pose switches far fewer than the pulse asks, 3 pins in 2 s.
+ * 0.1.1: the zone follows her (where she stands and faces, every quarter second, as Mostima's X would); the log says
+ *   how many held enemies can be kept in place (a navigation record, this machine's) and the Lua half how many switches
+ *   failed and how often it saw the pulse change.
  */
 #include <math.h>
 #include <stdarg.h>
@@ -29,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -100,6 +104,13 @@ static void Gather(void)
     static double next;
     if (g_now < next) return;
     next = g_now + 0.25;
+    float me[3], aim[3];
+    if (PlayerPose(me, aim))
+    {
+        float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+        memcpy(g_zoneAt, me, 12);
+        if (h > 0.01f) { g_zoneFwd[0] = aim[0] / h; g_zoneFwd[1] = aim[1] / h; }
+    }
     int changed = 0;
     for (unsigned i = 0; i < FOES; i++)
     {
@@ -127,7 +138,7 @@ static int Holding(void)
     float pulse = kPulse[g_pulse];
     return fmod(g_now, pulse) < kShare[g_share] * pulse;
 }
-static unsigned g_pins, g_heldFrames, g_freeFrames;
+static unsigned g_pins, g_heldFrames, g_freeFrames, g_placeable, g_unplaceable;
 static void HoldFrame(void)
 {
     static const float zero[3] = {0, 0, 0};
@@ -147,7 +158,8 @@ static void HoldFrame(void)
         memcpy(h->last, p, 12);
         /* the place: kept while held (only this machine's, only one with a navigation record: the warp setter crashed
          * on a rider and on a dead enemy); let go, it walks on from wherever it is */
-        if (!place || !idle || !(Word(d + 20) & 1) || !Walks(h->entity)) { memcpy(h->pos, p, 12); continue; }
+        if (!place || !idle || !(Word(d + 20) & 1) || !Walks(h->entity)) { memcpy(h->pos, p, 12); if (place) g_unplaceable++; continue; }
+        g_placeable++;
         if (hold)
         {
             g_setVelocity(NULL, h->entity, zero);
@@ -167,9 +179,9 @@ static void Report(void)
     float sum = 0;
     for (int k = 0; k < TARGETS; k++) if (g_held[k].entity) { sum += g_held[k].moved / 2.0f; g_held[k].moved = 0; n++; }
     if (!g_zone && !n) return;
-    Log("zone %s: %d held, mean speed %.2f m/s; share %.0f%%, pulse %.0f ms, mode %s; %u pins, frames held %u / free %u",
-        g_zone ? "on" : "off", n, n ? sum / n : 0.0, kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode], g_pins, g_heldFrames, g_freeFrames);
-    g_pins = g_heldFrames = g_freeFrames = 0;
+    Log("zone %s: %d held, mean speed %.2f m/s; share %.0f%%, pulse %.0f ms, mode %s; %u pins, frames held %u / free %u; place kept %u, can't %u (enemy-frames)",
+        g_zone ? "on" : "off", n, n ? sum / n : 0.0, kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode], g_pins, g_heldFrames, g_freeFrames, g_placeable, g_unplaceable);
+    g_pins = g_heldFrames = g_freeFrames = g_placeable = g_unplaceable = 0;
 }
 /* 0.1.0 baseline: with the zone off, the same reading on the enemies a zone would take (25 x 25 m ahead of you), so
  * there is a normal speed to compare with */
@@ -250,7 +262,7 @@ static void Tick(HfMod* mod, float dt, void* user)
             memcpy(g_zoneAt, me, 12);
             g_zoneFwd[0] = h > 0.01f ? aim[0] / h : 1; g_zoneFwd[1] = h > 0.01f ? aim[1] / h : 0;
             g_zone = 1;
-            Log("Numpad 4: the zone ON, 25 x 25 m ahead of you (held %.0f%% of each %.0f ms, mode %s)", kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode]);
+            Log("Numpad 4: the zone ON, 25 x 25 m ahead of you, following you (held %.0f%% of each %.0f ms, mode %s)", kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode]);
         }
         else if (g_zone) { g_zone = 0; Release("Numpad 4: the zone OFF"); }
     }
