@@ -59,7 +59,7 @@ static const OpRow kOpRows[] = {
     {"hurt_every", "Taking Damage Heals", "At Most Every", OP_SLIDER, 0, 60, 0.1f,
      "Seconds between its heals at the most.", NULL, 1, OP_LIVE},
     {"arc_explosion", "Simplified Decision", "Arc Explosion", OP_FIELD, 0, 100000, 1,
-     "The explosion row its arc is (157: the G-31 Arc grenade's; 0: none).", NULL, 1, OP_LIVE},
+     "The explosion row its arc is (41: the GL-52 De-Escalator's burst, jumping on to the enemies near; 157: the G-31 Arc grenade's blast; 0: none).", NULL, 1, OP_LIVE},
     {"bug_armour", "Stick Bug", "Armour", OP_SLIDER, 0, 10, 1,
      "Its armour (4: a sentry's). After a restart of the game.", NULL, 1, OP_RESTART},
     {"bug_follow", "Stick Bug", "Follows Past", OP_SLIDER, 2, 50, 0.5f,

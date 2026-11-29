@@ -47,7 +47,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.2"
+#define VERSION "0.3.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -69,7 +69,7 @@ KB_OPTIONS_EXPORTS(andoris)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_sdCd = 6, s_sdMult = 1.1f;
-static int s_arcRow = 157;
+static int s_arcRow = 41;   /* 0.3.3: the GL-52 De-Escalator's burst, whose arcs jump on to the enemies near (157, the G-31's blast, stays where it lands: Yui saw no arc reach the others) */
 static float s_ecSeconds = 10, s_ecHeal = 0.2f, s_ecMult = 0.15f, s_ecSpread = 5, s_ecRadius = 3;
 static float s_srArm = 30, s_srHealth = 0.6f;
 static int s_srOn = 1, s_dullMax = 8;
@@ -103,7 +103,8 @@ fprintf(f, "; Andoris %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; combo (Shift+Q), or Shift, Ctrl or Alt alone. The game still sees the keys too, so pick ones it leaves alone.\n"
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
                "; Simplified Decision: cooldown; her next shot on an enemy deals sd_mult more (1.1: +110%%) and sets off\n"
-               "; arc_explosion on it (157: the G-31 Arc grenade's; 0: none).\nsd_cooldown = %g\nsd_mult = %g\narc_explosion = %d\n"
+               "; arc_explosion on it (41: the GL-52 De-Escalator's burst, its arcs jumping on to the enemies near; 157: the G-31 Arc\n"
+               "; grenade's blast, which stays where it lands; 0: none).\nsd_cooldown = %g\nsd_mult = %g\narc_explosion = %d\n"
                "; Electrocharge: how long it lasts; her hits on it heal her ec_heal of their damage and deal ec_mult more; it\n"
                "; spreads every ec_spread s to the enemies within ec_radius m.\n"
                "ec_seconds = %g\nec_heal = %g\nec_mult = %g\nec_spread = %g\nec_radius = %g\n"
@@ -216,9 +217,10 @@ static void ArcRetryFrame(void)
         }
     }
 }
+/* (30 m, 2 s: the GL-52 burst's arcs jump on, landing 20-30 m from it: Leva) */
 static int NearOwnArc(const float at[3])
 {
-    for (int i = 0; i < 8; i++) if (g_arcs[i].at > 0 && g_now - g_arcs[i].at <= 1.5 && Dist2(at, g_arcs[i].p) <= 100.0f) return 1;
+    for (int i = 0; i < 8; i++) if (g_arcs[i].at > 0 && g_now - g_arcs[i].at <= 2.0 && Dist2(at, g_arcs[i].p) <= 900.0f) return 1;
     return 0;
 }
 
@@ -873,6 +875,8 @@ static void Reset(const char* why)
     g_boomPending = 0;
     Body(0);
     if (start) Body(1);
+    /* the GL-52's package (its burst, explosion 41, plays its blast and sound only once that is in: Leva) */
+    if (start && s_arcRow == 41 && !hf->load_package(self, UINT64_C(0x4FEE9CC13C0B4CEC))) Log("the GL-52 De-Escalator's package could not be loaded ahead: her arcs may stay silent");
     if (start && s_hellbomb && s_hellbombRow == 125 && !hf->load_package(self, UINT64_C(0x346D785D6CA13FF4)))
         Log("the Hellbomb's package could not be loaded ahead");   /* loadout/hellbomb_backpack */
     memset(g_ec, 0, sizeof g_ec);
