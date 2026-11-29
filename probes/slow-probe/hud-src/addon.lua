@@ -206,10 +206,9 @@ local function step(dt)
     local off = st.pose_hold ~= 0
     if off ~= last_hold then flips = flips + 1; last_hold = off end
     for _, h in pairs(held) do set_off(s, h, off) end
-    if not dumping and dumped < 3 then
-        for _, h in pairs(held) do if h.u then dumped = dumped + 1; dumping = {u = h.u, h = h, frame = 0, no = dumped} break end end
-    end
-    dump_frame(s)
+    -- 0.1.8: the dump is off: 0.1.7 crashed right after the first frame of it; animation_get_state gave 23 whole
+    -- numbers (true 11 0 0 24 1 4 0 2 0 0 10 4 0 5 2 5 1 1 0 0 1 0 2: states, no time to slow) and Unit has no
+    -- update_animations
     frames = frames + 1
     report_t = report_t + dt
     if report_t >= 2 then
