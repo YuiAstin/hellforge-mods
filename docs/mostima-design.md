@@ -21,22 +21,28 @@ Mostima of Arknights (6★ Splash Caster), keeper of the Black Lock and the Whit
 - **Shots in it are held** where they are (bullets, rockets, grenades, missiles, enemy fire too) and **carry on along
   their path** when it ends: the in-flight freeze of [research/shot-freeze.md](research/shot-freeze.md).
 - **Enemies in it are slowed** (the time trick, below) and take **500 damage a second**.
-- Duration: 7 s to start (S2's), to confirm.
+- **A battery, toggled:** X turns it on or off at any time. On, it drains 1 s of charge a second; off, it charges 1 s
+  a second, up to **7 s**. (No cooldown: the charge is the limit.)
+- **Her own shots fired into it are held too**, and fly on with the rest when it ends.
 
 ### C: Key of Chronology, a rippling wave
 
 - A wave of grenade blasts rippling out from her in a **180-degree fan in front of her** (not a ring).
 - **Enemies a blast hits are slowed by about 70%**, the same time trick.
-- Reach, number of waves and how long the slow lasts: to settle.
+- The fan reaches **30 m**; a wave every **1.5 s**; a hit enemy stays slowed **1.75 s**, so the waves keep chaining
+  the slow on anything still in reach, and it wears off once out of reach.
+- **Cooldown 120 s.** How long the waves keep coming (S3's 27 s?): to confirm.
 
 ### Z
 
-- S1 (+100% damage, 30 s) unless Yui wants something more her own: to settle.
+- **S1 as it is:** +100% damage for 30 s. Later, a wand for this slot (Yui's own model, made in Blender).
 
 ### Passive
 
-- Subjective Time Dilation: enemies near her slowed a little (15%, her module's 30%).
-- Skill Aura: her cooldowns, or her allies' kits' too in co-op: to settle.
+- **Subjective Time Dilation:** enemies near her slowed **15%** (the time trick). Her module's 30% is kept for the kit
+  upgrade system later.
+- **Skill Aura:** faster cooldowns for **her and her allies** (their kits' skills in co-op). How much (Arknights: +0.4 SP
+  a second, about +40%) and how near: to confirm.
 
 ## The time trick, partly
 
@@ -57,8 +63,6 @@ Mostima of Arknights (6★ Splash Caster), keeper of the Black Lock and the Whit
 
 ## Open
 
-- X's duration and cooldown; whether her own shots fired into X are held too (they would be, as the research's freeze
-  takes every shot in the area).
-- C's reach, waves, slow duration, cooldown.
-- Z; the passive's numbers.
+- C: how long the waves keep coming.
+- Skill Aura: how much faster, and the reach for allies.
 - The pulse slow: probe first.
