@@ -8,7 +8,7 @@ played** (9 Electric shots, each with its arc and Electrocharge). 0.2.0: Tender 
 bugs, with Momentum Support and Negative Charge; **played** (2026-11-29, a 34-minute mission): 31 stick bugs made (600
 health each), 22 destroyed, 957 enemies drawn off her, 156 of their hits on friends cancelled, 11 Momentum Support
 strikes (up to 3 bugs, +300%); Negative Charge's arcs never came (it needs a second Electric shot on the same enemy
-within 10 s). Yui played it at 9999 health (a test edit), so its 35843 health healed and no Self-Repair fit that; its heals now count only what she is missing. Reinforced Program (C) next. Source for her GFL2 kit: https://www.prydwen.gg/gfl-exilium/characters/andoris
+within 10 s). Yui played it at 9999 health (a test edit), so its 35843 health healed and no Self-Repair fit that; its heals now count only what she is missing. 0.2.1: Negative Charge's arcs on any of her hits; stick bugs immune to Helldivers. 0.3.0 (untested): Reinforced Program (C) and the passive's Negative Charge heal: the whole kit. Source for her GFL2 kit: https://www.prydwen.gg/gfl-exilium/characters/andoris
 (the site's own unofficial translation of the CN kit, at V6).
 
 Decided (Yui, 2026-11-26):
@@ -97,6 +97,10 @@ A stick bug: one more of her companions, placed where she aims (6 m at most) or 
   4% a second (5% with another charged one within 3 m), move faster and deal 20% more; their hits on a
   Negative-Charged enemy deal 35% more.
 - Cooldown 60 s.
+- As built (0.3.0): HellForge can't take a status off, so shedding fire and bleeding cancels her damage-over-time and
+  bleeding-out hits for 2 s and heals her limbs. "Move faster" is the Helldiver's walk, jog and sprint (a shared record:
+  every Helldiver's, while hers lasts; untested whether it takes at once). Others' heals are written into their health
+  records, up to their kind's maximum. Shared damage (co-op) is still to come.
 
 ### T-Doll package
 

@@ -99,6 +99,96 @@
    {
     "step": 0.5
    }
+  ],
+  [
+   "nc_heal_every",
+   "Negative Charge",
+   "Heal At Most Every",
+   "Seconds between its heals at the least.",
+   {
+    "step": 0.5
+   }
+  ],
+  [
+   "rp_shed",
+   "Reinforced Program",
+   "Sheds Fire For",
+   "Seconds fire and bleeding can't hurt her after it.",
+   {
+    "step": 0.5
+   }
+  ],
+  [
+   "rp_seconds",
+   "Reinforced Posture",
+   "Time",
+   "Seconds it lasts.",
+   {
+    "step": 1
+   }
+  ],
+  [
+   "rp_dr_ec",
+   "Reinforced Posture",
+   "Less From Electrocharged",
+   "Less damage from an Electrocharged attacker (0.35: 35%).",
+   {
+    "step": 0.05
+   }
+  ],
+  [
+   "pc_seconds",
+   "Positive Charge",
+   "Time",
+   "Seconds it lasts.",
+   {
+    "step": 1
+   }
+  ],
+  [
+   "pc_radius",
+   "Positive Charge",
+   "Reach",
+   "Metres around her the allies it charges are in.",
+   {
+    "step": 1
+   }
+  ],
+  [
+   "pc_heal",
+   "Positive Charge",
+   "Heal A Second",
+   "Share of their health a second (0.04: 4%).",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "pc_heal_near",
+   "Positive Charge",
+   "Heal Beside Another",
+   "The same with another charged ally beside them.",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "pc_near",
+   "Positive Charge",
+   "Beside Within",
+   "Metres between two charged allies for the better heal.",
+   {
+    "step": 0.5
+   }
+  ],
+  [
+   "pc_neg",
+   "Positive Charge",
+   "On Negative Charge",
+   "Their hits on a Negative-Charged enemy deal this much more (0.35: +35%).",
+   {
+    "step": 0.05
+   }
   ]
  ],
  "hidden": [
