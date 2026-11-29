@@ -356,6 +356,11 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfKillEvent* k = (const HfKillEvent*)info;
     if (!g_inMission || !g_peer || k->creditor != g_peer) return;
+    /* one roll a victim: the last few kills seen (an event can come twice for the same death) */
+    static uint32_t seen[16];
+    static unsigned at;
+    for (int i = 0; i < 16; i++) if (seen[i] == k->victim) return;
+    seen[at++ & 15] = k->victim;
     uint8_t vd[24];
     if (!Descriptor(k->victim, vd)) return;
     uint64_t res = Quad(vd);
@@ -385,8 +390,8 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
     if (rarity == R_RARE) snprintf(line, sizeof line, after > before && before >= 0 ? "Kept. Rank %d now." : "Kept.", after);
     else snprintf(line, sizeof line, after > before && before >= 0 ? "Extract to keep it (rank %d then)." : "Extract to keep it.", after);
     Notice(rarity, title, line);
-    Log("%s dropped %s (%s, from %s %016llx, max health %.0f); %s", heavy ? "a heavy" : "a kill", kMods[m].name, kRarity[rarity], heavy ? "heavy" : "enemy",
-        (unsigned long long)res, (double)hp, rarity == R_RARE ? "kept at once" : "carried until the mission ends");
+    Log("%s dropped %s (%s, from %s %u, type %016llx, max health %.0f); %s", heavy ? "a heavy" : "a kill", kMods[m].name, kRarity[rarity], heavy ? "heavy" : "enemy",
+        k->victim, (unsigned long long)res, (double)hp, rarity == R_RARE ? "kept at once" : "carried until the mission ends");
     if (rarity == R_RARE) atomic_store(&g_dirty, 1);
 }
 
