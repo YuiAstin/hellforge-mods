@@ -12,11 +12,18 @@
  *   Numpad 5  the share held: 70, 50, 90%
  *   Numpad 6  the pulse: 100, 200, 50 ms
  *   Numpad 7  what is held: A pose and place, B place only, C pose only
- *   Numpad 9  a stagger as an enemy is caught (the game's stun status, once): small, medium, large, none
+ *   Numpad 9  as an enemy is caught, once: the game's hit reaction at stagger 30, 60 or 100, the ability interrupt
+ *             alone, or nothing
  * Every 2 s the log gives the held enemies' mean speed (and, before the zone, the same enemies' speed for comparison).
  *
  * 0.1.0 (played 2026-11-30): Yui saw no slowing. The zone kept where it was turned on took nobody twice (he had turned);
  *   later 5 held, pose switches far fewer than the pulse asks, 3 pins in 2 s.
+ * 0.1.3 (0.1.2 played: the stun status did nothing to see, breach calls went on): the stun status is not a stagger. A
+ *   stagger is the game's hit reaction, 0x941A20(the HitReact manager *(game+0x3326490), entity, &direction, stagger,
+ *   0, hit entity), called by the combat queue's drain at 0x12A75BD for a local enemy; it picks the enemy's strongest
+ *   reaction at or under the stagger and plays it, and a reaction so marked interrupts the enemy's ability through
+ *   0x7CB610(*(game+0x3326640), entity, 2, 1) (as 0x941FBF calls it). Both called here on the game thread, checked
+ *   against the reviewed bytes (build 25480438).
  * 0.1.2 (Yui: mode A slowed them about 75% but they jitter in place; his idea: stagger them first, so a breach call or a
  *   shot is interrupted before the hold): Numpad 9, a stun status once as each enemy is caught (small by default).
  * 0.1.1: the zone follows her (where she stands and faces, every quarter second, as Mostima's X would); the log says
@@ -36,7 +43,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -48,9 +55,13 @@ static const float kShare[3] = {0.7f, 0.5f, 0.9f};
 static const float kPulse[3] = {0.1f, 0.2f, 0.05f};
 static const char* const kMode[3] = {"A (pose and place)", "B (place only)", "C (pose only)"};
 static int g_share, g_pulse, g_mode, g_zone, g_stagger;
-static const unsigned kStagger[3] = {HF_STATUS_STUN_SMALL, HF_STATUS_STUN_MEDIUM, HF_STATUS_STUN_LARGE};
-static const char* const kStaggerName[4] = {"small", "medium", "large", "none"};
+static const int kStagger[3] = {30, 60, 100};
+static const char* const kStaggerName[5] = {"hit reaction 30", "hit reaction 60", "hit reaction 100", "interrupt only", "none"};
 static unsigned g_staggers;
+typedef void (*ReactFn)(void* mgr, uint32_t entity, const float* dir, int stagger, uint8_t flag, uint32_t hitEntity);
+typedef void (*InterruptFn)(void* mgr, uint32_t entity, int a, int b);
+static ReactFn g_react;
+static InterruptFn g_interrupt;
 static float g_zoneAt[3], g_zoneFwd[2];
 
 typedef struct Held { uint32_t entity, unit; float pos[3], last[3]; double until, since; float moved, movedFree; } Held;
@@ -105,6 +116,29 @@ static int InZone(const float p[3])
     float f = dx * g_zoneFwd[0] + dy * g_zoneFwd[1], s = -dx * g_zoneFwd[1] + dy * g_zoneFwd[0];
     return f >= 0 && f <= 25 && fabsf(s) <= 12.5f && fabsf(p[2] - g_zoneAt[2]) < 15;
 }
+/* 0.1.3: the stagger as caught (game thread; the host's, as every enemy is offline) */
+static void Stagger(uint32_t e, const float* p)
+{
+    if (g_stagger < 3)
+    {
+        void* mgr = (void*)Pointer(game + 0x3326490);
+        if (!g_react || !mgr) return;
+        float me[3], aim[3], dir[3] = {1, 0, 0};
+        if (PlayerPose(me, aim))
+        {
+            float dx = p[0] - me[0], dy = p[1] - me[1], h = sqrtf(dx * dx + dy * dy);
+            if (h > 0.01f) { dir[0] = dx / h; dir[1] = dy / h; }
+        }
+        g_react(mgr, e, dir, kStagger[g_stagger], 0, e);
+    }
+    else
+    {
+        void* mgr = (void*)Pointer(game + 0x3326640);
+        if (!g_interrupt || !mgr) return;
+        g_interrupt(mgr, e, 2, 1);
+    }
+    g_staggers++;
+}
 static void Gather(void)
 {
     static double next;
@@ -134,7 +168,7 @@ static void Gather(void)
         Held* h = &g_held[room];
         memset(h, 0, sizeof *h);
         h->entity = e; h->unit = Word(d + 12); memcpy(h->pos, p, 12); memcpy(h->last, p, 12); h->until = g_now + 1; h->since = g_now;
-        if (g_stagger < 3 && hf->apply_status) { hf->apply_status(self, e, kStagger[g_stagger], 100.0f); g_staggers++; }
+        if (g_stagger < 4) Stagger(e, p);
         changed = 1;
     }
     if (changed) Publish();
@@ -277,7 +311,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (k[1] && !prev[1]) { g_share = (g_share + 1) % 3; Log("Numpad 5: held %.0f%% of each pulse (they should move at about %.0f%% of their speed)", kShare[g_share] * 100, (1 - kShare[g_share]) * 100); }
     if (k[2] && !prev[2]) { g_pulse = (g_pulse + 1) % 3; Log("Numpad 6: the pulse %.0f ms", kPulse[g_pulse] * 1000); }
     if (k[3] && !prev[3]) { g_mode = (g_mode + 1) % 3; Log("Numpad 7: mode %s%s", kMode[g_mode], g_zone ? "" : " (for the next zone)"); }
-    if (k[4] && !prev[4]) { g_stagger = (g_stagger + 1) % 4; Log("Numpad 9: stagger as caught: %s", kStaggerName[g_stagger]); }
+    if (k[4] && !prev[4]) { g_stagger = (g_stagger + 1) % 5; Log("Numpad 9: stagger as caught: %s", kStaggerName[g_stagger]); }
     memcpy(prev, k, sizeof prev);
     g_state.share = kShare[g_share];
     if (g_zone) Gather();
@@ -293,6 +327,13 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     KbWorldInstall();
+    if (hf->code_matches(game + 0x941A20, "48 8b c4 44 89 48 20 4c 89 40 18 48 89 48 08 53 41 57 48 83 ec 78 3b 15 ?? ?? ?? ?? 8b da 4c 8b f9") &&
+        hf->code_matches(game + 0x12A759C, "48 8b 0d ed ee 07 02"))
+        g_react = (ReactFn)(game + 0x941A20);
+    if (hf->code_matches(game + 0x7CB610, "44 89 4c 24 20 44 89 44 24 18 53 55 56 57 41 55 41 56 41 57 48 81 ec a0 00 00 00 33 f6 8b da 3b 15") &&
+        hf->code_matches(game + 0x941FAC, "48 8b 0d 8d 46 9e 02 41 b9 01 00 00 00 8b d3 45 8d 41 01 e8"))
+        g_interrupt = (InterruptFn)(game + 0x7CB610);
+    Log("stagger: hit reaction %s, ability interrupt %s", g_react ? "ready" : "off (not the reviewed code)", g_interrupt ? "ready" : "off (not the reviewed code)");
     if (!g_setPosition || !g_setVelocity) Log("the warp setters are not the reviewed code: modes A and B won't keep enemies in place");
     Log("ready: in a mission, Numpad 4 the zone (25 x 25 m ahead), Numpad 5 the share held, Numpad 6 the pulse, Numpad 7 what is held, Numpad 9 the stagger as caught");
 }
