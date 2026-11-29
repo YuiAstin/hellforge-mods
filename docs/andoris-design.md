@@ -27,6 +27,45 @@ Decided (Yui, 2026-11-26):
   and stamina), solo or host. The Confectance Index isn't ported (Leva's rule): what GFL2 pays in Confectance, a
   cooldown pays here.
 
+## Progress (parked 2026-11-30)
+
+Branch `andoris-kit`; `mods/andoris` 0.4.1 installed on Yui's PC. Not released.
+
+**Played and working**
+- Z Simplified Decision: the Electric shot (+110%, x2.1 kept), its arc (the GL-52 burst, explosion 41, jumping on to the
+  enemies near), Electrocharge and its spread.
+- X Tender Offensive: stick bugs (SEAF trooper copies, 600 health, armour 4, 3 at most), following, drawing the fire on
+  her (the taunt), their hits on friends cancelled, Helldivers' hits on them cancelled, Dullness on them, the cooldown
+  refund; Momentum Support; Negative Charge from their hits, and her hits on a charged enemy arcing to the others.
+- C Reinforced Program: the heal, fire and bleeding shed, Reinforced Posture, Positive Charge (heals her and the stick
+  bugs, +damage, walk/jog/sprint x1.15 at once).
+- Passive: Self-Repair (played at normal health), Dullness, hurt heal, the Negative Charge heal.
+
+**Built, not yet played**
+- 0.3.5: a stick bug more than 15 m behind her is put beside her (bug_catchup).
+- 0.4.1: the speed probe. Found: the trooper has no Avatar record; its speed is AiEnemyComponentData (patrol 3.00, the
+  combat speeds read 0) and LocomotionComponentData (acceleration 7, deceleration 20). Next: own copies of both on the
+  stick bug, speed matched to hers (combat min/max to read first), the catch-up kept as a backstop.
+- Sprint under Positive Charge read unchanged in the last log (her own sprint edit wins); walk and jog work.
+
+**The stick bug model** (see "The stick bug model" above for what it took)
+- The block-out is in game on the SEAF skeleton through an HD2SDK patch; every part shows and moves with the trooper's
+  animations. The test pack `HellForge\mods\stickbug-test` (over the trooper's unit, so **every SEAF is a stick bug**)
+  is still installed: turn it off for normal SEAF.
+- Next: the gun on `head` (or `neck`) instead of `chest` (steadier, points where the SEAF looks: Yui's idea, to test);
+  the unit under its own id (`0x4023FEAC01C93D06`) so real SEAF keep theirs, and `bug_model` on; the trooper's rifle;
+  Yui's final model with its own HD2 material and texture atlas; a walk cycle (and maybe an idle) on the SEAF skeleton,
+  baked from an IK rig, in the stick bug's own copy of the animation set. Yui wants no more animation than that.
+- HellForge 0.5's own data spec refuses a mesh on the trooper's unit (character units not supported yet): the HD2SDK
+  patch is the route.
+
+**Before release**
+- Her skill icons and mod icon (Yui's art); precheck fails on them until then.
+- Ship order to decide: release with the trooper's look and add the model later, or wait for the model.
+
+**Tools on the PC**: `Z:\HD2HF\blender\` (andoris_stickbug.py, stickbug_to_seaf.py, exports),
+`Z:\HD2HF\claude-tools\` (hd2_game_data.py, seafunit.py: finds a resource's bundle in HellForge's game copy).
+
 ## Her kit in GFL2
 
 | Skill | In GFL2 (at V6) |
