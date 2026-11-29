@@ -329,7 +329,7 @@ static int g_kits;                  /* a kit installed, this mission */
 /* the Helldiver's loadout this mission (read at its start) */
 static float g_gun = 1, g_taken = 1, g_ap;
 static char g_acting[32];
-static unsigned g_kills, g_heavies, g_resisted, g_gunHits, g_pierced;
+static unsigned g_kills, g_heavies, g_resisted, g_gunHits, g_pierced, g_gunByLookup, g_gunByHook;
 static double g_resistedDamage, g_gunExtra;
 static int g_settled;               /* this mission's carried mods were kept or lost */
 static int g_endWait;               /* game updates left to wait for the exit hook after a mission */
@@ -382,8 +382,8 @@ static void Settle(int keep, const char* why)
     ReleaseSRWLockExclusive(&g_lock);
     if (keep) g_kept += (unsigned)carried; else g_lost += (unsigned)carried;
     Log("mission over (%s): %s%s; %u kills credited here (%u heavies)", why, carried ? (keep ? "kept " : "lost ") : "no mods carried", list, g_kills, g_heavies);
-    Log("this mission's Helldiver mods: Gun Damage %u hits (+%.0f damage), Armor Piercing %u hits, Resistance %u hits (-%.0f damage)", g_gunHits, g_gunExtra,
-        g_pierced, g_resisted, g_resistedDamage);
+    Log("this mission's Helldiver mods: Gun Damage %u hits (+%.0f damage; %u known by the dealer, %u by the hit hook), Armor Piercing %u hits, Resistance %u hits "
+        "(-%.0f damage)", g_gunHits, g_gunExtra, g_gunByLookup, g_gunByHook, g_pierced, g_resisted, g_resistedDamage);
     if (carried) atomic_store(&g_dirty, 1);
     if (carried) Notice(keep ? R_UNCOMMON : R_COMMON, keep ? "MODS EXTRACTED" : "MODS LOST", list);
 }
@@ -467,7 +467,37 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
     LearnNet();
 }
 
-/* gun damage (her guns' hits: projectiles, ricochets, beams) and damage taken */
+/* A gun hit of hers: projectile, ricochet or beam (kinds 0, 1, 3) dealt by her Helldiver or a weapon she holds or carries.
+ * The damage event names its dealer by network id: the entity it is now (entity_of_network), then who holds it (Mine:
+ * a sentry or a dog holds itself, so theirs are not hers). Each dealer's answer is kept 2 s (a weapon dropped or picked
+ * up changes it). 0.2.0 asked kb_player's MineHit, which knew her guns only through the hit hook's last target within a
+ * quarter of a second: with several enemies hit at once most hits were missed (1,326 counted, 6,092 pierced). */
+static int GunHit(const HfDamageEvent* d)
+{
+    if (!(d->kind == 0 || d->kind == 1 || d->kind == 3)) return 0;
+    uint32_t me = atomic_load(&g_avatar);
+    if (NetOk(g_avatarNet) && d->dealer == g_avatarNet) { g_gunByLookup++; return 1; }
+    static struct { uint32_t net; int hers; unsigned long long ms; } cache[16];
+    static unsigned next;
+    const unsigned long long now = GetTickCount64();
+    int hers = -1;
+    if (NetOk(d->dealer) && hf->size >= offsetof(HfApi, entity_of_network) + sizeof hf->entity_of_network)
+    {
+        for (int i = 0; i < 16 && hers < 0; i++) if (cache[i].net == d->dealer && now - cache[i].ms < 2000) hers = cache[i].hers;
+        if (hers < 0)
+        {
+            uint32_t e = hf->entity_of_network(self, d->dealer);
+            hers = e != 0xFFFFFFFFu && e && (e == me || Mine(e));
+            unsigned at = next++ & 15;
+            cache[at].net = d->dealer; cache[at].hers = hers; cache[at].ms = now;
+        }
+        if (hers) { g_gunByLookup++; return 1; }
+    }
+    if (MineHit(d)) { g_gunByHook++; return 1; }   /* the hook's word (and how her Helldiver's network id is learned) */
+    return 0;
+}
+
+/* gun damage (her guns' hits) and damage taken */
 static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
 {
     HfDamagePreEvent* e = (HfDamagePreEvent*)(void*)info;
@@ -484,7 +514,7 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
         d->amount = a < 1 ? 1 : (int32_t)a;
         return;
     }
-    if (g_gun <= 1 || !(d->kind == 0 || d->kind == 1 || d->kind == 3) || !MineHit(d)) return;
+    if (g_gun <= 1 || !GunHit(d)) return;
     double a = floor(d->amount * (double)g_gun + 0.5);
     g_gunHits++;
     g_gunExtra += a - d->amount;
@@ -523,7 +553,7 @@ static void Fitted(const Loadout* l, char* out, size_t size)
 }
 static void MissionStart(void)
 {
-    g_kills = g_heavies = g_resisted = g_gunHits = g_pierced = 0;
+    g_kills = g_heavies = g_resisted = g_gunHits = g_pierced = g_gunByLookup = g_gunByHook = 0;
     g_resistedDamage = g_gunExtra = 0;
     g_settled = 0;
     memset(g_found, 0, sizeof g_found);
