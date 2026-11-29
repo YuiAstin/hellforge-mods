@@ -786,10 +786,12 @@ KB_FN int OpScreenDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
     KbOpExtra extra[KB_EXTRAS_MAX];
     for (int i = 0; i < nx; i++) extra[i] = xs->tab[i];
     if (g_opTab > nx) g_opTab = 0;
+    const int kitRows = g_opKits.nkit > 0;   /* a host that is not a kit, and no kit with rows: its tabs only */
+    if (!kitRows && nx > 0 && g_opTab == 0) g_opTab = 1;
     if (nx > 0)
     {
         float tx = x0;
-        for (int t = 0; t <= nx; t++)
+        for (int t = kitRows ? 0 : 1; t <= nx; t++)
         {
             const char* label = t ? extra[t - 1].label : "KIT OPTIONS";
             float w = d->text_width(label, 22, HF_FACE_TITLE) + 44, tx1 = tx + w;
@@ -922,6 +924,55 @@ KB_FN void KbOptionsStart_(const HfApi* api, HfMod* mod, const char* id, const c
         api->log(mod, "options screen: key %d opens it (120 is F9; options_key in HellForgeMods\\kits.ini), for every character kit, with the picker and an Off%s%s",
                  g_opKey, g_opPickSaved[0] ? "; picked last time: " : "", g_opPickSaved);
     else api->log(mod, "options screen: %s", had ? "joined (another kit's key opens it)" : g_opKey > 0 ? "its rows wait for a kit that may add the screen" : "no key (options_key 0)");
+}
+
+/* A mod that is not a kit hosting the screen (Shared Mods: its id sorts before every kit's, so it starts first): the
+ * screen on kits.ini's key with the character column, the Off and kits.ini's pick, and no rows of its own. Every kit,
+ * of any kitbase, then finds the screen there and joins it with its rows. Call KbOptionsTick from its game thread.
+ * 1: hosting; 0 not (a kit or another mod has the screen already, or no screens in this HellForge). */
+KB_FN int KbOptionsHost(const HfApi* api, HfMod* mod)
+{
+    kb_op_rows = NULL;
+    kb_op_n = 0;
+    kb_op_id = "";
+    char local[MAX_PATH], line[256];
+    DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", local, sizeof local);
+    if (n && n < sizeof local)
+    {
+        snprintf(g_opKitsPath, sizeof g_opKitsPath, "%s\\HellForgeMods\\kits.ini", local);
+        FILE* f = fopen(g_opKitsPath, "r");
+        while (f && fgets(line, sizeof line, f))
+        {
+            char* c = strchr(line, ';');
+            if (c) *c = 0;
+            char id[32];
+            int key;
+            if (sscanf(line, " active = %31s", id) == 1) snprintf(g_opPickSaved, sizeof g_opPickSaved, "%s", id);
+            if (sscanf(line, " options_key = %d", &key) == 1 && key >= 0 && key < 256) { g_opKey = key; g_opKeyFile = 1; }
+        }
+        if (f) fclose(f);
+    }
+    if (api->version < 17 || api->size < offsetof(HfApi, screen_show) + sizeof api->screen_show || g_opKey <= 0) return 0;
+    KbOpHub* h = OpHub();
+    KbRoster* r = Roster();
+    if (!h || !r || !RosterLock()) return 0;
+    if (h->magic != KB_OPHUB_MAGIC) { memset(h, 0, sizeof *h); h->magic = KB_OPHUB_MAGIC; h->version = 1; }
+    if (r->magic != KB_ROSTER_MAGIC) { memset(r, 0, sizeof *r); r->magic = KB_ROSTER_MAGIC; r->version = 1; }
+    g_opCloses = h->closes;
+    int had = h->screen != 0;
+    RosterUnlock();
+    if (had) return 0;
+    HfScreen screen = {sizeof screen, "Character kits' options", (uint32_t)g_opKey, HF_SCREEN_MODAL, NULL, OpScreenDraw, OpScreenOpened, NULL};
+    g_opScreen = api->add_screen(mod, &screen);
+    int own = 0;
+    if (g_opScreen && RosterLock()) { own = !h->screen; h->screen = 1; RosterUnlock(); }
+    if (!own) return 0;
+    g_opOwner = 1;
+    g_opOn = 1;
+    RosterAddOff();
+    KbExtras* x = Extras();
+    if (x) x->tabs = 1;
+    return 1;
 }
 #endif /* HF_SCREEN_MODAL */
 #endif

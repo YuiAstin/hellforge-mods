@@ -9,9 +9,9 @@
  *   which: its bytes +0x12 (the mission came to a result) and +0x13 (that result a success), as the game's mission-end
  *   telemetry reads them (+0xACE84A).
  *   Ranks. A second copy of a mod ranks it up: rank r needs 1 + r(r+1)/2 copies (rank 5: 16). Each rank adds to it.
- *   Fitting. F9: the SHARED MODS tab of the kits' options screen (a kit with this kitbase draws it), or Shared Mods' own
- *   screen on that key when no kit has one. Four slots and a capacity for the Helldiver, and for the kit picked in the
- *   character column.
+ *   Fitting. F9: the kits' options screen, hosted by Shared Mods (its id sorts first, so it starts before every kit;
+ *   each kit joins with its own rows), with a SHARED MODS tab. Four slots and a capacity for the Helldiver, and for the
+ *   kit picked in the character column. With no kit installed, the tab alone.
  *   Effects. Helldiver mods are applied here, to this machine's Helldiver: gun damage (its guns' hits, kinds 0, 1, 3),
  *   armour penetration (the game's hit calculation, kitbase/kb_hits.h), damage taken. Kit mods are published for the
  *   kits (kitbase/kb_extras.h: SharedMods(id)); a kit reads them at a mission's start.
@@ -34,8 +34,9 @@
 #include "kitbase/kb_roster.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_extras.h"
+#include "kitbase/kb_options.h"            /* the screen itself: Shared Mods hosts it (KbOptionsHost) */
 
-#define VERSION "0.2.0"
+#define VERSION "0.3.0"
 #define BUILD "25480438"
 #define SLOTS 4
 #define RANK_MAX 5
@@ -78,7 +79,6 @@ static int Cost(int m, int rank) { return 2 + 2 * kMods[m].rarity + (rank < 0 ? 
 static float s_dropChance = 0.006f, s_heavyChance = 0.06f, s_heavyHealth = 1200;
 static float s_odds[2][3] = {{0.70f, 0.22f, 0.08f}, {0.40f, 0.35f, 0.25f}};   /* common, uncommon, rare: a kill, a heavy */
 static int s_capacity = 30, s_kitCapacity = 30;
-static int s_key = 120;                /* F9: kits.ini's options_key, for Shared Mods' own screen */
 
 /* ---- the collection (g_lock: the game thread finds, the screen fits) ----------------------------------------------- */
 #define KITS 32
@@ -253,10 +253,10 @@ static void Save(void)
     fclose(o);
     ReleaseSRWLockShared(&g_lock);
 }
-static void ReadIni(const char* path, int kits)
+static void ReadIni(const char* path)
 {
     FILE* f = OpenUtf8(path, L"r");
-    if (!f) { if (!kits) Log("shared-mods.ini not found: the built-in settings"); return; }
+    if (!f) { Log("shared-mods.ini not found: the built-in settings"); return; }
     char line[512];
     while (fgets(line, sizeof line, f))
     {
@@ -266,7 +266,6 @@ static void ReadIni(const char* path, int kits)
         *eq = 0;
         char *k = Trim(t), *v = Trim(eq + 1);
         double d = atof(v);
-        if (kits) { if (!strcmp(k, "options_key") && d >= 0 && d < 256) s_key = (int)d; continue; }
         if (!strcmp(k, "drop_chance") && d >= 0 && d <= 1) s_dropChance = (float)d;
         else if (!strcmp(k, "heavy_chance") && d >= 0 && d <= 1) s_heavyChance = (float)d;
         else if (!strcmp(k, "heavy_health") && d >= 1) s_heavyHealth = (float)d;
@@ -601,7 +600,6 @@ static int g_sel = -1;              /* the slot chosen: section x SLOTS + slot (
 static LONG g_seenOpens = -1, g_seenCloses = -1;
 static double g_msgUntil, g_clock;
 static char g_msg[120];
-static int g_own;                   /* Shared Mods' own screen (no kit's on the key) */
 static int In(const HfInput* in, float x0, float y0, float x1, float y1) { return in->x >= x0 && in->x < x1 && in->y >= y0 && in->y < y1; }
 static void Say(const char* m) { snprintf(g_msg, sizeof g_msg, "%s", m); g_msgUntil = g_clock + 3; }
 static void Pips(const HfDraw* d, float x, float y, int rank, HfColour on, HfColour off)
@@ -649,7 +647,7 @@ static int Slots(Ui* u, Loadout* l, int section, const char* label, int capacity
     return changed;
 }
 
-static void Body(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* box, const char* kit, const char* kitName)
+static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* box, const char* kit, const char* kitName)
 {
     KbExtras* x = kb_extras;
     if (x && x->opens != g_seenOpens) { g_seenOpens = x->opens; g_sel = -1; g_msgUntil = 0; }
@@ -744,30 +742,11 @@ static void Body(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* bo
     d->text(x0 + 28, y1 - 18, "Applies from the next mission  |  Click a mod to fit or take it out  |  Esc: close and save", 17, HF_FACE_BODY, HF_ALIGN_LEFT, u.grey);
 }
 
-/* Shared Mods' own screen, on the key when no kit has a screen there: the Helldiver's mods alone */
-static double g_ownT;
-static int OwnDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
-{
-    g_ownT = in->closing ? g_ownT - dt * 6 : g_ownT + dt * 6;
-    if (g_ownT > 1) g_ownT = 1;
-    if (in->closing && g_ownT <= 0) { g_ownT = 0; return 0; }
-    float a = (float)(g_ownT < 0 ? 0 : g_ownT);
-    float w = d->width - 160 > 1240 ? 1240 : d->width - 160, x0 = (d->width - w) / 2;
-    d->rect(0, 0, d->width, d->height, HF_RGBA(0, 0, 0, (uint32_t)(150 * a)), 0, 0);
-    KbOpBox box = {x0, 70, x0 + w, d->height - 70, a, NULL};
-    Body(d, in, dt, &box, "", "");
-    return 1;
-}
-static void OwnOpened(void* user, int open)
-{
-    if (open) { g_ownT = 0; g_sel = -1; g_msgUntil = 0; }
-    else atomic_store(&g_dirty, 1);
-}
-
 /* ---- the frame ----------------------------------------------------------------------------------------------------- */
 static void Tick(HfMod* mod, float dt, void* user)
 {
     g_now += dt;
+    KbOptionsTick();                   /* the screen's pick and kits.ini, as the host */
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission) MyItems();
     if (inMission != g_inMission)
@@ -793,16 +772,6 @@ static void Tick(HfMod* mod, float dt, void* user)
 
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
-    /* every mod has started: a kit's screen on the key, or Shared Mods' own */
-    KbExtras* x = Extras();
-    if (x && x->tabs) Log("fitted on the kits' options screen (key %d), SHARED MODS tab", s_key);
-    else if (s_key > 0)
-    {
-        HfScreen own = {sizeof own, "Shared Mods", (uint32_t)s_key, HF_SCREEN_MODAL, NULL, OwnDraw, OwnOpened, NULL};
-        g_own = hf->add_screen(self, &own);
-        if (g_own) Log("no kit's options screen: Shared Mods' own on key %d (120 is F9; options_key in HellForgeMods\\kits.ini)", s_key);
-        else Log("key %d is another screen's (a kit built before Shared Mods, whose screen has no tabs?): mods can't be fitted this session", s_key);
-    }
     size_t gameSize = 0;
     uintptr_t g = hf->module_base("game.dll", &gameSize);
     if (!g || gameSize != 74727424u) { Log("REFUSED: game.dll is not build " BUILD "'s: no drops this session (fitting still works)"); return; }
@@ -829,19 +798,20 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     g_rng ^= (uint64_t)GetTickCount64() * 0x2545F4914F6CDD1Dull;
     char path[MAX_PATH * 2];
     snprintf(path, sizeof path, "%s\\shared-mods.ini", api->mod_folder(mod));
-    ReadIni(path, 0);
+    ReadIni(path);
     const char* local = getenv("LOCALAPPDATA");
-    if (local)
-    {
-        snprintf(g_save, sizeof g_save, "%s\\HellForgeMods\\shared-mods.ini", local);
-        snprintf(path, sizeof path, "%s\\HellForgeMods\\kits.ini", local);
-        ReadIni(path, 1);
-    }
+    if (local) snprintf(g_save, sizeof g_save, "%s\\HellForgeMods\\shared-mods.ini", local);
     Load();
     AcquireSRWLockExclusive(&g_lock);
     Publish();
     ReleaseSRWLockExclusive(&g_lock);
-    if (!KbExtraAdd("shared-mods", "SHARED MODS", Body)) api->log(mod, "the options screen's tabs are unavailable");
+    /* the kits' options screen: hosted here (this mod's id, yui.aaa-shared-mods, sorts before every kit's, so it starts
+     * first and every kit joins it: a kit of any kitbase, since the screen draws each kit's own rows), with this tab */
+    if (KbOptionsHost(api, mod))
+        api->log(mod, "the options screen: key %d opens it (120 is F9; options_key in HellForgeMods\\kits.ini), hosted here for every character kit, with the SHARED MODS tab%s%s",
+                 g_opKey, g_opPickSaved[0] ? "; picked last time: " : "", g_opPickSaved);
+    else api->log(mod, "the options screen is another mod's (or this HellForge has no screens): the SHARED MODS tab shows only if its host draws tabs");
+    if (!KbExtraAdd("shared-mods", "SHARED MODS", TabBody)) api->log(mod, "the options screen's tabs are unavailable");
     if (Extras()) g_seenCloses = kb_extras->closes;
     HfScreen notice = {sizeof notice, "Shared Mods: a drop", 0, 0, NULL, NoticeDraw, NULL, NULL};
     g_notice = api->add_screen(mod, &notice);

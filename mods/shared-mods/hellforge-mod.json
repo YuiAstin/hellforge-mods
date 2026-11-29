@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "id": "yui.shared-mods",
+  "id": "yui.aaa-shared-mods",
   "name": "Shared Mods",
-  "version": "0.2.0",
-  "description": "Mods found on the battlefield: a kill of yours can drop one (heavies more often, and rarer ones). A rare mod is kept as soon as it drops; a common or uncommon one is carried and kept only if the mission ends well (lost if it fails or is left). A copy found again ranks it up (rank 5 at most). Helldiver mods fit any Helldiver (one loadout of four slots and a capacity): Gun Damage, Resistance, Armor Piercing. Kit mods fit a character kit, each kit its own four, and drop only while a kit is installed: Cooldown, Duration, Skill Damage. Fit them on F9: the kits' options screen (SHARED MODS tab), or Shared Mods' own screen without a kit. Solo or host. Settings in shared-mods.ini.",
+  "version": "0.3.0",
+  "description": "Mods found on the battlefield: a kill of yours can drop one (heavies more often, and rarer ones). A rare mod is kept as soon as it drops; a common or uncommon one is carried and kept only if the mission ends well (lost if it fails or is left). A copy found again ranks it up (rank 5 at most). Helldiver mods fit any Helldiver (one loadout of four slots and a capacity): Gun Damage, Resistance, Armor Piercing. Kit mods fit a character kit, each kit its own four, and drop only while a kit is installed: Cooldown, Duration, Skill Damage. Fit them on F9, the kits' options screen, which Shared Mods hosts (its id sorts first so it starts before every kit, and each kit adds its own page): the SHARED MODS tab. Solo or host. Settings in shared-mods.ini.",
   "gameplay": true,
   "code": {
     "dll": "shared_mods.dll",
