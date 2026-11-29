@@ -47,7 +47,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.1"
+#define VERSION "0.3.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -558,12 +558,13 @@ static void Speed(int on)
         HfLiveValue v;
         memset(&v, 0, sizeof v);
         if (!hf->get_live(self, AVATAR, &f[i], &v)) continue;
-        HfValue nv = HF_F32((float)(v.base.number * s_pcSpeed));
+        /* from what the record holds now (her own edits in: 0.3.0 took the base, and her edited sprint read as no change) */
+        HfValue nv = HF_F32((float)(v.now.number * s_pcSpeed));
         r[i] = hf->set_live(self, AVATAR, &f[i], &nv, HF_LIVE_SHARED);
     }
     g_speedOn = on;
     static unsigned told;
-    if (on && told++ < 3) Log("Positive Charge: her walk, jog and sprint x%.2f (applies: %d %d %d; 1 = now, 2 = next spawn)", (double)s_pcSpeed, r[0], r[1], r[2]);
+    if (on && told++ < 3) Log("Positive Charge: the Helldivers' walk, jog and sprint x%.2f (set: %d %d %d; it takes at once in play, Yui 2026-11-29, whatever the field's tag says)", (double)s_pcSpeed, r[0], r[1], r[2]);
 }
 static void ReinforcedProgram(void)
 {
