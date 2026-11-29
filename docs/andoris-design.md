@@ -4,8 +4,11 @@ Andoris is the Assault Rifle Doll of Girls' Frontline 2: Exilium, a Bulwark: she
 her side, and sets enemies up for Electric damage. Her stick bugs, the Self-Patrolling Turrets, stand with her. This
 is her design. Built so far, on branch `andoris-kit`: `mods/andoris` 0.1.0 (2026-11-29): Simplified Decision (Z),
 Electrocharge and its spread, Delayed Response (Self-Repair, Dullness, taking damage heals) and the T-Doll body; **Z
-played** (9 Electric shots, each with its arc and Electrocharge). 0.2.0 (untested): Tender Offensive (X), her stick
-bugs, with Momentum Support and Negative Charge. Reinforced Program (C) next. Source for her GFL2 kit: https://www.prydwen.gg/gfl-exilium/characters/andoris
+played** (9 Electric shots, each with its arc and Electrocharge). 0.2.0: Tender Offensive (X), her stick
+bugs, with Momentum Support and Negative Charge; **played** (2026-11-29, a 34-minute mission): 31 stick bugs made (600
+health each), 22 destroyed, 957 enemies drawn off her, 156 of their hits on friends cancelled, 11 Momentum Support
+strikes (up to 3 bugs, +300%); Negative Charge's arcs never came (it needs a second Electric shot on the same enemy
+within 10 s). Its heals now count only what she was missing (the mission's log said 35843). Reinforced Program (C) next. Source for her GFL2 kit: https://www.prydwen.gg/gfl-exilium/characters/andoris
 (the site's own unofficial translation of the CN kit, at V6).
 
 Decided (Yui, 2026-11-26):

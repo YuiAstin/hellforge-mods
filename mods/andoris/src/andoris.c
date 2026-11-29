@@ -497,6 +497,9 @@ static void SpreadFrame(void)
 static int32_t HpNow(void) { int32_t hp = 0; uint32_t life = 0; return HealthOf(atomic_load(&g_avatar), &hp, &life) && life == 0 ? hp : -1; }
 static void Mend(double amount, unsigned* count)
 {
+    /* no more than she is missing (the log counted what was asked: 35843 health in a mission at 188 most) */
+    int32_t hp = HpNow();
+    if (hp > 0 && g_hpMax > 0 && amount > g_hpMax - hp) amount = g_hpMax - hp;
     if (amount < 1 || !hf->heal) return;
     if (Act("a heal", hf->heal(self, (float)amount))) { g_healed += amount; if (count) (*count)++; }
 }
