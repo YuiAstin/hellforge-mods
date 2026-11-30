@@ -10,6 +10,11 @@
  * 0.1.2: 0.1.1's stratagem was refused (played: "a base stratagem is not one players can pick": the flare is cut
  *   content), so it was in no loadout. Its base is now the Orbital Smoke Strike with Fire Mission's spotting round as its
  *   payload: one shell with no blast and no damage (so no smoke).
+ * 0.1.3 (Yui: a shell arriving with a mine is odd): a hellpod brings it. The base is the MD-6 Anti-Personnel Minefield
+ *   (pickable, and its package holds the mine's model), its payload a copy of the MD-6's deployer with a Thrower record
+ *   of its own set to 0 salvos of 0 mines (fields unverified: the log says what it set), so the pod lands and throws
+ *   nothing. The portal stands OFFSET m in front of the beacon, clear of the pod, and appears with its mine LAND_DELAY s
+ *   after the beacon, as the pod lands.
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -33,7 +38,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -44,7 +49,8 @@
  * its trigger DEPTH m either side of its face */
 #define WIDTH 2.0f
 #define HEIGHT 3.0f
-#define OFFSET 0.0f
+#define OFFSET 2.5f
+#define LAND_DELAY 4.0   /* the beacon to the pod on the ground (the MD-6's call-in and fall) */
 #define DEPTH 0.6f
 #define EXIT 1.6f       /* you come out this far in front of the next portal */
 #define PORTALS 64
@@ -180,7 +186,7 @@ static void Add(const float c[3], const float n[2], const char* who)
 /* the thrower's game: the portal's place once the ground there can be asked */
 static void PlaceFrame(void)
 {
-    if (!g_pending) return;
+    if (!g_pending || g_now < g_pendT0) return;
     if (!QueryIdle())
     {
         if (g_now - g_pendT0 < 1.0) return;
@@ -251,7 +257,7 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
     n[1] = dy / len;
     memcpy(g_pendAt, e->position, 12);
     memcpy(g_pendN, n, 8);
-    g_pendT0 = g_now;
+    g_pendT0 = g_now + LAND_DELAY;
     g_pending = 1;
 }
 static void OnMessage(HfMod* mod, const HfEventInfo* info, void* user)
@@ -328,53 +334,21 @@ HF_MOD_EXPORT int portals_list(unsigned version, float* out, int max)
 }
 KB_VIEW_EXPORTS(portals)
 
-/* ---- the call-in: Fire Mission's spotting round (the Orbital Smoke Strike's barrage, one shell, no blast, no damage) */
-#define SMOKE_BARRAGE 0xDA76A06325E692C9ull  /* the Orbital Smoke Strike's payload (BombardmentComponentData) */
-#define SMOKE_SHELL 247u                     /* its shell */
-#define SMOKE_DAMAGE 261u                    /* the shell's damage */
-static uint32_t g_spotShell, g_spotDamage;
-static HfSet g_spotSet[12];
-static HfEntityDef g_spotDef = {
-    .size = sizeof(HfEntityDef),
-    .name = "yui/portals/spotting_round",
-    .base = SMOKE_BARRAGE,
-    .set = g_spotSet,
-    .own_all = 1,
-};
-static void SpotRowsReady(HfMod* mod, HfEvent event, void* user)
+/* ---- the call-in: the MD-6's hellpod, its deployer throwing nothing (a Thrower record of its own) ------------------ */
+static uint64_t g_device;
+static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
 {
-    HfProjectileSettings* row = g_spotShell ? (HfProjectileSettings*)hf->projectile_row(g_spotShell) : NULL;
-    HfDamageInfo* dmg = g_spotDamage ? (HfDamageInfo*)hf->damage_row(g_spotDamage) : NULL;
-    if (!row || !dmg) { Log("the spotting round's rows are not there (the smoke strike's shell may still fall)"); return; }
-    row->impact_explosion = 0;
-    row->expiry_explosion = 0;
-    dmg->standard_damage = dmg->durable_damage = 0;
-    Log("the call-in's round is ready: shell type %u, no blast, no damage", g_spotShell);
-}
-static uint64_t g_payload[1];
-static const uint64_t* SpottingPayload(const HfApi* api, HfMod* mod)
-{
-    HfDamage d = {sizeof d};
-    d.base = SMOKE_DAMAGE;
-    d.name = "yui/portals/spotting_round_damage";
-    g_spotDamage = api->add_damage(mod, &d);
-    HfProjectile p = {sizeof p};
-    p.base = SMOKE_SHELL;
-    p.name = "yui/portals/spotting_round_shell";
-    p.damage = g_spotDamage;
-    g_spotShell = g_spotDamage ? api->add_projectile(mod, &p) : 0;
-    if (!g_spotShell) { Log("the spotting round's shell could not be added: the call-in keeps the smoke"); return NULL; }
-    int n = 0;
-    g_spotSet[n++] = (HfSet){HF_FIELD(Bombardment, salvos), HF_U32(1)};
-    g_spotSet[n++] = (HfSet){HF_FIELD(Bombardment, shells_per_salvo), HF_U32(1)};
-    g_spotSet[n++] = (HfSet){HF_FIELD_AT(Bombardment, shells, 0), HF_U32(g_spotShell)};
-    for (int i = 1; i < 8; i++) g_spotSet[n++] = (HfSet){HF_FIELD_AT(Bombardment, shells, i), HF_U32(0)};
-    g_spotSet[n] = (HfSet){0};
-    HfRef spotter = api->register_entity(mod, &g_spotDef);
-    if (!spotter) { Log("the barrage copy was refused: the call-in keeps the smoke"); return NULL; }
-    api->on(mod, HF_EVENT_PROJECTILES_READY, SpotRowsReady, NULL);
-    g_payload[0] = spotter;
-    return g_payload;
+    uint32_t stride = 0, base = 0;
+    uintptr_t r = g_device ? hf->component_record("ThrowerComponentData", g_device, &stride) : 0;
+    uintptr_t b = hf->component_record("ThrowerComponentData", HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD, &base);
+    if (!r || stride < 0x30) { Log("WARNING: the pod's deployer has no Thrower record: it may throw the MD-6's whole field"); return; }
+    if (r == b) { Log("WARNING: the pod's deployer shares the MD-6's Thrower record: left alone (it throws the whole field)"); return; }
+    uint32_t salvos = 0, per = 0;
+    ReadAt(r + 0x28, &salvos, 4);
+    ReadAt(r + 0x2C, &per, 4);
+    *(uint32_t*)(r + 0x28) = 0;
+    *(uint32_t*)(r + 0x2C) = 0;
+    Log("the Portal Anchor's pod throws no mines (the MD-6's: %u salvos of %u)", salvos, per);
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -384,20 +358,29 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Portals " VERSION);
     HfStratagem st = {sizeof st};
-    st.base = HF_STRATAGEM_ORBITAL_SMOKE_STRIKE;  /* a pickable base (the flare is not) */
+    st.base = HF_STRATAGEM_MD6_ANTIPERSONNEL_MINEFIELD;  /* a hellpod; its package holds the mine's model */
     st.name = "yui/portals/portal_anchor";
     st.title = "Portal Anchor";
-    st.description = "Sets a portal where it lands, anchored on a mine (a dud), facing you. Walk into a portal to come out of the next one placed after it; the last leads back to the first.";
+    st.description = "A hellpod sets a portal where it lands, anchored on a mine (a dud), facing you. Walk into a portal to come out of the next one placed after it; the last leads back to the first.";
     st.code = "LDRU";
     st.cooldown = 120;
     st.uses = -1;
     st.category = HF_CATEGORY_SUPPLY;
-    const uint64_t* payload = SpottingPayload(api, mod);
-    if (payload) { st.payload = payload; st.payload_count = 1; }
+    static const char* const own[] = {"ThrowerComponentData", NULL};
+    HfEntity dev = {sizeof dev};
+    dev.base = HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD;
+    dev.name = "yui/portals/anchor_pod";
+    dev.own_components = own;
+    g_device = api->add_entity(mod, &dev);
+    static uint64_t payload[1];
+    payload[0] = g_device;
+    if (!g_device) { Log("the pod's deployer could not be copied: no Portal Anchor (it would throw a real minefield)"); return 1; }
+    st.payload = payload;
+    st.payload_count = 1;
     g_type = api->add_stratagem(mod, &st);
     Log(g_type ? "the Portal Anchor is stratagem %u (Left Down Right Up)" : "the Portal Anchor was not added", g_type);
     if (!g_type) return 1;
-    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL) || api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL)) return 1;
     int ok = api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->subscribe(mod, HF_ON_MESSAGE, OnMessage, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
