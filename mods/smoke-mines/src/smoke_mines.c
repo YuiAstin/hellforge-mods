@@ -26,7 +26,9 @@
  * 0.2.3: played 0.2.2 (2026-11-30): the mines popped smoke, and one going off set off the whole field (a chain, 0.23 s
  * a step): the G-3's blast sets off the mines around it, the gas does not. The field's smoke is now a copy of the
  * G-3's detonation (add_explosion) with the gas's damage and radii (a copy of 270 is made to read them), so its look and
- * sound stay the G-3's; both rows are logged and where they differ. Solo or host: a client's game
+ * sound stay the G-3's; both rows are logged and where they differ.
+ * 0.2.4: played 0.2.3: no chain, but the copied gas damage (449) hurt and gassed: only the radii are the gas's now.
+ * Solo or host: a client's game
  * runs its own copy of the record (every player runs this mod), so the mines pop smoke on every screen. */
 #include <math.h>
 #include <stdarg.h>
@@ -38,7 +40,7 @@
 #include "hellforge_content.h"
 #include "hellforge_components.h"
 
-#define VERSION "0.2.3"
+#define VERSION "0.2.4"
 #define GAS_MINE 0x693028644D27FFEFull      /* the mine the MD-8 throws (its Thrower record's +0x00): a unit and an entity */
 #define G3_SMOKE HF_EXPLOSION_G3_SMOKE_DETONATION
 static uint32_t SMOKE = G3_SMOKE;   /* 0.2.3: our copy once made */
@@ -229,10 +231,12 @@ static void ProjectilesReady(HfMod* mod, HfEvent event, void* user)
         if (l < sizeof diff - 40) snprintf(diff + l, sizeof diff - l, " +0x%X %08x/%08x", o, u, v);
     }
     Log("where they differ (smoke/gas):%s", diff);
-    hf->write(sm + 0x04, b + 0x04, 4);              /* damage */
-    hf->write(sm + 0x10, b + 0x10, 12);             /* the three radii */
-    hf->write(sm + 0x50, b + 0x50, 4);              /* shrapnel */
-    Log("the field's smoke is explosion %u: the G-3's look, the gas's damage and radii", SMOKE);
+    /* 0.2.4: played 0.2.3: no chain, but the gas's damage (449) brought its harm and its status with it. Only the radii
+     * now: the G-3's are 8 / 8 (any mine within 8 m goes off with it), the gas's 2 / 6; the smoke's damage (none) and
+     * its shockwave (none) stay. */
+    hf->write(sm + 0x10, b + 0x10, 8);              /* inner and outer radius */
+    Log("the field's smoke is explosion %u: the G-3's own, with the gas's inner and outer radii (%.1f / %.1f m, not 8 / 8)", SMOKE, (double)y->inner_radius,
+        (double)y->outer_radius);
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
