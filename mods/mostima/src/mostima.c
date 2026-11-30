@@ -30,6 +30,12 @@
  * 0.1.3 (0.1.2 played: grenades still flew through, no look seen): logs to find out why: each throwable in flight while
  *   X is on (where it is, whether in the square, its flags), and what spawn_explosion answered for each look.
  *
+ * 0.1.4 (0.1.3 played: grenades held, the look refused: spawn_explosion answered 0, "not one HellForge's catalogue knows
+ *   the packages of": the Hellpod's impact and the Hive Lord's burst are not in its catalogue): the looks are copies of
+ *   stratagem impacts, whose packages HellForge knows and loads (x_effect 1 the Eagle 110mm Rocket Pods' impact, 2 the
+ *   SEAF artillery shell's, 3 the Orbital 380mm HE Barrage shell's, 4 the Hellpod's), each with a copy of the Frag's
+ *   damage scaled to nothing and a 5 cm shockwave; a look still waiting for its packages is set off once they are in.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -56,7 +62,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -88,7 +94,7 @@ static const KbSetting kSettings[] = {
     KB_F("x_every", s_xEvery, 0.1f, 5), KB_I("x_hold_shots", s_xHoldShots, 0, 1),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 120), KB_F("c_every", s_cEvery, 0.3f, 10), KB_F("c_reach", s_cReach, 5, 80),
     KB_F("c_spacing", s_cSpacing, 3, 30), KB_F("c_slow", s_cSlow, 0, 0.95f), KB_F("c_slow_for", s_cSlowFor, 0, 30), KB_F("c_ring_gap", s_cRingGap, 0, 1),
-    KB_I("c_explosion", s_cExplosion, 0, 100000), KB_F("c_shockwave", s_cShock, 0, 30), KB_I("x_effect", s_xEffect, 0, 2),
+    KB_I("c_explosion", s_cExplosion, 0, 100000), KB_F("c_shockwave", s_cShock, 0, 30), KB_I("x_effect", s_xEffect, 0, 4),
     KB_F("p_radius", s_pRadius, 0, 60), KB_F("p_slow", s_pSlow, 0, 0.95f), KB_F("aura", s_aura, 0, 3), KB_F("slow_pulse", s_pulse, 0.05f, 0.5f),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
@@ -111,7 +117,7 @@ fprintf(f, "; Mostima %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "c_cooldown = %g\nc_seconds = %g\nc_every = %g\nc_reach = %g\nc_spacing = %g\nc_slow = %g\nc_slow_for = %g\nc_ring_gap = %g\nc_explosion = %d\n"
                "; c_shockwave: the blasts' shockwave in metres (a copy of c_explosion with it: 0 keeps the blast's own).\n"
                "c_shockwave = %g\n"
-               "; x_effect: how the square shows as it opens (0 nothing, 1 the Hellpod's landing, 2 the Hive Lord's debris burst).\n"
+               "; x_effect: how the square shows as it opens, no damage and no push (0 nothing, 1 rocket pod impacts, 2 artillery shells, 3 380mm shells, 4 Hellpod landings).\n"
                "x_effect = %d\n"
                "; Subjective Time Dilation: enemies within p_radius m of her slowed by p_slow. Skill Aura: her cooldowns run aura\n"
                "; faster (0.5: 50%%). slow_pulse: the slow's beat in seconds (a slowed enemy is held a share of each).\n"
@@ -420,7 +426,8 @@ static ActorSetVel a_setVel;
 static ActorGetVel a_getVel;
 static int g_thrOk, g_fuseOk;
 static size_t g_exeSize;
-static uint32_t g_waveType, g_effect[3];   /* C's blast copy; X's looks (copies with no reach) */
+#define LOOKS 5
+static uint32_t g_waveType, g_effect[LOOKS];   /* C's blast copy; X's looks (copies with no reach) */
 typedef struct Thrown { uint32_t entity, actor; float pos[3], lin[3], ang[3], timer, t4, t8, fuse; int fused; } Thrown;
 #define THROWN 32
 static Thrown g_thr[THROWN];
@@ -529,18 +536,22 @@ static void ThrownRelease(void)
     g_nthr = 0;
 }
 /* X's look as it opens: copies of a blast with no reach, at its centre and the middle of each side */
+static int g_lookNext = 5;   /* the next of its five points (5: done) */
+static double g_lookUntil;
 static void XEffect(void)
 {
-    if (s_xEffect < 1 || s_xEffect > 2 || !g_effect[s_xEffect]) return;
+    if (s_xEffect < 1 || s_xEffect >= LOOKS || !g_effect[s_xEffect] || g_lookNext >= 5) return;
+    if (g_now > g_lookUntil) { g_lookNext = 5; return; }
     float h = s_xSize / 2;
     float pts[5][2] = {{0, 0}, {h, 0}, {-h, 0}, {0, h}, {0, -h}};
-    for (int i = 0; i < 5; i++)
+    for (int i = g_lookNext; i < 5; i++)
     {
         float p[3] = {g_xAt[0] + g_xFwd[0] * pts[i][0] - g_xFwd[1] * pts[i][1], g_xAt[1] + g_xFwd[1] * pts[i][0] + g_xFwd[0] * pts[i][1], g_xAt[2]};
         int r = hf->spawn_explosion(self, g_effect[s_xEffect], p);
-        if (i == 0) Log("Lock of Shattered Time: its look (explosion %u): spawn_explosion answered %d", g_effect[s_xEffect], r);
-        if (r == HF_ACT_WAITING) break;
+        if (i == 0 && r != HF_ACT_WAITING) Log("Lock of Shattered Time: its look (explosion %u): spawn_explosion answered %d", g_effect[s_xEffect], r);
+        if (r == HF_ACT_WAITING) return;   /* (again next frame, its packages loading) */
         KbOwn(p);
+        g_lookNext = i + 1;
     }
 }
 
@@ -687,6 +698,8 @@ static void XOpen(void)
     g_xAt[1] += g_xFwd[1] * s_xSize / 2;
     g_xOn = 1;
     g_casts[1]++;
+    g_lookNext = 0;
+    g_lookUntil = g_now + 3;
     XEffect();
     Log("Lock of Shattered Time: on (%.1f s of charge), %.0f m square at %.1f %.1f", g_xCharge, (double)s_xSize, g_xAt[0], g_xAt[1]);
 }
@@ -946,6 +959,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     TickFrame();
     ShotsFrame();
     if (g_xOn || g_nthr) ThrownFrame();
+    if (g_lookNext < 5) XEffect();
 }
 
 /* ---- settings read and set by name (the options screen, the Mod Options Menu) ------------------------------------- */
@@ -996,23 +1010,23 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     wave.name = "yui/mostima/wave";
     wave.shockwave_radius = s_cShock > 0 ? s_cShock : 0;
     if (s_cShock > 0) g_waveType = api->add_explosion(mod, &wave);
-    static const uint32_t looks[3] = {0, HF_EXPLOSION_HELLPODIMPACT, HF_EXPLOSION_HIVE_LORD_ABILITY_3};
-    static const char* const lookNames[3] = {NULL, "yui/mostima/look_hellpod", "yui/mostima/look_debris"};
-    for (int k = 1; k < 3; k++)
+    /* X's looks: stratagem impacts (their packages in HellForge's catalogue), with no damage and no push */
+    static const uint32_t looks[LOOKS] = {0, HF_EXPLOSION_EAGLE_110MM_ROCKET_PODS_IMPACT, HF_EXPLOSION_SEAF_GUN_IMPACT,
+                                          HF_EXPLOSION_ORBITAL_380MM_HE_BARRAGE_SHELL_IMPACT, HF_EXPLOSION_HELLPODIMPACT};
+    static const char* const lookNames[LOOKS] = {NULL, "yui/mostima/look_rocket_pod", "yui/mostima/look_artillery", "yui/mostima/look_380mm", "yui/mostima/look_hellpod"};
+    HfDamage none = {sizeof none};
+    none.base = 335;   /* the Frag's damage (the wave's row: HellForge's log), scaled to nothing */
+    none.name = "yui/mostima/look_damage";
+    none.scale = 0.0001f;
+    uint32_t noDamage = api->add_damage ? api->add_damage(mod, &none) : 0;
+    for (int k = 1; k < LOOKS && noDamage; k++)
     {
         HfExplosion look = {sizeof look};
         look.base = looks[k];
         look.name = lookNames[k];
-        /* 0.1.2: its own size (shrunk to 5 cm it showed nothing), its damage scaled to nothing, its shockwave 5 cm */
-        static const uint32_t lookDamage[3] = {0, 426, 343};   /* their damage ids (HellForge's log of the copies, 0.1.1) */
-        HfDamage none = {sizeof none};
-        none.base = lookDamage[k];
-        none.name = k == 1 ? "yui/mostima/look_hellpod_damage" : "yui/mostima/look_debris_damage";
-        none.scale = 0.0001f;
-        look.damage = api->add_damage ? api->add_damage(mod, &none) : 0;
+        look.damage = noDamage;
         look.shockwave_radius = 0.05f;
-        /* (no damage copy, no look: the base's own damage would hurt) */
-        g_effect[k] = look.damage ? api->add_explosion(mod, &look) : 0;
+        g_effect[k] = api->add_explosion(mod, &look);
     }
     /* X's damage round: a copy of the Liberator's (its own type, so the square never holds it) */
     HfProjectile tick = {sizeof tick};
