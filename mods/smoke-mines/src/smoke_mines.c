@@ -28,6 +28,15 @@
  * G-3's detonation (add_explosion) with the gas's damage and radii (a copy of 270 is made to read them), so its look and
  * sound stay the G-3's; both rows are logged and where they differ.
  * 0.2.4: played 0.2.3: no chain, but the copied gas damage (449) hurt and gassed: only the radii are the gas's now.
+ * 0.2.5: its own icon. 0.2.6: the settings record put back to the gas at each mission's and the session's end.
+ * 0.3.0: the field's settings record is no longer touched: it is the MD-8's own, shared by every MD-8 field (the same
+ *   address every session), so with both stratagems out a Gas Mines field popped smoke too (and 0.2.x spawned its gas
+ *   back on top). The mod now makes each smoke field's blasts itself, the way W's mines are the game's model with the
+ *   kit's blast: the minefield update asks the explosion system for a mine's blast (game.dll+0x9DC5C3, call
+ *   game.dll+0x13C0A80: rcx the explosion system, rdx the place, r8d the blast type from the settings record, r9d the
+ *   field's key), and that call is hooked: a gas blast at a mine of a Smoke Mines field (the field whose centre is
+ *   nearest the blast, told by the beacon nearest that centre) is asked as the field's smoke instead. Gas Mines fields'
+ *   requests pass untouched, and no record is written.
  * Solo or host: a client's game
  * runs its own copy of the record (every player runs this mod), so the mines pop smoke on every screen. */
 #include <math.h>
@@ -40,8 +49,7 @@
 #include "hellforge_content.h"
 #include "hellforge_components.h"
 
-#define VERSION "0.2.6"
-#define GAS_MINE 0x693028644D27FFEFull      /* the mine the MD-8 throws (its Thrower record's +0x00): a unit and an entity */
+#define VERSION "0.3.0"
 #define G3_SMOKE HF_EXPLOSION_G3_SMOKE_DETONATION
 static uint32_t SMOKE = G3_SMOKE;   /* 0.2.3: our copy once made */
 static uint32_t g_gasCopy;
@@ -50,10 +58,11 @@ static uint32_t g_gasCopy;
 static const HfApi* hf;
 static HfMod* self;
 static uint32_t g_type;                     /* the stratagem */
-static uintptr_t g_mineEx;                  /* the MD-8 mine's Explosive record */
 static uint64_t g_smokePackage;             /* the G-3 Smoke's (its LoadoutPackage record +0x08) */
-static int g_smokePkg, g_inMission, g_swapped;
+static int g_smokePkg;
+static volatile int g_inMission;
 static double g_now;
+static uintptr_t g_game;
 
 static void Log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 static void Log(const char* fmt, ...)
@@ -66,120 +75,81 @@ static void Log(const char* fmt, ...)
     hf->log(self, "%s", b);
 }
 static int Read(uintptr_t a, void* out, size_t n) { return a && hf->read(a, out, n) == 0; }
+static uintptr_t Ptr(uintptr_t a) { uintptr_t v = 0; return Read(a, &v, 8) ? v : 0; }
 
-/* 0.2.6: the settings records set to the smoke, put back to the gas at each mission's end and the session's end. The
- * record looked up for a field was at the same place in every session (...A17C): likely the MD-8's own settings, shared
- * by every MD-8 field, so a Gas Mines field of a later mission would pop smoke if it were left. (0.2.0 and 0.2.1
- * swapped the mine's Explosive record here; the field does not read it.) */
-static uintptr_t g_patched[8];
-static int g_nPatched;
-static void Swap(int smoke)
-{
-    (void)g_swapped;
-    if (smoke) return;
-    uint32_t gas = GAS;
-    for (int i = 0; i < g_nPatched; i++) hf->write(g_patched[i] + 0x18, &gas, 4);
-    if (g_nPatched) Log("the gas put back in %d minefield settings record(s)", g_nPatched);
-    g_nPatched = 0;
-}
-
-/* the fields: a deployer that spawns after a beacon, near it, is that beacon's kind */
-#define FIELDS 16
-typedef struct Beacon { float pos[3]; double at; int smoke; } Beacon;
-static Beacon g_beacon[8];
-static int g_nBeacon;
-static struct { uint32_t entity; int smoke; } g_field[FIELDS];
-static int g_nField, g_smokeFields, g_gasFields, g_smokeBeacons;
-static unsigned g_smokeBlasts, g_gasBack;
+/* ---- the beacons of this mission: which kind of field lies where ---------------------------------------------- */
+#define BEACONS 32
+typedef struct Beacon { float pos[3]; int smoke; } Beacon;
+static Beacon g_beacon[BEACONS];
+static volatile int g_nBeacon, g_smokeBeacons, g_gasBeacons;
+static volatile unsigned g_smokeBlasts, g_gasBlasts, g_unsure;
 
 static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfStratagemEvent* s = (const HfStratagemEvent*)info;
     if (!g_inMission || (s->type != g_type && s->type != HF_STRATAGEM_MD8_GAS_MINES)) return;
-    Beacon* b = &g_beacon[g_nBeacon++ & 7];
+    int i = g_nBeacon;
+    Beacon* b = &g_beacon[i % BEACONS];
     memcpy(b->pos, s->position, sizeof b->pos);
-    b->at = g_now;
     b->smoke = s->type == g_type;
-    if (b->smoke) { g_smokeBeacons++; Swap(1); }
+    g_nBeacon = i + 1;
+    if (b->smoke) g_smokeBeacons++; else g_gasBeacons++;
+    Log("%s called in at %.1f %.1f %.1f", b->smoke ? "Smoke Mines" : "Gas Mines", (double)b->pos[0], (double)b->pos[1], (double)b->pos[2]);
 }
-static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
+static float Dist2(const float a[3], const float b[3])
 {
-    const HfSpawnEvent* e = (const HfSpawnEvent*)info;
-    if (!g_inMission || e->resource != HF_ENTITY_MD8_GAS_MINES) return;
-    /* the beacon it came from: the nearest of the last 20 s (positions are known only after it lands, so take the beacon
-     * nearest in time with the deployer's own kind unknown: the newest of the open ones) */
-    int best = -1;
-    for (int i = 0; i < 8 && i < g_nBeacon; i++)
-        if (g_now - g_beacon[i].at < 20 && (best < 0 || g_beacon[i].at < g_beacon[best].at)) best = i;
-    int smoke = best >= 0 ? g_beacon[best].smoke : 0;
-    if (best >= 0) g_beacon[best].at = -1000;   /* used */
-    if (g_nField < FIELDS) { g_field[g_nField].entity = e->entity; g_field[g_nField].smoke = smoke; g_nField++; }
-    if (smoke) g_smokeFields++; else g_gasFields++;
-    Log("a minefield landed: deployer entity %u, %s (%d smoke and %d gas fields this mission)", e->entity, smoke ? "SMOKE MINES" : "Gas Mines", g_smokeFields, g_gasFields);
-    if (smoke) Swap(1);
+    float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    return dx * dx + dy * dy + dz * dz;
 }
-static int FieldOf(uint32_t entity)
+/* 1 smoke, 0 gas, -1 not known: the beacon nearest p within 25 m */
+static int KindNear(const float p[3])
 {
-    for (int i = 0; i < g_nField; i++) if (g_field[i].entity == entity) return g_field[i].smoke;
-    return -1;
-}
-static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
-{
-    const HfExplosionEvent* e = (const HfExplosionEvent*)info;
-    if (!g_inMission || (e->type != SMOKE && e->type != GAS)) return;
-    int smoke = FieldOf(e->source);
-    if (smoke < 0) return;                        /* not a minefield's (a thrown G-3 is its own entity) */
-    if (smoke && e->type == SMOKE) { if (g_smokeBlasts++ < 3) Log("a smoke mine went off at %.1f %.1f %.1f", (double)e->position[0], (double)e->position[1], (double)e->position[2]); }
-    else if (smoke && e->type == GAS) { if (g_smokeBlasts++ < 3) Log("a smoke field's mine went off as gas: the blast is not read from the mine when it goes off (the field keeps its own)"); }
-    else if (!smoke && e->type == SMOKE)
+    int n = g_nBeacon > BEACONS ? BEACONS : g_nBeacon, kind = -1;
+    float best = 25 * 25;
+    for (int i = 0; i < n; i++)
     {
-        /* a gas field's mine popped smoke (both kinds out): its gas too */
-        int r = hf->spawn_explosion(self, GAS, e->position);
-        if (g_gasBack++ < 3) Log("a gas field's mine popped smoke: its gas spawned there too (%d)", r);
+        float d = Dist2(p, g_beacon[i].pos);
+        if (d < best) { best = d; kind = g_beacon[i].smoke; }
     }
+    return kind;
+}
+/* the field a mine at p belongs to: the minefield manager's field whose centre is nearest (game.dll+0x3326958: count
+ * +0x848, records +0x880, 0x15DC each, the centre first); its kind is its beacon's */
+static int SmokeMine(const float p[3])
+{
+    uintptr_t m = g_game ? Ptr(g_game + 0x3326958) : 0, recs = 0;
+    uint32_t n = 0;
+    float c[3], best[3], bd = 1e30f;
+    int found = 0;
+    if (m && Read(m + 0x848, &n, 4) && n <= 64 && (recs = Ptr(m + 0x880)))
+        for (uint32_t f = 0; f < n; f++)
+            if (Read(recs + 0x15DCull * f, c, 12))
+            {
+                float d = Dist2(p, c);
+                if (d < bd) { bd = d; memcpy(best, c, 12); found = 1; }
+            }
+    int kind = found ? KindNear(best) : -1;
+    if (kind < 0) kind = KindNear(p);           /* no field read: the beacon nearest the blast itself */
+    if (kind < 0 && g_unsure++ < 4) Log("a gas mine's blast at %.1f %.1f %.1f has no beacon near its field: left as gas", (double)p[0], (double)p[1], (double)p[2]);
+    return kind == 1;
 }
 
-/* the minefield manager's fields near a Smoke Mines beacon: their copies of the gas set to the smoke */
-static uintptr_t g_game;
-static unsigned g_fieldPatches;
-typedef uintptr_t (*LookupFn)(uintptr_t header);
-static LookupFn g_lookup;                   /* game.dll+0x4FAD50 */
-static uintptr_t g_lastRec;
-static uintptr_t Ptr(uintptr_t a) { uintptr_t v = 0; return Read(a, &v, 8) ? v : 0; }
-static void Fields(void)
+/* ---- the minefield's blast request (game.dll+0x13C0A80, called by the minefield update at +0x9DC5C3) ------------ */
+typedef uintptr_t (*RequestFn)(uintptr_t sys, uintptr_t pos, uintptr_t type, uintptr_t key, uintptr_t a5, uintptr_t a6, uintptr_t a7, uintptr_t a8);
+static RequestFn g_request;
+static uintptr_t RequestDetour(uintptr_t sys, uintptr_t pos, uintptr_t type, uintptr_t key, uintptr_t a5, uintptr_t a6, uintptr_t a7, uintptr_t a8)
 {
-    uintptr_t m = g_game ? Ptr(g_game + 0x3326958) : 0, recs;
-    uint32_t n = 0;
-    if (!m || !Read(m + 0x848, &n, 4) || n > 64 || !(recs = Ptr(m + 0x880))) return;
-    static uint8_t rec[0x15DC];
-    for (uint32_t f = 0; f < n; f++)
+    if ((uint32_t)type == GAS && g_smokeBeacons && g_inMission && pos)
     {
-        uintptr_t r = recs + 0x15DCull * f;
-        if (!Read(r, rec, sizeof rec)) continue;
-        float c[3];
-        memcpy(c, rec, 12);
-        int close = 0;
-        for (int i = 0; i < 8 && i < g_nBeacon; i++)
+        float p[3];
+        if (Read(pos, p, 12) && SmokeMine(p))
         {
-            if (!g_beacon[i].smoke) continue;
-            float dx = c[0] - g_beacon[i].pos[0], dy = c[1] - g_beacon[i].pos[1], dz = c[2] - g_beacon[i].pos[2];
-            if (dx * dx + dy * dy + dz * dz < 225) close = 1;
+            type = (type & ~0xFFFFFFFFull) | SMOKE;
+            if (g_smokeBlasts++ < 3) Log("a Smoke Mines mine went off at %.1f %.1f %.1f: asked as the smoke (field key %08x)", (double)p[0], (double)p[1], (double)p[2], (uint32_t)key);
         }
-        if (!close) continue;
-        uintptr_t hdrs = Ptr(m + 0x870), hdr = hdrs ? Ptr(hdrs + 8ull * f) : 0;
-        uintptr_t set = hdr && g_lookup ? g_lookup(hdr) : 0;
-        uint32_t blast = 0, smoke = SMOKE;
-        if (!set || !Read(set + 0x18, &blast, 4)) { if (g_fieldPatches++ < 6) Log("field %u near a Smoke Mines beacon: its settings could not be read", f); continue; }
-        if (blast == SMOKE) continue;
-        if (blast != GAS) { if (g_fieldPatches++ < 6) Log("field %u near a Smoke Mines beacon: its settings' +0x18 is %u, not the gas: left alone", f, blast); continue; }
-        hf->write(set + 0x18, &smoke, 4);
-        int known = 0;
-        for (int i = 0; i < g_nPatched; i++) known |= g_patched[i] == set;
-        if (!known && g_nPatched < 8) g_patched[g_nPatched++] = set;
-        Log("field %u (centre %.1f %.1f %.1f, near a Smoke Mines beacon): its settings at %p (+0x18) set from gas to smoke; %s", f, (double)c[0], (double)c[1], (double)c[2],
-            (void*)set, !g_lastRec ? "the first field seen" : g_lastRec == set ? "THE SAME RECORD as the last one (shared by every MD-8 field)" : "a record of its own");
-        g_lastRec = set;
+        else if (g_gasBlasts++ < 3) Log("a Gas Mines mine went off: left as gas (field key %08x)", (uint32_t)key);
     }
+    return g_request(sys, pos, type, key, a5, a6, a7, a8);
 }
 
 static void Tick(HfMod* mod, float dt, void* user)
@@ -188,15 +158,12 @@ static void Tick(HfMod* mod, float dt, void* user)
     int in = hf->game_state(self) == HF_STATE_MISSION;
     if (in != g_inMission)
     {
+        if (!in && (g_smokeBeacons || g_gasBeacons))
+            Log("mission over: %d Smoke Mines and %d Gas Mines called; %u smoke mine blasts, %u gas mine blasts beside them", g_smokeBeacons, g_gasBeacons, g_smokeBlasts, g_gasBlasts);
+        g_nBeacon = g_smokeBeacons = g_gasBeacons = 0;
+        g_smokeBlasts = g_gasBlasts = g_unsure = 0;
         g_inMission = in;
-        if (!in && (g_smokeFields || g_gasFields))
-            Log("mission over: %d smoke and %d gas fields, %u smoke mines went off, %u gas mines given their gas back", g_smokeFields, g_gasFields, g_smokeBlasts, g_gasBack);
-        g_nBeacon = g_nField = g_smokeFields = g_gasFields = g_smokeBeacons = 0;
-        g_smokeBlasts = g_gasBack = 0;
-        Swap(0);
     }
-    static double scanAt;
-    if (in && g_smokeBeacons && g_now >= scanAt) { scanAt = g_now + 0.25; Fields(); }
     /* the G-3 Smoke's package, in a mission */
     if (in && g_smokePackage && g_smokePackage != ~0ull && g_smokePkg != HF_PACKAGE_RESIDENT)
     {
@@ -209,22 +176,23 @@ static void Tick(HfMod* mod, float dt, void* user)
 
 static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
 {
-    uint32_t stride = 0, was = 0;
+    uint32_t stride = 0;
+    static int hooked;
     g_game = hf->module_base("game.dll", NULL);
-    if (g_game && hf->code_matches(g_game + 0x4FAD50, "48 83 EC 28 4C 8B D1 48 85 C9 75 07 33 C0 48 83 C4 28 C3")) g_lookup = (LookupFn)(g_game + 0x4FAD50);
-    else Log("the minefield manager's lookup is not the reviewed code: Smoke Mines lays gas");
-    g_mineEx = hf->component_record("ExplosiveComponentData", GAS_MINE, &stride);
-    if (!g_mineEx || !Read(g_mineEx + 0x24, &was, 4) || was != GAS)
+    if (!hooked && g_game)
     {
-        Log("the MD-8's mine is not as reviewed (explosion %u): Smoke Mines lays gas this session", was);
-        g_mineEx = 0;
+        hooked = 1;
+        /* the minefield update's call: E8 with the request as its target (0x13C0A80 - 0x9DC5C8 = 0x9E44B8) */
+        if (!hf->code_matches(g_game + 0x9DC5C3, "E8 B8 44 9E 00"))
+            Log("the minefield's blast call is not the reviewed code: Smoke Mines lays gas this session");
+        else if (hf->hook(self, g_game + 0x13C0A80, (void*)RequestDetour, (void**)&g_request) || !g_request)
+            Log("the minefield's blast request could not be hooked: Smoke Mines lays gas this session");
+        else Log("the minefield's blast request is hooked: Smoke Mines fields' mines are asked as the smoke");
     }
     uintptr_t p = hf->component_record("LoadoutPackageComponentData", HF_ENTITY_G3_SMOKE, &stride);
     if (!p || !Read(p + 8, &g_smokePackage, 8) || !g_smokePackage) g_smokePackage = ~0ull;
-    Log("MD-S8 Smoke Mines ready: stratagem %u (DDUDU); the MD-8's mine's record %s; the G-3 Smoke's package %016llx", g_type, g_mineEx ? "found" : "NOT found",
-        (unsigned long long)g_smokePackage);
+    Log("MD-S8 Smoke Mines ready: stratagem %u (DDUDU); the G-3 Smoke's package %016llx", g_type, (unsigned long long)g_smokePackage);
 }
-static void SessionEnd(HfMod* mod, HfEvent event, void* user) { Swap(0); }
 
 /* the field's smoke: the G-3's detonation with the gas's damage and radii (the gas does not set off the mines around) */
 static void ProjectilesReady(HfMod* mod, HfEvent event, void* user)
@@ -285,10 +253,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         g_gasCopy = t ? api->add_explosion(mod, &g) : 0;
         if (t && g_gasCopy && !api->on(mod, HF_EVENT_PROJECTILES_READY, ProjectilesReady, NULL)) SMOKE = t;
     }
-    int bad = api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL) | api->on(mod, HF_EVENT_SESSION_END, SessionEnd, NULL);
-    int ok = api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
-             api->subscribe(mod, HF_ON_EXPLOSION, OnExplosion, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
+    int bad = api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL);
+    int ok = api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
     if (bad || !ok) api->log(mod, "events are unavailable: Smoke Mines lays gas");
-    api->log(mod, "Smoke Mines %s: stratagem %u (DDUDU), the MD-8's own minefield", VERSION, g_type);
+    api->log(mod, "Smoke Mines %s: stratagem %u (DDUDU), the MD-8's own minefield, its blasts asked by the mod", VERSION, g_type);
     return 0;
 }
