@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.faction-probe",
+  "name": "Faction Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only: can a mod spawn an enemy, turn an enemy to the Helldivers' side, and put you on another faction's side? In a mission: Ctrl+Alt+F1 spawns an enemy 15 m ahead (the kind of the nearest enemy, else a Hive Guard), Ctrl+Alt+F2 turns the nearest enemy within 40 m to your side (up to 8; damage between you and it is cancelled), Ctrl+Alt+F3 changes your own side (2, 4, 8, then your own again). Logs where each one is, its faction, and what it hits and what hits it, every 0.5 s for 20 s. Fire a shot first (the probe learns your Helldiver from it). Solo or host. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "faction_probe.dll",
+    "sdk": 16
+  }
+}
