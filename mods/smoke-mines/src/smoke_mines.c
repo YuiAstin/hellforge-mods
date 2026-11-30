@@ -40,7 +40,7 @@
 #include "hellforge_content.h"
 #include "hellforge_components.h"
 
-#define VERSION "0.2.5"
+#define VERSION "0.2.6"
 #define GAS_MINE 0x693028644D27FFEFull      /* the mine the MD-8 throws (its Thrower record's +0x00): a unit and an entity */
 #define G3_SMOKE HF_EXPLOSION_G3_SMOKE_DETONATION
 static uint32_t SMOKE = G3_SMOKE;   /* 0.2.3: our copy once made */
@@ -67,8 +67,21 @@ static void Log(const char* fmt, ...)
 }
 static int Read(uintptr_t a, void* out, size_t n) { return a && hf->read(a, out, n) == 0; }
 
-/* 0.2.0 and 0.2.1 swapped the MD-8 mine's Explosive record here; the field does not read it (0.2.2): nothing to do */
-static void Swap(int smoke) { (void)smoke; (void)g_swapped; }
+/* 0.2.6: the settings records set to the smoke, put back to the gas at each mission's end and the session's end. The
+ * record looked up for a field was at the same place in every session (...A17C): likely the MD-8's own settings, shared
+ * by every MD-8 field, so a Gas Mines field of a later mission would pop smoke if it were left. (0.2.0 and 0.2.1
+ * swapped the mine's Explosive record here; the field does not read it.) */
+static uintptr_t g_patched[8];
+static int g_nPatched;
+static void Swap(int smoke)
+{
+    (void)g_swapped;
+    if (smoke) return;
+    uint32_t gas = GAS;
+    for (int i = 0; i < g_nPatched; i++) hf->write(g_patched[i] + 0x18, &gas, 4);
+    if (g_nPatched) Log("the gas put back in %d minefield settings record(s)", g_nPatched);
+    g_nPatched = 0;
+}
 
 /* the fields: a deployer that spawns after a beacon, near it, is that beacon's kind */
 #define FIELDS 16
@@ -160,6 +173,9 @@ static void Fields(void)
         if (blast == SMOKE) continue;
         if (blast != GAS) { if (g_fieldPatches++ < 6) Log("field %u near a Smoke Mines beacon: its settings' +0x18 is %u, not the gas: left alone", f, blast); continue; }
         hf->write(set + 0x18, &smoke, 4);
+        int known = 0;
+        for (int i = 0; i < g_nPatched; i++) known |= g_patched[i] == set;
+        if (!known && g_nPatched < 8) g_patched[g_nPatched++] = set;
         Log("field %u (centre %.1f %.1f %.1f, near a Smoke Mines beacon): its settings at %p (+0x18) set from gas to smoke; %s", f, (double)c[0], (double)c[1], (double)c[2],
             (void*)set, !g_lastRec ? "the first field seen" : g_lastRec == set ? "THE SAME RECORD as the last one (shared by every MD-8 field)" : "a record of its own");
         g_lastRec = set;
