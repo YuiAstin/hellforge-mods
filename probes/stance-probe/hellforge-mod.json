@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.stance-probe",
+  "name": "Stance Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only: logs every change of each Helldiver's state flags in a mission (which bits go on and off) with a STAND / CROUCH / PRONE label, to find which flags mean prone, crouched, sprinting, diving, ragdolled, in a vehicle, climbing. Ctrl+F7 marks the log, so you can press it as you do something (sprint, dive, ride, climb) and name that moment. Changes nothing. Solo or co-op. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "stance_probe.dll",
+    "sdk": 16
+  }
+}
