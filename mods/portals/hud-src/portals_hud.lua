@@ -141,31 +141,57 @@ local function view(d)
     return {s = s, c = c, cx = cx, cy = cy, cz = cz, fx = fx, fy = fy, fz = fz, W = W, H = H, kx = W / bw, ky = H / bh}
 end
 -- a world point on the overlay (off screen allowed), or nil when behind the camera
+local NEAR = 0.3
 local function project(v, x, y, z)
     local ax, ay, az = x - v.cx, y - v.cy, z - v.cz
-    if ax * v.fx + ay * v.fy + az * v.fz <= 0.3 then return nil end
+    if ax * v.fx + ay * v.fy + az * v.fz < NEAR * 0.99 then return nil end
     local sx, sy = v.s.Vector3.to_elements(v.s.Camera.world_to_screen(v.c, v.s.Vector3(x, y, z)))
     if type(sx) ~= 'number' then return nil end
     return sx * v.kx, v.H - sy * v.ky, math.sqrt(ax * ax + ay * ay + az * az)
 end
 
 -- ---- drawing ------------------------------------------------------------------------------------------------------
--- a line of small squares from one screen point to another (the overlay draws boxes, not lines), clipped to the screen
+-- 0.1.7: an edge is cut, not dropped: at the camera's near plane in the world, then at the screen's edges (played: a
+-- near portal seen from some angles lost the edges whose far corner was behind the camera or far off screen)
+local function clip2d(x0, y0, x1, y1, xmin, ymin, xmax, ymax)
+    local t0, t1, dx, dy = 0, 1, x1 - x0, y1 - y0
+    local p = {-dx, dx, -dy, dy}
+    local q = {x0 - xmin, xmax - x0, y0 - ymin, ymax - y0}
+    for i = 1, 4 do
+        if p[i] == 0 then
+            if q[i] < 0 then return nil end
+        else
+            local t = q[i] / p[i]
+            if p[i] < 0 then if t > t1 then return nil elseif t > t0 then t0 = t end
+            else if t < t0 then return nil elseif t < t1 then t1 = t end end
+        end
+    end
+    return x0 + dx * t0, y0 + dy * t0, x0 + dx * t1, y0 + dy * t1
+end
+-- a line of small squares between two screen points (the overlay draws boxes, not lines), cut to the screen
 local function line(d, v, x0, y0, x1, y1, thick, col)
+    local h = thick / 2
+    x0, y0, x1, y1 = clip2d(x0, y0, x1, y1, -h, -h, v.W + h, v.H + h)
+    if not x0 then return end
     local dx, dy = x1 - x0, y1 - y0
     local len = math.sqrt(dx * dx + dy * dy)
-    if len > 4 * (v.W + v.H) then return end      -- a corner far behind the screen's edge: skip it
     local step = math.max(1, thick * 0.6)
-    local n = math.min(600, math.floor(len / step) + 1)
-    local h = thick / 2
+    local n = math.min(1500, math.floor(len / step) + 1)
     for i = 0, n do
         local t = i / n
-        local x, y = x0 + dx * t, y0 + dy * t
-        if x > -h and x < v.W + h and y > -h and y < v.H + h then d:rect(x - h, y - h, thick, thick, col, 4) end
+        d:rect(x0 + dx * t - h, y0 + dy * t - h, thick, thick, col, 4)
     end
 end
--- a world segment: both ends must be in front of the camera
+-- a world segment, cut where it passes behind the camera's near plane
 local function seg(d, v, a, b, thick, col)
+    local da = (a[1] - v.cx) * v.fx + (a[2] - v.cy) * v.fy + (a[3] - v.cz) * v.fz
+    local db = (b[1] - v.cx) * v.fx + (b[2] - v.cy) * v.fy + (b[3] - v.cz) * v.fz
+    if da < NEAR and db < NEAR then return end
+    if da < NEAR or db < NEAR then
+        local t = (NEAR - da) / (db - da)
+        local m = {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t}
+        if da < NEAR then a = m else b = m end
+    end
     local x0, y0 = project(v, a[1], a[2], a[3])
     local x1, y1 = project(v, b[1], b[2], b[3])
     if x0 and x1 then line(d, v, x0, y0, x1, y1, thick, col) end

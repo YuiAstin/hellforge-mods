@@ -17,6 +17,12 @@
  *   portal's mine model (W's) show.
  * 0.1.6 (0.1.5 played: portals placed, 3 chained 1 > 2 > 3 > 1, no errors): its own stratagem icon (a portal arch over its
  *   mine; hellforge-data.json builds it from images/portal_anchor.png) and the mod's icon.
+ * 0.1.7: co-op through the host's shared table (share_set), so late joiners get every portal and every game chains them
+ *   in the same order: a joined player's portal goes to the host (send HF_TO_HOST), the host numbers it and puts it in
+ *   the table (row key: its number from 1; row 0 the mission's epoch, so rows of an earlier mission are ignored), and
+ *   every game rebuilds its list from the table (HF_ON_SHARE, and once a second). Solo: as before. The HUD's frames are
+ *   cut at the camera's near plane and the screen's edges instead of an edge being left out (played: at some angles a
+ *   near portal showed two sides).
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -40,7 +46,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.6"
+#define VERSION "0.1.7"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -62,7 +68,7 @@
 static uint32_t g_type;            /* the Portal Anchor's StratagemType */
 static int g_ready;
 
-typedef struct Portal { float c[3], n[2]; uint32_t mine; int wantMine; } Portal;
+typedef struct Portal { float c[3], n[2]; uint32_t mine; int wantMine; uint64_t key; } Portal;
 static Portal g_portal[PORTALS];
 static int g_count;
 /* for the HUD (its render thread): a copy made at the end of each frame */
@@ -71,6 +77,13 @@ static volatile int g_hudCount;
 
 typedef struct PortalMsg { uint32_t magic; float c[3], n[2]; } PortalMsg;
 #define MAGIC 0x31525450u /* "PTR1" */
+/* the host's shared table: row 0 {ROW_MAGIC, epoch}; row k (1 and up) the k-th portal {ROW_MAGIC, epoch, c, n} */
+typedef struct PortalRow { uint32_t magic, epoch; float c[3], n[2]; } PortalRow;
+#define ROW_MAGIC 0x31575250u /* "PRW1" */
+static uint32_t g_epoch;           /* the host's, this mission */
+static uint64_t g_seq;             /* the host's last portal number */
+static int g_dirty;
+static double g_rebuildAt;
 
 /* a beacon waiting for the physics queries (the ground under it) */
 static int g_pending;
@@ -181,9 +194,82 @@ static void Add(const float c[3], const float n[2], const char* who)
     memcpy(p->n, n, 8);
     p->mine = 0;
     p->wantMine = 1;
+    p->key = 0;
     Log("portal %d of %d at %.1f %.1f %.1f facing %.2f %.2f (%s)%s", g_count, g_count, c[0], c[1], c[2], n[0], n[1], who,
         g_count < 2 ? ": it leads nowhere until a second one stands" : "");
 }
+/* ---- co-op: the host's shared table ----------------------------------------------------------------------------- */
+static int Shared(void) { return Role() != HF_SESSION_SOLO && hf->share_set && hf->share_get && hf->share_row; }
+/* every row of the table removed (the host, at a mission's start and end) */
+static void TableClear(void)
+{
+    uint64_t keys[PORTALS * 2 + 8];
+    uint32_t n = 0, bytes;
+    uint64_t key;
+    uint8_t v[HF_SHARE_VALUE_MAX];
+    for (uint32_t i = 0; n < sizeof keys / sizeof keys[0] && hf->share_row(self, i, &key, v, sizeof v, &bytes); i++) keys[n++] = key;
+    for (uint32_t i = 0; i < n; i++) hf->share_set(self, keys[i], NULL, 0);
+}
+/* the host: a new mission's table */
+static void TableStart(void)
+{
+    TableClear();
+    g_epoch = (GetTickCount() ^ (uint32_t)(uintptr_t)&g_epoch) | 1u;
+    g_seq = 0;
+    PortalRow r = {ROW_MAGIC, g_epoch, {0, 0, 0}, {0, 0}};
+    if (hf->share_set(self, 0, &r, 8)) Log("the shared table refused the mission's row: joined players see no portals");
+    else Log("hosting: the portals are shared with the lobby (epoch %08x)", g_epoch);
+}
+/* the host: a portal numbered and shared (and the oldest dropped past the limit) */
+static void HostPlace(const float c[3], const float n[2], const char* who)
+{
+    if (!g_epoch) TableStart();
+    PortalRow r = {ROW_MAGIC, g_epoch, {c[0], c[1], c[2]}, {n[0], n[1]}};
+    g_seq++;
+    if (hf->share_set(self, g_seq, &r, sizeof r)) { Log("the shared table refused portal %llu (%s)", (unsigned long long)g_seq, who); return; }
+    int limit = MAX_PORTALS > 0 ? MAX_PORTALS : PORTALS;
+    if (g_seq > (uint64_t)limit) hf->share_set(self, g_seq - (uint64_t)limit, NULL, 0);
+    Log("portal %llu shared (%s)", (unsigned long long)g_seq, who);
+    g_dirty = 1;
+}
+static int CmpKey(const void* a, const void* b)
+{
+    uint64_t x = ((const Portal*)a)->key, y = ((const Portal*)b)->key;
+    return x < y ? -1 : x > y;
+}
+/* every game: the list as the table holds it, in the host's order; mines kept for the portals that stay */
+static void Rebuild(void)
+{
+    PortalRow head, r;
+    uint32_t bytes;
+    uint64_t key;
+    if (hf->share_get(self, 0, &head, sizeof head) < 8 || head.magic != ROW_MAGIC) return;   /* no table yet */
+    Portal next[PORTALS];
+    int n = 0;
+    for (uint32_t i = 0; n < PORTALS && hf->share_row(self, i, &key, &r, sizeof r, &bytes); i++)
+    {
+        if (!key || bytes != sizeof r || r.magic != ROW_MAGIC || r.epoch != head.epoch) continue;
+        if (!isfinite(r.c[0]) || !isfinite(r.c[1]) || !isfinite(r.c[2])) continue;
+        Portal* p = &next[n++];
+        memset(p, 0, sizeof *p);
+        memcpy(p->c, r.c, 12);
+        memcpy(p->n, r.n, 8);
+        p->key = key;
+        p->wantMine = 1;
+    }
+    qsort(next, (size_t)n, sizeof next[0], CmpKey);
+    int changed = n != g_count;
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < g_count; j++)
+            if (g_portal[j].key && g_portal[j].key == next[i].key)
+            { next[i].mine = g_portal[j].mine; next[i].wantMine = g_portal[j].wantMine; g_portal[j].key = 0; break; }
+    for (int j = 0; j < g_count; j++)
+        if (g_portal[j].key) { changed = 1; MineTake(g_portal[j].mine); }   /* gone from the table */
+    memcpy(g_portal, next, sizeof next[0] * (size_t)n);
+    g_count = n;
+    if (changed) Log("portals as the host shares them: %d", n);
+}
+
 /* the thrower's game: the portal's place once the ground there can be asked */
 static void PlaceFrame(void)
 {
@@ -197,9 +283,12 @@ static void PlaceFrame(void)
     uint32_t unit = UnitOf(atomic_load(&g_avatar));
     float c[3] = {g_pendAt[0] + g_pendN[0] * OFFSET, g_pendAt[1] + g_pendN[1] * OFFSET, g_pendAt[2]};
     c[2] = Ground(unit, c[0], c[1], c[2]);
-    Add(c, g_pendN, "yours");
+    uint32_t role = Role();
+    if (role == HF_SESSION_SOLO || !Shared()) { Add(c, g_pendN, "yours"); return; }
+    if (role == HF_SESSION_HOST) { HostPlace(c, g_pendN, "yours"); return; }
     PortalMsg m = {MAGIC, {c[0], c[1], c[2]}, {g_pendN[0], g_pendN[1]}};
-    if (Role() != HF_SESSION_SOLO && hf->send && hf->send(self, HF_TO_ALL, &m, sizeof m)) Log("could not tell the others about it");
+    if (!hf->send || hf->send(self, HF_TO_HOST, &m, sizeof m)) Log("could not send your portal to the host");
+    else Log("your portal sent to the host at %.1f %.1f %.1f", (double)c[0], (double)c[1], (double)c[2]);
 }
 /* where she stands against portal i: inside its trigger */
 static int Inside(const Portal* p, const float at[3])
@@ -268,8 +357,9 @@ static void OnMessage(HfMod* mod, const HfEventInfo* info, void* user)
     if (!g_ready || e->bytes != sizeof m) return;
     memcpy(&m, e->data, sizeof m);
     if (m.magic != MAGIC || !isfinite(m.c[0]) || !isfinite(m.c[1]) || !isfinite(m.c[2])) return;
-    Add(m.c, m.n, "another player's");
+    if (Role() == HF_SESSION_HOST && Shared()) HostPlace(m.c, m.n, "a joined player's");
 }
+static void OnShare(HfMod* mod, const HfEventInfo* info, void* user) { g_dirty = 1; }
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
@@ -294,6 +384,8 @@ static void Tick(HfMod* mod, float dt, void* user)
         if (was)
         {
             if (g_count) Log("the mission ended: %d portals close (%u trips through them)", g_count, g_jumps);
+            if (Role() == HF_SESSION_HOST && Shared()) TableClear();
+            g_epoch = 0;
             memset(g_foe, 0, sizeof g_foe);
             g_count = 0;
             g_pending = 0;
@@ -305,7 +397,9 @@ static void Tick(HfMod* mod, float dt, void* user)
         }
         return;
     }
+    if (!was && Role() == HF_SESSION_HOST && Shared()) TableStart();
     PlaceFrame();
+    if (Role() != HF_SESSION_SOLO && Shared() && (g_dirty || g_now >= g_rebuildAt)) { g_dirty = 0; g_rebuildAt = g_now + 1.0; Rebuild(); }
     MinesFrame();
     JumpFrame();
     HudCopy();
@@ -410,7 +504,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log(g_type ? "the Portal Anchor is stratagem %u (Left Down Right Up)" : "the Portal Anchor was not added", g_type);
     if (!g_type) return 1;
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
-    int ok = api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->subscribe(mod, HF_ON_MESSAGE, OnMessage, NULL, 0) &&
+    int ok = api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->subscribe(mod, HF_ON_MESSAGE, OnMessage, NULL, 0) && api->subscribe(mod, HF_ON_SHARE, OnShare, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
     if (!ok) Log("events or the game thread are unavailable");
