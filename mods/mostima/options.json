@@ -1,0 +1,11 @@
+{
+ "_": "The options screen's Advanced section and what it leaves out (tools/optgen.py; docs/kit-base.md). advanced: [setting, group, label, tip, {step}]. hidden: in the .ini only.",
+ "advanced": [
+  ["x_every", "Lock of Shattered Time", "Damage Every", "Seconds between its damage on the enemies in it.", {"step": 0.1}],
+  ["c_spacing", "Key of Chronology", "Ring Spacing", "Metres between the wave's rings, and between the blasts along a ring.", {"step": 0.5}],
+  ["c_ring_gap", "Key of Chronology", "Ring Gap", "Seconds between one ring of a wave and the next.", {"step": 0.02}],
+  ["c_explosion", "Key of Chronology", "Blast", "The explosion row each blast is (257: the G-6 Frag's)."],
+  ["slow_pulse", "The Slow", "Beat", "Seconds of each beat of the slow: a slowed enemy is held in place a share of each.", {"step": 0.01}]
+ ],
+ "hidden": ["options_key"]
+}

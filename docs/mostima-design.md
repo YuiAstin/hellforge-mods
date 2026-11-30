@@ -1,6 +1,8 @@
 # Mostima: the Fallen messenger (design, started 2026-11-30)
 
-Mostima of Arknights (6★ Splash Caster), keeper of the Black Lock and the White Key. Yui's design; not built yet.
+Mostima of Arknights (6★ Splash Caster), keeper of the Black Lock and the White Key. Yui's design. **Built: Mostima 0.1.0
+(untested, 2026-11-30, `mods/mostima`).** ATK Up's cooldown (60 s) is a guess: the design gives none. The Skill Aura
+speeds her own cooldowns only so far; her allies' kits come later.
 
 ## Her kit in Arknights
 
@@ -66,3 +68,15 @@ Mostima of Arknights (6★ Splash Caster), keeper of the Black Lock and the Whit
 - Skill Aura: the reach for allies.
 - The pulse slow: **Slow Probe** (`probes/slow-probe`, 0.1.0, 2026-11-30) first: a 25 x 25 m zone ahead holds enemies
   in pulses (70/50/90% of each 100/200/50 ms; pose and place, place only, pose only) and logs their speed.
+
+## The time trick, proven (Slow Probe 0.2.2, played 2026-11-30)
+
+- **Movement:** held in place a share of each 100 ms beat (the game's SetPosition/SetVelocity): about 75% slower.
+- **Animation:** helldivers2.exe's per-unit state machine update (0x5530C0, 0x54DAC0) hooked, the frame's time scaled for
+  a slowed enemy's instance: its animation plays slow.
+- **Abilities:** game.dll's AbilityManager update (0x7C8840) hooked, each running ability's speed (+0xC) set: a breach
+  call took about three times as long.
+- **Not slowed yet:** the AI's decisions (timed on the game's clock, `Clock+0x18`): a slowed enemy may start its next
+  attack as soon as the last one ends. A per-entity clock around the behaviour dispatcher (0x472F60) is the next step.
+- **The stagger (the game's hit reaction 0x941A20, the ability interrupt 0x7CB610):** taken by the game, nothing to see
+  under the pose hold; not used.

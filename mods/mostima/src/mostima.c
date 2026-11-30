@@ -1,0 +1,814 @@
+/* Mostima (yui.mostima): Mostima's kit from Arknights as abilities on keys, for your own Helldiver (solo or host). The
+ * Fallen messenger, keeper of the Black Lock and the White Key: she slows time around her. Design: docs/mostima-design.md.
+ *
+ * 0.1.0 (untested, 2026-11-30): the whole kit, first build.
+ *   ATK Up (key_s1, default Z): z_mult more damage on her hits (1: +100%) for z_seconds s. Cooldown z_cooldown s.
+ *   Lock of Shattered Time (key_s2, default X): a battery, toggled. On, a square x_size m wide in front of her (set where
+ *     she stands and faces as it opens): the enemies in it are slowed by x_slow and take x_dps damage a second; the shots
+ *     in it (hers, other Helldivers', the enemies') are held where they are and fly on when it closes. It drains 1 s of
+ *     charge a second while on and charges 1 s a second while off, up to x_charge s.
+ *   Key of Chronology (key_s3, default C): for c_seconds s, a wave every c_every s: blasts of c_explosion rippling out from
+ *     her in a 180-degree fan to c_reach m (rings c_spacing m apart); an enemy a ring reaches is slowed by c_slow for
+ *     c_slow_for s (the waves keep it slowed while it stays in reach). Cooldown c_cooldown s.
+ *   Subjective Time Dilation (passive): enemies within p_radius m of her slowed by p_slow.
+ *   Skill Aura (passive): her cooldowns run aura faster (0.5: 50%). (Her allies' kits: later.)
+ *
+ * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
+ * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
+ * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
+ * the frame's time scaled for its instance), and its abilities too (game.dll's AbilityManager update 0x7C8840, hooked:
+ * each running ability's speed set). Its AI still decides on the game's clock. The held shots: the Shot Freeze Probe's
+ * method (docs/research/shot-freeze.md): velocity and starting speed x 1e-6, gravity 0, lifetime and position written back
+ * each frame, all given back on release. X's damage: a round of her own (a copy of the Liberator's, never held) spawned
+ * over each enemy in the square, its hit set to the tick's damage (HellForge has no call that deals damage: Ascalon's way).
+ *
+ * Research credit: the hit-result layout, the hooked functions, the entity and scene-graph reads come from Helldiver
+ * Survival Rework 0.3.2 by enochlophobianumerophobia (MIT) and Scope of Authority's Apex knockdown notes, whose research
+ * used HD2Runtime by SkyeShade's catalogues (https://github.com/SkyeShade/HD2Runtime). See THIRD_PARTY_NOTICES.md. */
+#include <errno.h>
+#include <math.h>
+#include <stdarg.h>
+#include <ctype.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdatomic.h>
+#include <windows.h>
+#include "hellforge_mod.h"
+#include "hellforge_components.h"
+#include "hellforge_content.h"
+
+#define VERSION "0.1.0"
+#define BUILD "25480438"
+
+#include "kitbase/kb_core.h"
+#include "kitbase/kb_player.h"
+#include "kitbase/kb_friends.h"
+#include "kitbase/kb_world.h"
+#include "kitbase/kb_hits.h"
+#include "kitbase/kb_damage.h"
+#include "kitbase/kb_settings.h"
+#include "kitbase/kb_options.h"
+#include "kitbase/kb_roster.h"
+
+KB_ROSTER_EXPORTS(mostima)
+KB_OPTIONS_EXPORTS(mostima)
+
+/* ---- settings ------------------------------------------------------------------------------------------------- */
+static float s_zCd = 60, s_zMult = 1, s_zSeconds = 30;
+static float s_xCharge = 7, s_xSize = 25, s_xDps = 500, s_xSlow = 0.7f, s_xEvery = 0.5f;
+static int s_xHoldShots = 1;
+static float s_cCd = 120, s_cSeconds = 27, s_cEvery = 1.5f, s_cReach = 30, s_cSpacing = 10, s_cSlow = 0.7f, s_cSlowFor = 1.75f, s_cRingGap = 0.12f;
+static int s_cExplosion = 257;   /* the G-6 Frag's blast (Grenade Probe: the Frag's ExplosiveComponentData +0x24) */
+static float s_pRadius = 15, s_pSlow = 0.15f, s_aura = 0.5f, s_pulse = 0.1f;
+static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
+static const KbSetting kSettings[] = {
+    KB_F("z_cooldown", s_zCd, 0, 600), KB_F("z_mult", s_zMult, 0, 10), KB_F("z_seconds", s_zSeconds, 0, 300),
+    KB_F("x_charge", s_xCharge, 1, 60), KB_F("x_size", s_xSize, 5, 60), KB_F("x_dps", s_xDps, 0, 100000), KB_F("x_slow", s_xSlow, 0, 0.95f),
+    KB_F("x_every", s_xEvery, 0.1f, 5), KB_I("x_hold_shots", s_xHoldShots, 0, 1),
+    KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 120), KB_F("c_every", s_cEvery, 0.3f, 10), KB_F("c_reach", s_cReach, 5, 80),
+    KB_F("c_spacing", s_cSpacing, 3, 30), KB_F("c_slow", s_cSlow, 0, 0.95f), KB_F("c_slow_for", s_cSlowFor, 0, 30), KB_F("c_ring_gap", s_cRingGap, 0, 1),
+    KB_I("c_explosion", s_cExplosion, 0, 100000),
+    KB_F("p_radius", s_pRadius, 0, 60), KB_F("p_slow", s_pSlow, 0, 0.95f), KB_F("aura", s_aura, 0, 3), KB_F("slow_pulse", s_pulse, 0.05f, 0.5f),
+    KB_I("options_key", s_optionsKey, 0, 255),
+};
+
+/* The default mostima.ini: tools/inigen.py writes the file from this text (the mod never writes it) */
+static __attribute__((unused)) void DefaultIni(FILE* f)
+{
+fprintf(f, "; Mostima %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
+               "; combo (Shift+Q), or Shift, Ctrl or Alt alone. The game still sees the keys too, so pick ones it leaves alone.\n"
+               "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
+               "; ATK Up: z_mult more damage on her hits (1: +100%%) for z_seconds s; cooldown z_cooldown s.\n"
+               "z_cooldown = %g\nz_mult = %g\nz_seconds = %g\n"
+               "; Lock of Shattered Time: a square x_size m wide in front of her, toggled; it drains while on and charges while off,\n"
+               "; x_charge s at most. Enemies in it are slowed by x_slow (0.7: to 30%% speed) and take x_dps damage a second (dealt\n"
+               "; every x_every s); with x_hold_shots 1 the shots in it are held and fly on when it closes.\n"
+               "x_charge = %g\nx_size = %g\nx_dps = %g\nx_slow = %g\nx_every = %g\nx_hold_shots = %d\n"
+               "; Key of Chronology: for c_seconds s, a wave every c_every s: blasts of c_explosion (257: the Frag's) in a 180-degree\n"
+               "; fan in front of her, rings c_spacing m apart out to c_reach m, c_ring_gap s between rings; an enemy a ring reaches\n"
+               "; is slowed by c_slow for c_slow_for s. Cooldown c_cooldown s.\n"
+               "c_cooldown = %g\nc_seconds = %g\nc_every = %g\nc_reach = %g\nc_spacing = %g\nc_slow = %g\nc_slow_for = %g\nc_ring_gap = %g\nc_explosion = %d\n"
+               "; Subjective Time Dilation: enemies within p_radius m of her slowed by p_slow. Skill Aura: her cooldowns run aura\n"
+               "; faster (0.5: 50%%). slow_pulse: the slow's beat in seconds (a slowed enemy is held a share of each).\n"
+               "p_radius = %g\np_slow = %g\naura = %g\nslow_pulse = %g\n"
+               "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
+        VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_zCd, (double)s_zMult, (double)s_zSeconds,
+        (double)s_xCharge, (double)s_xSize, (double)s_xDps, (double)s_xSlow, (double)s_xEvery, s_xHoldShots,
+        (double)s_cCd, (double)s_cSeconds, (double)s_cEvery, (double)s_cReach, (double)s_cSpacing, (double)s_cSlow, (double)s_cSlowFor, (double)s_cRingGap, s_cExplosion,
+        (double)s_pRadius, (double)s_pSlow, (double)s_aura, (double)s_pulse, s_optionsKey);
+}
+
+/* ---- state ---------------------------------------------------------------------------------------------------- */
+static double g_zLeft, g_cLeft;             /* cooldowns left (they run 1 + aura faster) */
+static double g_zUntil, g_cUntil, g_cNextWave;
+static int g_xOn;
+static double g_xCharge = 7;                /* seconds of charge */
+static float g_xAt[3], g_xFwd[2];           /* the square's centre and facing */
+static unsigned g_casts[3], g_ticks, g_tickHits, g_waves, g_blasts, g_spared, g_heldShots, g_cSlowed;
+static uint32_t g_tickType;                 /* her tick round (add_projectile) */
+
+static int Me(float p[3], float fwd[2])
+{
+    float aim[3];
+    if (!PlayerPose(p, aim)) return 0;
+    float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+    if (fwd) { if (h > 0.01f) { fwd[0] = aim[0] / h; fwd[1] = aim[1] / h; } else { fwd[0] = 1; fwd[1] = 0; } }
+    return 1;
+}
+static int InSquare(const float p[3])
+{
+    float dx = p[0] - g_xAt[0], dy = p[1] - g_xAt[1], dz = p[2] - g_xAt[2];
+    float along = dx * g_xFwd[0] + dy * g_xFwd[1], side = -dx * g_xFwd[1] + dy * g_xFwd[0], half = s_xSize / 2;
+    return fabsf(along) <= half && fabsf(side) <= half && dz > -8 && dz < 25;
+}
+
+/* ---- the slow: per enemy, set every frame ---------------------------------------------------------------------- */
+#define SLOWN 64
+typedef struct Slowed { uint32_t entity, unit; uint64_t res; float share, pos[3]; double cUntil; int seen; } Slowed;
+static Slowed g_sl[SLOWN];
+static Slowed* SlowOf(uint32_t e, int add)
+{
+    Slowed* free_ = NULL;
+    for (int i = 0; i < SLOWN; i++)
+    {
+        if (g_sl[i].entity == e) return &g_sl[i];
+        if (!free_ && !g_sl[i].entity) free_ = &g_sl[i];
+    }
+    if (!add || !free_) return NULL;
+    memset(free_, 0, sizeof *free_);
+    free_->entity = e;
+    return free_;
+}
+
+/* the hooks' view: instance (animation) and entity (abilities) with their speed, written on the game thread */
+typedef uint64_t (*AsmUpdateFn)(void* machine, float dt, void* job);
+typedef uint64_t (*AsmAfterFn)(void* machine, float dt);
+typedef void* (*UnitPtrFn)(uint32_t id);
+typedef void (*AbilityUpdateFn)(void* mgr, float dt);
+static AsmUpdateFn o_asmUpdate;
+static AsmAfterFn o_asmAfter;
+static AbilityUpdateFn o_abilityUpdate;
+static UnitPtrFn g_unitPtr;
+static int g_animReady, g_abilityReady;
+static void* _Atomic g_hAsm[SLOWN];
+static _Atomic uint32_t g_hEnt[SLOWN];
+static _Atomic float g_hSpeed[SLOWN];
+static uint32_t g_prevEnt[SLOWN];
+static _Atomic unsigned g_animSlowed, g_abilSlowed;
+
+static float AsmSpeed(void* m)
+{
+    if (!m) return 1;
+    for (int k = 0; k < SLOWN; k++)
+        if (atomic_load_explicit(&g_hAsm[k], memory_order_relaxed) == m) return atomic_load_explicit(&g_hSpeed[k], memory_order_relaxed);
+    return 1;
+}
+static uint64_t DAsmUpdate(void* m, float dt, void* job)
+{
+    float s = AsmSpeed(m);
+    if (s < 1) { dt *= s; atomic_fetch_add_explicit(&g_animSlowed, 1, memory_order_relaxed); }
+    return o_asmUpdate(m, dt, job);
+}
+static uint64_t DAsmAfter(void* m, float dt)
+{
+    float s = AsmSpeed(m);
+    if (s < 1) dt *= s;
+    return o_asmAfter(m, dt);
+}
+static void AbilitySpeed(uintptr_t mgr, uint32_t e, float speed)
+{
+    uint32_t idx, count = 0;
+    uintptr_t recs = Pointer(mgr + 0x38);
+    uint8_t r[0x14];
+    if (!recs || !ReadAt(mgr + 0xC, &count, 4) || !Lookup(mgr + 0x18, e, 1u << 20, &idx) || idx >= count) return;
+    uintptr_t rec = recs + 0xE0ull * idx;
+    if (!ReadAt(rec, r, sizeof r) || !r[0x10] || !AddressOk(rec + 0xC, 4) || *(float*)(r + 0xC) == speed) return;
+    *(volatile float*)(rec + 0xC) = speed;
+    if (speed < 1) atomic_fetch_add_explicit(&g_abilSlowed, 1, memory_order_relaxed);
+}
+static void DAbilityUpdate(void* mgr, float dt)
+{
+    uint32_t now[SLOWN];
+    float sp[SLOWN];
+    for (int k = 0; k < SLOWN; k++) { now[k] = atomic_load_explicit(&g_hEnt[k], memory_order_relaxed); sp[k] = atomic_load_explicit(&g_hSpeed[k], memory_order_relaxed); }
+    for (int k = 0; k < SLOWN; k++)
+    {
+        uint32_t was = g_prevEnt[k];
+        int still = 0;
+        for (int j = 0; j < SLOWN && was && !still; j++) still = now[j] == was;
+        if (was && !still) AbilitySpeed((uintptr_t)mgr, was, 1.0f);
+    }
+    for (int k = 0; k < SLOWN; k++) { if (now[k]) AbilitySpeed((uintptr_t)mgr, now[k], sp[k]); g_prevEnt[k] = now[k]; }
+    o_abilityUpdate(mgr, dt);
+}
+static void SlowInstall(void)
+{
+    if (hf->code_matches(exe + 0x5530C0, "48 8b c4 4c 89 40 18 55 41 54 48 8d a8 28 ff ff ff 48 81 ec c8 01 00 00") &&
+        hf->code_matches(exe + 0x54DAC0, "48 8b c4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 54 41 55 41 56 41 57 48 8d a8 b8 f7 ff ff") &&
+        hf->code_matches(exe + 0x5545A7, "0f 28 ce 48 8b 0c f1 e8 ?? ?? ?? ?? 48 8b 4f 18 0f 28 ce 48 8b 0c f1 e8") &&
+        hf->code_matches(exe + 0x9D8C0, "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 48 8b 35 ?? ?? ?? ?? 8b d9 48 8d 8e d0 00 00 00 ff 15") &&
+        !hf->hook(self, exe + 0x5530C0, (void*)DAsmUpdate, (void**)&o_asmUpdate) && !hf->hook(self, exe + 0x54DAC0, (void*)DAsmAfter, (void**)&o_asmAfter))
+    {
+        g_unitPtr = (UnitPtrFn)(exe + 0x9D8C0);
+        g_animReady = 1;
+    }
+    if (hf->code_matches(game + 0x7C8840, "40 55 41 55 48 8d ac 24 48 ff ff ff 48 81 ec b8 01 00 00") &&
+        hf->code_matches(game + 0x7C8921, "49 8b 7d 38 8b c8 49 8b 45 30 48 69 d9 e0 00 00 00 4c 8b 3c c8 80 7c 3b 10 00") &&
+        hf->code_matches(game + 0x7C894C, "f3 0f 10 74 3b 08 41 0f 28 c3 f3 0f 59 44 3b 0c f3 0f 58 c6 f3 0f 11 44 3b 08") &&
+        !hf->hook(self, game + 0x7C8840, (void*)DAbilityUpdate, (void**)&o_abilityUpdate))
+        g_abilityReady = 1;
+    Log("the slow: place %s, animation %s, abilities %s", g_setPosition ? "ready" : "off", g_animReady ? "ready" : "off (not the reviewed code)",
+        g_abilityReady ? "ready" : "off (not the reviewed code)");
+}
+
+/* every frame: each enemy's share of slow (the most of X's square, C's waves, her passive), then the place, the hooks */
+static unsigned g_pins;
+static void SlowFrame(void)
+{
+    float me[3];
+    int haveMe = Me(me, NULL);
+    for (int i = 0; i < SLOWN; i++) g_sl[i].seen = 0;
+    /* the candidates: every enemy known near enough to matter */
+    float reach = fmaxf(fmaxf(s_pRadius, s_cReach + 10), g_xOn ? s_xSize + 10 : 0);
+    for (int k = 0; k < FOES && haveMe; k++)
+    {
+        uint32_t e = g_foe[k];
+        uint8_t d[24];
+        float p[3];
+        if (!e || !Descriptor(e, d) || Quad(d) != g_foeRes[k] || !UnitNode(Word(d + 12), 0, p) || Dist2(p, me) > reach * reach) continue;
+        Slowed* s = SlowOf(e, 0);
+        float share = 0;
+        if (s_pSlow > 0 && Dist2(p, me) <= s_pRadius * s_pRadius) share = s_pSlow;
+        if (g_xOn && InSquare(p)) share = fmaxf(share, s_xSlow);
+        if (s && s->cUntil > g_now) share = fmaxf(share, s_cSlow);
+        if (share <= 0) continue;
+        if (!s && !(s = SlowOf(e, 1))) continue;
+        if (!s->seen && s->share <= 0) memcpy(s->pos, p, 12);
+        s->unit = Word(d + 12);
+        s->res = g_foeRes[k];
+        s->share = share;
+        s->seen = 1;
+    }
+    /* the place, held share of each beat; the hooks' list */
+    static const float zero[3] = {0, 0, 0};
+    int idle = g_setPosition && g_setVelocity && QueryIdle();
+    double beat = fmod(g_now, (double)s_pulse);
+    for (int i = 0; i < SLOWN; i++)
+    {
+        Slowed* s = &g_sl[i];
+        void* m = NULL;
+        uint32_t ent = 0;
+        float speed = 1;
+        if (s->entity && !s->seen)
+        {
+            /* not slowed this frame: forgotten, unless a wave's slow on it still runs (kept for when it is back in reach) */
+            if (s->cUntil <= g_now || !Alive(s->entity)) memset(s, 0, sizeof *s);
+            else s->share = 0;
+        }
+        if (s->entity && s->seen && s->share > 0)
+        {
+            uint8_t d[24];
+            float p[3];
+            speed = 1 - s->share;
+            ent = s->entity;
+            if (g_animReady && s->unit)
+            {
+                uintptr_t u = (uintptr_t)g_unitPtr(s->unit);
+                if (AddressOk(u, 0x180)) m = (void*)Pointer(u + 0x178);
+            }
+            if (idle && Descriptor(s->entity, d) && (Word(d + 20) & 1) && UnitNode(Word(d + 12), 0, p) && Walks(s->entity))
+            {
+                if (beat < s->share * s_pulse)
+                {
+                    g_setVelocity(NULL, s->entity, zero);
+                    if (Dist2(p, s->pos) > 0.02f * 0.02f) { g_setPosition(NULL, s->entity, s->pos); g_pins++; }
+                }
+                else memcpy(s->pos, p, 12);
+            }
+        }
+        atomic_store_explicit(&g_hSpeed[i], speed, memory_order_relaxed);
+        atomic_store_explicit(&g_hAsm[i], m, memory_order_relaxed);
+        atomic_store_explicit(&g_hEnt[i], g_abilityReady ? ent : 0, memory_order_relaxed);
+    }
+}
+static int SlowedCount(void) { int n = 0; for (int i = 0; i < SLOWN; i++) n += g_sl[i].entity && g_sl[i].seen && g_sl[i].share > 0; return n; }
+
+/* ---- X: the held shots (the shot pool, docs/research/shot-freeze.md) ------------------------------------------- */
+#define SLOTS 2048
+#define FLAGS 0x203C
+#define FLIGHT 0x3040
+#define TYPES 0xE5040
+#define SCALE 1e-6f
+typedef struct Flight { float pos[3], vel[3], carry, gravity, f20, f24, drag, start, flown, life; } Flight;
+_Static_assert(sizeof(Flight) == 0x38, "flight head");
+#define HELD 256
+typedef struct Shot { int slot; uint32_t type; Flight saved; } Shot;
+static Shot g_shot[HELD];
+static int g_nshot;
+static void PutShot(uintptr_t pool, int slot, size_t off, const void* v, size_t n) { hf->write(pool + FLIGHT + 0x70u * slot + off, v, n); }
+static uintptr_t ShotPool(void)
+{
+    uintptr_t p = Pointer(game + 0x347CEA8);
+    uint8_t running = 0;
+    return p && ReadAt(p + 0x28, &running, 1) && running == 1 ? p : 0;
+}
+static int ShotLive(uintptr_t pool, int slot, uint32_t* type)
+{
+    uint16_t f = 0;
+    return ReadAt(pool + FLAGS + 2u * slot, &f, 2) && (f & 2) && !(f & 1) && ReadAt(pool + TYPES + 4u * slot, type, 4);
+}
+static void ShotsFrame(void)
+{
+    uintptr_t pool = ShotPool();
+    if (!pool) { g_nshot = 0; return; }
+    /* hold what is held */
+    for (int i = 0; i < g_nshot; i++)
+    {
+        Shot* h = &g_shot[i];
+        uint32_t type;
+        if (!ShotLive(pool, h->slot, &type) || type != h->type) { g_shot[i--] = g_shot[--g_nshot]; continue; }
+        float v[3] = {h->saved.vel[0] * SCALE, h->saved.vel[1] * SCALE, h->saved.vel[2] * SCALE};
+        PutShot(pool, h->slot, 0x00, h->saved.pos, 12);
+        PutShot(pool, h->slot, 0x0C, v, 12);
+        PutShot(pool, h->slot, 0x34, &h->saved.life, 4);
+    }
+    if (!g_xOn || !s_xHoldShots) return;
+    /* and take the new ones in the square */
+    static uint16_t flags[SLOTS];
+    if (!ReadAt(pool + FLAGS, flags, sizeof flags)) return;
+    for (int s = 0; s < SLOTS && g_nshot < HELD; s++)
+    {
+        if (!(flags[s] & 2) || (flags[s] & 1)) continue;
+        int held = 0;
+        for (int i = 0; i < g_nshot && !held; i++) held = g_shot[i].slot == s;
+        uint32_t type, rides = 1;
+        Flight f;
+        if (held || !ShotLive(pool, s, &type) || type == g_tickType || !ReadAt(pool + FLIGHT + 0x70u * s + 0x50, &rides, 4) || rides ||
+            !ReadAt(pool + FLIGHT + 0x70u * s, &f, sizeof f) || !InSquare(f.pos))
+            continue;
+        Shot* h = &g_shot[g_nshot++];
+        h->slot = s; h->type = type; h->saved = f;
+        float v[3] = {f.vel[0] * SCALE, f.vel[1] * SCALE, f.vel[2] * SCALE}, g = 0, start = f.start * SCALE;
+        PutShot(pool, s, 0x0C, v, 12);
+        PutShot(pool, s, 0x1C, &g, 4);
+        PutShot(pool, s, 0x2C, &start, 4);
+        g_heldShots++;
+    }
+}
+static void ShotsRelease(void)
+{
+    uintptr_t pool = ShotPool();
+    int n = 0;
+    for (int i = 0; pool && i < g_nshot; i++)
+    {
+        Shot* h = &g_shot[i];
+        uint32_t type;
+        if (!ShotLive(pool, h->slot, &type) || type != h->type) continue;
+        PutShot(pool, h->slot, 0x0C, h->saved.vel, 12);
+        PutShot(pool, h->slot, 0x1C, &h->saved.gravity, 4);
+        PutShot(pool, h->slot, 0x2C, &h->saved.start, 4);
+        PutShot(pool, h->slot, 0x34, &h->saved.life, 4);
+        n++;
+    }
+    if (g_nshot) Log("Lock of Shattered Time: %d held shots fly on", n);
+    g_nshot = 0;
+}
+
+/* ---- her blasts (C), with a retry while their packages load; where and when, so they spare the Helldivers ------- */
+typedef struct Blast_ { float p[3]; double at; } Blast_;
+#define OWNB 64
+static Blast_ g_own[OWNB];
+static unsigned g_ownN;
+static struct { float p[3]; double until; } g_retry[32];
+static int g_retryN;
+static void BlastAt(const float at[3])
+{
+    if (s_cExplosion <= 0) return;
+    int r = hf->spawn_explosion(self, (uint32_t)s_cExplosion, at);
+    if (r == HF_ACT_WAITING) { if (g_retryN < 32) { memcpy(g_retry[g_retryN].p, at, 12); g_retry[g_retryN++].until = g_now + 2; } return; }
+    if (r != HF_ACT_DONE && r != HF_ACT_REQUESTED && r != HF_ACT_QUEUED) return;
+    Blast_* o = &g_own[g_ownN++ % OWNB];
+    memcpy(o->p, at, 12);
+    o->at = g_now;
+    g_blasts++;
+}
+static void RetryFrame(void)
+{
+    for (int i = 0; i < g_retryN; i++)
+    {
+        int r = hf->spawn_explosion(self, (uint32_t)s_cExplosion, g_retry[i].p);
+        if (r != HF_ACT_WAITING || g_now > g_retry[i].until)
+        {
+            if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) { Blast_* o = &g_own[g_ownN++ % OWNB]; memcpy(o->p, g_retry[i].p, 12); o->at = g_now; g_blasts++; }
+            g_retry[i] = g_retry[--g_retryN];
+            i--;
+        }
+    }
+}
+static int NearOwnBlast(const float at[3])
+{
+    for (int i = 0; i < OWNB; i++) if (g_own[i].at > 0 && g_now - g_own[i].at <= 1.5 && Dist2(at, g_own[i].p) <= 12.0f * 12.0f) return 1;
+    return 0;
+}
+
+/* ---- C: Key of Chronology's waves ------------------------------------------------------------------------------ */
+#define RINGS 16
+typedef struct Wave { float at[3], fwd[2]; double start; int ring; } Wave;
+static Wave g_wave[4];
+static void WaveRing(Wave* w, int k)
+{
+    float r = s_cSpacing * (k + 1);
+    if (r > s_cReach + 0.01f) return;
+    /* blasts along the half circle, about c_spacing m apart */
+    int n = (int)ceilf(3.14159265f * r / s_cSpacing) + 1;
+    if (n < 2) n = 2;
+    if (n > 24) n = 24;
+    float base = atan2f(w->fwd[1], w->fwd[0]);
+    for (int j = 0; j < n; j++)
+    {
+        float a = base - 1.5707963f + 3.14159265f * j / (n - 1);
+        float p[3] = {w->at[0] + cosf(a) * r, w->at[1] + sinf(a) * r, w->at[2]};
+        BlastAt(p);   /* (at her height: the ground under each blast is not looked for yet) */
+    }
+    /* the enemies this ring reaches: in the fan, between the last ring and this one */
+    float lo = r - s_cSpacing;
+    for (int kk = 0; kk < FOES; kk++)
+    {
+        uint32_t e = g_foe[kk];
+        uint8_t d[24];
+        float p[3];
+        if (!e || !Descriptor(e, d) || Quad(d) != g_foeRes[kk] || !UnitNode(Word(d + 12), 0, p)) continue;
+        float dx = p[0] - w->at[0], dy = p[1] - w->at[1], dist = sqrtf(dx * dx + dy * dy);
+        if (dist > r + 1 || dist < lo - 1 || dx * w->fwd[0] + dy * w->fwd[1] < -1) continue;
+        Slowed* s = SlowOf(e, 1);
+        if (!s) continue;
+        if (s->cUntil <= g_now) g_cSlowed++;
+        s->cUntil = g_now + s_cSlowFor;
+    }
+}
+static void WavesFrame(void)
+{
+    if (g_cUntil > g_now && g_now >= g_cNextWave)
+    {
+        g_cNextWave = g_now + s_cEvery;
+        Wave* w = NULL;
+        for (int i = 0; i < 4 && !w; i++) if (g_wave[i].start <= 0) w = &g_wave[i];
+        if (w && Me(w->at, w->fwd)) { w->start = g_now; w->ring = 0; g_waves++; }
+    }
+    for (int i = 0; i < 4; i++)
+    {
+        Wave* w = &g_wave[i];
+        if (w->start <= 0) continue;
+        while (w->ring < RINGS && g_now >= w->start + w->ring * s_cRingGap)
+        {
+            if (s_cSpacing * (w->ring + 1) > s_cReach + 0.01f) { w->ring = RINGS; break; }
+            WaveRing(w, w->ring);
+            w->ring++;
+        }
+        if (w->ring >= RINGS) w->start = 0;
+    }
+}
+
+/* ---- X: its damage, a round of hers over each enemy in the square every x_every s -------------------------------- */
+#define TICKS 64
+static struct { uint32_t e; int left; double until; } g_tick[TICKS];
+static void TickFrame(void)
+{
+    static double next;
+    if (!g_xOn || s_xDps <= 0 || !g_tickType || g_now < next) return;
+    next = g_now + s_xEvery;
+    for (int i = 0; i < SLOWN; i++)
+    {
+        Slowed* s = &g_sl[i];
+        uint8_t d[24];
+        float p[3];
+        if (!s->entity || !s->seen || !Descriptor(s->entity, d) || !UnitNode(Word(d + 12), 0, p) || !InSquare(p)) continue;
+        float q[3] = {p[0], p[1], p[2] + 1}, off[3];
+        if (BodyOffset(Word(d + 12), p, off)) { q[0] = p[0] + off[0]; q[1] = p[1] + off[1]; q[2] = p[2] + off[2]; }
+        float from[3] = {q[0], q[1], q[2] + 1.5f}, dir[3] = {0, 0, -1};
+        int slot = -1;
+        for (int j = 0; j < TICKS; j++) if (g_tick[j].e == s->entity) { slot = j; break; }
+        for (int j = 0; j < TICKS && slot < 0; j++) if (!g_tick[j].e || g_tick[j].until < g_now) slot = j;
+        if (slot < 0) continue;
+        if (g_tick[slot].e != s->entity) { g_tick[slot].e = s->entity; g_tick[slot].left = 0; }
+        g_tick[slot].left++;
+        g_tick[slot].until = g_now + 2;
+        int r = hf->spawn_projectile(self, g_tickType, from, dir);
+        if (r == HF_ACT_WAITING || (r != HF_ACT_DONE && r != HF_ACT_REQUESTED && r != HF_ACT_QUEUED)) { g_tick[slot].left--; continue; }
+        g_ticks++;
+    }
+}
+
+/* ---- the skills ------------------------------------------------------------------------------------------------- */
+static void AtkUp(void)
+{
+    if (g_zLeft > 0) { Log("ATK Up: %.0f s of cooldown left", g_zLeft); return; }
+    g_zUntil = g_now + s_zSeconds;
+    g_zLeft = s_zCd;
+    g_casts[0]++;
+    Log("ATK Up: +%.0f%% for %.0f s", (double)(s_zMult * 100), (double)s_zSeconds);
+}
+static void XOpen(void)
+{
+    if (!Me(g_xAt, g_xFwd)) return;
+    g_xAt[0] += g_xFwd[0] * s_xSize / 2;
+    g_xAt[1] += g_xFwd[1] * s_xSize / 2;
+    g_xOn = 1;
+    g_casts[1]++;
+    Log("Lock of Shattered Time: on (%.1f s of charge), %.0f m square at %.1f %.1f", g_xCharge, (double)s_xSize, g_xAt[0], g_xAt[1]);
+}
+static void XClose(const char* why)
+{
+    if (!g_xOn) return;
+    g_xOn = 0;
+    ShotsRelease();
+    Log("Lock of Shattered Time: off (%s), %.1f s of charge left", why, g_xCharge);
+}
+static void LockOfShatteredTime(void)
+{
+    if (g_xOn) { XClose("her key"); return; }
+    if (g_xCharge < 0.5) { Log("Lock of Shattered Time: only %.1f s of charge", g_xCharge); return; }
+    XOpen();
+}
+static void KeyOfChronology(void)
+{
+    if (g_cLeft > 0) { Log("Key of Chronology: %.0f s of cooldown left", g_cLeft); return; }
+    g_cUntil = g_now + s_cSeconds;
+    g_cNextWave = g_now;
+    g_cLeft = s_cCd;
+    g_casts[2]++;
+    Log("Key of Chronology: %.0f s of waves, one every %.1f s", (double)s_cSeconds, (double)s_cEvery);
+}
+
+/* ---- events ------------------------------------------------------------------------------------------------------ */
+/* every hit, first: her blasts spare the Helldivers (any of them: the Frag's blast is no friend of anyone's) */
+static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
+{
+    if (d->kind == 0 || d->amount == 0) return;
+    uint8_t t[24];
+    if (!(d->target == atomic_load(&g_avatar) || (Descriptor(d->target, t) && (Quad(t) == AVATAR || FriendRes(Quad(t)))))) return;
+    if (NearOwnBlast(d->position)) { e->cancel = 1; g_spared++; }
+}
+static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me) { (void)e; (void)d; (void)me; }
+static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
+{
+    if (e->cancel || d->amount <= 0 || d->target == me) return;
+    /* X's tick: her round on an enemy it was spawned over (projectile hits of hers) */
+    if (d->kind == 0 && MineHit(d))
+        for (int j = 0; j < TICKS; j++)
+            if (g_tick[j].e == d->target && g_tick[j].left > 0 && g_tick[j].until >= g_now)
+            {
+                g_tick[j].left--;
+                d->amount = (int32_t)fmax(1, s_xDps * s_xEvery);
+                g_tickHits++;
+                return;   /* (ATK Up does not raise the square's damage) */
+            }
+    int mine = IsShot(d) || (MineHit(d) && d->kind != 0);
+    if (!mine) return;
+    NoteTarget(d);
+    if (g_zUntil > g_now && s_zMult > 0) ScaleDamage(d, 1 + s_zMult);
+}
+
+static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfKillEvent* k = (const HfKillEvent*)info;
+    DropFoe(k->victim);
+    Slowed* s = SlowOf(k->victim, 0);
+    if (s) s->seen = 0;
+    if (k->victim == g_lastTarget) g_lastTarget = 0;
+}
+static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
+    if (!s->authority) return;
+    g_spawnEntity[g_spawnNext % 8] = s->entity;
+    g_spawnNet[g_spawnNext % 8] = s->network;
+    g_spawnNext++;
+    LearnNet();
+}
+static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfPlayerEvent* p = (const HfPlayerEvent*)info;
+    if (!p->local) return;
+    if (info->kind == HF_ON_PLAYER_SPAWN)
+    {
+        if (p->entity && p->entity != atomic_load(&g_avatar)) { atomic_store(&g_avatar, p->entity); g_avatarNet = 0; }
+        g_alive = 1;
+        LearnNet();
+    }
+    else { g_alive = 0; XClose("she is down"); }
+}
+/* her Helldiver's network id from the player list (Hina 0.1.4: no spawn event of hers may name it) */
+static void NetFromPlayers(void)
+{
+    static double at;
+    if (g_now < at) return;
+    at = g_now + 1;
+    uintptr_t pm = (uintptr_t)hf_global_PlayerManager(self), lu = (uintptr_t)hf_global_LocalUser(self);
+    uint64_t mine = 0, peer = 0;
+    uint32_t count = 0, net = 0;
+    if (!pm || !lu || !ReadAt(lu + 0xB398, &mine, 8) || !mine || !ReadAt(pm + 0x84, &count, 4) || count > 4) return;
+    for (uint32_t i = 0; i < count; i++)
+        if (ReadAt(pm + 0x2C8 + 0x38u * i, &peer, 8) && peer == mine && ReadAt(pm + 0x3A8 + 0x20u * i, &net, 4) && NetOk(net))
+        {
+            g_avatarNet = net;
+            return;
+        }
+}
+
+static void Reset(const char* why)
+{
+    int start = !strcmp(why, "mission start");
+    if (start) KitDecide();
+    if (g_casts[0] || g_casts[1] || g_casts[2])
+    {
+        Log("%s: ATK Up %u; Lock of Shattered Time %u (%u shots held, %u damage rounds, %u landed); Key of Chronology %u (%u waves, %u blasts, %u enemies slowed)",
+            why, g_casts[0], g_casts[1], g_heldShots, g_ticks, g_tickHits, g_casts[2], g_waves, g_blasts, g_cSlowed);
+        Log("%s: %u hits of her blasts on Helldivers cancelled; %u place pins; the animation slowed %u times, abilities %u", why, g_spared, g_pins,
+            atomic_exchange(&g_animSlowed, 0), atomic_exchange(&g_abilSlowed, 0));
+    }
+    XClose(why);
+    g_nshot = 0;
+    memset(g_casts, 0, sizeof g_casts);
+    g_heldShots = g_ticks = g_tickHits = g_waves = g_blasts = g_cSlowed = g_spared = g_pins = 0;
+    g_zLeft = g_cLeft = g_zUntil = g_cUntil = g_cNextWave = 0;
+    g_xCharge = s_xCharge;
+    memset(g_wave, 0, sizeof g_wave);
+    memset(g_sl, 0, sizeof g_sl);
+    memset(g_tick, 0, sizeof g_tick);
+    memset(g_own, 0, sizeof g_own);
+    g_retryN = 0;
+    for (int i = 0; i < SLOWN; i++) { atomic_store(&g_hAsm[i], NULL); atomic_store(&g_hEnt[i], 0); atomic_store(&g_hSpeed[i], 1.0f); }
+    /* the Frag's package (its blast plays its sound and look only once that is in) */
+    if (start && s_cExplosion == 257 && !hf->load_package(self, UINT64_C(0x7580E5AE368440AE))) Log("the Frag's package could not be loaded ahead: Key of Chronology's blasts may be silent at first");
+    g_lastTarget = 0;
+    if (start) g_avatarNet = 0;
+    memset(g_foe, 0, sizeof g_foe);
+    memset(g_foeRes, 0, sizeof g_foeRes);
+}
+static void Loaded(HfMod* mod, HfEvent event, void* user)
+{
+    size_t gameSize = 0, exeSize = 0;
+    uintptr_t g = hf->module_base("game.dll", &gameSize), x = hf->module_base("helldivers2.exe", &exeSize);
+    if (!g || !x || gameSize != 74727424u || exeSize != 60719104u) { Log("REFUSED: the game's modules are not build " BUILD "'s: her kit stays off"); return; }
+    game = g;
+    exe = x;
+    HitsInstall("her hits");
+    KbWorldInstall();
+    SlowInstall();
+    Log("ready: ATK Up on %s, Lock of Shattered Time on %s, Key of Chronology on %s", s_keys[0].label, s_keys[1].label, s_keys[2].label);
+}
+
+/* ---- for the HUD (read by the Mostima HUD addon through LuaJIT's ffi; layout version 1, the same struct in mostima_hud.lua) */
+typedef struct MostimaHud
+{
+    uint32_t version, in_mission;
+    float cd[3], cd_max[3];            /* seconds left, full: ATK Up, X's charge to full, Key of Chronology */
+    uint32_t z_on, x_on, c_on;
+    float z_in, x_charge, x_max, c_in;
+    uint32_t slowed, held;
+    uint32_t keys[3];
+    char key_label[3][24];
+} MostimaHud;
+static MostimaHud g_hud = {1};
+HF_MOD_EXPORT MostimaHud* mostima_hud_state(void)
+{
+    g_hud.in_mission = (uint32_t)(g_inMission && g_alive && kb_kit_on);
+    g_hud.cd[0] = (float)fmax(0, g_zLeft);
+    g_hud.cd_max[0] = s_zCd > 0 ? s_zCd : 1;
+    g_hud.cd[1] = g_xOn ? 0 : (float)fmax(0, s_xCharge - g_xCharge);
+    g_hud.cd_max[1] = s_xCharge;
+    g_hud.cd[2] = (float)fmax(0, g_cLeft);
+    g_hud.cd_max[2] = s_cCd > 0 ? s_cCd : 1;
+    g_hud.z_on = g_zUntil > g_now;
+    g_hud.z_in = (float)fmax(0, g_zUntil - g_now);
+    g_hud.x_on = (uint32_t)g_xOn;
+    g_hud.x_charge = (float)g_xCharge;
+    g_hud.x_max = s_xCharge;
+    g_hud.c_on = g_cUntil > g_now;
+    g_hud.c_in = (float)fmax(0, g_cUntil - g_now);
+    g_hud.slowed = (uint32_t)SlowedCount();
+    g_hud.held = (uint32_t)g_nshot;
+    for (int i = 0; i < 3; i++)
+    {
+        g_hud.keys[i] = (uint32_t)s_keys[i].vk;
+        memcpy(g_hud.key_label[i], s_keys[i].label, sizeof g_hud.key_label[i]);
+    }
+    return &g_hud;
+}
+
+/* ---- in-game key bindings: the HUD registers her three skills with Mod Bindings Menu and passes each press here ------ */
+static atomic_int g_bindPress;
+HF_MOD_EXPORT int mostima_input(unsigned version, int skill)
+{
+    if (version != 1) return 0;
+    if (skill >= 1 && skill <= 3) atomic_fetch_or(&g_bindPress, 1 << (skill - 1));
+    return 1;
+}
+HF_MOD_EXPORT int mostima_key(unsigned version, int skill, int* vk, int* mods)
+{
+    if (version != 1 || skill < 1 || skill > 3 || !vk || !mods) return 0;
+    *vk = s_keys[skill - 1].vk;
+    *mods = s_keys[skill - 1].mods;
+    return 1;
+}
+
+static void Tick(HfMod* mod, float dt, void* user)
+{
+    KbOptionsTick();   /* the options screen's changes, in a mission or not */
+    if (!(dt > 0 && dt < 1)) dt = 0;
+    g_now += dt;
+    int inMission = hf->game_state(self) == HF_STATE_MISSION;
+    if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
+    if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
+    MyItems();
+    if (!NetOk(g_avatarNet)) NetFromPlayers();
+    /* her cooldowns, faster by the Skill Aura; X's battery */
+    double rate = 1 + s_aura;
+    g_zLeft = fmax(0, g_zLeft - dt * rate);
+    g_cLeft = fmax(0, g_cLeft - dt * rate);
+    if (g_xOn) { g_xCharge -= dt; if (g_xCharge <= 0) { g_xCharge = 0; XClose("its charge ran out"); } }
+    else g_xCharge = fmin(s_xCharge, g_xCharge + dt);
+    static int prev[3];
+    int focused = Focused();
+    int mods = focused ? ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? KM_SHIFT : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? KM_CTRL : 0) |
+                         ((GetAsyncKeyState(VK_MENU) & 0x8000) ? KM_ALT : 0) : 0;
+    int presses = atomic_exchange(&g_bindPress, 0);
+    for (int i = 0; i < 3; i++)
+    {
+        int own = s_keys[i].vk == VK_SHIFT ? KM_SHIFT : s_keys[i].vk == VK_CONTROL ? KM_CTRL : s_keys[i].vk == VK_MENU ? KM_ALT : 0;
+        int down = focused && (GetAsyncKeyState(s_keys[i].vk) & 0x8000) != 0 && (mods & ~own) == s_keys[i].mods;
+        static unsigned long long fired[3];
+        int press = (down && !prev[i]) || (presses >> i & 1);
+        if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
+        {
+            if (i == 0) AtkUp();
+            else if (i == 1) LockOfShatteredTime();
+            else KeyOfChronology();
+        }
+        prev[i] = down;
+    }
+    RetryFrame();
+    WavesFrame();
+    SlowFrame();
+    TickFrame();
+    ShotsFrame();
+}
+
+/* ---- settings read and set by name (the options screen, the Mod Options Menu) ------------------------------------- */
+static const KbOption kOptions[] = {
+    {"z_cooldown", &s_zCd, NULL}, {"z_mult", &s_zMult, NULL}, {"z_seconds", &s_zSeconds, NULL},
+    {"x_charge", &s_xCharge, NULL}, {"x_size", &s_xSize, NULL}, {"x_dps", &s_xDps, NULL}, {"x_slow", &s_xSlow, NULL}, {"x_every", &s_xEvery, NULL},
+    {"x_hold_shots", NULL, &s_xHoldShots},
+    {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_every", &s_cEvery, NULL}, {"c_reach", &s_cReach, NULL}, {"c_spacing", &s_cSpacing, NULL},
+    {"c_slow", &s_cSlow, NULL}, {"c_slow_for", &s_cSlowFor, NULL}, {"c_ring_gap", &s_cRingGap, NULL},
+    {"p_radius", &s_pRadius, NULL}, {"p_slow", &s_pSlow, NULL}, {"aura", &s_aura, NULL}, {"slow_pulse", &s_pulse, NULL},
+};
+static void OptionAfter(const char* name, int changed)
+{
+    if (g_xCharge > s_xCharge) g_xCharge = s_xCharge;
+}
+HF_MOD_EXPORT int mostima_option_get(const char* name, double* out) { return OptionGet(name, out); }
+HF_MOD_EXPORT int mostima_option_set(const char* name, double value) { return OptionSet(name, value); }
+
+#include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
+#include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
+{
+    hf = api;
+    self = mod;
+    if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global) return 1;
+    if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
+    RosterJoin("mostima", "Mostima");
+    kb_ini = "mostima.ini";
+    kb_key_names[0] = "key_s1";
+    kb_key_names[1] = "key_s2";
+    kb_key_names[2] = "key_s3";
+    KB_SETTINGS(kSettings);
+    KB_OPTIONS(kOptions);
+    kb_option_after = OptionAfter;
+    kb_damage_seen = DamageSeen;
+    kb_damage_taken = DamageTaken;
+    kb_damage_dealt = DamageDealt;
+    LoadSettings();
+    g_xCharge = s_xCharge;
+    KbOptionsStart(api, mod, "mostima", "Mostima", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
+    api->log(mod, "Mostima %s: keys %s / %s / %s (ATK Up, Lock of Shattered Time, Key of Chronology)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
+    if (s_badKey) api->log(mod, "mostima.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
+    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    /* X's damage round: a copy of the Liberator's (its own type, so the square never holds it) */
+    HfProjectile tick = {sizeof tick};
+    tick.base = 7;
+    tick.name = "yui/mostima/tick";
+    g_tickType = api->add_projectile(mod, &tick);
+    if (!g_tickType) api->log(mod, "Lock of Shattered Time: its damage round was refused: the square slows but deals no damage");
+    int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
+             api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
+             api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) &&
+             api->on_game_thread(mod, Tick, NULL);
+    if (!ok) api->log(mod, "events or the game thread are unavailable: Mostima stays off");
+    return 0;
+}
