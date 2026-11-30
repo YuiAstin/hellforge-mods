@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-01: Portals 0.1.8 (first release)
+
+- First release: a new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses). A portal stands where its beacon lands, facing you, over a mine that never goes off.
+- Walk into a portal to come out of the next one placed after it; the last one leads back to the first. Place as many as you like.
+- The call-in shows nothing but the beacon: no hellpod, no shell.
+- The portal frames are drawn on screen by its HUD (Bingus Shared Loader and HD2Runtime), numbered with where each leads.
+- Co-op: everyone needs the mod; the host shares every portal with the lobby, late joiners included. Not tested in co-op yet.
+
 ## 2026-11-28: Hina 0.1.4 (first release, for HellForge 0.5)
 
 - First release: Sorasaki Hina's kit from Blue Archive for your Helldiver, the Gehenna Prefect who puts as many rounds down range as possible. Solo or host; no character model included. It needs HellForge 0.5.
