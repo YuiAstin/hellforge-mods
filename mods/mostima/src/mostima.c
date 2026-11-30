@@ -50,6 +50,10 @@
  *   model does not have): the wand's own WeaponCustomization record has no default attachments, no slots to change, and
  *   no optic, magazine or muzzle units.
  *
+ * 0.1.9: how she holds her wand (Yui: right before her own cast): its own Equipment record (EquipmentComponentData,
+ *   docs/research/one-handed.md: +0xC0 the grip pose, +0xC4 bit 0 one-handed), with wand_grip's pose: 1 the pistols',
+ *   42 the blades', 70 the one-handed SMGs'. Changed on the options screen, it is taken at her next equip of it.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -76,7 +80,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.8"
+#define VERSION "0.1.9"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -99,7 +103,8 @@ static int s_xHoldShots = 1;
 static float s_cCd = 120, s_cSeconds = 27, s_cEvery = 1.5f, s_cReach = 30, s_cSpacing = 10, s_cSlow = 0.7f, s_cSlowFor = 1.75f, s_cRingGap = 0.12f;
 static int s_cExplosion = 257;
 static float s_cShock = 1.5f;
-static int s_xEffect = 1;   /* the G-6 Frag's blast (Grenade Probe: the Frag's ExplosiveComponentData +0x24) */
+static int s_xEffect = 1;
+static int s_wandGrip = 42;   /* her wand's grip pose (1 pistols, 42 blades, 70 one-handed SMGs) */   /* the G-6 Frag's blast (Grenade Probe: the Frag's ExplosiveComponentData +0x24) */
 static float s_pRadius = 15, s_pSlow = 0.15f, s_aura = 0.5f, s_pulse = 0.1f;
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -108,7 +113,7 @@ static const KbSetting kSettings[] = {
     KB_F("x_every", s_xEvery, 0.1f, 5), KB_I("x_hold_shots", s_xHoldShots, 0, 1),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 120), KB_F("c_every", s_cEvery, 0.3f, 10), KB_F("c_reach", s_cReach, 5, 80),
     KB_F("c_spacing", s_cSpacing, 3, 30), KB_F("c_slow", s_cSlow, 0, 0.95f), KB_F("c_slow_for", s_cSlowFor, 0, 30), KB_F("c_ring_gap", s_cRingGap, 0, 1),
-    KB_I("c_explosion", s_cExplosion, 0, 100000), KB_F("c_shockwave", s_cShock, 0, 30), KB_I("x_effect", s_xEffect, 0, 4),
+    KB_I("c_explosion", s_cExplosion, 0, 100000), KB_F("c_shockwave", s_cShock, 0, 30), KB_I("x_effect", s_xEffect, 0, 4), KB_I("wand_grip", s_wandGrip, 0, 255),
     KB_F("p_radius", s_pRadius, 0, 60), KB_F("p_slow", s_pSlow, 0, 0.95f), KB_F("aura", s_aura, 0, 3), KB_F("slow_pulse", s_pulse, 0.05f, 0.5f),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
@@ -133,13 +138,16 @@ fprintf(f, "; Mostima %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "c_shockwave = %g\n"
                "; x_effect: how the square shows as it opens, no damage and no push (0 nothing, 1 rocket pod impacts, 2 artillery shells, 3 380mm shells, 4 Hellpod landings).\n"
                "x_effect = %d\n"
+               "; wand_grip: how she holds her wand, a grip pose of the game's (1 the pistols', 42 the blades', 70 the one-handed\n"
+               "; SMGs'); taken the next time she takes it in hand.\n"
+               "wand_grip = %d\n"
                "; Subjective Time Dilation: enemies within p_radius m of her slowed by p_slow. Skill Aura: her cooldowns run aura\n"
                "; faster (0.5: 50%%). slow_pulse: the slow's beat in seconds (a slowed enemy is held a share of each).\n"
                "p_radius = %g\np_slow = %g\naura = %g\nslow_pulse = %g\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_zCd, (double)s_zMult, (double)s_zSeconds,
         (double)s_xCharge, (double)s_xSize, (double)s_xDps, (double)s_xSlow, (double)s_xEvery, s_xHoldShots,
-        (double)s_cCd, (double)s_cSeconds, (double)s_cEvery, (double)s_cReach, (double)s_cSpacing, (double)s_cSlow, (double)s_cSlowFor, (double)s_cRingGap, s_cExplosion, (double)s_cShock, s_xEffect,
+        (double)s_cCd, (double)s_cSeconds, (double)s_cEvery, (double)s_cReach, (double)s_cSpacing, (double)s_cSlow, (double)s_cSlowFor, (double)s_cRingGap, s_cExplosion, (double)s_cShock, s_xEffect, s_wandGrip,
         (double)s_pRadius, (double)s_pSlow, (double)s_aura, (double)s_pulse, s_optionsKey);
 }
 
@@ -983,20 +991,35 @@ static const KbOption kOptions[] = {
     {"x_hold_shots", NULL, &s_xHoldShots},
     {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_every", &s_cEvery, NULL}, {"c_reach", &s_cReach, NULL}, {"c_spacing", &s_cSpacing, NULL},
     {"c_slow", &s_cSlow, NULL}, {"c_slow_for", &s_cSlowFor, NULL}, {"c_ring_gap", &s_cRingGap, NULL},
-    {"c_shockwave", &s_cShock, NULL}, {"x_effect", NULL, &s_xEffect},
+    {"c_shockwave", &s_cShock, NULL}, {"x_effect", NULL, &s_xEffect}, {"wand_grip", NULL, &s_wandGrip},
     {"p_radius", &s_pRadius, NULL}, {"p_slow", &s_pSlow, NULL}, {"aura", &s_aura, NULL}, {"slow_pulse", &s_pulse, NULL},
 };
+static void WandGrip(void);
+static uint64_t g_wandEntity;
 static void OptionAfter(const char* name, int changed)
 {
+    if (changed && name && !strcmp(name, "wand_grip") && g_wandEntity) WandGrip();
     if (g_xCharge > s_xCharge) g_xCharge = s_xCharge;
 }
 HF_MOD_EXPORT int mostima_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int mostima_option_set(const char* name, double value) { return OptionSet(name, value); }
 
 /* her wand's own WeaponCustomization record: no attachments at all (its model has none of their joints) */
-static uint64_t g_wandEntity;
+/* its grip: its own Equipment record's pose (+0xC0) and one-handed bit (+0xC4 bit 0) */
+static void WandGrip(void)
+{
+    uint32_t stride = 0, was = 0, flags = 0;
+    uintptr_t r = g_wandEntity ? hf->component_record("EquipmentComponentData", g_wandEntity, &stride) : 0;
+    if (!r || stride < 0xC8) { Log("her wand: its Equipment record was not found: she holds it as the Senator"); return; }
+    ReadAt(r + 0xC0, &was, 4);
+    ReadAt(r + 0xC4, &flags, 4);
+    *(volatile uint32_t*)(r + 0xC0) = (uint32_t)s_wandGrip;
+    *(volatile uint32_t*)(r + 0xC4) = flags | 1;
+    Log("her wand: grip pose %d (the Senator's: %u), one-handed (flags %08X)", s_wandGrip, was, flags | 1);
+}
 static void WandReady(HfMod* mod, HfEvent event, void* user)
 {
+    WandGrip();
     uint32_t stride = 0;
     uintptr_t r = hf->component_record("WeaponCustomizationComponentData", g_wandEntity, &stride);
     if (!r || stride < sizeof(HfWeaponCustomization)) { Log("her wand: its WeaponCustomization record was not found: the Senator's attachments stay"); return; }
@@ -1080,7 +1103,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     wand.designation = "MST-1";
     wand.name = "Fallen Messenger's Wand";
     wand.description = "Mostima's wand, a black rod with a blue ring. For now it fires like a P-4 Senator.";
-    static const char* const wandOwn[] = {"WeaponCustomizationComponentData", NULL};
+    static const char* const wandOwn[] = {"WeaponCustomizationComponentData", "EquipmentComponentData", NULL};
     wand.own_components = wandOwn;
     uint32_t wandId = api->add_weapon(mod, &wand);
     g_wandEntity = wandId ? api->weapon_entity(wandId) : 0;

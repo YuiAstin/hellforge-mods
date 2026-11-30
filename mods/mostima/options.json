@@ -51,6 +51,12 @@
    {
     "step": 0.5
    }
+  ],
+  [
+   "wand_grip",
+   "Wand",
+   "Grip",
+   "How she holds her wand: a grip pose of the game's (1 the pistols', 42 the blades', 70 the one-handed SMGs'). Taken the next time she takes it in hand."
   ]
  ],
  "hidden": [

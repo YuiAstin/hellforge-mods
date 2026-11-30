@@ -532,6 +532,40 @@ local function options_step(dt)
     log(('[Mostima HUD] options: %d settings on the MODS tab'):format(count))
 end
 
+-------------------------------------------------- 0.1.9: her Helldiver's animation events, for the wand's wave --
+-- Which of these names her Helldiver's animation state machine takes (Unit.has_animation_event, as Jump Probe read
+-- them): logged once in a mission, to pick one that looks like waving the wand for her cast. Nothing is played.
+local WAVE_EVENTS = {
+    'melee', 'melee_start', 'melee_attack', 'melee_light', 'melee_heavy', 'melee_swing', 'melee_bash', 'melee_stab',
+    'melee_slash', 'melee_quick', 'melee_generic', 'swing', 'attack', 'attack_melee', 'bash', 'stab', 'slash', 'punch',
+    'shove', 'push', 'strike', 'throw', 'throw_start', 'throw_grenade', 'grenade_throw', 'grenade', 'throw_stratagem',
+    'stratagem_throw', 'stratagem', 'call_in', 'emote', 'emote_wave', 'wave', 'wave_hand', 'salute', 'point', 'ping',
+    'gesture', 'cheer', 'high_five', 'hug', 'stim', 'inject', 'interact', 'use', 'pickup', 'pick_up', 'cast', 'recoil',
+    'fire', 'fire_single', 'shoot', 'equip', 'unequip', 'holster', 'draw', 'inspect', 'reload', 'reload_fast', 'melee_shield',
+}
+local WV = {done = false, wait = 3}
+local function wave_scan(dt)
+    if WV.done then return end
+    WV.wait = WV.wait - dt
+    if WV.wait > 0 then return end
+    WV.wait = 5
+    local S = rawget(_G, 'stingray')
+    if type(S) ~= 'table' or not S.Application or not S.World or not S.Unit then return end
+    local units = {}
+    for _, world in ipairs(S.Application.worlds() or {}) do
+        local ok, list = pcall(S.World.units_by_resource, world, 'content/fac_helldivers/cha_avatar/avatar_helldiver')
+        if ok and type(list) == 'table' then for _, u in ipairs(list) do units[#units + 1] = u end end
+    end
+    if #units == 0 then return end
+    local found = {}
+    for _, name in ipairs(WAVE_EVENTS) do
+        local ok, has = pcall(S.Unit.has_animation_event, units[1], name)
+        if ok and has then found[#found + 1] = name end
+    end
+    WV.done = true
+    log('[Mostima HUD] her Helldiver\'s animation events (of ' .. #WAVE_EVENTS .. ' names tried): ' .. (#found > 0 and table.concat(found, ', ') or 'none'))
+end
+
 local overlay = hd2.ui.overlay({id = 'kit', owner = OWNER})
 overlay:draw(function(d, dt)
     dt = tonumber(dt) or 0
@@ -542,6 +576,8 @@ overlay:draw(function(d, dt)
     end
     if not find(dt) then return end
     if state.in_mission == 0 then return end
+    local okW, errW = pcall(wave_scan, dt)
+    if not okW then WV.done = true; log('[Mostima HUD] the event scan failed: ' .. tostring(errW)) end
     status_bar(d)
     local okL, box = pcall(list_box, d, dt)
     if not okL then L.on = false; log('[Mostima HUD] following the list failed, abilities always shown: ' .. tostring(box)); box = nil end

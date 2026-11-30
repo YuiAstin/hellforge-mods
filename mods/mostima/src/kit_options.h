@@ -48,5 +48,7 @@ static const OpRow kOpRows[] = {
      "Metres of the blasts' shockwave (it threw her about at the Frag's own; 0: the blast's own).", NULL, 1, OP_LIVE},
     {"slow_pulse", "The Slow", "Beat", OP_SLIDER, 0.05f, 0.5f, 0.01f,
      "Seconds of each beat of the slow: a slowed enemy is held in place a share of each.", NULL, 1, OP_LIVE},
+    {"wand_grip", "Wand", "Grip", OP_FIELD, 0, 255, 1,
+     "How she holds her wand: a grip pose of the game's (1 the pistols', 42 the blades', 70 the one-handed SMGs'). Taken the next time she takes it in hand.", NULL, 1, OP_LIVE},
 };
 static const char* const kOpKeyLabels[3] = {"Atk Up", "Lock of Shattered Time", "Key of Chronology"};
