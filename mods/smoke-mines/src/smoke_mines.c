@@ -22,7 +22,11 @@
  * [[manager +0x870] + 8f] is looked up (game.dll+0x4FAD50, the manager's table) and the blast it requests is that
  * record's +0x18. So each field near a Smoke Mines beacon has that record's +0x18 set to the smoke; the log says
  * whether the record is the field's own (each field another) or the MD-8's shared one. The mine's Explosive record is
- * no longer touched. Solo or host: a client's game
+ * no longer touched.
+ * 0.2.3: played 0.2.2 (2026-11-30): the mines popped smoke, and one going off set off the whole field (a chain, 0.23 s
+ * a step): the G-3's blast sets off the mines around it, the gas does not. The field's smoke is now a copy of the
+ * G-3's detonation (add_explosion) with the gas's damage and radii (a copy of 270 is made to read them), so its look and
+ * sound stay the G-3's; both rows are logged and where they differ. Solo or host: a client's game
  * runs its own copy of the record (every player runs this mod), so the mines pop smoke on every screen. */
 #include <math.h>
 #include <stdarg.h>
@@ -34,9 +38,11 @@
 #include "hellforge_content.h"
 #include "hellforge_components.h"
 
-#define VERSION "0.2.2"
+#define VERSION "0.2.3"
 #define GAS_MINE 0x693028644D27FFEFull      /* the mine the MD-8 throws (its Thrower record's +0x00): a unit and an entity */
-#define SMOKE HF_EXPLOSION_G3_SMOKE_DETONATION
+#define G3_SMOKE HF_EXPLOSION_G3_SMOKE_DETONATION
+static uint32_t SMOKE = G3_SMOKE;   /* 0.2.3: our copy once made */
+static uint32_t g_gasCopy;
 #define GAS HF_EXPLOSION_MD8_GAS_MINES_MINE
 
 static const HfApi* hf;
@@ -202,6 +208,33 @@ static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
 }
 static void SessionEnd(HfMod* mod, HfEvent event, void* user) { Swap(0); }
 
+/* the field's smoke: the G-3's detonation with the gas's damage and radii (the gas does not set off the mines around) */
+static void ProjectilesReady(HfMod* mod, HfEvent event, void* user)
+{
+    uintptr_t sm = SMOKE != G3_SMOKE ? hf->explosion_row(SMOKE) : 0, gas = g_gasCopy ? hf->explosion_row(g_gasCopy) : 0;
+    uint8_t a[152], b[152];
+    if (!sm || !gas || !Read(sm, a, sizeof a) || !Read(gas, b, sizeof b)) { Log("the explosion rows could not be read: the G-3's own smoke (it sets off the field)"); SMOKE = G3_SMOKE; return; }
+    HfExplosionSettings* x = (HfExplosionSettings*)a;
+    HfExplosionSettings* y = (HfExplosionSettings*)b;
+    Log("the G-3's smoke: damage %u, radii %.2f / %.2f / %.2f, shrapnel %u; the gas: damage %u, radii %.2f / %.2f / %.2f, shrapnel %u", x->damage, (double)x->inner_radius,
+        (double)x->outer_radius, (double)x->shockwave_radius, x->shrapnel_count, y->damage, (double)y->inner_radius, (double)y->outer_radius, (double)y->shockwave_radius,
+        y->shrapnel_count);
+    char diff[480] = "";
+    for (int o = 4; o < 152; o += 4)
+    {
+        uint32_t u, v;
+        memcpy(&u, a + o, 4); memcpy(&v, b + o, 4);
+        if (u == v) continue;
+        size_t l = strlen(diff);
+        if (l < sizeof diff - 40) snprintf(diff + l, sizeof diff - l, " +0x%X %08x/%08x", o, u, v);
+    }
+    Log("where they differ (smoke/gas):%s", diff);
+    hf->write(sm + 0x04, b + 0x04, 4);              /* damage */
+    hf->write(sm + 0x10, b + 0x10, 12);             /* the three radii */
+    hf->write(sm + 0x50, b + 0x50, 4);              /* shrapnel */
+    Log("the field's smoke is explosion %u: the G-3's look, the gas's damage and radii", SMOKE);
+}
+
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -219,6 +252,18 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     st.code = "DDUDU";
     g_type = api->add_stratagem(mod, &st);
     if (!g_type) { api->log(mod, "the stratagem could not be added (the log above says why): off"); return 1; }
+    if (api->size >= offsetof(HfApi, explosion_row) + sizeof api->explosion_row)
+    {
+        HfExplosion e = {sizeof e};
+        e.base = G3_SMOKE;
+        e.name = "yui/smoke-mines/mine_smoke";
+        uint32_t t = api->add_explosion(mod, &e);
+        HfExplosion g = {sizeof g};
+        g.base = GAS;
+        g.name = "yui/smoke-mines/gas_reference";
+        g_gasCopy = t ? api->add_explosion(mod, &g) : 0;
+        if (t && g_gasCopy && !api->on(mod, HF_EVENT_PROJECTILES_READY, ProjectilesReady, NULL)) SMOKE = t;
+    }
     int bad = api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL) | api->on(mod, HF_EVENT_SESSION_END, SessionEnd, NULL);
     int ok = api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
              api->subscribe(mod, HF_ON_EXPLOSION, OnExplosion, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
