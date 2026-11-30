@@ -142,3 +142,12 @@ int hd_level(void);
 int hd_setting(const char* key, double v);
 void hd_write_defaults(FILE* f);
 uint32_t fp_avatar(void);            /* this machine's player's Helldiver (0: none) */
+
+/* smoke_doctrine.c: the smoke doctrine (white phosphorus), its level set by the smoke armaments brought */
+int wp_init(const HfApi* hf, HfMod* mod);
+void wp_reset(void);
+void wp_tick(double now, float dt);
+int wp_level(void);
+int wp_setting(const char* key, double v);
+void wp_write_defaults(FILE* f);
+int wp_hud_gear(FpGear* out, int max);
