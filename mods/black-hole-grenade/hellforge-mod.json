@@ -2,8 +2,8 @@
   "format": 1,
   "id": "yui.black-hole-grenade",
   "name": "Black Hole Grenade",
-  "version": "0.1.0",
-  "description": "A new throwable, the G-0 Singularity: it bursts where it lands and opens a black hole that drags enemies and Helldivers within 15 m toward it for 3 seconds, then collapses in the Warp Pack's displacement blast. Co-op: everyone needs the mod; the host pulls the enemies and sets off the blast, each player's game pulls their own Helldiver. Untested build.",
+  "version": "0.1.1",
+  "description": "A new throwable, the G-0 Singularity: it bursts where it lands and opens a black hole that drags enemies and Helldivers within 15 m toward it for 3 seconds (Bile Titans, Factory Striders and Harvesters stay put), then collapses in the Warp Pack's displacement blast. Co-op: everyone needs the mod; the host pulls the enemies and sets off the blast, each player's game pulls their own Helldiver. Untested build.",
   "gameplay": true,
   "code": {
     "dll": "black_hole_grenade.dll",

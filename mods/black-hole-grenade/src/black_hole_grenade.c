@@ -4,6 +4,11 @@
  * Also the co-op test the kits need: the thrower's machine hears its own grenade land and tells everyone; each machine
  * pulls what it simulates (the host the enemies, every player their own Helldiver); the host sets off the blast.
  *
+ * 0.1.1 (0.1.0 played solo, Yui: it works; the pull a little weak; tall enemies look wrong pulled; nothing to see while
+ *   it pulls): pulled faster (enemies 5 to 18 m/s, Helldivers 2.5 to 8.5); Bile Titans, Factory Striders (and their
+ *   guns) and Harvesters are left alone; the hole shows: a copy of the Warp Pack's displacement blast with radii of
+ *   5 cm (its look, no reach) set off at the centre every 0.5 s while it pulls (by the host, like the collapse).
+ *
  * Facts it rests on (Grenade Probe, 2026-11-30): a thrown Impact is the grenade's own entity (resource 0x7686544F539BB9B7)
  * and its impact explosion (342, ExplosiveComponentData +0x24) names that entity as its source. The model, unit
  * 0x7686544F539BB9B7, is in archive 21e90918df69eff7. Moving an entity: the game's own SetPosition 0x5A2BB0 and
@@ -24,7 +29,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -36,10 +41,22 @@
 #define PULL_TIME 3.0
 #define HOLES 4
 
-static uint32_t g_item, g_marker;
+static uint32_t g_item, g_marker, g_pulse;
+/* not pulled (too tall: they look wrong dragged): resources as Field Promotions' gas list names them */
+static const uint64_t kGiants[] = {
+    0x9E2E17F2CCCCAFDDull, 0xEF04CB84D097A497ull,                                             /* Bile Titans */
+    0x8093204AEA733DAAull, 0xD37E8D120D2836E3ull, 0x30F2DEE2333F227Aull,                      /* Factory Striders */
+    0x843D18D4B5512B63ull, 0x390E6B3D2F26BD70ull, 0x1C6981CA2FB69508ull, 0x3AAFBA89B53B0F63ull, /* their guns */
+    0x6A7A54D5FB3A6D17ull, 0x48C91E42B9F16512ull,
+    0x965EAE5A51ACDD4Aull, 0xD63FCBFF0851B7AFull};                                            /* Harvesters */
+static int Giant(uint64_t res)
+{
+    for (size_t i = 0; i < sizeof kGiants / sizeof kGiants[0]; i++) if (kGiants[i] == res) return 1;
+    return 0;
+}
 static uint64_t g_entity;
 static int g_ready;
-typedef struct Hole { float at[3]; double until; int blast; unsigned pulled, moved; } Hole;
+typedef struct Hole { float at[3]; double until, nextPulse; int blast; unsigned pulled, moved; } Hole;
 static Hole g_hole[HOLES];
 typedef struct HoleMsg { uint32_t magic; float at[3]; } HoleMsg;
 #define MAGIC 0x31484742u /* "BGH1" */
@@ -85,6 +102,12 @@ static void HoleFrame(float dt)
         if (h->until <= 0) continue;
         if (g_now < h->until)
         {
+            /* the hole's look: its pulse, by the host */
+            if (h->blast && g_pulse && g_now >= h->nextPulse)
+            {
+                int r = hf->spawn_explosion(self, g_pulse, h->at);
+                if (r != HF_ACT_WAITING) h->nextPulse = g_now + 0.5;
+            }
             if (!idle) continue;
             /* enemies: those this machine simulates (the host's, or solo) */
             for (int k = 0; k < FOES; k++)
@@ -93,14 +116,14 @@ static void HoleFrame(float dt)
                 uint8_t d[24];
                 float p[3];
                 if (!e || !Descriptor(e, d) || Quad(d) != g_foeRes[k] || !(Word(d + 20) & 1) || !UnitNode(Word(d + 12), 0, p)) continue;
-                if (Dist2(p, h->at) > RADIUS * RADIUS || !Alive(e) || !Walks(e)) continue;
-                if (Pull(e, p, h->at, dt, 3.0f, 9.0f)) h->moved++;
+                if (Dist2(p, h->at) > RADIUS * RADIUS || Giant(g_foeRes[k]) || !Alive(e) || !Walks(e)) continue;
+                if (Pull(e, p, h->at, dt, 5.0f, 13.0f)) h->moved++;
             }
             /* this machine's own Helldiver */
             uint32_t me = atomic_load(&g_avatar);
             uint8_t d[24];
             float p[3];
-            if (me && Descriptor(me, d) && (Word(d + 20) & 1) && Alive(me) && PlayerPose(p, NULL) && Pull(me, p, h->at, dt, 1.5f, 4.5f)) h->pulled++;
+            if (me && Descriptor(me, d) && (Word(d + 20) & 1) && Alive(me) && PlayerPose(p, NULL) && Pull(me, p, h->at, dt, 2.5f, 6.0f)) h->pulled++;
             continue;
         }
         /* the collapse */
@@ -187,6 +210,13 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     burst.outer_radius = 1.0f;
     burst.shockwave_radius = 1.0f;
     g_marker = api->add_explosion(mod, &burst);
+    HfExplosion pulse = {sizeof pulse};
+    pulse.base = HF_EXPLOSION_LIFT182_WARP_PACK_DISPLACEMENT; /* its look, with no reach: the hole while it pulls */
+    pulse.name = "yui/black_hole_grenade/hole";
+    pulse.inner_radius = 0.05f;
+    pulse.outer_radius = 0.05f;
+    pulse.shockwave_radius = 0.05f;
+    g_pulse = api->add_explosion(mod, &pulse);
     static const char* const own[] = {"ExplosiveComponentData", NULL};
     HfWeapon w = {sizeof w};
     w.base = HF_ITEM_G16_IMPACT;
@@ -194,7 +224,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     w.designation = "G-0";
     w.name = "Singularity";
     w.description = "Bursts where it lands and opens a small black hole that drags everything within 15 m toward it, "
-        "enemies and Helldivers alike, for 3 seconds, then collapses in a displacement blast. Throw it far.";
+        "enemies and Helldivers alike (not the giants), for 3 seconds, then collapses in a displacement blast. Throw it far.";
     w.own_components = own;
     g_item = g_marker ? api->add_weapon(mod, &w) : 0;
     g_entity = g_item ? api->weapon_entity(g_item) : 0;
