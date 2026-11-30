@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.portals",
   "name": "Portals",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "icon": "icon.png",
   "description": "A new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses): a portal stands where its beacon lands, facing you, anchored on a mine that never goes off. Walk into a portal to come out of the next one placed after it; the last one leads back to the first. Place as many as you like. The portal frames are drawn by its HUD, which needs Bingus Shared Loader and HD2Runtime. Co-op: everyone needs the mod; the host shares every portal with the lobby, late joiners included. Untested build.",
   "gameplay": true,

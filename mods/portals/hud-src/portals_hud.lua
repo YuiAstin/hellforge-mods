@@ -168,18 +168,25 @@ local function clip2d(x0, y0, x1, y1, xmin, ymin, xmax, ymax)
     end
     return x0 + dx * t0, y0 + dy * t0, x0 + dx * t1, y0 + dy * t1
 end
--- a line of small squares between two screen points (the overlay draws boxes, not lines), cut to the screen
+-- 0.1.8: HD2Runtime's overlay draws at most 1024 items a frame and refuses the rest (docs/ui-overlay.md), and 0.1.7's
+-- dotted lines spent hundreds per portal: with two or three portals in view the last ones drawn lost their edges. A line
+-- is now a few boxes: as many as its slant needs (one box for a line along an axis), at most 24, from a frame budget.
+local BUDGET = 900
+local budget = BUDGET
 local function line(d, v, x0, y0, x1, y1, thick, col)
     local h = thick / 2
     x0, y0, x1, y1 = clip2d(x0, y0, x1, y1, -h, -h, v.W + h, v.H + h)
     if not x0 then return end
     local dx, dy = x1 - x0, y1 - y0
-    local len = math.sqrt(dx * dx + dy * dy)
-    local step = math.max(1, thick * 0.6)
-    local n = math.min(1500, math.floor(len / step) + 1)
-    for i = 0, n do
-        local t = i / n
-        d:rect(x0 + dx * t - h, y0 + dy * t - h, thick, thick, col, 4)
+    local n = math.max(1, math.min(24, math.ceil(math.min(math.abs(dx), math.abs(dy)) / math.max(thick, 1))))
+    n = math.min(n, budget)
+    if n < 1 then return end
+    budget = budget - n
+    for i = 0, n - 1 do
+        local ax, ay = x0 + dx * i / n, y0 + dy * i / n
+        local bx, by = x0 + dx * (i + 1) / n, y0 + dy * (i + 1) / n
+        local lx, ty = math.min(ax, bx) - h, math.min(ay, by) - h
+        d:rect(lx, ty, math.abs(bx - ax) + thick, math.abs(by - ay) + thick, col, 4)
     end
 end
 -- a world segment, cut where it passes behind the camera's near plane
@@ -239,6 +246,7 @@ local function draw_portals(d, v, count)
 end
 
 local overlay = hd2.ui.overlay({id = 'portals', owner = OWNER})
+local told_refused = false
 local failed = false
 overlay:draw(function(d, dt)
     dt = tonumber(dt) or 0
@@ -246,11 +254,19 @@ overlay:draw(function(d, dt)
     pulse = pulse + dt
     if failed or not find() then return end
     local ok2, err = pcall(function()
+        budget = BUDGET
         local count = DLL.list(1, DLL.buf, MAX)
         if count <= 0 then return end
         local v = view(d)
         if not v then return end
         draw_portals(d, v, count)
+        if not told_refused and overlay.status then
+            local okS, st = pcall(overlay.status, overlay)
+            if okS and type(st) == 'table' and (st.refused or 0) > 0 then
+                told_refused = true
+                log(('[Portals HUD] the overlay refused %d items (first: %s)'):format(st.refused, tostring(st.first_refusal)))
+            end
+        end
     end)
     if not ok2 then failed = true; log('[Portals HUD] drawing failed, off: ' .. tostring(err)) end
 end)

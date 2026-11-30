@@ -23,6 +23,8 @@
  *   every game rebuilds its list from the table (HF_ON_SHARE, and once a second). Solo: as before. The HUD's frames are
  *   cut at the camera's near plane and the screen's edges instead of an edge being left out (played: at some angles a
  *   near portal showed two sides).
+ * 0.1.8: the HUD only (played 0.1.7: portals still lost edges, standing further off): HD2Runtime's overlay draws at most
+ *   1024 items a frame, and the dotted lines spent hundreds per portal; a line is now a few boxes, from a frame budget.
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -46,7 +48,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.7"
+#define VERSION "0.1.8"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
