@@ -12,6 +12,11 @@
  *   a Gas Mines field out at the same time (both stratagems brought) gets its gas back mine by mine: a smoke blast
  *     from a gas field is followed by the gas (spawn_explosion 270 where it went off);
  *   the G-3 Smoke's package is loaded in a mission, so its smoke is there whatever grenade the player carries.
+ * 0.2.1: played 0.2.0 (2026-11-30): the swap came as the deployer spawned and its mines still went off as gas, 8 s
+ * later: the blast is taken before that. Now the swap comes at the beacon, before the deployer is made. And in case a
+ * field keeps its own copy, the minefield manager's fields (game.dll+0x3326958: count +0x848, records +0x880, 0x15DC
+ * each, W 0.7.x's research) are searched each second while a smoke field is out: a field whose centre is within 15 m of
+ * a Smoke Mines beacon has every u32 that holds the gas (270) logged once with its offset, and set to the smoke.
  * The mine's own blast is put back at every mission's end and at the session's end. Solo or host: a client's game
  * runs its own copy of the record (every player runs this mod), so the mines pop smoke on every screen. */
 #include <math.h>
@@ -24,7 +29,7 @@
 #include "hellforge_content.h"
 #include "hellforge_components.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 #define GAS_MINE 0x693028644D27FFEFull      /* the mine the MD-8 throws (its Thrower record's +0x00): a unit and an entity */
 #define SMOKE HF_EXPLOSION_G3_SMOKE_DETONATION
 #define GAS HF_EXPLOSION_MD8_GAS_MINES_MINE
@@ -65,7 +70,7 @@ typedef struct Beacon { float pos[3]; double at; int smoke; } Beacon;
 static Beacon g_beacon[8];
 static int g_nBeacon;
 static struct { uint32_t entity; int smoke; } g_field[FIELDS];
-static int g_nField, g_smokeFields, g_gasFields;
+static int g_nField, g_smokeFields, g_gasFields, g_smokeBeacons;
 static unsigned g_smokeBlasts, g_gasBack;
 
 static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
@@ -76,6 +81,7 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
     memcpy(b->pos, s->position, sizeof b->pos);
     b->at = g_now;
     b->smoke = s->type == g_type;
+    if (b->smoke) { g_smokeBeacons++; Swap(1); }
 }
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -114,6 +120,46 @@ static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
     }
 }
 
+/* the minefield manager's fields near a Smoke Mines beacon: their copies of the gas set to the smoke */
+static uintptr_t g_game;
+static unsigned g_fieldPatches;
+static uintptr_t Ptr(uintptr_t a) { uintptr_t v = 0; return Read(a, &v, 8) ? v : 0; }
+static void Fields(void)
+{
+    uintptr_t m = g_game ? Ptr(g_game + 0x3326958) : 0, recs;
+    uint32_t n = 0;
+    if (!m || !Read(m + 0x848, &n, 4) || n > 64 || !(recs = Ptr(m + 0x880))) return;
+    static uint8_t rec[0x15DC];
+    for (uint32_t f = 0; f < n; f++)
+    {
+        uintptr_t r = recs + 0x15DCull * f;
+        if (!Read(r, rec, sizeof rec)) continue;
+        float c[3];
+        memcpy(c, rec, 12);
+        int close = 0;
+        for (int i = 0; i < 8 && i < g_nBeacon; i++)
+        {
+            if (!g_beacon[i].smoke) continue;
+            float dx = c[0] - g_beacon[i].pos[0], dy = c[1] - g_beacon[i].pos[1], dz = c[2] - g_beacon[i].pos[2];
+            if (dx * dx + dy * dy + dz * dz < 225) close = 1;
+        }
+        if (!close) continue;
+        char where[200] = "";
+        int found = 0;
+        for (uint32_t o = 0; o + 4 <= sizeof rec; o += 4)
+        {
+            uint32_t v;
+            memcpy(&v, rec + o, 4);
+            if (v != GAS) continue;
+            uint32_t smoke = SMOKE;
+            hf->write(r + o, &smoke, 4);
+            if (found++ < 12) { size_t l = strlen(where); snprintf(where + l, sizeof where - l, " +0x%X", o); }
+        }
+        if (found && g_fieldPatches++ < 6) Log("field %u (centre %.1f %.1f %.1f, near a Smoke Mines beacon): %d copies of the gas set to the smoke, at%s", f, (double)c[0], (double)c[1],
+                                               (double)c[2], found, where);
+    }
+}
+
 static void Tick(HfMod* mod, float dt, void* user)
 {
     g_now += dt;
@@ -123,10 +169,12 @@ static void Tick(HfMod* mod, float dt, void* user)
         g_inMission = in;
         if (!in && (g_smokeFields || g_gasFields))
             Log("mission over: %d smoke and %d gas fields, %u smoke mines went off, %u gas mines given their gas back", g_smokeFields, g_gasFields, g_smokeBlasts, g_gasBack);
-        g_nBeacon = g_nField = g_smokeFields = g_gasFields = 0;
+        g_nBeacon = g_nField = g_smokeFields = g_gasFields = g_smokeBeacons = 0;
         g_smokeBlasts = g_gasBack = 0;
         Swap(0);
     }
+    static double scanAt;
+    if (in && g_smokeBeacons && g_now >= scanAt) { scanAt = g_now + 1; Fields(); }
     /* the G-3 Smoke's package, in a mission */
     if (in && g_smokePackage && g_smokePackage != ~0ull && g_smokePkg != HF_PACKAGE_RESIDENT)
     {
@@ -140,6 +188,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
 {
     uint32_t stride = 0, was = 0;
+    g_game = hf->module_base("game.dll", NULL);
     g_mineEx = hf->component_record("ExplosiveComponentData", GAS_MINE, &stride);
     if (!g_mineEx || !Read(g_mineEx + 0x24, &was, 4) || was != GAS)
     {
