@@ -13,6 +13,14 @@
  *   Subjective Time Dilation (passive): enemies within p_radius m of her slowed by p_slow.
  *   Skill Aura (passive): her cooldowns run aura faster (0.5: 50%). (Her allies' kits: later.)
  *
+ * 0.1.1 (0.1.0 played 2026-11-30: X held shots, its grenades flew through; C's blasts threw her about; a key that is a
+ *   modifier alone (Ctrl) went off with every combo of it (Ctrl+Space); the game crashed about 12 s into a second C, cause
+ *   not found): X holds thrown grenades and knives too (their physics actor pinned, their countdown and fuse held: the
+ *   Shot Freeze Probe's way) and shows itself as it opens (x_effect: 1 the Hellpod's landing, 2 the Hive Lord's debris
+ *   burst, as copies with no reach); C's blasts are a copy of the Frag's with a small shockwave (c_shockwave m) and
+ *   rings from c_spacing m out; a modifier-alone key goes off when let go, unless a combo of it went off meanwhile; C
+ *   can't be cast again while its waves run.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -39,7 +47,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -60,7 +68,9 @@ static float s_zCd = 60, s_zMult = 1, s_zSeconds = 30;
 static float s_xCharge = 7, s_xSize = 25, s_xDps = 500, s_xSlow = 0.7f, s_xEvery = 0.5f;
 static int s_xHoldShots = 1;
 static float s_cCd = 120, s_cSeconds = 27, s_cEvery = 1.5f, s_cReach = 30, s_cSpacing = 10, s_cSlow = 0.7f, s_cSlowFor = 1.75f, s_cRingGap = 0.12f;
-static int s_cExplosion = 257;   /* the G-6 Frag's blast (Grenade Probe: the Frag's ExplosiveComponentData +0x24) */
+static int s_cExplosion = 257;
+static float s_cShock = 1.5f;
+static int s_xEffect = 1;   /* the G-6 Frag's blast (Grenade Probe: the Frag's ExplosiveComponentData +0x24) */
 static float s_pRadius = 15, s_pSlow = 0.15f, s_aura = 0.5f, s_pulse = 0.1f;
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -69,7 +79,7 @@ static const KbSetting kSettings[] = {
     KB_F("x_every", s_xEvery, 0.1f, 5), KB_I("x_hold_shots", s_xHoldShots, 0, 1),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 120), KB_F("c_every", s_cEvery, 0.3f, 10), KB_F("c_reach", s_cReach, 5, 80),
     KB_F("c_spacing", s_cSpacing, 3, 30), KB_F("c_slow", s_cSlow, 0, 0.95f), KB_F("c_slow_for", s_cSlowFor, 0, 30), KB_F("c_ring_gap", s_cRingGap, 0, 1),
-    KB_I("c_explosion", s_cExplosion, 0, 100000),
+    KB_I("c_explosion", s_cExplosion, 0, 100000), KB_F("c_shockwave", s_cShock, 0, 30), KB_I("x_effect", s_xEffect, 0, 2),
     KB_F("p_radius", s_pRadius, 0, 60), KB_F("p_slow", s_pSlow, 0, 0.95f), KB_F("aura", s_aura, 0, 3), KB_F("slow_pulse", s_pulse, 0.05f, 0.5f),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
@@ -90,13 +100,17 @@ fprintf(f, "; Mostima %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; fan in front of her, rings c_spacing m apart out to c_reach m, c_ring_gap s between rings; an enemy a ring reaches\n"
                "; is slowed by c_slow for c_slow_for s. Cooldown c_cooldown s.\n"
                "c_cooldown = %g\nc_seconds = %g\nc_every = %g\nc_reach = %g\nc_spacing = %g\nc_slow = %g\nc_slow_for = %g\nc_ring_gap = %g\nc_explosion = %d\n"
+               "; c_shockwave: the blasts' shockwave in metres (a copy of c_explosion with it: 0 keeps the blast's own).\n"
+               "c_shockwave = %g\n"
+               "; x_effect: how the square shows as it opens (0 nothing, 1 the Hellpod's landing, 2 the Hive Lord's debris burst).\n"
+               "x_effect = %d\n"
                "; Subjective Time Dilation: enemies within p_radius m of her slowed by p_slow. Skill Aura: her cooldowns run aura\n"
                "; faster (0.5: 50%%). slow_pulse: the slow's beat in seconds (a slowed enemy is held a share of each).\n"
                "p_radius = %g\np_slow = %g\naura = %g\nslow_pulse = %g\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_zCd, (double)s_zMult, (double)s_zSeconds,
         (double)s_xCharge, (double)s_xSize, (double)s_xDps, (double)s_xSlow, (double)s_xEvery, s_xHoldShots,
-        (double)s_cCd, (double)s_cSeconds, (double)s_cEvery, (double)s_cReach, (double)s_cSpacing, (double)s_cSlow, (double)s_cSlowFor, (double)s_cRingGap, s_cExplosion,
+        (double)s_cCd, (double)s_cSeconds, (double)s_cEvery, (double)s_cReach, (double)s_cSpacing, (double)s_cSlow, (double)s_cSlowFor, (double)s_cRingGap, s_cExplosion, (double)s_cShock, s_xEffect,
         (double)s_pRadius, (double)s_pSlow, (double)s_aura, (double)s_pulse, s_optionsKey);
 }
 
@@ -376,6 +390,118 @@ static void ShotsRelease(void)
     g_nshot = 0;
 }
 
+/* ---- X: thrown grenades and knives held (Throwables [game+0x33264C0], the engine's actor table [game+0x3326338], the
+ * explosives' countdowns [game+0x3326728]: docs/research/shot-freeze.md) ---------------------------------------------- */
+typedef void* (*ActorGetPos)(uint32_t actor, float* out);
+typedef void (*ActorSetPos)(uint32_t actor, const float* pos);
+typedef void (*ActorSetVel)(uint32_t actor, const float* linear, const float* angular);
+typedef void (*ActorGetVel)(uint32_t actor, float* linear, float* angular);
+static ActorGetPos a_getPos;
+static ActorSetPos a_setPos;
+static ActorSetVel a_setVel;
+static ActorGetVel a_getVel;
+static int g_thrOk, g_fuseOk;
+static uint32_t g_waveType, g_effect[3];   /* C's blast copy; X's looks (copies with no reach) */
+typedef struct Thrown { uint32_t entity, actor; float pos[3], lin[3], ang[3], timer, t4, t8, fuse; int fused; } Thrown;
+#define THROWN 32
+static Thrown g_thr[THROWN];
+static int g_nthr;
+static unsigned g_heldThrown;
+static int ActorApi(size_t exeSize)
+{
+    uintptr_t t = Pointer(game + 0x3326338), f[4];
+    static const int slot[4] = {0x50, 0x60, 0xA0, 0xA8};
+    if (!t) return 0;
+    for (int i = 0; i < 4; i++) if (!ReadAt(t + slot[i], &f[i], 8) || f[i] <= exe + 0x1000 || f[i] >= exe + exeSize) return 0;
+    a_getPos = (ActorGetPos)f[0]; a_setPos = (ActorSetPos)f[1]; a_setVel = (ActorSetVel)f[2]; a_getVel = (ActorGetVel)f[3];
+    return 1;
+}
+static void ThrownInstall(size_t exeSize)
+{
+    g_thrOk = hf->code_matches(game + 0x6C3B90, "4c 8b 5b 60") && hf->code_matches(game + 0x6C3B97, "48 8b 43 48") &&
+              hf->code_matches(game + 0x6C3C77, "ff 90 a8 00 00 00") && hf->code_matches(game + 0x6C4803, "ff 50 60") &&
+              hf->code_matches(game + 0x6C4819, "ff 90 a0 00 00 00") && hf->code_matches(game + 0x5A0C7E, "ff 50 50") &&
+              hf->code_matches(game + 0x6C3BD5, "47 38 24 1e") && hf->code_matches(game + 0x6C40F5, "f3 41 0f 5c c3 f3 41 0f 11 45 04");
+    g_fuseOk = hf->code_matches(game + 0x573612, "48 8d 9f 90 59 eb 00") && hf->code_matches(game + 0x8CB03F, "48 8b 47 50") &&
+               hf->code_matches(game + 0x8CB047, "4c 8b 6f 60") && hf->code_matches(game + 0x8CB0B0, "43 80 7c 2c 0c 00") &&
+               hf->code_matches(game + 0x8CB0C0, "f3 43 0f 10 4c 2c 10") && hf->code_matches(game + 0x8CB2BB, "f3 43 0f 10 44 2c 04");
+    if (g_thrOk && !ActorApi(exeSize)) g_thrOk = 0;
+    Log("held grenades: %s, their fuses: %s", g_thrOk ? "ready" : "off (not the reviewed code)", g_fuseOk ? "ready" : "off (not the reviewed code)");
+}
+static Thrown* FindThrown(uint32_t e) { for (int i = 0; i < g_nthr; i++) if (g_thr[i].entity == e) return &g_thr[i]; return NULL; }
+/* every frame while X is on: new throwables in flight in the square are taken; the taken are pinned, their countdowns held */
+static void ThrownFrame(void)
+{
+    uintptr_t m = Pointer(game + 0x33264C0), heads, inst, flags, h;
+    uint32_t n = 0;
+    static const float zero[3] = {0, 0, 0};
+    if (!g_thrOk || !m || !(heads = Pointer(m + 0x48)) || !(inst = Pointer(m + 0x50)) || !(flags = Pointer(m + 0x60)) || !ReadAt(m + 0x20, &n, 4) || n > 4096) return;
+    for (int i = 0; i < g_nthr; i++) g_thr[i].fused |= 2;   /* (cleared when seen below) */
+    for (uint32_t i = 0; i < n; i++)
+    {
+        uint32_t e, actor;
+        uint8_t fl[2];
+        if (!(h = Pointer(heads + 8u * i)) || !ReadAt(h + 8, &e, 4) || !ReadAt(inst + 0x78u * i, &actor, 4) || actor == UINT32_MAX) continue;
+        Thrown* t = FindThrown(e);
+        if (!t)
+        {
+            float p[3];
+            /* ThrowableUpdate (0x6C3BD5) moves only one whose two flag bytes are both set: out of the hand and flying */
+            if (!g_xOn || g_nthr >= THROWN || !ReadAt(flags + 0x2Cu * i, fl, 2) || !fl[0] || !fl[1]) continue;
+            a_getPos(actor, p);
+            if (!InSquare(p)) continue;
+            t = &g_thr[g_nthr++];
+            memset(t, 0, sizeof *t);
+            t->entity = e;
+            memcpy(t->pos, p, 12);
+            a_getVel(actor, t->lin, t->ang);
+            ReadAt(inst + 0x78u * i + 4, &t->timer, 4);
+            g_heldThrown++;
+        }
+        t->fused &= ~2;
+        t->actor = actor;
+        hf->write(inst + 0x78u * i + 4, &t->timer, 4);   /* its own countdown (0x6C40F5) */
+        a_setVel(actor, zero, zero);
+        a_setPos(actor, t->pos);
+    }
+    for (int i = 0; i < g_nthr; i++) if (g_thr[i].fused & 2) { g_thr[i--] = g_thr[--g_nthr]; }   /* gone (went off, picked up) */
+    /* their fuses (an Impact's, a Frag's countdown): the Explosive records of the held ones */
+    uintptr_t x = Pointer(game + 0x3326728), xh, xi;
+    if (!g_fuseOk || !g_nthr || !x || !(xh = Pointer(x + 0x50)) || !(xi = Pointer(x + 0x60)) || !ReadAt(x + 0x28, &n, 4) || n > 8192) return;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        uint32_t e;
+        uint8_t rec[0x14];
+        if (!(h = Pointer(xh + 8u * i)) || !ReadAt(h + 8, &e, 4)) continue;
+        Thrown* t = FindThrown(e);
+        if (!t || !ReadAt(xi + 0x40u * i, rec, sizeof rec) || rec[0]) continue;
+        if (!(t->fused & 1)) { memcpy(&t->t4, rec + 4, 4); memcpy(&t->t8, rec + 8, 4); memcpy(&t->fuse, rec + 0x10, 4); t->fused |= 1; }
+        hf->write(xi + 0x40u * i + 4, &t->t4, 4);
+        hf->write(xi + 0x40u * i + 8, &t->t8, 4);
+        hf->write(xi + 0x40u * i + 0x10, &t->fuse, 4);
+    }
+}
+static void ThrownRelease(void)
+{
+    int k = 0;
+    for (int i = 0; i < g_nthr; i++) if (a_setVel) { a_setVel(g_thr[i].actor, g_thr[i].lin, g_thr[i].ang); k++; }
+    if (k) Log("Lock of Shattered Time: %d held grenades fly on", k);
+    g_nthr = 0;
+}
+/* X's look as it opens: copies of a blast with no reach, at its centre and the middle of each side */
+static void XEffect(void)
+{
+    if (s_xEffect < 1 || s_xEffect > 2 || !g_effect[s_xEffect]) return;
+    float h = s_xSize / 2;
+    float pts[5][2] = {{0, 0}, {h, 0}, {-h, 0}, {0, h}, {0, -h}};
+    for (int i = 0; i < 5; i++)
+    {
+        float p[3] = {g_xAt[0] + g_xFwd[0] * pts[i][0] - g_xFwd[1] * pts[i][1], g_xAt[1] + g_xFwd[1] * pts[i][0] + g_xFwd[0] * pts[i][1], g_xAt[2]};
+        int r = hf->spawn_explosion(self, g_effect[s_xEffect], p);
+        if (r == HF_ACT_WAITING) break;
+    }
+}
+
 /* ---- her blasts (C), with a retry while their packages load; where and when, so they spare the Helldivers ------- */
 typedef struct Blast_ { float p[3]; double at; } Blast_;
 #define OWNB 64
@@ -383,10 +509,11 @@ static Blast_ g_own[OWNB];
 static unsigned g_ownN;
 static struct { float p[3]; double until; } g_retry[32];
 static int g_retryN;
+static uint32_t WaveType(void) { return g_waveType && s_cExplosion == 257 && s_cShock > 0 ? g_waveType : (uint32_t)s_cExplosion; }
 static void BlastAt(const float at[3])
 {
     if (s_cExplosion <= 0) return;
-    int r = hf->spawn_explosion(self, (uint32_t)s_cExplosion, at);
+    int r = hf->spawn_explosion(self, WaveType(), at);
     if (r == HF_ACT_WAITING) { if (g_retryN < 32) { memcpy(g_retry[g_retryN].p, at, 12); g_retry[g_retryN++].until = g_now + 2; } return; }
     if (r != HF_ACT_DONE && r != HF_ACT_REQUESTED && r != HF_ACT_QUEUED) return;
     Blast_* o = &g_own[g_ownN++ % OWNB];
@@ -398,7 +525,7 @@ static void RetryFrame(void)
 {
     for (int i = 0; i < g_retryN; i++)
     {
-        int r = hf->spawn_explosion(self, (uint32_t)s_cExplosion, g_retry[i].p);
+        int r = hf->spawn_explosion(self, WaveType(), g_retry[i].p);
         if (r != HF_ACT_WAITING || g_now > g_retry[i].until)
         {
             if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) { Blast_* o = &g_own[g_ownN++ % OWNB]; memcpy(o->p, g_retry[i].p, 12); o->at = g_now; g_blasts++; }
@@ -517,6 +644,7 @@ static void XOpen(void)
     g_xAt[1] += g_xFwd[1] * s_xSize / 2;
     g_xOn = 1;
     g_casts[1]++;
+    XEffect();
     Log("Lock of Shattered Time: on (%.1f s of charge), %.0f m square at %.1f %.1f", g_xCharge, (double)s_xSize, g_xAt[0], g_xAt[1]);
 }
 static void XClose(const char* why)
@@ -524,6 +652,7 @@ static void XClose(const char* why)
     if (!g_xOn) return;
     g_xOn = 0;
     ShotsRelease();
+    ThrownRelease();
     Log("Lock of Shattered Time: off (%s), %.1f s of charge left", why, g_xCharge);
 }
 static void LockOfShatteredTime(void)
@@ -534,6 +663,7 @@ static void LockOfShatteredTime(void)
 }
 static void KeyOfChronology(void)
 {
+    if (g_cUntil > g_now) { Log("Key of Chronology: its waves still run (%.0f s)", g_cUntil - g_now); return; }
     if (g_cLeft > 0) { Log("Key of Chronology: %.0f s of cooldown left", g_cLeft); return; }
     g_cUntil = g_now + s_cSeconds;
     g_cNextWave = g_now;
@@ -625,14 +755,16 @@ static void Reset(const char* why)
     if (start) KitDecide();
     if (g_casts[0] || g_casts[1] || g_casts[2])
     {
-        Log("%s: ATK Up %u; Lock of Shattered Time %u (%u shots held, %u damage rounds, %u landed); Key of Chronology %u (%u waves, %u blasts, %u enemies slowed)",
-            why, g_casts[0], g_casts[1], g_heldShots, g_ticks, g_tickHits, g_casts[2], g_waves, g_blasts, g_cSlowed);
+        Log("%s: ATK Up %u; Lock of Shattered Time %u (%u shots and %u grenades held, %u damage rounds, %u landed); Key of Chronology %u (%u waves, %u blasts, %u enemies slowed)",
+            why, g_casts[0], g_casts[1], g_heldShots, g_heldThrown, g_ticks, g_tickHits, g_casts[2], g_waves, g_blasts, g_cSlowed);
         Log("%s: %u hits of her blasts on Helldivers cancelled; %u place pins; the animation slowed %u times, abilities %u", why, g_spared, g_pins,
             atomic_exchange(&g_animSlowed, 0), atomic_exchange(&g_abilSlowed, 0));
     }
     XClose(why);
     g_nshot = 0;
     memset(g_casts, 0, sizeof g_casts);
+    g_nthr = 0;
+    g_heldThrown = 0;
     g_heldShots = g_ticks = g_tickHits = g_waves = g_blasts = g_cSlowed = g_spared = g_pins = 0;
     g_zLeft = g_cLeft = g_zUntil = g_cUntil = g_cNextWave = 0;
     g_xCharge = s_xCharge;
@@ -659,6 +791,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HitsInstall("her hits");
     KbWorldInstall();
     SlowInstall();
+    ThrownInstall(exeSize);
     Log("ready: ATK Up on %s, Lock of Shattered Time on %s, Key of Chronology on %s", s_keys[0].label, s_keys[1].label, s_keys[2].label);
 }
 
@@ -732,7 +865,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_cLeft = fmax(0, g_cLeft - dt * rate);
     if (g_xOn) { g_xCharge -= dt; if (g_xCharge <= 0) { g_xCharge = 0; XClose("its charge ran out"); } }
     else g_xCharge = fmin(s_xCharge, g_xCharge + dt);
-    static int prev[3];
+    static int prev[3], armed[3];
+    static double downAt[3];
     int focused = Focused();
     int mods = focused ? ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? KM_SHIFT : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? KM_CTRL : 0) |
                          ((GetAsyncKeyState(VK_MENU) & 0x8000) ? KM_ALT : 0) : 0;
@@ -742,7 +876,19 @@ static void Tick(HfMod* mod, float dt, void* user)
         int own = s_keys[i].vk == VK_SHIFT ? KM_SHIFT : s_keys[i].vk == VK_CONTROL ? KM_CTRL : s_keys[i].vk == VK_MENU ? KM_ALT : 0;
         int down = focused && (GetAsyncKeyState(s_keys[i].vk) & 0x8000) != 0 && (mods & ~own) == s_keys[i].mods;
         static unsigned long long fired[3];
-        int press = (down && !prev[i]) || (presses >> i & 1);
+        int press = (presses >> i & 1);
+        if (own)
+        {
+            /* a modifier alone (Ctrl): on its release, unless a combo of it went off meanwhile (Ctrl+Space was both) */
+            if (down && !prev[i]) { armed[i] = 1; downAt[i] = g_now; }
+            if (!down && prev[i] && armed[i] && g_now - downAt[i] < 0.6) press = 1;
+            if (!down) armed[i] = 0;
+        }
+        else if (down && !prev[i])
+        {
+            press = 1;
+            for (int j = 0; j < 3; j++) armed[j] = 0;   /* a combo went off: the modifier alone stands down */
+        }
         if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
         {
             if (i == 0) AtkUp();
@@ -756,6 +902,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     SlowFrame();
     TickFrame();
     ShotsFrame();
+    if (g_xOn || g_nthr) ThrownFrame();
 }
 
 /* ---- settings read and set by name (the options screen, the Mod Options Menu) ------------------------------------- */
@@ -765,6 +912,7 @@ static const KbOption kOptions[] = {
     {"x_hold_shots", NULL, &s_xHoldShots},
     {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_every", &s_cEvery, NULL}, {"c_reach", &s_cReach, NULL}, {"c_spacing", &s_cSpacing, NULL},
     {"c_slow", &s_cSlow, NULL}, {"c_slow_for", &s_cSlowFor, NULL}, {"c_ring_gap", &s_cRingGap, NULL},
+    {"c_shockwave", &s_cShock, NULL}, {"x_effect", NULL, &s_xEffect},
     {"p_radius", &s_pRadius, NULL}, {"p_slow", &s_pSlow, NULL}, {"aura", &s_aura, NULL}, {"slow_pulse", &s_pulse, NULL},
 };
 static void OptionAfter(const char* name, int changed)
@@ -799,6 +947,22 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     api->log(mod, "Mostima %s: keys %s / %s / %s (ATK Up, Lock of Shattered Time, Key of Chronology)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
     if (s_badKey) api->log(mod, "mostima.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    /* C's blast: the Frag's with a small shockwave (it threw her about); X's looks: copies with no reach */
+    HfExplosion wave = {sizeof wave};
+    wave.base = 257;
+    wave.name = "yui/mostima/wave";
+    wave.shockwave_radius = s_cShock > 0 ? s_cShock : 0;
+    if (s_cShock > 0) g_waveType = api->add_explosion(mod, &wave);
+    static const uint32_t looks[3] = {0, HF_EXPLOSION_HELLPODIMPACT, HF_EXPLOSION_HIVE_LORD_ABILITY_3};
+    static const char* const lookNames[3] = {NULL, "yui/mostima/look_hellpod", "yui/mostima/look_debris"};
+    for (int k = 1; k < 3; k++)
+    {
+        HfExplosion look = {sizeof look};
+        look.base = looks[k];
+        look.name = lookNames[k];
+        look.inner_radius = look.outer_radius = look.shockwave_radius = 0.05f;
+        g_effect[k] = api->add_explosion(mod, &look);
+    }
     /* X's damage round: a copy of the Liberator's (its own type, so the square never holds it) */
     HfProjectile tick = {sizeof tick};
     tick.base = 7;
