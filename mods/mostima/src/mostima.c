@@ -39,6 +39,9 @@
  * 0.1.5 (0.1.4 played: the rocket pods' look kept; Yui: Lock of Shattered Time is a 98% slow, near a stop, as S2's
  *   stun): x_slow 0.98 (up to 0.99).
  *
+ * 0.1.6: a SKILLS button on the options screen (ElectroDasher's idea): her portrait and what each skill does, with the
+ *   player's numbers (kitbase/kb_options.h, kb_op_skills).
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -65,7 +68,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -983,6 +986,19 @@ HF_MOD_EXPORT int mostima_option_get(const char* name, double* out) { return Opt
 HF_MOD_EXPORT int mostima_option_set(const char* name, double value) { return OptionSet(name, value); }
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
+/* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
+static const KbOpSkill kSkills[] = {
+    {0, "ATK UP", "Her hits deal {z_mult%} more damage for {z_seconds} s. Cooldown {z_cooldown} s."},
+    {1, "LOCK OF SHATTERED TIME", "Press to open a {x_size} m square in front of her, press again to close it. Enemies inside are slowed by "
+        "{x_slow%} (movement, animation and abilities) and take {x_dps} damage a second. Every shot and grenade inside, "
+        "yours, your allies' and the enemies', is held in the air and flies on when it closes. It runs on a battery: "
+        "{x_charge} s of charge, draining while open and recharging while closed."},
+    {2, "KEY OF CHRONOLOGY", "For {c_seconds} s, a wave of blasts ripples out from her every {c_every} s in a half circle in front of "
+        "her, {c_reach} m out. Each enemy a wave reaches is slowed by {c_slow%} for {c_slow_for} s, so the waves keep it slowed "
+        "while it stays in reach. Her own blasts never hurt or knock down the Helldivers. Cooldown {c_cooldown} s."},
+    {-1, "SUBJECTIVE TIME DILATION", "Enemies within {p_radius} m of her are slowed by {p_slow%}."},
+    {-1, "SKILL AURA", "Her cooldowns run {aura%} faster."},
+};
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
@@ -1003,6 +1019,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_damage_dealt = DamageDealt;
     LoadSettings();
     g_xCharge = s_xCharge;
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Arknights' Fallen messenger, keeper of the Black Lock and the White Key. Controls the field by slowing time.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "mostima", "Mostima", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
     api->log(mod, "Mostima %s: keys %s / %s / %s (ATK Up, Lock of Shattered Time, Key of Chronology)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
     if (s_badKey) api->log(mod, "mostima.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);

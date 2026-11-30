@@ -24,7 +24,12 @@
  * %LOCALAPPDATA%\HellForgeMods\<kit>.ini when the screen closes (HellForge keeps mod folders read-only while the game
  * runs) and read after the kit's .ini at the next start; the picked character and the key to HellForgeMods\kits.ini.
  *
- * On a HellForge without screens (or an SDK without them) nothing is added and the Mod Options Menu stays. */
+ * On a HellForge without screens (or an SDK without them) nothing is added and the Mod Options Menu stays.
+ *
+ * Skills (2026-11-30, ElectroDasher's idea, first on Mostima): a kit that sets kb_op_skills (and kb_op_nskills) gets a
+ * SKILLS button in its title bar. It swaps her rows for her portrait (kb_op_portrait, kb_op_portrait_size squared RGBA8;
+ * NULL: her icon) and a short line on each skill, her numbers filled in: {setting} is a setting's value, {setting%} its
+ * value as a percentage. A kit without them shows no button. */
 #ifndef KB_OPTIONS_H
 #define KB_OPTIONS_H
 
@@ -87,6 +92,18 @@ KB_FN KbOpHub* OpHub(void)
 }
 
 KB_FN int KbOptionsOn(void) { return g_opOn && kb_ophub && kb_ophub->screen; }
+
+/* her skills, for the SKILLS view: key 0..2 (her skill keys), -1 a passive */
+typedef struct KbOpSkill { int key; const char* name; const char* text; } KbOpSkill;
+KB_VAR const KbOpSkill* kb_op_skills;
+KB_VAR int kb_op_nskills;
+KB_VAR const char* kb_op_role;         /* one line under her name, or NULL */
+KB_VAR const unsigned char* kb_op_portrait;
+KB_VAR int kb_op_portrait_size;
+KB_VAR int g_opInfo;                   /* the SKILLS view is shown */
+KB_VAR float g_opInfoScroll;
+KB_VAR HfImage* g_opPortraitImg;
+KB_VAR const unsigned char* g_opPortraitOf;
 
 KB_VAR const OpRow* kb_op_rows;
 KB_VAR int kb_op_n;
@@ -412,6 +429,121 @@ KB_FN int OpHead(int i) { return i == 0 || kb_op_rows[i].adv != kb_op_rows[i - 1
 KB_VAR int g_opAdvOpen;                /* the Advanced section is open */
 /* the first Advanced row (kb_op_n: none); the rows shown: all of them, or those before it while it is closed */
 KB_FN int OpFirstAdv(void) { for (int i = 0; i < kb_op_n; i++) if (kb_op_rows[i].adv) return i; return kb_op_n; }
+/* a skill's text with her numbers: {name} her setting's value, {name%} as a percentage */
+KB_FN void OpFill(const char* text, char* out, size_t size)
+{
+    size_t n = 0;
+    for (const char* p = text; *p && n + 1 < size;)
+    {
+        const char* e = *p == '{' ? strchr(p, '}') : NULL;
+        if (!e || e - p > 40) { out[n++] = *p++; continue; }
+        char name[48];
+        size_t len = (size_t)(e - p - 1);
+        memcpy(name, p + 1, len);
+        name[len] = 0;
+        int pct = len && name[len - 1] == '%';
+        if (pct) name[--len] = 0;
+        double v = 0;
+        char num[32];
+        if (!OptionGet(name, &v)) snprintf(num, sizeof num, "?");
+        else if (pct) snprintf(num, sizeof num, "%g%%", floor(v * 1000 + 0.5) / 10);
+        else snprintf(num, sizeof num, "%g", floor(v * 100 + 0.5) / 100);
+        n += (size_t)snprintf(out + n, size - n, "%s", num);
+        if (n >= size) n = size - 1;
+        p = e + 1;
+    }
+    out[n] = 0;
+}
+/* text broken into lines at spaces to fit width; returns the height used (drawn when draw is set) */
+KB_FN float OpWrap(const HfDraw* d, float x, float y, float width, const char* text, float size, HfColour colour, int draw, float clipTop, float clipBottom)
+{
+    char line[400];
+    const float step = size * 1.35f;
+    float h = 0;
+    const char* p = text;
+    while (*p)
+    {
+        size_t best = 0, n = 0;
+        while (p[n] && p[n] != '\n' && n < sizeof line - 1)
+        {
+            memcpy(line, p, n + 1);
+            line[n + 1] = 0;
+            if (d->text_width(line, size, HF_FACE_BODY) > width && best) break;
+            if (p[n] == ' ' || !p[n + 1]) best = n + 1;
+            n++;
+        }
+        if (!best) best = n ? n : 1;
+        if (p[n] == '\n' && n < sizeof line - 1 && (!p[n] || d->text_width(line, size, HF_FACE_BODY) <= width)) best = n;
+        memcpy(line, p, best);
+        line[best] = 0;
+        if (draw && y + h + step > clipTop && y + h < clipBottom) d->text(x, y + h + step / 2, line, size, HF_FACE_BODY, HF_ALIGN_LEFT, colour);
+        h += step;
+        p += best;
+        while (*p == ' ' || *p == '\n') p++;
+    }
+    return h;
+}
+/* the SKILLS view: her portrait, her name and role, each skill with its key */
+KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float top, float bottom)
+{
+    const float x0 = box->x0, x1 = box->x1, a = box->alpha;
+    const uint32_t A = (uint32_t)(a * 255);
+    const HfColour yellow = HF_RGBA(255, 232, 0, A), white = HF_RGBA(240, 240, 240, A), grey = HF_RGBA(150, 154, 158, A),
+                   accent = HF_RGBA((kb_op_accent >> 16) & 255, (kb_op_accent >> 8) & 255, kb_op_accent & 255, A);
+    const float lx = x0 + 44, width = x1 - 44 - lx, pic = 200;
+    if (in->x < x1) g_opInfoScroll -= in->wheel * 46 * 2;
+    /* the content's height first, for the scroll */
+    float content = pic + 36;
+    char text[600], head[96], key[40];
+    for (int i = 0; i < kb_op_nskills; i++)
+    {
+        OpFill(kb_op_skills[i].text, text, sizeof text);
+        content += 40 + OpWrap(d, lx, 0, width, text, 20, white, 0, 0, 0) + 18;
+    }
+    float maxScroll = content - (bottom - top);
+    if (maxScroll < 0) maxScroll = 0;
+    if (g_opInfoScroll > maxScroll) g_opInfoScroll = maxScroll;
+    if (g_opInfoScroll < 0) g_opInfoScroll = 0;
+    d->clip_push(x0 + 2, top, x1 - 2, bottom);
+    float y = top + 12 - g_opInfoScroll;
+    /* her portrait (her icon when the kit has none) */
+    const unsigned char* px = kb_op_portrait ? kb_op_portrait : NULL;
+    int size = kb_op_portrait ? kb_op_portrait_size : 0;
+    if (px && g_opPortraitOf != px) { g_opPortraitOf = px; g_opPortraitImg = d->image_create((uint32_t)size, (uint32_t)size, px); }
+    if (g_opPortraitImg)
+    {
+        HfRect r = {lx, y, lx + pic, y + pic};
+        d->image(g_opPortraitImg, &r, NULL, HF_RGBA(255, 255, 255, A));
+    }
+    d->rect(lx, y, lx + pic, y + pic, 0, accent, 2);
+    d->text(lx + pic + 28, y + 40, kb_op_title, 40, HF_FACE_TITLE, HF_ALIGN_LEFT, yellow);
+    if (kb_op_role) OpWrap(d, lx + pic + 28, y + 70, width - pic - 28, kb_op_role, 20, grey, 1, top, bottom);
+    y += pic + 36;
+    for (int i = 0; i < kb_op_nskills; i++)
+    {
+        const KbOpSkill* k = &kb_op_skills[i];
+        if (k->key >= 0 && k->key < OpKeys()) { Key shown = OpKeyShown(k->key); OpKeyText(&shown, key); snprintf(head, sizeof head, "[%s]  %s", key, k->name); }
+        else snprintf(head, sizeof head, "PASSIVE  %s", k->name);
+        if (y + 40 > top && y < bottom)
+        {
+            d->text(lx, y + 18, head, 24, HF_FACE_TITLE, HF_ALIGN_LEFT, yellow);
+            d->rect(lx, y + 36, x1 - 28, y + 38, HF_RGBA(255, 232, 0, (uint32_t)(60 * a)), 0, 0);
+        }
+        y += 40;
+        OpFill(k->text, text, sizeof text);
+        y += OpWrap(d, lx, y, width, text, 20, white, 1, top, bottom) + 18;
+    }
+    d->clip_pop();
+    if (maxScroll > 0)
+    {
+        float h = bottom - top, bar = h * h / content, by = top + (h - bar) * (g_opInfoScroll / maxScroll);
+        d->rect(x1 - 12, top, x1 - 8, bottom, HF_RGBA(70, 74, 78, (uint32_t)(120 * a)), 0, 0);
+        d->rect(x1 - 12, by, x1 - 8, by + bar, yellow, 0, 0);
+    }
+    d->rect(x0 + 2, bottom + 8, x1 - 2, bottom + 10, HF_RGBA(255, 232, 0, (uint32_t)(70 * a)), 0, 0);
+    d->text(x0 + 28, bottom + 38, box->tip ? box->tip : "Her skills, with your numbers. SETTINGS goes back to them.", 19, HF_FACE_BODY, HF_ALIGN_LEFT, white);
+    d->text(x0 + 28, box->y1 - 18, "Mouse wheel: scroll  |  Esc: close and save", 17, HF_FACE_BODY, HF_ALIGN_LEFT, grey);
+}
 KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* box)
 {
     const OpRow* rows = kb_op_rows;
@@ -432,6 +564,16 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
     d->text(x0 + 28, y0 + 32, kb_op_title, 34, HF_FACE_TITLE, HF_ALIGN_LEFT, ink);
     d->text(x1 - 28, y0 + 32, kb_op_version, 22, HF_FACE_TITLE, HF_ALIGN_RIGHT, ink);
     const char* tip = box->tip;
+    /* the SKILLS button, beside her name (a kit that sets kb_op_skills) */
+    if (kb_op_nskills > 0 && kb_op_skills)
+    {
+        float tw = d->text_width(kb_op_title, 34, HF_FACE_TITLE), bx0 = x0 + 28 + tw + 28, bx1 = bx0 + 170, by0 = y0 + 14, by1 = y0 + 50;
+        int over = OpIn(in, bx0, by0, bx1, by1);
+        d->rect(bx0, by0, bx1, by1, ink, over ? white : ink, 2);
+        d->text((bx0 + bx1) / 2, (by0 + by1) / 2, g_opInfo ? "SETTINGS" : "SKILLS", 22, HF_FACE_TITLE, HF_ALIGN_CENTRE, yellow);
+        if (over && click) { g_opInfo = !g_opInfo; g_opInfoScroll = 0; click = 0; g_opEdit = -1; g_opKeyEdit = -1; }
+        if (g_opInfo) { OpInfo(d, in, box, y0 + 74, y1 - 96); return; }
+    }
 
     /* the list: a group's heading, then its rows */
     const float top = y0 + 74, bottom = y1 - 96, rowH = 46, headH = 44, advH = 56;
