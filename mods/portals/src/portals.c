@@ -6,8 +6,10 @@
  *
  * 0.1.1: the device is the MD-6's mine as a bare unit (W 0.7.8's way: the minefield's package asked for, the unit
  *   spawned with the engine's WorldSpawnUnit, taken away with the world table's destroy entry), not a hellpod dropping
- *   a real anti-tank mine; with no hellpod the portal stands on the beacon. The call-in itself is the Orbital
- *   Illumination Flare's (its base): a flare over the spot.
+ *   a real anti-tank mine; with no hellpod the portal stands on the beacon.
+ * 0.1.2: 0.1.1's stratagem was refused (played: "a base stratagem is not one players can pick": the flare is cut
+ *   content), so it was in no loadout. Its base is now the Orbital Smoke Strike with Fire Mission's spotting round as its
+ *   payload: one shell with no blast and no damage (so no smoke).
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -31,7 +33,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -326,6 +328,55 @@ HF_MOD_EXPORT int portals_list(unsigned version, float* out, int max)
 }
 KB_VIEW_EXPORTS(portals)
 
+/* ---- the call-in: Fire Mission's spotting round (the Orbital Smoke Strike's barrage, one shell, no blast, no damage) */
+#define SMOKE_BARRAGE 0xDA76A06325E692C9ull  /* the Orbital Smoke Strike's payload (BombardmentComponentData) */
+#define SMOKE_SHELL 247u                     /* its shell */
+#define SMOKE_DAMAGE 261u                    /* the shell's damage */
+static uint32_t g_spotShell, g_spotDamage;
+static HfSet g_spotSet[12];
+static HfEntityDef g_spotDef = {
+    .size = sizeof(HfEntityDef),
+    .name = "yui/portals/spotting_round",
+    .base = SMOKE_BARRAGE,
+    .set = g_spotSet,
+    .own_all = 1,
+};
+static void SpotRowsReady(HfMod* mod, HfEvent event, void* user)
+{
+    HfProjectileSettings* row = g_spotShell ? (HfProjectileSettings*)hf->projectile_row(g_spotShell) : NULL;
+    HfDamageInfo* dmg = g_spotDamage ? (HfDamageInfo*)hf->damage_row(g_spotDamage) : NULL;
+    if (!row || !dmg) { Log("the spotting round's rows are not there (the smoke strike's shell may still fall)"); return; }
+    row->impact_explosion = 0;
+    row->expiry_explosion = 0;
+    dmg->standard_damage = dmg->durable_damage = 0;
+    Log("the call-in's round is ready: shell type %u, no blast, no damage", g_spotShell);
+}
+static uint64_t g_payload[1];
+static const uint64_t* SpottingPayload(const HfApi* api, HfMod* mod)
+{
+    HfDamage d = {sizeof d};
+    d.base = SMOKE_DAMAGE;
+    d.name = "yui/portals/spotting_round_damage";
+    g_spotDamage = api->add_damage(mod, &d);
+    HfProjectile p = {sizeof p};
+    p.base = SMOKE_SHELL;
+    p.name = "yui/portals/spotting_round_shell";
+    p.damage = g_spotDamage;
+    g_spotShell = g_spotDamage ? api->add_projectile(mod, &p) : 0;
+    if (!g_spotShell) { Log("the spotting round's shell could not be added: the call-in keeps the smoke"); return NULL; }
+    int n = 0;
+    g_spotSet[n++] = (HfSet){HF_FIELD(Bombardment, salvos), HF_U32(1)};
+    g_spotSet[n++] = (HfSet){HF_FIELD(Bombardment, shells_per_salvo), HF_U32(1)};
+    g_spotSet[n++] = (HfSet){HF_FIELD_AT(Bombardment, shells, 0), HF_U32(g_spotShell)};
+    for (int i = 1; i < 8; i++) g_spotSet[n++] = (HfSet){HF_FIELD_AT(Bombardment, shells, i), HF_U32(0)};
+    g_spotSet[n] = (HfSet){0};
+    HfRef spotter = api->register_entity(mod, &g_spotDef);
+    if (!spotter) { Log("the barrage copy was refused: the call-in keeps the smoke"); return NULL; }
+    api->on(mod, HF_EVENT_PROJECTILES_READY, SpotRowsReady, NULL);
+    g_payload[0] = spotter;
+    return g_payload;
+}
+
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -333,7 +384,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Portals " VERSION);
     HfStratagem st = {sizeof st};
-    st.base = HF_STRATAGEM_ORBITAL_ILLUMINATION_FLARE;
+    st.base = HF_STRATAGEM_ORBITAL_SMOKE_STRIKE;  /* a pickable base (the flare is not) */
     st.name = "yui/portals/portal_anchor";
     st.title = "Portal Anchor";
     st.description = "Sets a portal where it lands, anchored on a mine (a dud), facing you. Walk into a portal to come out of the next one placed after it; the last leads back to the first.";
@@ -341,6 +392,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     st.cooldown = 120;
     st.uses = -1;
     st.category = HF_CATEGORY_SUPPLY;
+    const uint64_t* payload = SpottingPayload(api, mod);
+    if (payload) { st.payload = payload; st.payload_count = 1; }
     g_type = api->add_stratagem(mod, &st);
     Log(g_type ? "the Portal Anchor is stratagem %u (Left Down Right Up)" : "the Portal Anchor was not added", g_type);
     if (!g_type) return 1;
