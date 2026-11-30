@@ -36,6 +36,9 @@
  *   SEAF artillery shell's, 3 the Orbital 380mm HE Barrage shell's, 4 the Hellpod's), each with a copy of the Frag's
  *   damage scaled to nothing and a 5 cm shockwave; a look still waiting for its packages is set off once they are in.
  *
+ * 0.1.5 (0.1.4 played: the rocket pods' look kept; Yui: Lock of Shattered Time is a 98% slow, near a stop, as S2's
+ *   stun): x_slow 0.98 (up to 0.99).
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -62,7 +65,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -80,7 +83,7 @@ KB_OPTIONS_EXPORTS(mostima)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_zCd = 60, s_zMult = 1, s_zSeconds = 30;
-static float s_xCharge = 7, s_xSize = 25, s_xDps = 500, s_xSlow = 0.7f, s_xEvery = 0.5f;
+static float s_xCharge = 7, s_xSize = 25, s_xDps = 500, s_xSlow = 0.98f, s_xEvery = 0.5f;
 static int s_xHoldShots = 1;
 static float s_cCd = 120, s_cSeconds = 27, s_cEvery = 1.5f, s_cReach = 30, s_cSpacing = 10, s_cSlow = 0.7f, s_cSlowFor = 1.75f, s_cRingGap = 0.12f;
 static int s_cExplosion = 257;
@@ -90,7 +93,7 @@ static float s_pRadius = 15, s_pSlow = 0.15f, s_aura = 0.5f, s_pulse = 0.1f;
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("z_cooldown", s_zCd, 0, 600), KB_F("z_mult", s_zMult, 0, 10), KB_F("z_seconds", s_zSeconds, 0, 300),
-    KB_F("x_charge", s_xCharge, 1, 60), KB_F("x_size", s_xSize, 5, 60), KB_F("x_dps", s_xDps, 0, 100000), KB_F("x_slow", s_xSlow, 0, 0.95f),
+    KB_F("x_charge", s_xCharge, 1, 60), KB_F("x_size", s_xSize, 5, 60), KB_F("x_dps", s_xDps, 0, 100000), KB_F("x_slow", s_xSlow, 0, 0.99f),
     KB_F("x_every", s_xEvery, 0.1f, 5), KB_I("x_hold_shots", s_xHoldShots, 0, 1),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 120), KB_F("c_every", s_cEvery, 0.3f, 10), KB_F("c_reach", s_cReach, 5, 80),
     KB_F("c_spacing", s_cSpacing, 3, 30), KB_F("c_slow", s_cSlow, 0, 0.95f), KB_F("c_slow_for", s_cSlowFor, 0, 30), KB_F("c_ring_gap", s_cRingGap, 0, 1),
@@ -108,7 +111,7 @@ fprintf(f, "; Mostima %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; ATK Up: z_mult more damage on her hits (1: +100%%) for z_seconds s; cooldown z_cooldown s.\n"
                "z_cooldown = %g\nz_mult = %g\nz_seconds = %g\n"
                "; Lock of Shattered Time: a square x_size m wide in front of her, toggled; it drains while on and charges while off,\n"
-               "; x_charge s at most. Enemies in it are slowed by x_slow (0.7: to 30%% speed) and take x_dps damage a second (dealt\n"
+               "; x_charge s at most. Enemies in it are slowed by x_slow (0.98: to 2%% speed) and take x_dps damage a second (dealt\n"
                "; every x_every s); with x_hold_shots 1 the shots in it are held and fly on when it closes.\n"
                "x_charge = %g\nx_size = %g\nx_dps = %g\nx_slow = %g\nx_every = %g\nx_hold_shots = %d\n"
                "; Key of Chronology: for c_seconds s, a wave every c_every s: blasts of c_explosion (257: the Frag's) in a 180-degree\n"

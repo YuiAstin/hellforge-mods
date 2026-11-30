@@ -460,7 +460,7 @@ local OPTIONS = {
     {'x_charge', 'slider', 'Lock of Shattered Time: Charge', 1, 20, 0.5, 'Seconds of charge at most (it drains while on, charges while off).', true},
     {'x_size', 'slider', 'Lock of Shattered Time: Size', 10, 50, 1, 'Metres across the square in front of her.'},
     {'x_dps', 'slider', 'Lock of Shattered Time: Damage', 0, 2000, 50, 'Damage a second on the enemies in it.'},
-    {'x_slow', 'slider', 'Lock of Shattered Time: Slow', 0, 0.95, 0.05, 'How much the enemies in it are slowed (0.7: to 30% speed).'},
+    {'x_slow', 'slider', 'Lock of Shattered Time: Slow', 0, 0.99, 0.01, 'How much the enemies in it are slowed (0.98: to 2% speed, near a stop).'},
     {'x_effect', 'slider', 'Lock of Shattered Time: Look', 0, 4, 1, 'How the square shows as it opens (no damage, no push): 0 nothing, 1 rocket pod impacts, 2 artillery shells, 3 380mm shells, 4 Hellpod landings.'},
     {'x_hold_shots', 'toggle', 'Lock of Shattered Time: Hold Shots', nil, nil, nil, 'Shots in the square are held and fly on when it closes.'},
     {'c_cooldown', 'slider', 'Key of Chronology: Cooldown', 0, 300, 1, 'Seconds from Key of Chronology until it can be used again.', true},
