@@ -11,12 +11,22 @@
  *   Other explosions: each type the first time it is seen this session, with its source, so the cloud's real type is
  *   found even if it is not one of those named.
  *
- * Changes nothing. Solo or host (explosions are this machine's simulation). */
+ *   WP fragments (0.2.0, Ctrl+F6). A copy of the PLAS-1 Scorcher's plasma round (ProjectileSettings 142, which the
+ *   free Helldivers Mobilize warbond's Scorcher fires) made slow: launched at frag_speed (its starting speed too, so
+ *   the game's rule that ends a shot slower than a tenth of its starting speed has a low bar), light gravity, drag, a
+ *   long life, and a small fire where it lands (the enemy conscript's incendiary grenade, 318). Each press drops a
+ *   fan of them in front of her, and tries one change to the round's look: its effect parameters (row +0x50 ..
+ *   +0x6F, unnamed) are read as floats, and each press scales the next one that looks like a size (0.01 .. 100) by
+ *   frag_scale, the one before put back. The log says which offset and value each press used; the first press
+ *   changes nothing. Each live fragment is also marked exempt from the slow-shot rule (the pool's flag 4).
+ *
+ * Changes nothing but its own fragments. Solo or host (explosions and spawned rounds are this machine's simulation). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <windows.h>
 #include "hellforge_mod.h"
@@ -26,8 +36,9 @@
 #include "hellforge_rpcs.h"
 
 #include "kitbase/kb_core.h"
+#include "kitbase/kb_player.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 
 typedef struct Named { uint32_t id; const char* name; } Named;
 static const Named kSmoke[] = {
@@ -146,11 +157,125 @@ static int OnSmokeRpc(HfMod* mod, const HfRpcEvent* e, void* user)
     return HF_RPC_KEEP;
 }
 
+/* ---- WP fragments ------------------------------------------------------------------------------------------------- */
+#define SCORCHER 142u                  /* ProjectileSettings of the PLAS-1 Scorcher (shared with an AA turret) */
+#define FRAG_IMPACT HF_EXPLOSION_CONSCRIPT_GRENADE_INCENDIARY_DETONATION
+static const float s_fragSpeed = 4, s_fragGravity = 0.25f, s_fragDrag = 0.02f, s_fragLife = 12, s_fragScale = 0.3f;
+static uint32_t g_frag;                /* its type */
+static uintptr_t g_fragRow;
+static uint8_t g_fragLook[0x28];       /* row +0x48 .. +0x6F as made */
+static int g_variant = -1, g_variantOff = -1;
+static void ProjectilesReady(HfMod* mod, HfEvent event, void* user)
+{
+    g_fragRow = g_frag ? hf->projectile_row(g_frag) : 0;
+    uintptr_t base = hf->projectile_row ? hf->projectile_row(SCORCHER) : 0;   /* 0 for a vanilla type: only mods' rows */
+    HfProjectileSettings r;
+    if (!g_fragRow || !ReadAt(g_fragRow, &r, sizeof r)) { Log("fragment: no row for type %u", g_frag); return; }
+    Log("fragment (type %u, a copy of %u): as copied, velocity %.1f, mass %.2f, drag %.4f, gravity %.3f, lifetime %.2f, impact %u, expiry %u, spawn effect %016llx, flight "
+        "effect %016llx (vanilla row %s)", g_frag, SCORCHER, (double)r.velocity, (double)r.mass, (double)r.drag, (double)r.gravity, (double)r.lifetime, r.impact_explosion,
+        r.expiry_explosion, (unsigned long long)r.spawn_effect, (unsigned long long)r.flight_effect, base ? "readable" : "not given");
+    memcpy(g_fragLook, (uint8_t*)&r + 0x48, sizeof g_fragLook);
+    char hex[0x28 * 3 + 1] = "";
+    for (int i = 0; i < 0x28; i++) snprintf(hex + 3 * i, 4, "%02x ", g_fragLook[i]);
+    Log("fragment: its look, row +0x48 .. +0x6F: %s", hex);
+    for (int o = 0x50; o < 0x70; o += 4)
+    {
+        float f;
+        memcpy(&f, (uint8_t*)&r + o, 4);
+        Log("  +0x%02X as a float: %g%s", o, (double)f, f >= 0.01f && f <= 100 ? " (could be a size)" : "");
+    }
+    r.velocity = s_fragSpeed;
+    r.gravity = s_fragGravity;
+    r.drag = s_fragDrag;
+    r.lifetime = s_fragLife;
+    r.lifetime_variance = 0.2f;
+    hf->write(g_fragRow + offsetof(HfProjectileSettings, velocity), &r.velocity, 4);
+    hf->write(g_fragRow + offsetof(HfProjectileSettings, gravity), &r.gravity, 4);
+    hf->write(g_fragRow + offsetof(HfProjectileSettings, drag), &r.drag, 4);
+    hf->write(g_fragRow + offsetof(HfProjectileSettings, lifetime), &r.lifetime, 8);
+    Log("fragment: set to velocity %.1f m/s, gravity %.2f, drag %.3f, lifetime %.0f s (+-20%%), impact %u", (double)s_fragSpeed, (double)s_fragGravity,
+        (double)s_fragDrag, (double)s_fragLife, (unsigned)FRAG_IMPACT);
+}
+/* the next press's look: put the last change back, scale the next float that could be a size */
+static void NextVariant(void)
+{
+    if (!g_fragRow) return;
+    if (g_variantOff >= 0) hf->write(g_fragRow + g_variantOff, g_fragLook + (g_variantOff - 0x48), 4);
+    g_variantOff = -1;
+    g_variant++;
+    if (g_variant == 0) { Log("press 1: the copied look, unchanged"); return; }
+    int n = 0;
+    for (int o = 0x50; o < 0x70; o += 4)
+    {
+        float f;
+        memcpy(&f, g_fragLook + (o - 0x48), 4);
+        if (!(f >= 0.01f && f <= 100)) continue;
+        if (++n < g_variant) continue;
+        float g = f * s_fragScale;
+        hf->write(g_fragRow + o, &g, 4);
+        g_variantOff = o;
+        Log("press %d: +0x%02X %g -> %g (x%.1f)", g_variant + 1, o, (double)f, (double)g, (double)s_fragScale);
+        return;
+    }
+    Log("press %d: no more candidates, back to the copied look (the presses start over)", g_variant + 1);
+    g_variant = -1;
+}
+static void DropFragments(void)
+{
+    float pos[3], aim[3];
+    if (!g_frag || !PlayerPose(pos, aim)) { Log("fragments: no Helldiver (or no fragment type)"); return; }
+    NextVariant();
+    float flat = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+    if (!(flat > 0.1f)) { aim[0] = 1; aim[1] = 0; flat = 1; }
+    float fx = aim[0] / flat, fy = aim[1] / flat;
+    float from[3] = {pos[0] + fx * 6, pos[1] + fy * 6, pos[2] + 3};       /* 6 m ahead, 3 m up (Z up) */
+    int sent = 0, waiting = 0;
+    for (int i = 0; i < 8; i++)
+    {
+        float a = (float)i * 0.785398f;
+        float dir[3] = {cosf(a) * 0.7f, sinf(a) * 0.7f, 0.7f};
+        int r = hf->spawn_projectile(self, g_frag, from, dir);
+        sent += r == 0;
+        waiting += r == HF_ACT_WAITING;
+    }
+    Log("fragments: %d of 8 spawned%s at %.1f %.1f %.1f", sent, waiting ? " (its packages are still loading: press again)" : "", (double)from[0], (double)from[1],
+        (double)from[2]);
+}
+/* every live fragment exempt from the slow-shot rule (the pool's flag 4) */
+static unsigned g_exempted;
+static void Exempt(void)
+{
+    uintptr_t p = Pointer(game + 0x347CEA8);
+    uint8_t running = 0;
+    if (!g_frag || !p || !ReadAt(p + 0x28, &running, 1) || running != 1) return;
+    static uint32_t types[2048];
+    static uint16_t flags[2048];
+    if (!ReadAt(p + 0xE5040, types, sizeof types) || !ReadAt(p + 0x203C, flags, sizeof flags)) return;
+    for (int s = 0; s < 2048; s++)
+        if (types[s] == g_frag && (flags[s] & 2) && !(flags[s] & 1) && !(flags[s] & 4))
+        {
+            uint16_t f = (uint16_t)(flags[s] | 4);
+            hf->write(p + 0x203C + 2u * s, &f, 2);
+            if (++g_exempted <= 4) Log("fragment in slot %d marked exempt from the slow-shot rule", s);
+        }
+}
+
+static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfPlayerEvent* p = (const HfPlayerEvent*)info;
+    if (p->local && p->entity) atomic_store(&g_avatar, p->entity);
+}
+
+static int g_keyWas;
 static void Tick(HfMod* mod, float dt, void* user)
 {
     g_now += dt;
     int in = hf->game_state(self) == HF_STATE_MISSION;
     if (in != g_inMission) { g_inMission = in; Log(in ? "mission start" : "mission over"); }
+    int key = Focused() && (GetAsyncKeyState(VK_F6) & 0x8000) && (GetAsyncKeyState(VK_CONTROL) & 0x8000);
+    if (key && !g_keyWas && in) DropFragments();
+    g_keyWas = key;
+    if (in) Exempt();
 }
 
 static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
@@ -161,6 +286,9 @@ static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
     ExplosiveOf(HF_ENTITY_G3_SMOKE, "G-3 Smoke (grenade entity)");
     ExplosiveOf(HF_ENTITY_G89_SMOKESCREEN, "G-89 Smokescreen (grenade entity)");
     ExplosiveOf(HF_ENTITY_SMOKE, "Smoke (entity)");
+    uint32_t stride = 0, type = 0;
+    uintptr_t w = hf->component_record("ProjectileWeaponComponentData", HF_ENTITY_PLAS1_SCORCHER, &stride);
+    if (w && ReadAt(w, &type, 4)) Log("PLAS-1 Scorcher fires projectile type %u (the fragment copies %u)", type, SCORCHER);
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
@@ -176,8 +304,17 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     api->log(mod, "Smoke Probe %s (research): changes nothing", VERSION);
     api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL);
     api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL);
+    HfProjectile frag = {sizeof frag};
+    frag.base = SCORCHER;
+    frag.name = "yui/smoke-probe/wp-fragment";
+    frag.impact_explosion = FRAG_IMPACT;
+    frag.expiry_explosion = FRAG_IMPACT;
+    g_frag = api->add_projectile ? api->add_projectile(mod, &frag) : 0;
+    if (!g_frag || api->on(mod, HF_EVENT_PROJECTILES_READY, ProjectilesReady, NULL)) api->log(mod, "the WP fragment could not be made: Ctrl+F6 does nothing");
+    else api->log(mod, "WP fragment: type %u (a copy of the Scorcher's round); Ctrl+F6 in a mission drops a fan of them", g_frag);
     int ok = api->subscribe(mod, HF_ON_EXPLOSION, OnExplosion, NULL, 0) && api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) &&
-             api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
+             api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
+             api->on_game_thread(mod, Tick, NULL);
     if (!ok) api->log(mod, "events unavailable");
     if (api->version >= 17 && api->rpc_listen(mod, HF_RPC_CREATE_SMOKE_EFFECT, OnSmokeRpc, NULL, 0)) api->log(mod, "rpc_create_smoke_effect can't be listened to");
     return 0;
