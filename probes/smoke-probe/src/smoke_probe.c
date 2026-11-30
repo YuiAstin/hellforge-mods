@@ -11,7 +11,7 @@
  *   Other explosions: each type the first time it is seen this session, with its source, so the cloud's real type is
  *   found even if it is not one of those named.
  *
- *   WP fragments (0.2.0, Ctrl+F6). A copy of the PLAS-1 Scorcher's plasma round (ProjectileSettings 142, which the
+ *   WP fragments (0.2.0, F6). A copy of the PLAS-1 Scorcher's plasma round (ProjectileSettings 142, which the
  *   free Helldivers Mobilize warbond's Scorcher fires) made slow: launched at frag_speed (its starting speed too, so
  *   the game's rule that ends a shot slower than a tenth of its starting speed has a low bar), light gravity, drag, a
  *   long life, and a small fire where it lands (the enemy conscript's incendiary grenade, 318). Each press drops a
@@ -38,7 +38,7 @@
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 
 typedef struct Named { uint32_t id; const char* name; } Named;
 static const Named kSmoke[] = {
@@ -284,7 +284,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_now += dt;
     int in = hf->game_state(self) == HF_STATE_MISSION;
     if (in != g_inMission) { g_inMission = in; Log(in ? "mission start" : "mission over"); }
-    int key = Focused() && (GetAsyncKeyState(VK_F6) & 0x8000) && (GetAsyncKeyState(VK_CONTROL) & 0x8000);
+    int key = Focused() && (GetAsyncKeyState(VK_F6) & 0x8000) && !(GetAsyncKeyState(VK_CONTROL) & 0x8000);   /* 0.2.2: F6 alone (Ctrl is the game's crouch) */
     if (key && !g_keyWas && in) DropFragments();
     g_keyWas = key;
     if (in) Exempt();
@@ -322,8 +322,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     frag.impact_explosion = FRAG_IMPACT;
     frag.expiry_explosion = FRAG_IMPACT;
     g_frag = api->add_projectile ? api->add_projectile(mod, &frag) : 0;
-    if (!g_frag || api->on(mod, HF_EVENT_PROJECTILES_READY, ProjectilesReady, NULL)) api->log(mod, "the WP fragment could not be made: Ctrl+F6 does nothing");
-    else api->log(mod, "WP fragment: type %u (a copy of the Scorcher's round); Ctrl+F6 in a mission drops a fan of them", g_frag);
+    if (!g_frag || api->on(mod, HF_EVENT_PROJECTILES_READY, ProjectilesReady, NULL)) api->log(mod, "the WP fragment could not be made: F6 does nothing");
+    else api->log(mod, "WP fragment: type %u (a copy of the Scorcher's round); F6 in a mission drops a fan of them", g_frag);
     int ok = api->subscribe(mod, HF_ON_EXPLOSION, OnExplosion, NULL, 0) && api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) &&   /* kb_player's: keeps her Helldiver current through respawns */
