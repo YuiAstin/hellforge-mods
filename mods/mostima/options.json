@@ -51,12 +51,6 @@
    {
     "step": 0.5
    }
-  ],
-  [
-   "x_effect",
-   "Lock of Shattered Time",
-   "Look",
-   "How the square shows as it opens: 0 nothing, 1 the Hellpod's landing, 2 the Hive Lord's debris burst."
   ]
  ],
  "hidden": [

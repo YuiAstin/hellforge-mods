@@ -21,6 +21,12 @@
  *   rings from c_spacing m out; a modifier-alone key goes off when let go, unless a combo of it went off meanwhile; C
  *   can't be cast again while its waves run.
  *
+ * 0.1.2 (0.1.1 played: grenades still not held, no look, C still knocked her down): the engine's actor table is read when
+ *   first needed (at the game's load it is not filled yet: "held grenades: off"); her blasts are told to the kit base's
+ *   hit hooks (g_ownMs), which zero their hits on her (knockdown, push, stagger, damage) as for the other kits' blasts;
+ *   the looks keep their size (only their damage scaled to nothing, their shockwave 5 cm: shrunk, they showed nothing)
+ *   and Look is on the options screen's main rows.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -47,7 +53,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -401,6 +407,7 @@ static ActorSetPos a_setPos;
 static ActorSetVel a_setVel;
 static ActorGetVel a_getVel;
 static int g_thrOk, g_fuseOk;
+static size_t g_exeSize;
 static uint32_t g_waveType, g_effect[3];   /* C's blast copy; X's looks (copies with no reach) */
 typedef struct Thrown { uint32_t entity, actor; float pos[3], lin[3], ang[3], timer, t4, t8, fuse; int fused; } Thrown;
 #define THROWN 32
@@ -425,8 +432,8 @@ static void ThrownInstall(size_t exeSize)
     g_fuseOk = hf->code_matches(game + 0x573612, "48 8d 9f 90 59 eb 00") && hf->code_matches(game + 0x8CB03F, "48 8b 47 50") &&
                hf->code_matches(game + 0x8CB047, "4c 8b 6f 60") && hf->code_matches(game + 0x8CB0B0, "43 80 7c 2c 0c 00") &&
                hf->code_matches(game + 0x8CB0C0, "f3 43 0f 10 4c 2c 10") && hf->code_matches(game + 0x8CB2BB, "f3 43 0f 10 44 2c 04");
-    if (g_thrOk && !ActorApi(exeSize)) g_thrOk = 0;
-    Log("held grenades: %s, their fuses: %s", g_thrOk ? "ready" : "off (not the reviewed code)", g_fuseOk ? "ready" : "off (not the reviewed code)");
+    g_exeSize = exeSize;
+    Log("held grenades: %s, their fuses: %s", g_thrOk ? "ready (the actor table read when first needed)" : "off (not the reviewed code)", g_fuseOk ? "ready" : "off (not the reviewed code)");
 }
 static Thrown* FindThrown(uint32_t e) { for (int i = 0; i < g_nthr; i++) if (g_thr[i].entity == e) return &g_thr[i]; return NULL; }
 /* every frame while X is on: new throwables in flight in the square are taken; the taken are pinned, their countdowns held */
@@ -435,7 +442,15 @@ static void ThrownFrame(void)
     uintptr_t m = Pointer(game + 0x33264C0), heads, inst, flags, h;
     uint32_t n = 0;
     static const float zero[3] = {0, 0, 0};
-    if (!g_thrOk || !m || !(heads = Pointer(m + 0x48)) || !(inst = Pointer(m + 0x50)) || !(flags = Pointer(m + 0x60)) || !ReadAt(m + 0x20, &n, 4) || n > 4096) return;
+    if (g_thrOk && !a_setVel)
+    {
+        static double nextTry;
+        if (g_now < nextTry) return;
+        nextTry = g_now + 1;
+        if (!ActorApi(g_exeSize)) { static int told; if (!told++) Log("held grenades: the engine's actor table is not readable yet"); return; }
+        Log("held grenades: the engine's actor table read");
+    }
+    if (!g_thrOk || !a_setVel || !m || !(heads = Pointer(m + 0x48)) || !(inst = Pointer(m + 0x50)) || !(flags = Pointer(m + 0x60)) || !ReadAt(m + 0x20, &n, 4) || n > 4096) return;
     for (int i = 0; i < g_nthr; i++) g_thr[i].fused |= 2;   /* (cleared when seen below) */
     for (uint32_t i = 0; i < n; i++)
     {
@@ -499,6 +514,7 @@ static void XEffect(void)
         float p[3] = {g_xAt[0] + g_xFwd[0] * pts[i][0] - g_xFwd[1] * pts[i][1], g_xAt[1] + g_xFwd[1] * pts[i][0] + g_xFwd[0] * pts[i][1], g_xAt[2]};
         int r = hf->spawn_explosion(self, g_effect[s_xEffect], p);
         if (r == HF_ACT_WAITING) break;
+        KbOwn(p);
     }
 }
 
@@ -509,6 +525,14 @@ static Blast_ g_own[OWNB];
 static unsigned g_ownN;
 static struct { float p[3]; double until; } g_retry[32];
 static int g_retryN;
+/* a blast of hers, for the kit base's hit hooks (another thread): its hits on her are zeroed (kb_hits.h OwnBlast) */
+static void KbOwn(const float at[3])
+{
+    unsigned k = g_ownNext++ % KB_OWN_SLOTS;
+    memcpy(g_ownPos[k], at, 12);
+    atomic_store(&g_ownEmp[k], 0);
+    atomic_store(&g_ownMs[k], GetTickCount64());
+}
 static uint32_t WaveType(void) { return g_waveType && s_cExplosion == 257 && s_cShock > 0 ? g_waveType : (uint32_t)s_cExplosion; }
 static void BlastAt(const float at[3])
 {
@@ -520,6 +544,7 @@ static void BlastAt(const float at[3])
     memcpy(o->p, at, 12);
     o->at = g_now;
     g_blasts++;
+    KbOwn(at);
 }
 static void RetryFrame(void)
 {
@@ -528,7 +553,7 @@ static void RetryFrame(void)
         int r = hf->spawn_explosion(self, WaveType(), g_retry[i].p);
         if (r != HF_ACT_WAITING || g_now > g_retry[i].until)
         {
-            if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) { Blast_* o = &g_own[g_ownN++ % OWNB]; memcpy(o->p, g_retry[i].p, 12); o->at = g_now; g_blasts++; }
+            if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) { Blast_* o = &g_own[g_ownN++ % OWNB]; memcpy(o->p, g_retry[i].p, 12); o->at = g_now; g_blasts++; KbOwn(g_retry[i].p); }
             g_retry[i] = g_retry[--g_retryN];
             i--;
         }
@@ -960,8 +985,16 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         HfExplosion look = {sizeof look};
         look.base = looks[k];
         look.name = lookNames[k];
-        look.inner_radius = look.outer_radius = look.shockwave_radius = 0.05f;
-        g_effect[k] = api->add_explosion(mod, &look);
+        /* 0.1.2: its own size (shrunk to 5 cm it showed nothing), its damage scaled to nothing, its shockwave 5 cm */
+        static const uint32_t lookDamage[3] = {0, 426, 343};   /* their damage ids (HellForge's log of the copies, 0.1.1) */
+        HfDamage none = {sizeof none};
+        none.base = lookDamage[k];
+        none.name = k == 1 ? "yui/mostima/look_hellpod_damage" : "yui/mostima/look_debris_damage";
+        none.scale = 0.0001f;
+        look.damage = api->add_damage ? api->add_damage(mod, &none) : 0;
+        look.shockwave_radius = 0.05f;
+        /* (no damage copy, no look: the base's own damage would hurt) */
+        g_effect[k] = look.damage ? api->add_explosion(mod, &look) : 0;
     }
     /* X's damage round: a copy of the Liberator's (its own type, so the square never holds it) */
     HfProjectile tick = {sizeof tick};
