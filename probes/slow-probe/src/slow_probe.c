@@ -19,6 +19,9 @@
  *
  * 0.1.0 (played 2026-11-30): Yui saw no slowing. The zone kept where it was turned on took nobody twice (he had turned);
  *   later 5 held, pose switches far fewer than the pulse asks, 3 pins in 2 s.
+ * 0.2.0 (0.1.9 played, bugs: their graphs have only move_speed, turn_speed, move_angle): the Lua half scales a held
+ *   enemy's move_speed and turn_speed to (1 - share) every frame, so its walk cycle keeps pace with the slowed movement
+ *   (best with mode B), and logs whether the game writes them again each frame.
  * 0.1.9 (Yui: the animation speed was researched before: JumpTest found the Helldiver's attack_speed, the playback
  *   speed Ascalon's melee sets): the Lua half logs which of ~40 animation variable names each enemy type held has, and
  *   sets its playback-speed ones to (1 - share) while held (with mode B: slower movement and animation).
@@ -61,7 +64,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.9"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"

@@ -148,7 +148,13 @@ local NAMES = {'attack_speed', 'anim_speed', 'animation_speed', 'playback_speed'
 local SPEED = {attack_speed = true, anim_speed = true, animation_speed = true, playback_speed = true, play_speed = true,
     time_scale = true, timescale = true, speed_scale = true, speed_multiplier = true, speed_mult = true, anim_rate = true,
     animation_rate = true, rate = true, global_speed = true, anim_speed_mult = true, move_anim_speed = true}
-local scanned, varsets = {}, 0
+-- 0.2.0 (0.1.9 played: the bugs' graphs have only move_speed, turn_speed, move_angle; no playback speed): move_speed
+-- and turn_speed, which pick the walk cycle and its pace, are scaled to (1 - share) every frame on a held enemy, so its
+-- legs keep pace with the slowed movement. If the game does not write them again in a frame, the value read back is the
+-- one written: then the last value the game wrote is scaled instead (no compounding), and that is counted ("kept")
+local EACH = {'move_speed', 'turn_speed'}
+local scanned, varsets, fresh_n, kept_n = {}, 0, 0, 0
+local idx_of = {}      -- resource -> {name -> index}
 local function vars_of(s, u)
     local okR, r = pcall(s.Unit.resource_name, u)
     r = okR and tostring(r) or '?'
@@ -167,6 +173,42 @@ local function vars_of(s, u)
     scanned[r] = v
     log(('animation variables of %s: %s'):format(r, #found > 0 and table.concat(found, ' ') or 'none of the ' .. #NAMES .. ' names'))
     return v
+end
+local function each_frame(s, h, factor)
+    if not h.u then return end
+    local okR, r = pcall(s.Unit.resource_name, h.u)
+    r = okR and tostring(r) or '?'
+    local ix = idx_of[r]
+    if not ix then
+        ix = {}
+        for _, name in ipairs(EACH) do
+            local okF, i = pcall(s.Unit.animation_find_variable, h.u, name)
+            if okF and i and i ~= 0 then ix[name] = i end
+        end
+        idx_of[r] = ix
+    end
+    h.each = h.each or {}
+    for name, i in pairs(ix) do
+        local okG, v = pcall(s.Unit.animation_get_variable, h.u, i)
+        if okG and type(v) == 'number' then
+            local e = h.each[name] or {}
+            h.each[name] = e
+            local raw
+            if e.wrote and v == e.wrote then raw = e.raw; kept_n = kept_n + 1 else raw = v; fresh_n = fresh_n + 1 end
+            local w = raw * factor
+            if pcall(s.Unit.animation_set_variable, h.u, i, w) then e.raw, e.wrote = raw, w end
+        end
+    end
+end
+local function each_restore(s, h)
+    if not h.each then return end
+    local okA, alive = pcall(s.Unit.alive, h.u)
+    if okA and alive == true then
+        local okR, r = pcall(s.Unit.resource_name, h.u)
+        local ix = idx_of[okR and tostring(r) or '?'] or {}
+        for name, e in pairs(h.each) do if ix[name] and e.raw then pcall(s.Unit.animation_set_variable, h.u, ix[name], e.raw) end end
+    end
+    h.each = nil
 end
 local function slow_vars(s, h, factor)
     if not h.u or h.vars then return end
@@ -210,6 +252,7 @@ local function sync(s, st)
             local okA, alive = pcall(s.Unit.alive, h.u)
             if h.off and okA and alive == true then pcall(s.Unit.enable_animation_state_machine, h.u) end
             restore_vars(s, h)
+            each_restore(s, h)
             held[e] = nil
         end
     end
@@ -257,7 +300,7 @@ local function step(dt)
     if st.seq ~= last_seq then sync(s, st) end
     local off = st.pose_hold ~= 0
     if off ~= last_hold then flips = flips + 1; last_hold = off end
-    for _, h in pairs(held) do set_off(s, h, off); slow_vars(s, h, math.max(0.05, 1 - st.share)) end
+    for _, h in pairs(held) do set_off(s, h, off); slow_vars(s, h, math.max(0.05, 1 - st.share)); each_frame(s, h, math.max(0.05, 1 - st.share)) end
     -- 0.1.8: the dump is off: 0.1.7 crashed right after the first frame of it; animation_get_state gave 23 whole
     -- numbers (true 11 0 0 24 1 4 0 2 0 0 10 4 0 5 2 5 1 1 0 0 1 0 2: states, no time to slow) and Unit has no
     -- update_animations
@@ -266,8 +309,8 @@ local function step(dt)
     if report_t >= 2 then
         local n, nu = 0, 0
         for _, h in pairs(held) do n = n + 1; if h.u then nu = nu + 1 end end
-        if n > 0 then log(('pose: %d held (%d with a unit), %d switches, %d failed, the pulse changed %d times, in %d frames (%.0f fps); speed variables set %d'):format(n, nu, toggles, fails, flips, frames, frames / report_t, varsets)) end
-        varsets = 0
+        if n > 0 then log(('pose: %d held (%d with a unit), %d switches, %d failed, the pulse changed %d times, in %d frames (%.0f fps); speed variables set %d; move/turn speed scaled: %d fresh from the game, %d kept from our write'):format(n, nu, toggles, fails, flips, frames, frames / report_t, varsets, fresh_n, kept_n)) end
+        varsets, fresh_n, kept_n = 0, 0, 0
         toggles, fails, flips, frames, report_t = 0, 0, 0, 0, 0
     end
 end
