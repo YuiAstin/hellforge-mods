@@ -15,6 +15,8 @@
  * 0.1.5: back to 0.1.2's call-in, the one round unseen: no particle effects (+0x48, +0x70 at 0) and a lifetime of
  *   0.01 s (+0x34), so it expires as it is fired, far over the map, with no expiry blast. Only the beacon and the
  *   portal's mine model (W's) show.
+ * 0.1.6 (0.1.5 played: portals placed, 3 chained 1 > 2 > 3 > 1, no errors): its own stratagem icon (a portal arch over its
+ *   mine; hellforge-data.json builds it from images/portal_anchor.png) and the mod's icon.
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -38,7 +40,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -398,6 +400,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     st.title = "Portal Anchor";
     st.description = "Sets a portal where it lands, anchored on a mine (a dud), facing you. Walk into a portal to come out of the next one placed after it; the last leads back to the first.";
     st.code = "LDRU";
+    st.icon = "yui/portals/icons/portal_anchor";   /* hellforge-data.json builds it from images/portal_anchor.png */
     st.cooldown = 120;
     st.uses = -1;
     st.category = HF_CATEGORY_SUPPLY;
