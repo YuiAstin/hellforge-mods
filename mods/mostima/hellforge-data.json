@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "archives": ["94b554570b12c088"],
+      "resources": [
+        {
+          "model": "models/wand.glb",
+          "name": "yui/mostima/wand",
+          "materials": { "Wand": "0xDB06A03F173FD2FC", "Ring": "0x8088FAF8F456799F" },
+          "physics": "0x8D3D52A3B2F19402"
+        }
+      ]
+    }
+  ]
+}

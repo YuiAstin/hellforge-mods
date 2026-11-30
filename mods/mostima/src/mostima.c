@@ -42,6 +42,10 @@
  * 0.1.6: a SKILLS button on the options screen (ElectroDasher's idea): her portrait and what each skill does, with the
  *   player's numbers (kitbase/kb_options.h, kb_op_skills).
  *
+ * 0.1.7: her wand, first look: a new sidearm, a copy of the P-4 Senator with Yui's wand model (models/wand.glb, built by
+ *   HellForge from hellforge-data.json into the Senator's archive 94b554570b12c088, drawn with two of the Senator's
+ *   materials for now, the Senator's collision). It handles exactly like the Senator; its own shots come later.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -68,7 +72,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.6"
+#define VERSION "0.1.7"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1052,6 +1056,15 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         look.shockwave_radius = 0.05f;
         g_effect[k] = api->add_explosion(mod, &look);
     }
+    /* her wand (0.1.7): the Senator with her model; nothing of its own yet */
+    HfWeapon wand = {sizeof wand};
+    wand.base = HF_ITEM_P4_SENATOR;
+    wand.unit = "yui/mostima/wand";
+    wand.designation = "MST-1";
+    wand.name = "Fallen Messenger's Wand";
+    wand.description = "Mostima's wand, a black rod with a blue ring. For now it fires like a P-4 Senator.";
+    uint32_t wandId = api->add_weapon(mod, &wand);
+    api->log(mod, wandId ? "her wand is loadout item %08x" : "her wand was not added", wandId);
     /* X's damage round: a copy of the Liberator's (its own type, so the square never holds it) */
     HfProjectile tick = {sizeof tick};
     tick.base = 7;
