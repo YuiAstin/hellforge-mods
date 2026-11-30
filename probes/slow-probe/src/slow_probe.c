@@ -15,11 +15,19 @@
  *   Numpad 9  as an enemy is caught, once: the game's hit reaction at stagger 30, 60 or 100, the ability interrupt
  *             alone, or nothing
  *   Numpad 1  that stagger now, to every enemy held (to see it again on enemies already caught)
- *   Numpad 3  the animation slow on or off (on: held enemies' animation plays at (1 - share) speed)
+ *   Numpad 3  the animation and ability slow on or off (on: held enemies' animation and abilities play at
+ *             (1 - share) speed)
  * Every 2 s the log gives the held enemies' mean speed (and, before the zone, the same enemies' speed for comparison).
  *
  * 0.1.0 (played 2026-11-30): Yui saw no slowing. The zone kept where it was turned on took nobody twice (he had turned);
  *   later 5 held, pose switches far fewer than the pulse asks, 3 pins in 2 s.
+ * 0.2.2 (0.2.1 played: the animation slows, but they attack and use abilities at full rate; research 2026-11-30):
+ *   abilities slowed too. game.dll's AbilityManager update 0x7C8840(manager = world+0xEEF870, dt) advances each
+ *   running ability (records of 0xE0 bytes at *(+0x38), count +0xC; the entity -> index map at +0x18): elapsed +8 +=
+ *   dt * speed +0xC, then every 60 Hz tick crossed; +0x10 running, +0x11 paused, +0 the ability id. Every ability
+ *   starts at speed 1.0 (StartAbility 0x7CAF40). Hooked: before each update a held enemy's running ability gets speed
+ *   (1 - share), and an enemy let go gets 1.0 back. The held enemies go to the hook through an atomic list. Their AI's
+ *   decisions still run on the game's clock (not slowed here).
  * 0.2.1 (research, 2026-11-30: no per-unit animation speed exists; every unit's state machine is advanced with the
  *   world's dt): the animation slow. helldivers2.exe 0x5530C0(state machine instance, dt, job) advances one unit's
  *   animation state machine (state times, crossfades, and its AnimationPlayer's clips through 0x55EAF0 with the same
@@ -74,7 +82,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -159,6 +167,52 @@ static void* _Atomic g_slowSet[TARGETS];
 static _Atomic float g_animScale = 1.0f;
 static _Atomic unsigned g_seenUpdate, g_seenAfter;
 static unsigned g_setCount;
+/* 0.2.2: the ability slow */
+typedef void (*AbilityUpdateFn)(void* mgr, float dt);
+static AbilityUpdateFn o_abilityUpdate;
+static int g_abilityReady;
+static _Atomic uint32_t g_slowEnt[TARGETS];
+static uint32_t g_prevEnt[TARGETS];
+static _Atomic unsigned g_abilitySlowed, g_abilityRestored;
+#define ABIL_IDS 16
+static _Atomic uint32_t g_abilId[ABIL_IDS], g_abilCount[ABIL_IDS];
+static void AbilityNote(uint32_t id)
+{
+    for (int i = 0; i < ABIL_IDS; i++)
+    {
+        uint32_t v = atomic_load_explicit(&g_abilId[i], memory_order_relaxed);
+        if (v == id) { atomic_fetch_add_explicit(&g_abilCount[i], 1, memory_order_relaxed); return; }
+        if (!v) { atomic_store_explicit(&g_abilId[i], id, memory_order_relaxed); atomic_fetch_add_explicit(&g_abilCount[i], 1, memory_order_relaxed); return; }
+    }
+}
+static void AbilitySpeed(uintptr_t mgr, uint32_t e, float speed, int note)
+{
+    uint32_t idx, count = 0;
+    uintptr_t recs = Pointer(mgr + 0x38);
+    uint8_t r[0x14];
+    if (!recs || !ReadAt(mgr + 0xC, &count, 4) || !Lookup(mgr + 0x18, e, 1u << 20, &idx) || idx >= count) return;
+    uintptr_t rec = recs + 0xE0ull * idx;
+    if (!ReadAt(rec, r, sizeof r) || !r[0x10] || !AddressOk(rec + 0xC, 4)) return;
+    if (*(float*)(r + 0xC) == speed) { if (note) AbilityNote(Word(r)); return; }
+    *(volatile float*)(rec + 0xC) = speed;
+    if (note) { atomic_fetch_add_explicit(&g_abilitySlowed, 1, memory_order_relaxed); AbilityNote(Word(r)); }
+    else atomic_fetch_add_explicit(&g_abilityRestored, 1, memory_order_relaxed);
+}
+static void DAbilityUpdate(void* mgr, float dt)
+{
+    float speed = atomic_load_explicit(&g_animScale, memory_order_relaxed);
+    uint32_t now[TARGETS];
+    for (int k = 0; k < TARGETS; k++) now[k] = atomic_load_explicit(&g_slowEnt[k], memory_order_relaxed);
+    for (int k = 0; k < TARGETS; k++)
+    {
+        uint32_t was = g_prevEnt[k];
+        int still = 0;
+        for (int j = 0; j < TARGETS && was && !still; j++) still = now[j] == was;
+        if (was && !still) AbilitySpeed((uintptr_t)mgr, was, 1.0f, 0);
+    }
+    for (int k = 0; k < TARGETS; k++) { if (now[k]) AbilitySpeed((uintptr_t)mgr, now[k], speed, 1); g_prevEnt[k] = now[k]; }
+    o_abilityUpdate(mgr, dt);
+}
 static int InSlowSet(void* m)
 {
     if (!m) return 0;
@@ -188,6 +242,12 @@ static void AnimInstall(void)
     { Log("animation slow off: the engine's animation update could not be hooked"); return; }
     g_animReady = 1;
     Log("animation slow ready (Numpad 3 turns it off and on)");
+    if (hf->code_matches(game + 0x7C8840, "40 55 41 55 48 8d ac 24 48 ff ff ff 48 81 ec b8 01 00 00") &&
+        hf->code_matches(game + 0x7C8921, "49 8b 7d 38 8b c8 49 8b 45 30 48 69 d9 e0 00 00 00 4c 8b 3c c8 80 7c 3b 10 00") &&
+        hf->code_matches(game + 0x7C894C, "f3 0f 10 74 3b 08 41 0f 28 c3 f3 0f 59 44 3b 0c f3 0f 58 c6 f3 0f 11 44 3b 08") &&
+        !hf->hook(self, game + 0x7C8840, (void*)DAbilityUpdate, (void**)&o_abilityUpdate))
+        g_abilityReady = 1;
+    Log("ability slow %s", g_abilityReady ? "ready (with the animation slow, Numpad 3)" : "off: the ability update is not the reviewed code, or could not be hooked");
 }
 /* game thread, every frame: the held enemies' state machine instances into the set */
 static void AnimSet(void)
@@ -204,6 +264,7 @@ static void AnimSet(void)
         }
         if (m) n++;
         atomic_store_explicit(&g_slowSet[k], m, memory_order_relaxed);
+        atomic_store_explicit(&g_slowEnt[k], g_abilityReady && g_animOn && g_held[k].entity ? g_held[k].entity : 0, memory_order_relaxed);
     }
     g_setCount = n;
     g_state.pad = (uint32_t)(g_animReady && g_animOn);
@@ -331,6 +392,19 @@ static void Report(void)
     Log("zone %s: %d held, mean speed %.2f m/s; share %.0f%%, pulse %.0f ms, mode %s, animation slow %s (%u instances; the engine's updates slowed %u + %u), stagger %s (%u given: no record %u, not ready %u, already reacting %u, reacting after %u, ready but not taken %u); %u pins, frames held %u / free %u; place kept %u, can't %u (enemy-frames)",
         g_zone ? "on" : "off", n, n ? sum / n : 0.0, kShare[g_share] * 100, kPulse[g_pulse] * 1000, kMode[g_mode], g_animReady ? (g_animOn ? "on" : "off") : "not ready", g_setCount, atomic_exchange(&g_seenUpdate, 0), atomic_exchange(&g_seenAfter, 0), kStaggerName[g_stagger], g_staggers, g_rxNone, g_rxNotReady, g_rxAlready, g_rxTook, g_rxNot, g_pins, g_heldFrames, g_freeFrames, g_placeable, g_unplaceable);
     g_staggers = g_rxNone = g_rxNotReady = g_rxAlready = g_rxTook = g_rxNot = 0;
+    if (g_abilityReady)
+    {
+        char ids[400];
+        int k = 0;
+        ids[0] = 0;
+        for (int i = 0; i < ABIL_IDS && k < (int)sizeof ids - 24; i++)
+        {
+            uint32_t id = atomic_exchange(&g_abilId[i], 0), c = atomic_exchange(&g_abilCount[i], 0);
+            if (id) k += snprintf(ids + k, sizeof ids - k, " %u (x%u)", id, c);
+        }
+        unsigned sl = atomic_exchange(&g_abilitySlowed, 0), re = atomic_exchange(&g_abilityRestored, 0);
+        if (sl || re || ids[0]) Log("abilities: %u slowed, %u given full speed back; held enemies' abilities running:%s", sl, re, ids[0] ? ids : " none");
+    }
     g_pins = g_heldFrames = g_freeFrames = g_placeable = g_unplaceable = 0;
 }
 /* 0.1.0 baseline: with the zone off, the same reading on the enemies a zone would take (25 x 25 m ahead of you), so
