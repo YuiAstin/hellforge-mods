@@ -57,6 +57,12 @@
    "Wand",
    "Grip",
    "How she holds her wand: a grip pose of the game's (1 the pistols', 42 the blades', 70 the one-handed SMGs'). Taken the next time she takes it in hand."
+  ],
+  [
+   "wand_test",
+   "Wand",
+   "Cast Animation (test)",
+   "What plays on her as she casts with her wand: 0 nothing, 1 a move her body has (a melee-like one), 2 the Stim Pistol's one-handed fire clip played directly."
   ]
  ],
  "hidden": [

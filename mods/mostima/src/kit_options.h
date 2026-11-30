@@ -50,5 +50,7 @@ static const OpRow kOpRows[] = {
      "Seconds of each beat of the slow: a slowed enemy is held in place a share of each.", NULL, 1, OP_LIVE},
     {"wand_grip", "Wand", "Grip", OP_FIELD, 0, 255, 1,
      "How she holds her wand: a grip pose of the game's (1 the pistols', 42 the blades', 70 the one-handed SMGs'). Taken the next time she takes it in hand.", NULL, 1, OP_LIVE},
+    {"wand_test", "Wand", "Cast Animation (test)", OP_SLIDER, 0, 2, 1,
+     "What plays on her as she casts with her wand: 0 nothing, 1 a move her body has (a melee-like one), 2 the Stim Pistol's one-handed fire clip played directly.", NULL, 1, OP_LIVE},
 };
 static const char* const kOpKeyLabels[3] = {"Atk Up", "Lock of Shattered Time", "Key of Chronology"};

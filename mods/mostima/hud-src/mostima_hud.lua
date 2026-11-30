@@ -25,7 +25,7 @@ end
 
 local ffi = require('ffi')
 pcall(ffi.cdef, [[
-typedef struct mosthud1_state { uint32_t version, in_mission; float cd[3], cd_max[3]; uint32_t z_on, x_on, c_on; float z_in, x_charge, x_max, c_in; uint32_t slowed, held; uint32_t keys[3]; char key_label[3][24]; } mosthud1_state;
+typedef struct mosthud1_state { uint32_t version, in_mission; float cd[3], cd_max[3]; uint32_t z_on, x_on, c_on; float z_in, x_charge, x_max, c_in; uint32_t slowed, held; uint32_t keys[3]; char key_label[3][24]; uint32_t wand_casts, wand_held, wand_test; } mosthud1_state;
 void *mosthud1_GetModuleHandleA(const char *name) __asm__("GetModuleHandleA");
 void *mosthud1_GetProcAddress(void *module, const char *name) __asm__("GetProcAddress");
 ]])
@@ -563,7 +563,42 @@ local function wave_scan(dt)
         if ok and has then found[#found + 1] = name end
     end
     WV.done = true
+    WV.found = found
     log('[Mostima HUD] her Helldiver\'s animation events (of ' .. #WAVE_EVENTS .. ' names tried): ' .. (#found > 0 and table.concat(found, ', ') or 'none'))
+end
+
+-- 0.2.0 (a test): as she casts with her wand, something plays on her (the DLL's wand_test): 1 the first event of a
+-- melee-like list her state machine has, 2 the Stim Pistol's one-handed fire clip played directly
+local CAST_PREFER = {'melee_swing', 'melee_attack', 'melee_light', 'melee', 'swing', 'attack', 'slash', 'bash', 'throw', 'throw_start', 'grenade_throw', 'wave', 'point'}
+local CAST_CLIP = 'content/fac_helldivers/cha_avatar/animation/weapons/stim_pistol/stim_pistol_fire_onehand'
+local CT = {last = nil, told = 0}
+local function cast_step()
+    local casts = tonumber(state.wand_casts)
+    if CT.last == nil then CT.last = casts return end
+    if casts == CT.last then return end
+    CT.last = casts
+    local mode = tonumber(state.wand_test)
+    if mode == 0 then return end
+    local S = rawget(_G, 'stingray')
+    if type(S) ~= 'table' or not S.Application then return end
+    local unit
+    for _, world in ipairs(S.Application.worlds() or {}) do
+        local ok, list = pcall(S.World.units_by_resource, world, 'content/fac_helldivers/cha_avatar/avatar_helldiver')
+        if ok and type(list) == 'table' and list[1] then unit = list[1] break end
+    end
+    if not unit then return end
+    if mode == 1 then
+        local name
+        local have = {}
+        for _, n in ipairs(WV.found or {}) do have[n] = true end
+        for _, n in ipairs(CAST_PREFER) do if have[n] then name = n break end end
+        if not name then if CT.told < 3 then CT.told = CT.told + 1; log('[Mostima HUD] cast: no melee-like event found to play') end return end
+        local ok, err = pcall(S.Unit.animation_event, unit, name)
+        if CT.told < 10 then CT.told = CT.told + 1; log('[Mostima HUD] cast: event ' .. name .. (ok and ' played' or (' failed: ' .. tostring(err)))) end
+    elseif mode == 2 then
+        local ok, err = pcall(S.Unit.crossfade_animation, unit, CAST_CLIP, 1, 0.1, false)
+        if CT.told < 10 then CT.told = CT.told + 1; log('[Mostima HUD] cast: the Stim Pistol\'s one-handed fire clip ' .. (ok and 'started' or ('failed: ' .. tostring(err)))) end
+    end
 end
 
 local overlay = hd2.ui.overlay({id = 'kit', owner = OWNER})
@@ -578,6 +613,10 @@ overlay:draw(function(d, dt)
     if state.in_mission == 0 then return end
     local okW, errW = pcall(wave_scan, dt)
     if not okW then WV.done = true; log('[Mostima HUD] the event scan failed: ' .. tostring(errW)) end
+    if not CT.failed then
+        local okC, errC = pcall(cast_step)
+        if not okC then CT.failed = true; log('[Mostima HUD] the cast animation failed, off: ' .. tostring(errC)) end
+    end
     status_bar(d)
     local okL, box = pcall(list_box, d, dt)
     if not okL then L.on = false; log('[Mostima HUD] following the list failed, abilities always shown: ' .. tostring(box)); box = nil end

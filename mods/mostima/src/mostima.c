@@ -54,6 +54,12 @@
  *   docs/research/one-handed.md: +0xC0 the grip pose, +0xC4 bit 0 one-handed), with wand_grip's pose: 1 the pistols',
  *   42 the blades', 70 the one-handed SMGs'. Changed on the options screen, it is taken at her next equip of it.
  *
+ * 0.2.0 (test: an animation on her as she casts; the Senator plays no body clip when it fires): her wand's shots are
+ *   counted (HF_ON_STAT shots fired while she holds it) and passed to her HUD (the HUD state's wand_casts), which plays
+ *   on her Helldiver, by wand_test: 1 an animation event her state machine has (the first of a melee-like list the
+ *   scan found), 2 the Stim Pistol's one-handed fire clip played directly (Unit.crossfade_animation, outside her state
+ *   machine: may be overridden or not show). 0 nothing.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -80,7 +86,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.9"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -104,7 +110,11 @@ static float s_cCd = 120, s_cSeconds = 27, s_cEvery = 1.5f, s_cReach = 30, s_cSp
 static int s_cExplosion = 257;
 static float s_cShock = 1.5f;
 static int s_xEffect = 1;
-static int s_wandGrip = 42;   /* her wand's grip pose (1 pistols, 42 blades, 70 one-handed SMGs) */   /* the G-6 Frag's blast (Grenade Probe: the Frag's ExplosiveComponentData +0x24) */
+static int s_wandGrip = 42;
+static int s_wandTest = 1;    /* 0.2.0: what plays on her as she casts (0 nothing, 1 an event, 2 a clip directly) */
+static uint64_t g_heldRes;
+static uint64_t g_wandEntity;
+static unsigned g_wandCasts;   /* her wand's grip pose (1 pistols, 42 blades, 70 one-handed SMGs) */   /* the G-6 Frag's blast (Grenade Probe: the Frag's ExplosiveComponentData +0x24) */
 static float s_pRadius = 15, s_pSlow = 0.15f, s_aura = 0.5f, s_pulse = 0.1f;
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -113,7 +123,7 @@ static const KbSetting kSettings[] = {
     KB_F("x_every", s_xEvery, 0.1f, 5), KB_I("x_hold_shots", s_xHoldShots, 0, 1),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 120), KB_F("c_every", s_cEvery, 0.3f, 10), KB_F("c_reach", s_cReach, 5, 80),
     KB_F("c_spacing", s_cSpacing, 3, 30), KB_F("c_slow", s_cSlow, 0, 0.95f), KB_F("c_slow_for", s_cSlowFor, 0, 30), KB_F("c_ring_gap", s_cRingGap, 0, 1),
-    KB_I("c_explosion", s_cExplosion, 0, 100000), KB_F("c_shockwave", s_cShock, 0, 30), KB_I("x_effect", s_xEffect, 0, 4), KB_I("wand_grip", s_wandGrip, 0, 255),
+    KB_I("c_explosion", s_cExplosion, 0, 100000), KB_F("c_shockwave", s_cShock, 0, 30), KB_I("x_effect", s_xEffect, 0, 4), KB_I("wand_grip", s_wandGrip, 0, 255), KB_I("wand_test", s_wandTest, 0, 2),
     KB_F("p_radius", s_pRadius, 0, 60), KB_F("p_slow", s_pSlow, 0, 0.95f), KB_F("aura", s_aura, 0, 3), KB_F("slow_pulse", s_pulse, 0.05f, 0.5f),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
@@ -141,13 +151,16 @@ fprintf(f, "; Mostima %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; wand_grip: how she holds her wand, a grip pose of the game's (1 the pistols', 42 the blades', 70 the one-handed\n"
                "; SMGs'); taken the next time she takes it in hand.\n"
                "wand_grip = %d\n"
+               "; wand_test (a test): what plays on her as she casts: 0 nothing, 1 a move her body has (a melee-like one),\n"
+               "; 2 the Stim Pistol's one-handed fire clip played directly.\n"
+               "wand_test = %d\n"
                "; Subjective Time Dilation: enemies within p_radius m of her slowed by p_slow. Skill Aura: her cooldowns run aura\n"
                "; faster (0.5: 50%%). slow_pulse: the slow's beat in seconds (a slowed enemy is held a share of each).\n"
                "p_radius = %g\np_slow = %g\naura = %g\nslow_pulse = %g\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_zCd, (double)s_zMult, (double)s_zSeconds,
         (double)s_xCharge, (double)s_xSize, (double)s_xDps, (double)s_xSlow, (double)s_xEvery, s_xHoldShots,
-        (double)s_cCd, (double)s_cSeconds, (double)s_cEvery, (double)s_cReach, (double)s_cSpacing, (double)s_cSlow, (double)s_cSlowFor, (double)s_cRingGap, s_cExplosion, (double)s_cShock, s_xEffect, s_wandGrip,
+        (double)s_cCd, (double)s_cSeconds, (double)s_cEvery, (double)s_cReach, (double)s_cSpacing, (double)s_cSlow, (double)s_cSlowFor, (double)s_cRingGap, s_cExplosion, (double)s_cShock, s_xEffect, s_wandGrip, s_wandTest,
         (double)s_pRadius, (double)s_pSlow, (double)s_aura, (double)s_pulse, s_optionsKey);
 }
 
@@ -797,6 +810,16 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
     g_spawnNext++;
     LearnNet();
 }
+static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    g_heldRes = ((const HfWeaponEvent*)info)->resource;
+    OnWeapon(mod, info, user);
+}
+static void OnStat(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfStatEvent* st = (const HfStatEvent*)info;
+    if (st->stat == HF_STAT_SHOTS && st->added > 0 && g_wandEntity && g_heldRes == g_wandEntity) g_wandCasts += (unsigned)st->added;
+}
 static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfPlayerEvent* p = (const HfPlayerEvent*)info;
@@ -883,6 +906,7 @@ typedef struct MostimaHud
     uint32_t slowed, held;
     uint32_t keys[3];
     char key_label[3][24];
+    uint32_t wand_casts, wand_held, wand_test;   /* 0.2.0 (appended) */
 } MostimaHud;
 static MostimaHud g_hud = {1};
 HF_MOD_EXPORT MostimaHud* mostima_hud_state(void)
@@ -903,6 +927,9 @@ HF_MOD_EXPORT MostimaHud* mostima_hud_state(void)
     g_hud.c_in = (float)fmax(0, g_cUntil - g_now);
     g_hud.slowed = (uint32_t)SlowedCount();
     g_hud.held = (uint32_t)g_nshot;
+    g_hud.wand_casts = g_wandCasts;
+    g_hud.wand_held = g_wandEntity && g_heldRes == g_wandEntity;
+    g_hud.wand_test = (uint32_t)s_wandTest;
     for (int i = 0; i < 3; i++)
     {
         g_hud.keys[i] = (uint32_t)s_keys[i].vk;
@@ -991,11 +1018,10 @@ static const KbOption kOptions[] = {
     {"x_hold_shots", NULL, &s_xHoldShots},
     {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_every", &s_cEvery, NULL}, {"c_reach", &s_cReach, NULL}, {"c_spacing", &s_cSpacing, NULL},
     {"c_slow", &s_cSlow, NULL}, {"c_slow_for", &s_cSlowFor, NULL}, {"c_ring_gap", &s_cRingGap, NULL},
-    {"c_shockwave", &s_cShock, NULL}, {"x_effect", NULL, &s_xEffect}, {"wand_grip", NULL, &s_wandGrip},
+    {"c_shockwave", &s_cShock, NULL}, {"x_effect", NULL, &s_xEffect}, {"wand_grip", NULL, &s_wandGrip}, {"wand_test", NULL, &s_wandTest},
     {"p_radius", &s_pRadius, NULL}, {"p_slow", &s_pSlow, NULL}, {"aura", &s_aura, NULL}, {"slow_pulse", &s_pulse, NULL},
 };
 static void WandGrip(void);
-static uint64_t g_wandEntity;
 static void OptionAfter(const char* name, int changed)
 {
     if (changed && name && !strcmp(name, "wand_grip") && g_wandEntity) WandGrip();
@@ -1117,8 +1143,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!g_tickType) api->log(mod, "Lock of Shattered Time: its damage round was refused: the square slows but deals no damage");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
-             api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) &&
-             api->on_game_thread(mod, Tick, NULL);
+             api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) &&
+             api->subscribe(mod, HF_ON_STAT, OnStat, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
     if (!ok) api->log(mod, "events or the game thread are unavailable: Mostima stays off");
     return 0;
 }
