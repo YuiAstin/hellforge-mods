@@ -46,6 +46,10 @@
  *   HellForge from hellforge-data.json into the Senator's archive 94b554570b12c088, drawn with two of the Senator's
  *   materials for now, the Senator's collision). It handles exactly like the Senator; its own shots come later.
  *
+ * 0.1.8 (0.1.7 seen in the armory: the wand shows, with a box at its butt: the Senator's attachments drawn at joints the
+ *   model does not have): the wand's own WeaponCustomization record has no default attachments, no slots to change, and
+ *   no optic, magazine or muzzle units.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -72,7 +76,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.7"
+#define VERSION "0.1.8"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -989,6 +993,19 @@ static void OptionAfter(const char* name, int changed)
 HF_MOD_EXPORT int mostima_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int mostima_option_set(const char* name, double value) { return OptionSet(name, value); }
 
+/* her wand's own WeaponCustomization record: no attachments at all (its model has none of their joints) */
+static uint64_t g_wandEntity;
+static void WandReady(HfMod* mod, HfEvent event, void* user)
+{
+    uint32_t stride = 0;
+    uintptr_t r = hf->component_record("WeaponCustomizationComponentData", g_wandEntity, &stride);
+    if (!r || stride < sizeof(HfWeaponCustomization)) { Log("her wand: its WeaponCustomization record was not found: the Senator's attachments stay"); return; }
+    HfWeaponCustomization* c = (HfWeaponCustomization*)r;
+    memset(c->defaults, 0, sizeof c->defaults);
+    memset(c->slots, 0, sizeof c->slots);
+    c->optics_unit = c->magazine_unit = c->magazine_secondary_unit = c->muzzle_unit = c->underbarrel_entity = 0;
+    Log("her wand: no attachments");
+}
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 /* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
 static const KbOpSkill kSkills[] = {
@@ -1063,7 +1080,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     wand.designation = "MST-1";
     wand.name = "Fallen Messenger's Wand";
     wand.description = "Mostima's wand, a black rod with a blue ring. For now it fires like a P-4 Senator.";
+    static const char* const wandOwn[] = {"WeaponCustomizationComponentData", NULL};
+    wand.own_components = wandOwn;
     uint32_t wandId = api->add_weapon(mod, &wand);
+    g_wandEntity = wandId ? api->weapon_entity(wandId) : 0;
+    if (g_wandEntity && api->on(mod, HF_EVENT_ENTITIES_READY, WandReady, NULL)) api->log(mod, "her wand: its attachments can't be taken off (no ENTITIES_READY)");
     api->log(mod, wandId ? "her wand is loadout item %08x" : "her wand was not added", wandId);
     /* X's damage round: a copy of the Liberator's (its own type, so the square never holds it) */
     HfProjectile tick = {sizeof tick};
