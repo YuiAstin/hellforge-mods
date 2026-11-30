@@ -1,4 +1,4 @@
-/* Portals (Yui 2026-12-01; untested): a stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, no
+/* Portals (Yui 2026-12-01; played solo, co-op untested): a stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, no
  * limit on uses), that sets a portal where its beacon lands: the MD-6's mine lies there as its device (the mine's model
  * only, as W's Jack in the Box lays it: it never goes off) and a frame stands over it, facing the one who threw it
  * (drawn by the Portals HUD). Walk into a portal and you come out of the next one placed after it; the last one leads

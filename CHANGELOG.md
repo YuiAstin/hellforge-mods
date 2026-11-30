@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-01: Portals 0.1.8 (first release)
+
+- First release: a new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses). A portal stands where its beacon lands, facing you, over a mine that never goes off.
+- Walk into a portal to come out of the next one placed after it; the last one leads back to the first. Place as many as you like.
+- The call-in shows nothing but the beacon: no hellpod, no shell.
+- The portal frames are drawn on screen by its HUD (Bingus Shared Loader and HD2Runtime), numbered with where each leads.
+- Co-op: everyone needs the mod; the host shares every portal with the lobby, late joiners included. Not tested in co-op yet.
+
 ## 2026-11-25: every character kit, for HellForge 0.5 (Alva 0.2.11, Ascalon 0.7.6, Executor 0.3.7, Exusiai 0.3.7, Faelynn 0.4.7, Koleda 0.4.23, Lemuen 0.1.17, Lenna 0.3.7, Leva 0.6.6, Vector 0.2.9, Voymastina 0.4.9)
 
 - These versions need HellForge 0.5 (they do not load on 0.4). 0.5 keeps the game's entities in a larger table of its own; the kits now find an entity's record through the game's own lookup there.
