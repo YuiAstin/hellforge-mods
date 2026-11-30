@@ -38,7 +38,7 @@
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 
 typedef struct Named { uint32_t id; const char* name; } Named;
 static const Named kSmoke[] = {
@@ -223,7 +223,17 @@ static void NextVariant(void)
 static void DropFragments(void)
 {
     float pos[3], aim[3];
-    if (!g_frag || !PlayerPose(pos, aim)) { Log("fragments: no Helldiver (or no fragment type)"); return; }
+    if (!g_frag || !PlayerPose(pos, aim))
+    {
+        /* 0.2.0 logged only this (2026-11-30): which step fails */
+        uint32_t me = atomic_load(&g_avatar);
+        uint8_t d[24] = {0};
+        int desc = me && Descriptor(me, d);
+        float p[3];
+        Log("fragments: no pose: fragment type %u, avatar entity %u, descriptor %s (resource %016llx, avatar %s, unit %u), root node %s", g_frag, me,
+            desc ? "read" : "unread", (unsigned long long)Quad(d), Quad(d) == AVATAR ? "yes" : "no", Word(d + 12), desc && UnitNode(Word(d + 12), 0, p) ? "read" : "unread");
+        return;
+    }
     NextVariant();
     float flat = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
     if (!(flat > 0.1f)) { aim[0] = 1; aim[1] = 0; flat = 1; }
@@ -263,7 +273,9 @@ static void Exempt(void)
 static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfPlayerEvent* p = (const HfPlayerEvent*)info;
-    if (p->local && p->entity) atomic_store(&g_avatar, p->entity);
+    if (!p->local || !p->entity) return;
+    atomic_store(&g_avatar, p->entity);
+    Log("her Helldiver: entity %u (player spawn)", p->entity);
 }
 
 static int g_keyWas;
@@ -314,6 +326,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     else api->log(mod, "WP fragment: type %u (a copy of the Scorcher's round); Ctrl+F6 in a mission drops a fan of them", g_frag);
     int ok = api->subscribe(mod, HF_ON_EXPLOSION, OnExplosion, NULL, 0) && api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
+             api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) &&   /* kb_player's: keeps her Helldiver current through respawns */
              api->on_game_thread(mod, Tick, NULL);
     if (!ok) api->log(mod, "events unavailable");
     if (api->version >= 17 && api->rpc_listen(mod, HF_RPC_CREATE_SMOKE_EFFECT, OnSmokeRpc, NULL, 0)) api->log(mod, "rpc_create_smoke_effect can't be listened to");
