@@ -10,16 +10,11 @@
  * 0.1.2: 0.1.1's stratagem was refused (played: "a base stratagem is not one players can pick": the flare is cut
  *   content), so it was in no loadout. Its base is now the Orbital Smoke Strike with Fire Mission's spotting round as its
  *   payload: one shell with no blast and no damage (so no smoke).
- * 0.1.3 (Yui: a shell arriving with a mine is odd): a hellpod brings it. The base is the MD-6 Anti-Personnel Minefield
- *   (pickable, and its package holds the mine's model), its payload a copy of the MD-6's deployer with a Thrower record
- *   of its own set to 0 salvos of 0 mines (fields unverified: the log says what it set), so the pod lands and throws
- *   nothing. The portal stands OFFSET m in front of the beacon, clear of the pod, and appears with its mine LAND_DELAY s
- *   after the beacon, as the pod lands.
- * 0.1.4: 0.1.3 crashed 10 s after its pod landed (played: game.dll+0x20988DE, under the explosion request
- *   game.dll+0x13C0A80 that the minefield update calls for a mine's blast): a field of 0 salvos of 0 mines. The pod now
- *   throws 1 mine (1 salvo of 1), and its blast is made harmless: the minefield's blast request is hooked (as Smoke
- *   Mines does; HellForge chains the two) and an MD-6 mine's blast (366) within 25 m of a Portal Anchor's beacon or a
- *   portal is asked as a copy of it with radii of 1 cm.
+ * 0.1.3 and 0.1.4 tried a hellpod (the MD-6's, its deployer throwing nothing, then one dud mine): 0.1.3 crashed in
+ *   the minefield's blast request (a field of 0 mines), and a pod or a falling shell is not wanted (Yui).
+ * 0.1.5: back to 0.1.2's call-in, the one round unseen: no particle effects (+0x48, +0x70 at 0) and a lifetime of
+ *   0.01 s (+0x34), so it expires as it is fired, far over the map, with no expiry blast. Only the beacon and the
+ *   portal's mine model (W's) show.
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -43,7 +38,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -54,8 +49,7 @@
  * its trigger DEPTH m either side of its face */
 #define WIDTH 2.0f
 #define HEIGHT 3.0f
-#define OFFSET 2.5f
-#define LAND_DELAY 4.0   /* the beacon to the pod on the ground (the MD-6's call-in and fall) */
+#define OFFSET 0.0f
 #define DEPTH 0.6f
 #define EXIT 1.6f       /* you come out this far in front of the next portal */
 #define PORTALS 64
@@ -69,10 +63,6 @@ static int g_ready;
 typedef struct Portal { float c[3], n[2]; uint32_t mine; int wantMine; } Portal;
 static Portal g_portal[PORTALS];
 static int g_count;
-/* the Portal Anchors' beacons this mission (their pods' mines are duds) */
-#define BEACONS 32
-static float g_beacon[BEACONS][3];
-static int g_nBeacon;
 /* for the HUD (its render thread): a copy made at the end of each frame */
 static float g_hudList[PORTALS * 6];
 static volatile int g_hudCount;
@@ -195,7 +185,7 @@ static void Add(const float c[3], const float n[2], const char* who)
 /* the thrower's game: the portal's place once the ground there can be asked */
 static void PlaceFrame(void)
 {
-    if (!g_pending || g_now < g_pendT0) return;
+    if (!g_pending) return;
     if (!QueryIdle())
     {
         if (g_now - g_pendT0 < 1.0) return;
@@ -265,9 +255,8 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
     n[0] = dx / len;
     n[1] = dy / len;
     memcpy(g_pendAt, e->position, 12);
-    memcpy(g_beacon[g_nBeacon++ % BEACONS], e->position, 12);
     memcpy(g_pendN, n, 8);
-    g_pendT0 = g_now + LAND_DELAY;
+    g_pendT0 = g_now;
     g_pending = 1;
 }
 static void OnMessage(HfMod* mod, const HfEventInfo* info, void* user)
@@ -311,7 +300,6 @@ static void Tick(HfMod* mod, float dt, void* user)
             g_hudCount = 0;
             g_mineReady = 0;       /* the next mission's world is a new one */
             g_mines = 0;
-            g_nBeacon = 0;
         }
         return;
     }
@@ -320,32 +308,6 @@ static void Tick(HfMod* mod, float dt, void* user)
     JumpFrame();
     HudCopy();
 }
-/* ---- the pod's mine made a dud: its blast asked as one with no reach ---------------------------------------------- */
-#define MD6_BLAST HF_EXPLOSION_MD6_ANTIPERSONNEL_MINEFIELD_MINE
-static uint32_t g_dud;
-static unsigned g_duds;
-typedef uintptr_t (*RequestFn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
-static RequestFn g_request;
-static int NearAnchor(const float at[3])
-{
-    for (int i = 0; i < g_nBeacon && i < BEACONS; i++) if (Dist2(g_beacon[i], at) < 25.0f * 25.0f) return 1;
-    for (int i = 0; i < g_count; i++) if (Dist2(g_portal[i].c, at) < 25.0f * 25.0f) return 1;
-    return 0;
-}
-static uintptr_t RequestDetour(uintptr_t sys, uintptr_t pos, uintptr_t type, uintptr_t key, uintptr_t a5, uintptr_t a6, uintptr_t a7, uintptr_t a8)
-{
-    if ((uint32_t)type == MD6_BLAST && g_dud && g_inMission && pos)
-    {
-        float at[3];
-        if (ReadAt(pos, at, 12) && NearAnchor(at))
-        {
-            type = (type & ~0xFFFFFFFFull) | g_dud;
-            if (g_duds++ < 5) Log("a Portal Anchor's mine went off at %.1f %.1f %.1f: a dud", (double)at[0], (double)at[1], (double)at[2]);
-        }
-    }
-    return g_request(sys, pos, type, key, a5, a6, a7, a8);
-}
-
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
     size_t gs = 0, xs = 0;
@@ -355,10 +317,6 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     KbWorldInstall();
     g_destroyOk = hf->code_matches(game + 0x9DDA5F, "48 8b 05 a2 88 94 02 8b 16 48 8b 0d 31 e5 a8 02 4c 8b 40 08 41 ff 50 60");
-    if (!g_dud) Log("WARNING: no dud blast: the pod's mine goes off for real");
-    else if (hf->hook(self, game + 0x13C0A80, (void*)RequestDetour, (void**)&g_request) || !g_request)
-    { g_dud = 0; Log("WARNING: the minefield's blast request could not be hooked: the pod's mine goes off for real"); }
-    else Log("the minefield's blast request is hooked: the Portal Anchor's mine is a dud (blast %u)", g_dud);
     if (!g_destroyOk) Log("the game's unit removal is not the reviewed code: a portal's mine stays when the portal closes");
     g_ready = 1;
     Log("ready%s", g_setPosition ? "" : " (but the warp setters are off: portals stand, nobody goes through)");
@@ -375,21 +333,57 @@ HF_MOD_EXPORT int portals_list(unsigned version, float* out, int max)
 }
 KB_VIEW_EXPORTS(portals)
 
-/* ---- the call-in: the MD-6's hellpod, its deployer throwing nothing (a Thrower record of its own) ------------------ */
-static uint64_t g_device;
-static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
+/* ---- the call-in: Fire Mission's spotting round (the Orbital Smoke Strike's barrage, one shell, no blast, no damage) */
+#define SMOKE_BARRAGE 0xDA76A06325E692C9ull  /* the Orbital Smoke Strike's payload (BombardmentComponentData) */
+#define SMOKE_SHELL 247u                     /* its shell */
+#define SMOKE_DAMAGE 261u                    /* the shell's damage */
+static uint32_t g_spotShell, g_spotDamage;
+static HfSet g_spotSet[12];
+static HfEntityDef g_spotDef = {
+    .size = sizeof(HfEntityDef),
+    .name = "yui/portals/spotting_round",
+    .base = SMOKE_BARRAGE,
+    .set = g_spotSet,
+    .own_all = 1,
+};
+static void SpotRowsReady(HfMod* mod, HfEvent event, void* user)
 {
-    uint32_t stride = 0, base = 0;
-    uintptr_t r = g_device ? hf->component_record("ThrowerComponentData", g_device, &stride) : 0;
-    uintptr_t b = hf->component_record("ThrowerComponentData", HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD, &base);
-    if (!r || stride < 0x30) { Log("WARNING: the pod's deployer has no Thrower record: it may throw the MD-6's whole field"); return; }
-    if (r == b) { Log("WARNING: the pod's deployer shares the MD-6's Thrower record: left alone (it throws the whole field)"); return; }
-    uint32_t salvos = 0, per = 0;
-    ReadAt(r + 0x28, &salvos, 4);
-    ReadAt(r + 0x2C, &per, 4);
-    *(uint32_t*)(r + 0x28) = 1;
-    *(uint32_t*)(r + 0x2C) = 1;
-    Log("the Portal Anchor's pod throws 1 mine, a dud (the MD-6's: %u salvos of %u)", salvos, per);
+    HfProjectileSettings* row = g_spotShell ? (HfProjectileSettings*)hf->projectile_row(g_spotShell) : NULL;
+    HfDamageInfo* dmg = g_spotDamage ? (HfDamageInfo*)hf->damage_row(g_spotDamage) : NULL;
+    if (!row || !dmg) { Log("the spotting round's rows are not there (the smoke strike's shell may still fall)"); return; }
+    row->impact_explosion = 0;
+    row->expiry_explosion = 0;
+    row->spawn_effect = 0;
+    row->flight_effect = 0;
+    row->lifetime = 0.01f;
+    row->lifetime_variance = 0;
+    dmg->standard_damage = dmg->durable_damage = 0;
+    Log("the call-in's round is ready: shell type %u, unseen (no effects, gone in 0.01 s), no blast, no damage", g_spotShell);
+}
+static uint64_t g_payload[1];
+static const uint64_t* SpottingPayload(const HfApi* api, HfMod* mod)
+{
+    HfDamage d = {sizeof d};
+    d.base = SMOKE_DAMAGE;
+    d.name = "yui/portals/spotting_round_damage";
+    g_spotDamage = api->add_damage(mod, &d);
+    HfProjectile p = {sizeof p};
+    p.base = SMOKE_SHELL;
+    p.name = "yui/portals/spotting_round_shell";
+    p.damage = g_spotDamage;
+    g_spotShell = g_spotDamage ? api->add_projectile(mod, &p) : 0;
+    if (!g_spotShell) { Log("the spotting round's shell could not be added: the call-in keeps the smoke"); return NULL; }
+    int n = 0;
+    g_spotSet[n++] = (HfSet){HF_FIELD(Bombardment, salvos), HF_U32(1)};
+    g_spotSet[n++] = (HfSet){HF_FIELD(Bombardment, shells_per_salvo), HF_U32(1)};
+    g_spotSet[n++] = (HfSet){HF_FIELD_AT(Bombardment, shells, 0), HF_U32(g_spotShell)};
+    for (int i = 1; i < 8; i++) g_spotSet[n++] = (HfSet){HF_FIELD_AT(Bombardment, shells, i), HF_U32(0)};
+    g_spotSet[n] = (HfSet){0};
+    HfRef spotter = api->register_entity(mod, &g_spotDef);
+    if (!spotter) { Log("the barrage copy was refused: the call-in keeps the smoke"); return NULL; }
+    api->on(mod, HF_EVENT_PROJECTILES_READY, SpotRowsReady, NULL);
+    g_payload[0] = spotter;
+    return g_payload;
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -399,36 +393,20 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Portals " VERSION);
     HfStratagem st = {sizeof st};
-    st.base = HF_STRATAGEM_MD6_ANTIPERSONNEL_MINEFIELD;  /* a hellpod; its package holds the mine's model */
+    st.base = HF_STRATAGEM_ORBITAL_SMOKE_STRIKE;  /* a pickable base (the flare is not) */
     st.name = "yui/portals/portal_anchor";
     st.title = "Portal Anchor";
-    st.description = "A hellpod sets a portal where it lands, anchored on a mine (a dud), facing you. Walk into a portal to come out of the next one placed after it; the last leads back to the first.";
+    st.description = "Sets a portal where it lands, anchored on a mine (a dud), facing you. Walk into a portal to come out of the next one placed after it; the last leads back to the first.";
     st.code = "LDRU";
     st.cooldown = 120;
     st.uses = -1;
     st.category = HF_CATEGORY_SUPPLY;
-    HfExplosion dud = {sizeof dud};
-    dud.base = MD6_BLAST;
-    dud.name = "yui/portals/dud";
-    dud.inner_radius = 0.01f;
-    dud.outer_radius = 0.01f;
-    dud.shockwave_radius = 0.01f;
-    g_dud = api->add_explosion(mod, &dud);
-    static const char* const own[] = {"ThrowerComponentData", NULL};
-    HfEntity dev = {sizeof dev};
-    dev.base = HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD;
-    dev.name = "yui/portals/anchor_pod";
-    dev.own_components = own;
-    g_device = api->add_entity(mod, &dev);
-    static uint64_t payload[1];
-    payload[0] = g_device;
-    if (!g_device) { Log("the pod's deployer could not be copied: no Portal Anchor (it would throw a real minefield)"); return 1; }
-    st.payload = payload;
-    st.payload_count = 1;
+    const uint64_t* payload = SpottingPayload(api, mod);
+    if (payload) { st.payload = payload; st.payload_count = 1; }
     g_type = api->add_stratagem(mod, &st);
     Log(g_type ? "the Portal Anchor is stratagem %u (Left Down Right Up)" : "the Portal Anchor was not added", g_type);
     if (!g_type) return 1;
-    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL) || api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL)) return 1;
+    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     int ok = api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->subscribe(mod, HF_ON_MESSAGE, OnMessage, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->on_game_thread(mod, Tick, NULL);

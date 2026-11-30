@@ -2,8 +2,8 @@
   "format": 1,
   "id": "yui.portals",
   "name": "Portals",
-  "version": "0.1.4",
-  "description": "A new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses): a hellpod lands and a portal stands beside it, facing you, anchored on a mine that never goes off. Walk into a portal to come out of the next one placed after it; the last one leads back to the first. Place as many as you like. The portal frames are drawn by its HUD, which needs Bingus Shared Loader and HD2Runtime. Co-op: everyone needs the mod. Untested build.",
+  "version": "0.1.5",
+  "description": "A new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses): a portal stands where its beacon lands, facing you, anchored on a mine that never goes off. Walk into a portal to come out of the next one placed after it; the last one leads back to the first. Place as many as you like. The portal frames are drawn by its HUD, which needs Bingus Shared Loader and HD2Runtime. Co-op: everyone needs the mod. Untested build.",
   "gameplay": true,
   "code": {
     "dll": "portals.dll",
