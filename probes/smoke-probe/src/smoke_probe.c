@@ -38,7 +38,7 @@
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 
-#define VERSION "0.2.3"
+#define VERSION "0.2.4"
 
 typedef struct Named { uint32_t id; const char* name; } Named;
 static const Named kSmoke[] = {
@@ -235,21 +235,30 @@ static void DropFragments(void)
         return;
     }
     NextVariant();
+    /* 0.2.4: Yui saw 0.2.2's fan fly stiffly ("if they can only be straight, spawn them in the smoke falling down"):
+     * now a rain inside a would-be cloud, 6 m ahead: 12 fragments at random points within 4 m, 5 to 8 m up, falling
+     * straight down. (0.2.2 counted the spawns wrong: 0 is a refusal; done, requested and queued are spawns.) */
     float flat = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
     if (!(flat > 0.1f)) { aim[0] = 1; aim[1] = 0; flat = 1; }
-    float fx = aim[0] / flat, fy = aim[1] / flat;
-    float from[3] = {pos[0] + fx * 6, pos[1] + fy * 6, pos[2] + 3};       /* 6 m ahead, 3 m up (Z up) */
-    int sent = 0, waiting = 0;
-    for (int i = 0; i < 8; i++)
+    float cx = pos[0] + aim[0] / flat * 6, cy = pos[1] + aim[1] / flat * 6;
+    static uint32_t rng = 0x2545F491u;
+    int sent = 0, waiting = 0, refused = 0;
+    for (int i = 0; i < 12; i++)
     {
-        float a = (float)i * 0.785398f;
-        float dir[3] = {cosf(a) * 0.7f, sinf(a) * 0.7f, 0.7f};
-        int r = hf->spawn_projectile(self, g_frag, from, dir);
-        sent += r == 0;
+        rng = rng * 1664525u + 1013904223u;
+        float ang = (float)(rng >> 8) / 16777216.0f * 6.2831853f;
+        rng = rng * 1664525u + 1013904223u;
+        float rad = 4 * sqrtf((float)(rng >> 8) / 16777216.0f);
+        rng = rng * 1664525u + 1013904223u;
+        float up = 5 + 3 * (float)(rng >> 8) / 16777216.0f;
+        float from[3] = {cx + cosf(ang) * rad, cy + sinf(ang) * rad, pos[2] + up}, down[3] = {0, 0, -1};
+        int r = hf->spawn_projectile(self, g_frag, from, down);
+        sent += r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
         waiting += r == HF_ACT_WAITING;
+        refused += r == 0;
     }
-    Log("fragments: %d of 8 spawned%s at %.1f %.1f %.1f", sent, waiting ? " (its packages are still loading: press again)" : "", (double)from[0], (double)from[1],
-        (double)from[2]);
+    Log("fragments: %d of 12 raining down in 4 m around %.1f %.1f, 5 to 8 m up%s%s", sent, (double)cx, (double)cy, waiting ? " (packages still loading: press again)" : "",
+        refused ? " (some refused: the mod log's last lines say why)" : "");
 }
 /* every live fragment exempt from the slow-shot rule (the pool's flag 4) */
 static unsigned g_exempted;
@@ -323,6 +332,25 @@ static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
     ThrowerOf(HF_ENTITY_MD8_GAS_MINES, HF_EXPLOSION_MD8_GAS_MINES_MINE, "MD-8 Gas Mines");
     ThrowerOf(HF_ENTITY_MDI4_INCENDIARY_MINES, HF_EXPLOSION_MDI4_INCENDIARY_MINES_MINE, "MD-I4 Incendiary Mines");
     ThrowerOf(HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD, 0xFFFFFFFFu, "MD-6 Anti-Personnel Minefield");
+    /* 0.2.3 found the three Thrower records alike but for their first eight bytes (a resource each: the mine they
+     * throw?) and +0x104 .. +0x10C: those resources' own records */
+    static const struct { uint64_t res; const char* name; } kMineRes[3] = {
+        {HF_ENTITY_MD8_GAS_MINES, "MD-8"}, {HF_ENTITY_MDI4_INCENDIARY_MINES, "MD-I4"}, {HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD, "MD-6"}};
+    for (int i = 0; i < 3; i++)
+    {
+        uint32_t st = 0;
+        uintptr_t r = hf->component_record("ThrowerComponentData", kMineRes[i].res, &st);
+        uint64_t thrown = 0;
+        if (!r || !ReadAt(r, &thrown, 8)) continue;
+        char what[64];
+        snprintf(what, sizeof what, "%s throws %016llx", kMineRes[i].name, (unsigned long long)thrown);
+        ExplosiveOf(thrown, what);
+        uint32_t hs = 0;
+        uintptr_t h = hf->component_record("HealthComponentData", thrown, &hs);
+        int32_t hp = 0;
+        Log("  %s: Health record %s (%d health), Unit record %s, Throwable record %s", what, h && ReadAt(h, &hp, 4) ? "yes" : "no", hp,
+            hf->component_record("UnitComponentData", thrown, &hs) ? "yes" : "no", hf->component_record("ThrowableComponentData", thrown, &hs) ? "yes" : "no");
+    }
     ExplosiveOf(HF_ENTITY_MD8_GAS_MINES, "MD-8 Gas Mines (payload entity)");
     ExplosiveOf(HF_ENTITY_MDI4_INCENDIARY_MINES, "MD-I4 Incendiary Mines (payload entity)");
     ExplosiveOf(HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD, "MD-6 Anti-Personnel Minefield (payload entity)");
