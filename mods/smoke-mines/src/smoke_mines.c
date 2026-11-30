@@ -40,7 +40,7 @@
 #include "hellforge_content.h"
 #include "hellforge_components.h"
 
-#define VERSION "0.2.4"
+#define VERSION "0.2.5"
 #define GAS_MINE 0x693028644D27FFEFull      /* the mine the MD-8 throws (its Thrower record's +0x00): a unit and an entity */
 #define G3_SMOKE HF_EXPLOSION_G3_SMOKE_DETONATION
 static uint32_t SMOKE = G3_SMOKE;   /* 0.2.3: our copy once made */
@@ -254,6 +254,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     st.title = "Smoke Mines";
     st.description = "Deploys a minefield whose mines pop a smoke screen when an enemy sets one off. Officially smoke.";
     st.code = "DDUDU";
+    st.icon = "yui/smoke_mines/icons/smoke_mines";   /* hellforge-data.json builds it from images/smoke_mines.png */
     g_type = api->add_stratagem(mod, &st);
     if (!g_type) { api->log(mod, "the stratagem could not be added (the log above says why): off"); return 1; }
     if (api->size >= offsetof(HfApi, explosion_row) + sizeof api->explosion_row)
