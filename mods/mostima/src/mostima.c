@@ -396,6 +396,15 @@ static void ShotsRelease(void)
     g_nshot = 0;
 }
 
+/* a blast of hers, for the kit base's hit hooks (another thread): its hits on her are zeroed (kb_hits.h OwnBlast) */
+static void KbOwn(const float at[3])
+{
+    unsigned k = g_ownNext++ % KB_OWN_SLOTS;
+    memcpy(g_ownPos[k], at, 12);
+    atomic_store(&g_ownEmp[k], 0);
+    atomic_store(&g_ownMs[k], GetTickCount64());
+}
+
 /* ---- X: thrown grenades and knives held (Throwables [game+0x33264C0], the engine's actor table [game+0x3326338], the
  * explosives' countdowns [game+0x3326728]: docs/research/shot-freeze.md) ---------------------------------------------- */
 typedef void* (*ActorGetPos)(uint32_t actor, float* out);
@@ -525,14 +534,6 @@ static Blast_ g_own[OWNB];
 static unsigned g_ownN;
 static struct { float p[3]; double until; } g_retry[32];
 static int g_retryN;
-/* a blast of hers, for the kit base's hit hooks (another thread): its hits on her are zeroed (kb_hits.h OwnBlast) */
-static void KbOwn(const float at[3])
-{
-    unsigned k = g_ownNext++ % KB_OWN_SLOTS;
-    memcpy(g_ownPos[k], at, 12);
-    atomic_store(&g_ownEmp[k], 0);
-    atomic_store(&g_ownMs[k], GetTickCount64());
-}
 static uint32_t WaveType(void) { return g_waveType && s_cExplosion == 257 && s_cShock > 0 ? g_waveType : (uint32_t)s_cExplosion; }
 static void BlastAt(const float at[3])
 {
