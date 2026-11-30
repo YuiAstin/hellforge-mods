@@ -300,7 +300,10 @@ local function step(dt)
     if st.seq ~= last_seq then sync(s, st) end
     local off = st.pose_hold ~= 0
     if off ~= last_hold then flips = flips + 1; last_hold = off end
-    for _, h in pairs(held) do set_off(s, h, off); slow_vars(s, h, math.max(0.05, 1 - st.share)); each_frame(s, h, math.max(0.05, 1 - st.share)) end
+    for _, h in pairs(held) do set_off(s, h, off); slow_vars(s, h, math.max(0.05, 1 - st.share))
+        -- 0.2.1: the DLL slows the animation itself (state.pad 1): then move_speed is left as the game sets it
+        if st.pad == 0 then each_frame(s, h, math.max(0.05, 1 - st.share)) else each_restore(s, h) end
+    end
     -- 0.1.8: the dump is off: 0.1.7 crashed right after the first frame of it; animation_get_state gave 23 whole
     -- numbers (true 11 0 0 24 1 4 0 2 0 0 10 4 0 5 2 5 1 1 0 0 1 0 2: states, no time to slow) and Unit has no
     -- update_animations
