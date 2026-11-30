@@ -2,11 +2,10 @@
 
 ## 2026-12-01: Portals 0.1.8 (first release)
 
-- First release: a new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses). A portal stands where its beacon lands, facing you, over a mine that never goes off.
+- First release: a new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses). A portal opens where the beacon lands, facing you.
 - Walk into a portal to come out of the next one placed after it; the last one leads back to the first. Place as many as you like.
-- The call-in shows nothing but the beacon: no hellpod, no shell.
-- The portal frames are drawn on screen by its HUD (Bingus Shared Loader and HD2Runtime), numbered with where each leads.
-- Co-op: everyone needs the mod; the host shares every portal with the lobby, late joiners included. Not tested in co-op yet.
+- Each portal is numbered with where it leads (its HUD draws them: Bingus Shared Loader and HD2Runtime).
+- Co-op: everyone needs the mod; every player sees the same portals in the same order, late joiners included. Not tested in co-op yet.
 
 ## 2026-11-28: Hina 0.1.4 (first release, for HellForge 0.5)
 
