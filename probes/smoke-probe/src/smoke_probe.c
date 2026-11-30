@@ -38,7 +38,7 @@
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 
-#define VERSION "0.2.2"
+#define VERSION "0.2.3"
 
 typedef struct Named { uint32_t id; const char* name; } Named;
 static const Named kSmoke[] = {
@@ -290,8 +290,39 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (in) Exempt();
 }
 
+/* 0.2.1 found (2026-11-30): the MD-8's mines go off as explosion 270 with the stratagem's own payload entity as their
+ * source (a9982969137f3d77, a Thrower: salvos +0x28, mines per salvo +0x2C), and it has no Explosive record. So its
+ * Thrower record (752 bytes) is where the mine is described: every u32 in it that could be a type id is logged, and
+ * those equal to its mine explosion marked. */
+static void ThrowerOf(uint64_t res, uint32_t mineExplosion, const char* what)
+{
+    uint32_t stride = 0;
+    uintptr_t r = hf->component_record("ThrowerComponentData", res, &stride);
+    static uint8_t b[752];
+    if (!r || !ReadAt(r, b, sizeof b)) { Log("%s: no ThrowerComponentData record", what); return; }
+    Log("%s: Thrower record at %p (stride %u), salvos %u, mines per salvo %u", what, (void*)r, stride, Word(b + 0x28), Word(b + 0x2C));
+    char line[600] = "";
+    for (int o = 0; o < 752; o += 4)
+    {
+        uint32_t v = Word(b + o);
+        float f;
+        memcpy(&f, b + o, 4);
+        size_t n = strlen(line);
+        if (v == mineExplosion) snprintf(line + n, sizeof line - n, " +0x%X=%u(ITS MINE EXPLOSION)", o, v);
+        else if (v && v < 1000) snprintf(line + n, sizeof line - n, " +0x%X=%u", o, v);
+        else if (f > 0.001f && f < 100000 && isfinite(f)) snprintf(line + n, sizeof line - n, " +0x%X=%gf", o, (double)f);
+        else if (v == 0) continue;
+        else snprintf(line + n, sizeof line - n, " +0x%X=%08x", o, v);
+        if (strlen(line) > 480) { Log("  %s", line); line[0] = 0; }
+    }
+    if (line[0]) Log("  %s", line);
+}
+
 static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
 {
+    ThrowerOf(HF_ENTITY_MD8_GAS_MINES, HF_EXPLOSION_MD8_GAS_MINES_MINE, "MD-8 Gas Mines");
+    ThrowerOf(HF_ENTITY_MDI4_INCENDIARY_MINES, HF_EXPLOSION_MDI4_INCENDIARY_MINES_MINE, "MD-I4 Incendiary Mines");
+    ThrowerOf(HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD, 0xFFFFFFFFu, "MD-6 Anti-Personnel Minefield");
     ExplosiveOf(HF_ENTITY_MD8_GAS_MINES, "MD-8 Gas Mines (payload entity)");
     ExplosiveOf(HF_ENTITY_MDI4_INCENDIARY_MINES, "MD-I4 Incendiary Mines (payload entity)");
     ExplosiveOf(HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD, "MD-6 Anti-Personnel Minefield (payload entity)");
