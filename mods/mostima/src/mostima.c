@@ -60,6 +60,11 @@
  *   scan found), 2 the Stim Pistol's one-handed fire clip played directly (Unit.crossfade_animation, outside her state
  *   machine: may be overridden or not show). 0 nothing.
  *
+ * 0.2.1 (0.2.0: her wand was not added: "can't give it a record of its own in EquipmentComponentData (HellForge does
+ *   not know that component)"): the wand owns its WeaponCustomization record as before and asks for its own copy of
+ *   every component it can (own_all); the grip is written only if its Equipment record is its own (component_record
+ *   finds no shared record), else she holds it as the Senator and the log says so.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -86,7 +91,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1036,7 +1041,7 @@ static void WandGrip(void)
 {
     uint32_t stride = 0, was = 0, flags = 0;
     uintptr_t r = g_wandEntity ? hf->component_record("EquipmentComponentData", g_wandEntity, &stride) : 0;
-    if (!r || stride < 0xC8) { Log("her wand: its Equipment record was not found: she holds it as the Senator"); return; }
+    if (!r || stride < 0xC8) { Log("her wand: no Equipment record of its own (shared with the Senator, or not found): she holds it as the Senator"); return; }
     ReadAt(r + 0xC0, &was, 4);
     ReadAt(r + 0xC4, &flags, 4);
     *(volatile uint32_t*)(r + 0xC0) = (uint32_t)s_wandGrip;
@@ -1129,8 +1134,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     wand.designation = "MST-1";
     wand.name = "Fallen Messenger's Wand";
     wand.description = "Mostima's wand, a black rod with a blue ring. For now it fires like a P-4 Senator.";
-    static const char* const wandOwn[] = {"WeaponCustomizationComponentData", "EquipmentComponentData", NULL};
+    static const char* const wandOwn[] = {"WeaponCustomizationComponentData", NULL};
     wand.own_components = wandOwn;
+    wand.own_all = 1;   /* (EquipmentComponentData is not one own_components takes: its own copy, if own_all makes one) */
     uint32_t wandId = api->add_weapon(mod, &wand);
     g_wandEntity = wandId ? api->weapon_entity(wandId) : 0;
     if (g_wandEntity && api->on(mod, HF_EVENT_ENTITIES_READY, WandReady, NULL)) api->log(mod, "her wand: its attachments can't be taken off (no ENTITIES_READY)");
