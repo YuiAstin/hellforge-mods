@@ -15,6 +15,11 @@
  *   of its own set to 0 salvos of 0 mines (fields unverified: the log says what it set), so the pod lands and throws
  *   nothing. The portal stands OFFSET m in front of the beacon, clear of the pod, and appears with its mine LAND_DELAY s
  *   after the beacon, as the pod lands.
+ * 0.1.4: 0.1.3 crashed 10 s after its pod landed (played: game.dll+0x20988DE, under the explosion request
+ *   game.dll+0x13C0A80 that the minefield update calls for a mine's blast): a field of 0 salvos of 0 mines. The pod now
+ *   throws 1 mine (1 salvo of 1), and its blast is made harmless: the minefield's blast request is hooked (as Smoke
+ *   Mines does; HellForge chains the two) and an MD-6 mine's blast (366) within 25 m of a Portal Anchor's beacon or a
+ *   portal is asked as a copy of it with radii of 1 cm.
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -38,7 +43,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -64,6 +69,10 @@ static int g_ready;
 typedef struct Portal { float c[3], n[2]; uint32_t mine; int wantMine; } Portal;
 static Portal g_portal[PORTALS];
 static int g_count;
+/* the Portal Anchors' beacons this mission (their pods' mines are duds) */
+#define BEACONS 32
+static float g_beacon[BEACONS][3];
+static int g_nBeacon;
 /* for the HUD (its render thread): a copy made at the end of each frame */
 static float g_hudList[PORTALS * 6];
 static volatile int g_hudCount;
@@ -256,6 +265,7 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
     n[0] = dx / len;
     n[1] = dy / len;
     memcpy(g_pendAt, e->position, 12);
+    memcpy(g_beacon[g_nBeacon++ % BEACONS], e->position, 12);
     memcpy(g_pendN, n, 8);
     g_pendT0 = g_now + LAND_DELAY;
     g_pending = 1;
@@ -301,6 +311,7 @@ static void Tick(HfMod* mod, float dt, void* user)
             g_hudCount = 0;
             g_mineReady = 0;       /* the next mission's world is a new one */
             g_mines = 0;
+            g_nBeacon = 0;
         }
         return;
     }
@@ -309,6 +320,32 @@ static void Tick(HfMod* mod, float dt, void* user)
     JumpFrame();
     HudCopy();
 }
+/* ---- the pod's mine made a dud: its blast asked as one with no reach ---------------------------------------------- */
+#define MD6_BLAST HF_EXPLOSION_MD6_ANTIPERSONNEL_MINEFIELD_MINE
+static uint32_t g_dud;
+static unsigned g_duds;
+typedef uintptr_t (*RequestFn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+static RequestFn g_request;
+static int NearAnchor(const float at[3])
+{
+    for (int i = 0; i < g_nBeacon && i < BEACONS; i++) if (Dist2(g_beacon[i], at) < 25.0f * 25.0f) return 1;
+    for (int i = 0; i < g_count; i++) if (Dist2(g_portal[i].c, at) < 25.0f * 25.0f) return 1;
+    return 0;
+}
+static uintptr_t RequestDetour(uintptr_t sys, uintptr_t pos, uintptr_t type, uintptr_t key, uintptr_t a5, uintptr_t a6, uintptr_t a7, uintptr_t a8)
+{
+    if ((uint32_t)type == MD6_BLAST && g_dud && g_inMission && pos)
+    {
+        float at[3];
+        if (ReadAt(pos, at, 12) && NearAnchor(at))
+        {
+            type = (type & ~0xFFFFFFFFull) | g_dud;
+            if (g_duds++ < 5) Log("a Portal Anchor's mine went off at %.1f %.1f %.1f: a dud", (double)at[0], (double)at[1], (double)at[2]);
+        }
+    }
+    return g_request(sys, pos, type, key, a5, a6, a7, a8);
+}
+
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
     size_t gs = 0, xs = 0;
@@ -318,6 +355,10 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     KbWorldInstall();
     g_destroyOk = hf->code_matches(game + 0x9DDA5F, "48 8b 05 a2 88 94 02 8b 16 48 8b 0d 31 e5 a8 02 4c 8b 40 08 41 ff 50 60");
+    if (!g_dud) Log("WARNING: no dud blast: the pod's mine goes off for real");
+    else if (hf->hook(self, game + 0x13C0A80, (void*)RequestDetour, (void**)&g_request) || !g_request)
+    { g_dud = 0; Log("WARNING: the minefield's blast request could not be hooked: the pod's mine goes off for real"); }
+    else Log("the minefield's blast request is hooked: the Portal Anchor's mine is a dud (blast %u)", g_dud);
     if (!g_destroyOk) Log("the game's unit removal is not the reviewed code: a portal's mine stays when the portal closes");
     g_ready = 1;
     Log("ready%s", g_setPosition ? "" : " (but the warp setters are off: portals stand, nobody goes through)");
@@ -346,9 +387,9 @@ static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
     uint32_t salvos = 0, per = 0;
     ReadAt(r + 0x28, &salvos, 4);
     ReadAt(r + 0x2C, &per, 4);
-    *(uint32_t*)(r + 0x28) = 0;
-    *(uint32_t*)(r + 0x2C) = 0;
-    Log("the Portal Anchor's pod throws no mines (the MD-6's: %u salvos of %u)", salvos, per);
+    *(uint32_t*)(r + 0x28) = 1;
+    *(uint32_t*)(r + 0x2C) = 1;
+    Log("the Portal Anchor's pod throws 1 mine, a dud (the MD-6's: %u salvos of %u)", salvos, per);
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -366,6 +407,13 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     st.cooldown = 120;
     st.uses = -1;
     st.category = HF_CATEGORY_SUPPLY;
+    HfExplosion dud = {sizeof dud};
+    dud.base = MD6_BLAST;
+    dud.name = "yui/portals/dud";
+    dud.inner_radius = 0.01f;
+    dud.outer_radius = 0.01f;
+    dud.shockwave_radius = 0.01f;
+    g_dud = api->add_explosion(mod, &dud);
     static const char* const own[] = {"ThrowerComponentData", NULL};
     HfEntity dev = {sizeof dev};
     dev.base = HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD;
