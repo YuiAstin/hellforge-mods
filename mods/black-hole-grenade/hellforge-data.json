@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "archives": ["21e90918df69eff7"],
+      "resources": [
+        { "type": "unit", "copy": "0x7686544F539BB9B7", "name": "yui/black_hole_grenade/singularity" }
+      ]
+    }
+  ]
+}
