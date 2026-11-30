@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.smoke-probe",
+  "name": "Smoke Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only, for a white phosphorus smoke doctrine and a smoke minefield: logs every smoke cloud (the explosion, where, from what), the smoke stratagems' beacons, the game's smoke-effect messages, and what the mine stratagems deploy and set off (their mines' entities and explosion payloads). Changes nothing. Solo or host. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "smoke_probe.dll",
+    "sdk": 17
+  }
+}
