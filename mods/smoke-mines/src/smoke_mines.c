@@ -37,6 +37,8 @@
  *   field's key), and that call is hooked: a gas blast at a mine of a Smoke Mines field (the field whose centre is
  *   nearest the blast, told by the beacon nearest that centre) is asked as the field's smoke instead. Gas Mines fields'
  *   requests pass untouched, and no record is written.
+ * 0.3.1: played 0.3.0: the game ended as the deployer landed. The request takes more than the eight arguments 0.3.0's C
+ *   detour passed on; the detour is now an assembly stub that changes only the type and jumps on with the call intact.
  * Solo or host: a client's game
  * runs its own copy of the record (every player runs this mod), so the mines pop smoke on every screen. */
 #include <math.h>
@@ -49,7 +51,7 @@
 #include "hellforge_content.h"
 #include "hellforge_components.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define G3_SMOKE HF_EXPLOSION_G3_SMOKE_DETONATION
 static uint32_t SMOKE = G3_SMOKE;   /* 0.2.3: our copy once made */
 static uint32_t g_gasCopy;
@@ -135,22 +137,57 @@ static int SmokeMine(const float p[3])
 }
 
 /* ---- the minefield's blast request (game.dll+0x13C0A80, called by the minefield update at +0x9DC5C3) ------------ */
-typedef uintptr_t (*RequestFn)(uintptr_t sys, uintptr_t pos, uintptr_t type, uintptr_t key, uintptr_t a5, uintptr_t a6, uintptr_t a7, uintptr_t a8);
-static RequestFn g_request;
-static uintptr_t RequestDetour(uintptr_t sys, uintptr_t pos, uintptr_t type, uintptr_t key, uintptr_t a5, uintptr_t a6, uintptr_t a7, uintptr_t a8)
+/* Every explosion is asked through it, with more than eight arguments (0.3.0 passed eight on from a C detour and the
+ * game ended at the first blast after the deployer landed). So the detour is a stub that keeps the call as it came:
+ * it saves the argument registers, asks SmokeDecide for the type, puts the registers back, changes r8d only when the
+ * type changes, and jumps on to the rest of the chain with the caller's stack untouched. */
+__attribute__((used)) void* g_request;
+__attribute__((used)) uint32_t SmokeDecide(uintptr_t pos, uint32_t type, uint32_t key)
 {
-    if ((uint32_t)type == GAS && g_smokeBeacons && g_inMission && pos)
+    if (type != GAS || !g_smokeBeacons || !g_inMission || !pos) return type;
+    float p[3];
+    if (Read(pos, p, 12) && SmokeMine(p))
     {
-        float p[3];
-        if (Read(pos, p, 12) && SmokeMine(p))
-        {
-            type = (type & ~0xFFFFFFFFull) | SMOKE;
-            if (g_smokeBlasts++ < 3) Log("a Smoke Mines mine went off at %.1f %.1f %.1f: asked as the smoke (field key %08x)", (double)p[0], (double)p[1], (double)p[2], (uint32_t)key);
-        }
-        else if (g_gasBlasts++ < 3) Log("a Gas Mines mine went off: left as gas (field key %08x)", (uint32_t)key);
+        if (g_smokeBlasts++ < 3) Log("a Smoke Mines mine went off at %.1f %.1f %.1f: asked as the smoke (field key %08x)", (double)p[0], (double)p[1], (double)p[2], key);
+        return SMOKE;
     }
-    return g_request(sys, pos, type, key, a5, a6, a7, a8);
+    if (g_gasBlasts++ < 3) Log("a Gas Mines mine went off: left as gas (field key %08x)", key);
+    return type;
 }
+void RequestStub(void);
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    ".globl RequestStub\n"
+    "RequestStub:\n"
+    "    push rcx\n"
+    "    push rdx\n"
+    "    push r8\n"
+    "    push r9\n"
+    "    sub rsp, 0x68\n"
+    "    movdqu [rsp+0x20], xmm0\n"
+    "    movdqu [rsp+0x30], xmm1\n"
+    "    movdqu [rsp+0x40], xmm2\n"
+    "    movdqu [rsp+0x50], xmm3\n"
+    "    mov rcx, rdx\n"
+    "    mov edx, r8d\n"
+    "    mov r8d, r9d\n"
+    "    call SmokeDecide\n"
+    "    movdqu xmm0, [rsp+0x20]\n"
+    "    movdqu xmm1, [rsp+0x30]\n"
+    "    movdqu xmm2, [rsp+0x40]\n"
+    "    movdqu xmm3, [rsp+0x50]\n"
+    "    add rsp, 0x68\n"
+    "    pop r9\n"
+    "    pop r8\n"
+    "    pop rdx\n"
+    "    pop rcx\n"
+    "    cmp eax, r8d\n"
+    "    je 1f\n"
+    "    mov r8d, eax\n"
+    "1:\n"
+    "    jmp qword ptr [rip + g_request]\n"
+    ".att_syntax prefix\n");
 
 static void Tick(HfMod* mod, float dt, void* user)
 {
@@ -185,7 +222,7 @@ static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
         /* the minefield update's call: E8 with the request as its target (0x13C0A80 - 0x9DC5C8 = 0x9E44B8) */
         if (!hf->code_matches(g_game + 0x9DC5C3, "E8 B8 44 9E 00"))
             Log("the minefield's blast call is not the reviewed code: Smoke Mines lays gas this session");
-        else if (hf->hook(self, g_game + 0x13C0A80, (void*)RequestDetour, (void**)&g_request) || !g_request)
+        else if (hf->hook(self, g_game + 0x13C0A80, (void*)RequestStub, &g_request) || !g_request)
             Log("the minefield's blast request could not be hooked: Smoke Mines lays gas this session");
         else Log("the minefield's blast request is hooked: Smoke Mines fields' mines are asked as the smoke");
     }
