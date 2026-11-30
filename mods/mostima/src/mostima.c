@@ -27,6 +27,9 @@
  *   the looks keep their size (only their damage scaled to nothing, their shockwave 5 cm: shrunk, they showed nothing)
  *   and Look is on the options screen's main rows.
  *
+ * 0.1.3 (0.1.2 played: grenades still flew through, no look seen): logs to find out why: each throwable in flight while
+ *   X is on (where it is, whether in the square, its flags), and what spawn_explosion answered for each look.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -53,7 +56,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -470,10 +473,23 @@ static void ThrownFrame(void)
         if (!t)
         {
             float p[3];
-            /* ThrowableUpdate (0x6C3BD5) moves only one whose two flag bytes are both set: out of the hand and flying */
-            if (!g_xOn || g_nthr >= THROWN || !ReadAt(flags + 0x2Cu * i, fl, 2) || !fl[0] || !fl[1]) continue;
+            static uint32_t told[16];
+            static unsigned toldN;
+            if (!g_xOn || g_nthr >= THROWN || !ReadAt(flags + 0x2Cu * i, fl, 2)) continue;
             a_getPos(actor, p);
+            int known = 0;
+            for (unsigned k = 0; k < 16 && !known; k++) known = told[k] == e;
+            if (!known && toldN < 400)
+            {
+                told[toldN++ % 16] = e;
+                float dx = p[0] - g_xAt[0], dy = p[1] - g_xAt[1];
+                Log("throwable %u (actor %u) at %.1f %.1f %.1f: %.1f m along, %.1f m aside, %.1f m up from the square's centre; flags %u %u; %s", e, actor,
+                    p[0], p[1], p[2], dx * g_xFwd[0] + dy * g_xFwd[1], -dx * g_xFwd[1] + dy * g_xFwd[0], p[2] - g_xAt[2], fl[0], fl[1], InSquare(p) ? "in the square" : "outside");
+            }
+            /* ThrowableUpdate (0x6C3BD5) moves only one whose two flag bytes are both set: out of the hand and flying */
+            if (!fl[0] || !fl[1]) continue;
             if (!InSquare(p)) continue;
+            Log("throwable %u held", e);
             t = &g_thr[g_nthr++];
             memset(t, 0, sizeof *t);
             t->entity = e;
@@ -522,6 +538,7 @@ static void XEffect(void)
     {
         float p[3] = {g_xAt[0] + g_xFwd[0] * pts[i][0] - g_xFwd[1] * pts[i][1], g_xAt[1] + g_xFwd[1] * pts[i][0] + g_xFwd[0] * pts[i][1], g_xAt[2]};
         int r = hf->spawn_explosion(self, g_effect[s_xEffect], p);
+        if (i == 0) Log("Lock of Shattered Time: its look (explosion %u): spawn_explosion answered %d", g_effect[s_xEffect], r);
         if (r == HF_ACT_WAITING) break;
         KbOwn(p);
     }
