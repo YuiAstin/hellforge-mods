@@ -1,16 +1,21 @@
 /* Portals (Yui 2026-12-01; untested): a stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, no
- * limit on uses), that sets a portal where it lands. Its hellpod drops one anti-tank mine there, the portal's device,
- * and a frame stands in front of it, facing the one who threw it (drawn by the Portals HUD). Walk into a portal and you
- * come out of the next one placed after it; the last one leads back to the first. As many portals as are placed
- * (max_portals: the oldest goes once there are more).
+ * limit on uses), that sets a portal where its beacon lands: the MD-6's mine lies there as its device (the mine's model
+ * only, as W's Jack in the Box lays it: it never goes off) and a frame stands over it, facing the one who threw it
+ * (drawn by the Portals HUD). Walk into a portal and you come out of the next one placed after it; the last one leads
+ * back to the first. As many portals as are placed (MAX_PORTALS: the oldest goes once there are more).
  *
- * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them and
- * moves its own Helldiver through them. Portals last the mission.
+ * 0.1.1: the device is the MD-6's mine as a bare unit (W 0.7.8's way: the minefield's package asked for, the unit
+ *   spawned with the engine's WorldSpawnUnit, taken away with the world table's destroy entry), not a hellpod dropping
+ *   a real anti-tank mine; with no hellpod the portal stands on the beacon. The call-in itself is the Orbital
+ *   Illumination Flare's (its base): a flare over the spot.
+ *
+ * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
+ * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
  *
  * Facts it rests on: the Warp Pack's own position and velocity setters (game.dll 0x5A2BB0 and 0x4A7550, the kit base's
  * warp setters, as Faelynn's Loyal Dash teleports with them) on this machine's own Helldiver; the game's raycast for the
- * ground (Destroyer's filter and flags); HF_ON_STRATAGEM's beacon; the MD-17's mine deployer, a copy of its own with
- * ThrowerComponentData's salvos (+0x28) and mines per salvo (+0x2C) at 1 (fields unverified: the log says what it set).
+ * ground (Destroyer's filter and flags); HF_ON_STRATAGEM's beacon; W's mine model (MD-6 mine unit ee89cc10d80b6afb in
+ * the minefield deployer's loadout package).
  */
 #include <math.h>
 #include <stdarg.h>
@@ -26,18 +31,18 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
 
-/* the portal: a frame W m wide and H m tall standing OFFSET m in front of the beacon (toward the thrower, clear of the
- * hellpod), its trigger DEPTH m either side of its face */
+/* the portal: a frame W m wide and H m tall standing OFFSET m in front of the beacon (toward the thrower; 0: on it),
+ * its trigger DEPTH m either side of its face */
 #define WIDTH 2.0f
 #define HEIGHT 3.0f
-#define OFFSET 2.5f
+#define OFFSET 0.0f
 #define DEPTH 0.6f
 #define EXIT 1.6f       /* you come out this far in front of the next portal */
 #define PORTALS 64
@@ -46,10 +51,9 @@
 #define GROUND_FLAGS 0x80000009u
 
 static uint32_t g_type;            /* the Portal Anchor's StratagemType */
-static uint64_t g_device;          /* its mine deployer (a copy of the MD-17's) */
 static int g_ready;
 
-typedef struct Portal { float c[3], n[2]; } Portal;
+typedef struct Portal { float c[3], n[2]; uint32_t mine; int wantMine; } Portal;
 static Portal g_portal[PORTALS];
 static int g_count;
 /* for the HUD (its render thread): a copy made at the end of each frame */
@@ -84,12 +88,81 @@ static float Ground(uint32_t unit, float x, float y, float z)
     g_rayBodies = 0;
     return d >= 0 && d <= 6.0f ? from[2] - d : z;
 }
+/* ---- the device: the MD-6's mine as a bare unit (W's Jack in the Box) ------------------------------------------- */
+#define UNIT_TYPE 0xE0A48D0BE9A7453Full
+#define MD6_MINE 0xEE89CC10D80B6AFBull
+static uint64_t g_minePackage;     /* 0 not looked for yet, ~0 none */
+static int g_mineReady, g_destroyOk;
+static void* g_mineWorld;
+static unsigned g_mines;
+static int UnitLoaded(uint64_t res)
+{
+    HfFn_CanGetResource can = hf_fn_CanGetResource(self);
+    return can && (can(UNIT_TYPE, res) & 1);
+}
+/* the minefield's package asked for until the mine's unit can be had (each mission: its world is new) */
+static void MineReadyFrame(void)
+{
+    static double again;
+    static int told;
+    if (g_mineReady || g_now < again) return;
+    again = g_now + 0.5;
+    if (!g_minePackage)
+    {
+        uint32_t stride = 0;
+        uintptr_t r = hf->component_record("LoadoutPackageComponentData", HF_ENTITY_MD6_ANTIPERSONNEL_MINEFIELD, &stride);
+        if (!r || !ReadAt(r + 8, &g_minePackage, 8) || !g_minePackage) g_minePackage = ~0ull;
+        Log("the mine's package (the MD-6 deployer's): %016llx", (unsigned long long)g_minePackage);
+    }
+    if (g_minePackage == ~0ull) return;
+    int s = hf->load_package(self, g_minePackage);
+    if (!s) { if (!told++) Log("the mine's package was refused: portals stand without their mine"); g_minePackage = ~0ull; return; }
+    if (s != HF_PACKAGE_RESIDENT || !UnitLoaded(MD6_MINE)) return;
+    HfFn_MainWorld world = hf_fn_MainWorld(self);
+    g_mineWorld = world ? world() : NULL;
+    if (!g_mineWorld) return;
+    g_mineReady = 1;
+    Log("the mine's model is ready (world %p)", g_mineWorld);
+}
+static uint32_t MineSpawn(const float at[3], const float n[2])
+{
+    HfFn_WorldSpawnUnit spawn = hf_fn_WorldSpawnUnit(self);
+    if (!g_mineReady || !spawn || g_mines >= 300 || !UnitLoaded(MD6_MINE)) return 0;
+    /* turned to face as the portal does: its x along the frame, its y along the facing */
+    float pose[16] = {-n[1], n[0], 0, 0, n[0], n[1], 0, 0, 0, 0, 1, 0, at[0], at[1], at[2], 1};
+    uint64_t res = MD6_MINE, name = 0;   /* the name by pointer, never NULL (W 0.7.7) */
+    uint32_t handle = 0;
+    void* unit = spawn(g_mineWorld, &res, &name, pose, 0, 0, 1, 0);
+    if (!unit || !ReadAt((uintptr_t)unit + 8, &handle, 4)) handle = 0;
+    g_mines++;
+    if (g_mines <= 10) Log("a portal's mine laid at %.1f %.1f %.1f: unit %08x", (double)at[0], (double)at[1], (double)at[2], handle);
+    return handle;
+}
+static void MineTake(uint32_t handle)
+{
+    typedef void (*DestroyFn)(void* world, uint32_t unit);
+    uintptr_t api, table;
+    DestroyFn destroy;
+    void* world;
+    if (!handle || !g_inMission || !g_destroyOk || !(api = Pointer(game + 0x3326308)) || !(table = Pointer(api + 8)) ||
+        !(destroy = (DestroyFn)Pointer(table + 0x60)) || !(world = (void*)Pointer(game + 0x346BFA0))) return;
+    destroy(world, handle);
+}
+static void MinesFrame(void)
+{
+    MineReadyFrame();
+    if (!g_mineReady) return;
+    for (int i = 0; i < g_count; i++)
+        if (g_portal[i].wantMine) { g_portal[i].wantMine = 0; g_portal[i].mine = MineSpawn(g_portal[i].c, g_portal[i].n); }
+}
+
 static void Add(const float c[3], const float n[2], const char* who)
 {
     for (int i = 0; i < g_count; i++)
         if (Dist2(g_portal[i].c, c) < 0.25f) return; /* the same portal heard twice */
     if (g_count == PORTALS || (MAX_PORTALS > 0 && g_count >= MAX_PORTALS))
     {
+        MineTake(g_portal[0].mine);
         memmove(g_portal, g_portal + 1, sizeof g_portal[0] * (size_t)(g_count - 1));
         g_count--;
         Log("the oldest portal closes (%d at most)", MAX_PORTALS > 0 ? MAX_PORTALS : PORTALS);
@@ -97,6 +170,8 @@ static void Add(const float c[3], const float n[2], const char* who)
     Portal* p = &g_portal[g_count++];
     memcpy(p->c, c, 12);
     memcpy(p->n, n, 8);
+    p->mine = 0;
+    p->wantMine = 1;
     Log("portal %d of %d at %.1f %.1f %.1f facing %.2f %.2f (%s)%s", g_count, g_count, c[0], c[1], c[2], n[0], n[1], who,
         g_count < 2 ? ": it leads nowhere until a second one stands" : "");
 }
@@ -216,27 +291,15 @@ static void Tick(HfMod* mod, float dt, void* user)
             g_jumps = 0;
             g_armed = 1;
             g_hudCount = 0;
+            g_mineReady = 0;       /* the next mission's world is a new one */
+            g_mines = 0;
         }
         return;
     }
     PlaceFrame();
+    MinesFrame();
     JumpFrame();
     HudCopy();
-}
-/* one mine, not a field: the copy's own Thrower record */
-static void EntitiesReady(HfMod* mod, HfEvent event, void* user)
-{
-    uint32_t stride = 0, base = 0;
-    uintptr_t r = g_device ? hf->component_record("ThrowerComponentData", g_device, &stride) : 0;
-    uintptr_t b = hf->component_record("ThrowerComponentData", HF_ENTITY_MD17_ANTITANK_MINES, &base);
-    if (!r || stride < 0x30) { Log("its mine deployer has no Thrower record: the hellpod drops the MD-17's whole field"); return; }
-    if (r == b) { Log("its mine deployer shares the MD-17's Thrower record: left alone (the hellpod drops the whole field)"); return; }
-    uint32_t salvos = 0, per = 0;
-    ReadAt(r + 0x28, &salvos, 4);
-    ReadAt(r + 0x2C, &per, 4);
-    *(uint32_t*)(r + 0x28) = 1;
-    *(uint32_t*)(r + 0x2C) = 1;
-    Log("the Portal Anchor's hellpod drops 1 mine (the MD-17's: %u salvos of %u)", salvos, per);
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
@@ -246,6 +309,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     KbWorldInstall();
+    g_destroyOk = hf->code_matches(game + 0x9DDA5F, "48 8b 05 a2 88 94 02 8b 16 48 8b 0d 31 e5 a8 02 4c 8b 40 08 41 ff 50 60");
+    if (!g_destroyOk) Log("the game's unit removal is not the reviewed code: a portal's mine stays when the portal closes");
     g_ready = 1;
     Log("ready%s", g_setPosition ? "" : " (but the warp setters are off: portals stand, nobody goes through)");
 }
@@ -267,30 +332,19 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     self = mod;
     if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Portals " VERSION);
-    static const char* const own[] = {"ThrowerComponentData", NULL};
-    HfEntity dev = {sizeof dev};
-    dev.base = HF_ENTITY_MD17_ANTITANK_MINES;
-    dev.name = "yui/portals/anchor";
-    dev.own_components = own;
-    g_device = api->add_entity(mod, &dev);
-    static uint64_t payload[1];
-    payload[0] = g_device;
     HfStratagem st = {sizeof st};
-    st.base = HF_STRATAGEM_MD17_ANTITANK_MINES;
+    st.base = HF_STRATAGEM_ORBITAL_ILLUMINATION_FLARE;
     st.name = "yui/portals/portal_anchor";
     st.title = "Portal Anchor";
-    st.description = "Sets a portal where it lands: its hellpod drops a mine to anchor it, and the portal stands in front of it, "
-        "facing you. Walk into a portal to come out of the next one placed after it; the last leads back to the first.";
+    st.description = "Sets a portal where it lands, anchored on a mine (a dud), facing you. Walk into a portal to come out of the next one placed after it; the last leads back to the first.";
     st.code = "LDRU";
     st.cooldown = 120;
     st.uses = -1;
-    if (g_device) { st.payload = payload; st.payload_count = 1; }
     st.category = HF_CATEGORY_SUPPLY;
     g_type = api->add_stratagem(mod, &st);
-    Log(g_type ? "the Portal Anchor is stratagem %u (Left Down Right Up), its mine deployer 0x%016llX" : "the Portal Anchor was not added",
-        g_type, (unsigned long long)g_device);
+    Log(g_type ? "the Portal Anchor is stratagem %u (Left Down Right Up)" : "the Portal Anchor was not added", g_type);
     if (!g_type) return 1;
-    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL) || api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL)) return 1;
+    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     int ok = api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->subscribe(mod, HF_ON_MESSAGE, OnMessage, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
