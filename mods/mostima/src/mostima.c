@@ -76,6 +76,10 @@
  * 0.2.4 (Yui: no recoil, to isolate the variables): her wand has no recoil (its own WeaponData record: both recoil
  *   blocks and their multipliers at 0), so nothing but its own animation moves it on screen.
  *
+ * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
+ *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
+ *   rigid mesh where its node rests), and its fire ability (the firing motion every shot starts) is 0.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -102,7 +106,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.4"
+#define VERSION "0.2.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1158,6 +1162,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
             {HF_FIELD(WeaponData, recoil_drift_horizontal), HF_F32(0)}, {HF_FIELD(WeaponData, recoil_drift_vertical), HF_F32(0)},
             {HF_FIELD(WeaponData, recoil_climb_horizontal), HF_F32(0)}, {HF_FIELD(WeaponData, recoil_climb_vertical), HF_F32(0)},
             {HF_FIELD(WeaponData, recoil_multiplier_horizontal), HF_F32(0)}, {HF_FIELD(WeaponData, recoil_multiplier_vertical), HF_F32(0)},
+            {HF_FIELD(WeaponData, fire_ability), HF_U32(0)},
             {0}};
         HfEditDef edit = {sizeof edit};
         edit.entity = g_wandEntity;
