@@ -15,6 +15,7 @@
 | [research/arc-freeze.md](research/arc-freeze.md) | Holding Arc Thrower bolts for a time stop: the arc system's update and post pass skipped while frozen (played). |
 | [research/homing.md](research/homing.md) | Homing shots: what works (a game-guided seeking missile handed a target) and what didn't (HellForge's `homing` rule on ordinary shots), notes for the Destroyer. |
 | [research/moon-planets.md](research/moon-planets.md) | How to tell a mission is on a moon (for low gravity): "moon" is the planet type `planet_desert_sandy_moon` (key 0xE3D157D7), read from the level's planet entry; no per-planet gravity (static, probe plan included). |
+| [research/planet-biomes.md](research/planet-biomes.md) | The 35 planet types with their keys, the game's biome descriptions (`<type>_desc`), the community biome names and the planets on each; which biomes feel lunar. |
 | [research/lock-on.md](research/lock-on.md) | The game's lock-on and seeking missiles (static analysis plus the in-game recipe): where a missile's target lives and how to hand one to a sentry's or launcher's missiles. |
 
 The research notes were written while working, so their file paths point at a scratch folder (`<scratch>`, or `S` / `HF` / `RT` abbreviations defined at the top of each); the findings and addresses are what matter.

@@ -14,6 +14,8 @@ Short answer: there is **no "moon" flag** anywhere. "Moon" is a **planet type** 
 that the game itself uses to pick the biome's audio state. The galactic map has no moon hierarchy (no parent planet,
 no orbit). No per-planet gravity exists; gravity is the one vector at `game+0x328CC60`.
 
+For all 35 types, their player-facing biomes and the planets on each, see [planet-biomes.md](planet-biomes.md).
+
 ---
 
 ## 1. Where "moon" lives in data
