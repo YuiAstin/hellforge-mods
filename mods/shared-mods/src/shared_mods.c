@@ -36,7 +36,7 @@
 #include "kitbase/kb_extras.h"
 #include "kitbase/kb_options.h"            /* the screen itself: Shared Mods hosts it (KbOptionsHost) */
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define BUILD "25480438"
 #define SLOTS 4
 #define RANK_MAX 5
@@ -566,8 +566,72 @@ static void Fitted(const Loadout* l, char* out, size_t size)
         }
     if (!out[0]) snprintf(out, size, "nothing");
 }
+
+/* ---- reinforcement log (research for a stealth-extraction bonus; logs only, changes nothing) ----------------------
+ * Every enemy reinforcement (a bug breach, an Automaton or Illuminate dropship) goes through the director's encounter
+ * update: PickReinforcementComposition (game.dll+0x957E10) picks what comes for a place, DispatchReinforcement
+ * (+0x8B7900) sends it. Both are hooked through HellForge's named hooks and pass on unchanged; each call is logged with
+ * the mission time, its arguments, a dump of what DispatchReinforcement's third argument points at, and the caller.
+ * Stratagem beacons (the extraction's among them) are logged beside them, so a mission's log shows which
+ * reinforcements came from alerts and which from objectives or the extraction. */
+static HfFn_PickReinforcementComposition g_pickOrig;
+static HfFn_DispatchReinforcement g_dispatchOrig;
+static unsigned g_picks, g_dispatches;
+static double g_missionAt;
+static uintptr_t GameRva(uintptr_t a)
+{
+    static uintptr_t base;
+    if (!base) base = hf->module_base("game.dll", NULL);
+    return base && a >= base && a < base + 0x6000000 ? a - base : 0;
+}
+static uint32_t PickDetour(void* hivemind, void* rdx, const float* position, uint32_t r9)
+{
+    uint32_t r = g_pickOrig(hivemind, rdx, position, r9);
+    if (g_inMission && g_picks++ < 200)
+    {
+        float p[3] = {0, 0, 0};
+        if (position) hf->read((uintptr_t)position, p, sizeof p);
+        Log("reinforce pick #%u at %.1f s: composition %u for %.1f %.1f %.1f (rdx %p, r9 %08x, from game+%llx)", g_picks, g_now - g_missionAt, r, (double)p[0],
+            (double)p[1], (double)p[2], rdx, r9, (unsigned long long)GameRva((uintptr_t)__builtin_return_address(0)));
+    }
+    return r;
+}
+static float DispatchDetour(void* encounters, uint32_t rdx, void* r8)
+{
+    float t = g_dispatchOrig(encounters, rdx, r8);
+    if (g_inMission && g_dispatches++ < 200)
+    {
+        uint32_t w[16];
+        memset(w, 0, sizeof w);
+        int ok = r8 && hf->read((uintptr_t)r8, w, sizeof w) == 0;
+        char dump[200] = "";
+        for (int i = 0; ok && i < 16; i++) { size_t l = strlen(dump); snprintf(dump + l, sizeof dump - l, "%s%08x", i ? " " : "", w[i]); }
+        Log("REINFORCEMENT #%u at %.1f s: dispatch rdx %08x, r8 %p [%s], returns %.2f s (from game+%llx)", g_dispatches, g_now - g_missionAt, rdx, r8,
+            ok ? dump : "unread", (double)t, (unsigned long long)GameRva((uintptr_t)__builtin_return_address(0)));
+    }
+    return t;
+}
+static void OnStratagemLog(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfStratagemEvent* e = (const HfStratagemEvent*)info;
+    if (!g_inMission) return;
+    Log("stratagem %u%s called at %.1f s, at %.1f %.1f %.1f", e->type,
+        e->type == HF_STRATAGEM_EXTRACTION_BEACON || e->type == HF_STRATAGEM_EMERGENCY_EXTRACTION_BEACON || e->type == HF_STRATAGEM_IMMEDIATE_EXTRACTION_BEACON ? " (EXTRACTION)" : "",
+        g_now - g_missionAt, (double)e->position[0], (double)e->position[1], (double)e->position[2]);
+}
+static void ReinforceLogInit(void)
+{
+    int a = hf_hook_PickReinforcementComposition(self, PickDetour, &g_pickOrig, 0);
+    int b = hf_hook_DispatchReinforcement(self, DispatchDetour, &g_dispatchOrig, 0);
+    hf->subscribe(self, HF_ON_STRATAGEM, OnStratagemLog, NULL, 0);
+    Log("reinforcement log: pick hook %s, dispatch hook %s", a == 0 && g_pickOrig ? "on" : "REFUSED", b == 0 && g_dispatchOrig ? "on" : "REFUSED");
+}
+
 static void MissionStart(void)
 {
+    if (g_picks || g_dispatches) Log("reinforcement log: %u picks, %u dispatches last mission", g_picks, g_dispatches);
+    g_picks = g_dispatches = 0;
+    g_missionAt = g_now;
     g_kills = g_heavies = g_resisted = g_gunHits = g_pierced = g_gunByLookup = g_gunByHook = g_gunOwnedNot = 0;
     g_resistedDamage = g_gunExtra = 0;
     g_settled = 0;
@@ -756,6 +820,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         else
         {
             g_endWait = 600;   /* the exit hook may come a little after the state changed */
+            Log("reinforcement log: %u picks, %u dispatches this mission", g_picks, g_dispatches);
             Log("this mission: %u common, %u uncommon, %u rare dropped; %u kept, %u lost so far this session", g_found[0], g_found[1], g_found[2], g_kept, g_lost);
         }
     }
@@ -823,5 +888,6 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) &&
              api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, -10) && api->on_game_thread(mod, Tick, NULL);
     if (!ok) api->log(mod, "events or the game thread are unavailable: no drops");
+    ReinforceLogInit();
     return 0;
 }
