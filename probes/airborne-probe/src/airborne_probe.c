@@ -34,7 +34,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -140,8 +140,10 @@ static const char* BiomeOfRecord(uintptr_t rec, const char* when)
     g_recBiome = hit;
     return hit;
 }
+static int g_typeMoon;
 static int LowGBiome(uint32_t key)
 {
+    if (g_typeMoon) return 1;
     if (g_recBiome && !strcmp(g_recBiome, "Moon")) return 1;
     for (size_t i = 0; i < sizeof kLowGAuto / sizeof kLowGAuto[0]; i++) if (kLowGAuto[i] == key) return 1;
     return 0;
@@ -180,6 +182,13 @@ static void PlanetLog(const char* when)
      * pairs at +0x08/+0x10, +0x18/+0x20, +0x28/+0x30. The ids against the engine's own name-to-id function (the one the
      * sky writer calls: [[game.dll+0x3326308]+0xC0]+0x28) of each planet type's name, and the pointers' text */
     if (!biome && rec) biome = BiomeOfRecord(rec, when);
+    if (rec)   /* 0.1.5: the type's own name, "planet_type_<x>" (0.1.4: "planet_type_swamp"): a moon by name */
+    {
+        char t[96];
+        Text(Pointer(rec + 0x18), t, sizeof t);
+        g_typeMoon = strstr(t, "moon") != NULL;
+        Log("planet (%s): planet type %s%s", when, t, g_typeMoon ? ": A MOON" : "");
+    }
     Log("planet (%s): biome %s", when, biome ? biome : "unknown (not one of the 35 type keys: the type field is not P+0x2D0?)");
     if (!strcmp(when, "4 s in") && LowGBiome(type) && !g_lowG)
     {
@@ -213,7 +222,9 @@ static void PlanetLog(const char* when)
         for (uint32_t i = 0; i < nt && k + 16 < sizeof line; i++)
         {
             uintptr_t r = Pointer(types + 8ull * i);
-            k += (size_t)snprintf(line + k, sizeof line - k, " %08X", r ? U32(r) : 0);
+            char t[96];
+            Text(r ? Pointer(r + 0x18) : 0, t, sizeof t);   /* 0.1.5: its name ("planet_type_swamp" on 0.1.4's swamp) */
+            k += (size_t)snprintf(line + k, sizeof line - k, " %u=%s", r ? U32(r) : 0, t);
         }
         Log("every planet type key (%u):%s", nt, line);
     }
@@ -253,6 +264,12 @@ static int Aiming(uint32_t e, uint64_t* f1)
  * and f1's low bits, from take-off to 0.3 s after the airborne byte drops; and the motion record's 0x84 bytes at take-off,
  * at the top and as it drops, to find what ends the dive */
 #define DIVES 8
+/* 0.1.5 (0.1.4's dives: at -4 the dive ends at 0.43-0.45 s while she still rises, vz +1.5; at -9.82 it ends on the
+ * ground, 0.5-1.1 s): with low gravity on, a dive still rising DIVE_APEX s after take-off is stopped at its top
+ * (vz 0), as at normal gravity it would have peaked by then (3.3 / 9.82 = 0.34 s); then she falls at the low gravity */
+#define DIVE_APEX 0.33
+static int g_apexed;
+static double g_airAt;
 static int g_dives, g_traceOn;
 static double g_diveAt, g_traceUntil;
 static float g_prevVz;
@@ -293,6 +310,14 @@ static void GlideFrame(float dt)
     int havePos = PlayerPose(pos, NULL);
     if (havePos && g_havePos && dt > 0.0001f) pv = (pos[2] - g_lastPos[2]) / dt;
     if (havePos) { memcpy(g_lastPos, pos, 12); g_havePos = 1; }
+    if (air && !g_wasAir) { g_apexed = 0; g_airAt = g_now; }
+    if (air && g_lowG && !g_apexed && g_now - g_airAt >= DIVE_APEX && g_now - g_airAt < 1.0 && v[2] > 0 && g_setVelocity)
+    {
+        float nv[3] = {v[0], v[1], 0};
+        g_setVelocity(NULL, me, nv);
+        g_apexed = 1;
+        Log("    dive: still rising %.2f m/s at %.2f s with low gravity: stopped at its top", (double)v[2], g_now - g_airAt);
+    }
     if (air && !g_wasAir && g_dives < DIVES) { g_dives++; g_traceOn = 1; g_diveAt = g_now; g_traceUntil = 0; g_prevVz = v[2]; RecordDump(rec, "take-off"); }
     if (g_traceOn)
     {
