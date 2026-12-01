@@ -34,7 +34,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -248,6 +248,32 @@ static int Aiming(uint32_t e, uint64_t* f1)
     if (!ReadAt(am + 0x53E888 + 0x1238ull * i, f1, 8)) return 0;
     return (int)((*f1 >> 18) & 1);
 }
+/* 0.1.4 (Yui 2026-12-01: off a cliff the dive does not land at 0.4 s, so it is not a timer): every frame of the first 8
+ * dives, her height over the ground below (a ray down from 1 m over her, 40 m), her vertical speed, the airborne byte
+ * and f1's low bits, from take-off to 0.3 s after the airborne byte drops; and the motion record's 0x84 bytes at take-off,
+ * at the top and as it drops, to find what ends the dive */
+#define DIVES 8
+static int g_dives, g_traceOn;
+static double g_diveAt, g_traceUntil;
+static float g_prevVz;
+static float GroundGap(uint32_t unit, const float pos[3])
+{
+    if (!g_raycast) return -1;
+    float from[3] = {pos[0], pos[1], pos[2] + 1.0f}, down[3] = {0, 0, -1};
+    g_rayBodies = 1;
+    float d = RayWith(unit, from, down, 40.0f, 0x393D9518u, 0x80000009u, NULL);
+    g_rayBodies = 0;
+    return d >= 0 ? d - 1.0f : -1;
+}
+static void RecordDump(uintptr_t rec, const char* why)
+{
+    uint8_t b[0x84];
+    if (!ReadAt(rec, b, sizeof b)) return;
+    char hex[0x84 * 2 + 1];
+    for (size_t i = 0; i < sizeof b; i++) snprintf(hex + 2 * i, 3, "%02X", b[i]);
+    Log("    record at %s: %.132s", why, hex);
+    Log("    record at %s (+0x42): %s", why, hex + 132);
+}
 static void GlideFrame(float dt)
 {
     uint32_t me = atomic_load(&g_avatar);
@@ -255,7 +281,7 @@ static void GlideFrame(float dt)
     if (!me || !Descriptor(me, d) || Quad(d) != AVATAR || !(Word(d + 20) & 1) || !Alive(me)) return;
     uintptr_t mover = 0, rec = MotionRecord(me, &mover);
     if (!rec) return;
-    float v[3] = {0}, mv[3] = {0}, pos[3];
+    float v[3] = {0}, mv[3] = {0}, pos[3] = {0};
     uint8_t air = 0, flagE = 0;
     ReadAt(rec, v, 12);
     ReadAt(rec + 0x0D, &air, 1);
@@ -267,6 +293,18 @@ static void GlideFrame(float dt)
     int havePos = PlayerPose(pos, NULL);
     if (havePos && g_havePos && dt > 0.0001f) pv = (pos[2] - g_lastPos[2]) / dt;
     if (havePos) { memcpy(g_lastPos, pos, 12); g_havePos = 1; }
+    if (air && !g_wasAir && g_dives < DIVES) { g_dives++; g_traceOn = 1; g_diveAt = g_now; g_traceUntil = 0; g_prevVz = v[2]; RecordDump(rec, "take-off"); }
+    if (g_traceOn)
+    {
+        float gap = havePos ? GroundGap(Word(d + 12), pos) : -1;
+        Log("    dive %d t %.3f: gap %.2f m, vz %.2f (pos %.2f), z %.2f, air %u, +0x0E %u, f1 %04llX, aiming %d", g_dives, g_now - g_diveAt, (double)gap,
+            (double)v[2], (double)pv, (double)pos[2], air, flagE, (unsigned long long)(f1 & 0xFFFFF), aim);
+        if (g_prevVz > 0 && v[2] <= 0) RecordDump(rec, "the top");
+        g_prevVz = v[2];
+        if (!air && !g_traceUntil) { RecordDump(rec, "the drop"); g_traceUntil = g_now + 0.3; }
+        if (g_traceUntil && g_now >= g_traceUntil) g_traceOn = 0;
+        if (g_now - g_diveAt > 6) g_traceOn = 0;
+    }
     if ((air != 0) != g_wasAir)
     {
         g_wasAir = air != 0;
