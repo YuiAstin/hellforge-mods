@@ -34,7 +34,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -178,6 +178,35 @@ static void PlanetLog(const char* when)
         "type record %s, +0x28 0x%016llX", when, key, key, diff, np, nt, found, found < 0 ? " (not found: entry 0, as the game falls back)" : "",
         hash, type, type == MOON_TYPE ? " = THE MOON TYPE (planet_desert_sandy_moon)" : "", rec ? "found" : "not found", (unsigned long long)audio);
     const char* biome = BiomeName(type);
+    /* 0.1.6 (0.1.5 on a moon-like world read "planet_type_sandy": the 17 types are coarse, the moons are a finer level):
+     * the planet entry's first 0x800 bytes searched for any of the 35 biome keys, and for pointers to text naming a
+     * planet, biome or moon */
+    if (p && !strcmp(when, "1 s in"))
+    {
+        static uint8_t buf[0x800];
+        if (ReadAt(p, buf, sizeof buf))
+        {
+            int hits = 0;
+            for (size_t o = 0; o + 4 <= sizeof buf; o += 4)
+            {
+                uint32_t v;
+                memcpy(&v, buf + o, 4);
+                for (size_t b = 0; b < sizeof kBiomes / sizeof kBiomes[0]; b++)
+                    if (v == kBiomes[b].key && hits < 12) { hits++; Log("planet: entry +0x%03zX holds the key of %s (%s)", o, kBiomes[b].name, kBiomes[b].file); }
+            }
+            int texts = 0;
+            for (size_t o = 0; o + 8 <= sizeof buf && texts < 16; o += 8)
+            {
+                uint64_t q;
+                memcpy(&q, buf + o, 8);
+                if (q < 0x10000 || q > 0x7FFFFFFFFFFFull) continue;
+                char t[96];
+                Text((uintptr_t)q, t, sizeof t);
+                if (t[0] == '"' && (strstr(t, "planet") || strstr(t, "moon") || strstr(t, "biome") || strstr(t, "content/"))) { texts++; Log("planet: entry +0x%03zX points at %s", o, t); }
+            }
+            Log("planet: entry scanned: %d biome key(s), %d name(s)", hits, texts);
+        }
+    }
     /* 0.1.3: the type field is an index (0.1.2's log: 17 types keyed 0-16); the record holds three (pointer, id)
      * pairs at +0x08/+0x10, +0x18/+0x20, +0x28/+0x30. The ids against the engine's own name-to-id function (the one the
      * sky writer calls: [[game.dll+0x3326308]+0xC0]+0x28) of each planet type's name, and the pointers' text */
