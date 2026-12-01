@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.airborne-probe",
+  "name": "Airborne Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only. 1) Logs the mission's planet and its type 1 s and 4 s into a mission (is it a moon?). 2) Ctrl+[ sets the game's gravity to about 0.4 g and back (everything that walks or falls, enemies too); it is put back at the mission's end. 3) Aim-glide: while you are in the air and aiming down sights, your fall is held to 2 m/s (Ctrl+] turns it off and on); your air movement is logged. Solo or co-op. Turn off when done.",
+  "gameplay": true,
+  "code": {
+    "dll": "airborne_probe.dll",
+    "sdk": 16
+  }
+}

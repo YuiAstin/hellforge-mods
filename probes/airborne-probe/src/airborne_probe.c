@@ -1,0 +1,245 @@
+/* Airborne Probe (research, Yui 2026-12-01): three things for an aim-glide mod and a moon-gravity mod. Not a release.
+ *
+ * 1. Moon check (docs/research/moon-planets.md, branch moon-research): 1 s and 4 s after a mission starts it walks the
+ *    path the game reads to set the biome's audio state (0xAD9550): Game *(game+0x3326340), its level +0xAE288, the
+ *    planet key +0xFC, the planet settings +0x2D0 (planets: count +0xB0, keys *(+0x20), entries *(+0x18); types: count
+ *    +0xB8, records *(+0x30)), the planet's entry P (+0x08 its hash, +0x2D0 its type key). Moon = type key 0xE3D157D7
+ *    (planet_desert_sandy_moon). Every type key is logged once a session, to check them against the 35 names' hashes.
+ *    Reads only.
+ * 2. Gravity (flight.md; corrected in moon-planets.md: writable .data): the motion gravity vector at game+0x328CC60 is
+ *    logged each mission. Ctrl+[ writes its z to -4.0 (about 0.4 g) and back to -9.82; it is put back at every
+ *    mission's end and when the session ends. This changes every walking or falling body, enemies too.
+ * 3. Aim-glide: each frame, her own Helldiver's motion record (manager *(game+0x3326558): map +0x48A0, descriptors
+ *    +0x48B8, records *(+0x48C8) stride 0x84: +0x00 velocity, +0x0D airborne flag) and her aim flag (the Stance Probe's
+ *    f1 bit 18: AvatarManager *(game+0x3326D20), map +0xF8, words +0x53E888 + 0x1238 x index). While airborne and
+ *    aiming, a fall faster than 2 m/s is held to 2 m/s with the game's SetVelocity (0x4A7550, the kit base's warp
+ *    setter, as Portals and Faelynn use it on her own Helldiver). Ctrl+] turns the glide off and on (on by default).
+ *    While airborne it logs every 0.25 s: the record's velocity, the mover record's (+0x48D0 stride 0xA4, +0x0C), the
+ *    speed from her position's change, the flags, and whether the glide held her: which velocity is the real one.
+ *
+ * Keys are not F5, F8, F9, F10, Ctrl+F10, Ctrl+F12, the Numpad (the Slow Probe) or Insert / Home (the Escort Probe). Solo or co-op: in co-op, watch
+ * how a gliding player looks on the others' screens (smooth, or snapping) and say so.
+ */
+#include <math.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdatomic.h>
+#include <windows.h>
+#include "hellforge_mod.h"
+#include "hellforge_content.h"
+#include "hellforge_functions.h"
+#include "hellforge_globals.h"
+
+#define VERSION "0.1.0"
+#define BUILD "25480438"
+#include "kitbase/kb_core.h"
+#include "kitbase/kb_player.h"
+#include "kitbase/kb_friends.h"
+#include "kitbase/kb_world.h"
+
+#define MOON_TYPE 0xE3D157D7u
+#define GRAVITY_Z 0x328CC68u
+#define GLIDE_FALL 2.0f
+#define LOW_G -4.0f
+
+static int g_ready;
+static double g_missionAt;
+static int g_planetLogged;      /* 0 none yet this mission, 1 at 1 s, 2 at 4 s */
+static int g_typesLogged;
+static int g_lowG;
+static int g_glide = 1;
+static unsigned g_lines, g_holds;
+static int g_wasAir;
+static double g_nextAirLog;
+static float g_lastPos[3];
+static int g_havePos;
+
+static uint32_t U32(uintptr_t a) { uint32_t v = 0; ReadAt(a, &v, 4); return v; }
+
+/* ---- 1. the planet and its type ------------------------------------------------------------------------------- */
+static void PlanetLog(const char* when)
+{
+    uintptr_t g = Pointer(game + 0x3326340), lg = g ? Pointer(g + 0xAE288) : 0, s = lg ? Pointer(lg + 0x2D0) : 0;
+    if (!lg || !s) { Log("planet (%s): no level (%p) or no planet settings (%p)", when, (void*)lg, (void*)s); return; }
+    uint8_t diff = 0;
+    ReadAt(lg + 0xF9, &diff, 1);
+    uint32_t key = U32(lg + 0xFC), np = U32(s + 0xB0), nt = U32(s + 0xB8);
+    uintptr_t keys = Pointer(s + 0x20), entries = Pointer(s + 0x18), types = Pointer(s + 0x30);
+    int found = -1;
+    for (uint32_t i = 0; keys && i < np && i < 4096; i++)
+        if (U32(keys + 4ull * i) == key) { found = (int)i; break; }
+    uintptr_t p = entries ? Pointer(entries + 8ull * (found >= 0 ? (uint32_t)found : 0)) : 0;
+    uint32_t hash = p ? U32(p + 8) : 0, type = p ? U32(p + 0x2D0) : 0;
+    uintptr_t rec = 0;
+    for (uint32_t i = 0; types && i < nt && i < 256; i++)
+    {
+        uintptr_t r = Pointer(types + 8ull * i);
+        if (r && U32(r) == type) { rec = r; break; }
+    }
+    uint64_t audio = 0;
+    if (rec) ReadAt(rec + 0x28, &audio, 8);
+    Log("planet (%s): level key 0x%08X (%u), difficulty %u, %u planets, %u types; entry %d%s, its hash 0x%08X, its type 0x%08X%s; "
+        "type record %s, +0x28 0x%016llX", when, key, key, diff, np, nt, found, found < 0 ? " (not found: entry 0, as the game falls back)" : "",
+        hash, type, type == MOON_TYPE ? " = THE MOON TYPE (planet_desert_sandy_moon)" : "", rec ? "found" : "not found", (unsigned long long)audio);
+    if (!g_typesLogged && types && nt && nt < 256)
+    {
+        g_typesLogged = 1;
+        char line[2048] = "";
+        size_t k = 0;
+        for (uint32_t i = 0; i < nt && k + 16 < sizeof line; i++)
+        {
+            uintptr_t r = Pointer(types + 8ull * i);
+            k += (size_t)snprintf(line + k, sizeof line - k, " %08X", r ? U32(r) : 0);
+        }
+        Log("every planet type key (%u):%s", nt, line);
+    }
+}
+
+/* ---- 2. gravity ----------------------------------------------------------------------------------------------- */
+static float GravityZ(void) { float z = 0; ReadAt(game + GRAVITY_Z, &z, 4); return z; }
+static void GravitySet(float z, const char* why)
+{
+    float was = GravityZ();
+    int r = hf->write(game + GRAVITY_Z, &z, 4);
+    Log("gravity z %.2f -> %.2f (%s): the write %s, it reads %.2f now", (double)was, (double)z, why, r ? "FAILED" : "went through", (double)GravityZ());
+}
+
+/* ---- 3. aim-glide --------------------------------------------------------------------------------------------- */
+static uintptr_t MotionRecord(uint32_t e, uintptr_t* mover)
+{
+    uintptr_t mm = Pointer(game + 0x3326558), descs = mm ? Pointer(mm + 0x48B8) : 0, recs = mm ? Pointer(mm + 0x48C8) : 0, md;
+    uint32_t index = 0;
+    if (!recs || !descs || !Lookup(mm + 0x48A0, e, 1048576, &index) || index > 65535 || !(md = Pointer(descs + 8ull * index)) || U32(md + 8) != e)
+        return 0;
+    uintptr_t movers = Pointer(mm + 0x48D0);
+    *mover = movers ? movers + 0xA4ull * index : 0;
+    return recs + 0x84ull * index;
+}
+static int Aiming(uint32_t e, uint64_t* f1)
+{
+    uintptr_t am = Pointer(game + 0x3326D20);
+    uint32_t i = 0;
+    *f1 = 0;
+    if (!am || !Lookup(am + 0xF8, e, 65536, &i) || i > 64) return 0;
+    if (!ReadAt(am + 0x53E888 + 0x1238ull * i, f1, 8)) return 0;
+    return (int)((*f1 >> 18) & 1);
+}
+static void GlideFrame(float dt)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    uint8_t d[24];
+    if (!me || !Descriptor(me, d) || Quad(d) != AVATAR || !(Word(d + 20) & 1) || !Alive(me)) return;
+    uintptr_t mover = 0, rec = MotionRecord(me, &mover);
+    if (!rec) return;
+    float v[3] = {0}, mv[3] = {0}, pos[3];
+    uint8_t air = 0, flagE = 0;
+    ReadAt(rec, v, 12);
+    ReadAt(rec + 0x0D, &air, 1);
+    ReadAt(rec + 0x0E, &flagE, 1);
+    if (mover) ReadAt(mover + 0x0C, mv, 12);
+    uint64_t f1 = 0;
+    int aim = Aiming(me, &f1);
+    float pv = 0;
+    int havePos = PlayerPose(pos, NULL);
+    if (havePos && g_havePos && dt > 0.0001f) pv = (pos[2] - g_lastPos[2]) / dt;
+    if (havePos) { memcpy(g_lastPos, pos, 12); g_havePos = 1; }
+    if ((air != 0) != g_wasAir)
+    {
+        g_wasAir = air != 0;
+        if (g_lines++ < 400) Log("airborne %s: record v %.2f %.2f %.2f, mover v %.2f %.2f %.2f, from position %.2f m/s up, aiming %d",
+                                 air ? "ON" : "off", (double)v[0], (double)v[1], (double)v[2], (double)mv[0], (double)mv[1], (double)mv[2], (double)pv, aim);
+    }
+    int held = 0;
+    if (air && aim && g_glide && v[2] < -GLIDE_FALL && g_setVelocity)
+    {
+        float nv[3] = {v[0], v[1], -GLIDE_FALL};
+        g_setVelocity(NULL, me, nv);
+        held = 1;
+        g_holds++;
+    }
+    if (air && g_now >= g_nextAirLog && g_lines < 400)
+    {
+        g_nextAirLog = g_now + 0.25;
+        g_lines++;
+        Log("  in the air: record v %.2f %.2f %.2f, mover v %.2f %.2f %.2f, from position %.2f m/s up, +0x0E %u, aiming %d (f1 %016llX)%s",
+            (double)v[0], (double)v[1], (double)v[2], (double)mv[0], (double)mv[1], (double)mv[2], (double)pv, flagE, aim,
+            (unsigned long long)f1, held ? ", the glide held her fall" : "");
+    }
+}
+
+static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    if (s->resource != AVATAR || !s->authority) return;
+    g_spawnEntity[g_spawnNext % 8] = s->entity;
+    g_spawnNet[g_spawnNext % 8] = s->network;
+    g_spawnNext++;
+    LearnNet();
+}
+static void Tick(HfMod* mod, float dt, void* user)
+{
+    static int prevG, prevH;
+    g_now += dt;
+    if (!g_ready) return;
+    uintptr_t pool = Pointer(game + 0x347CEA8);
+    uint8_t running = 0;
+    int was = g_inMission;
+    g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
+    if (!g_inMission)
+    {
+        if (was)
+        {
+            Log("mission over: the glide held a fall %u times", g_holds);
+            if (g_lowG) { GravitySet(-9.82f, "the mission ended"); g_lowG = 0; }
+            g_holds = 0;
+            g_wasAir = 0;
+            g_havePos = 0;
+        }
+        return;
+    }
+    if (!was) { g_missionAt = g_now; g_planetLogged = 0; Log("mission: gravity z reads %.2f", (double)GravityZ()); }
+    if (g_planetLogged == 0 && g_now - g_missionAt >= 1.0) { g_planetLogged = 1; PlanetLog("1 s in"); }
+    if (g_planetLogged == 1 && g_now - g_missionAt >= 4.0) { g_planetLogged = 2; PlanetLog("4 s in"); }
+    int ctrl = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000);
+    int kg = ctrl && (GetAsyncKeyState(VK_OEM_4) & 0x8000), kh = ctrl && (GetAsyncKeyState(VK_OEM_6) & 0x8000);
+    if (kg && !prevG) { g_lowG = !g_lowG; GravitySet(g_lowG ? LOW_G : -9.82f, g_lowG ? "Ctrl+[: low gravity" : "Ctrl+[: back to normal"); }
+    if (kh && !prevH) { g_glide = !g_glide; Log("Ctrl+]: the aim-glide %s", g_glide ? "ON" : "off"); }
+    prevG = kg;
+    prevH = kh;
+    GlideFrame(dt);
+}
+static void Loaded(HfMod* mod, HfEvent event, void* user)
+{
+    size_t gs = 0, xs = 0;
+    uintptr_t g = hf->module_base("game.dll", &gs), x = hf->module_base("helldivers2.exe", &xs);
+    if (!g || !x || gs != 74727424u || xs != 60719104u) { Log("REFUSED: not build " BUILD); return; }
+    game = g;
+    exe = x;
+    KbWorldInstall();
+    float z = GravityZ();
+    if (z > -9.80f || z < -9.84f) { Log("REFUSED: gravity z reads %.3f, not -9.82: not the reviewed layout", (double)z); return; }
+    if (!hf->code_matches(game + 0x827C13, "49 6b ca 78 4e 8b 8c 21 40 78 54 00 49 8b c9 49 c1 e9 0e 48 c1 e9 0d"))
+    { Log("REFUSED: the avatar's state flags are not where the Stance Probe read them"); return; }
+    g_ready = 1;
+    Log("ready: the planet is logged 1 s and 4 s into a mission; Ctrl+[ low gravity on/off; Ctrl+] the aim-glide "
+        "on/off (on); the air logged while airborne%s", g_setVelocity ? "" : " (SetVelocity is off: the glide only logs)");
+}
+static void Unloading(HfMod* mod, HfEvent event, void* user)
+{
+    if (g_lowG && game) { float z = -9.82f; hf->write(game + GRAVITY_Z, &z, 4); g_lowG = 0; }
+}
+HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
+{
+    hf = api;
+    self = mod;
+    if (!api || api->version < 16 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
+    Log("Airborne Probe " VERSION ": research (the moon check, the gravity write, the aim-glide)");
+    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    api->on(mod, HF_EVENT_SESSION_END, Unloading, NULL);
+    int ok = api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
+    if (!ok) Log("events or the game thread are unavailable");
+    return 0;
+}
