@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.garrison-tweak",
+  "name": "Garrison Tweak (test)",
+  "version": "0.2.8",
+  "description": "Test, not for release: rearranges the enemy groups that guard objectives and outposts as the game spawns them (spread out, turned around their spot, or shifted), and can swap some of them for another enemy type. Settings in garrison-tweak.ini; F11 turns it on and off in a mission. Solo.",
+  "gameplay": true,
+  "code": {
+    "dll": "garrison_tweak.dll",
+    "sdk": 13
+  }
+}

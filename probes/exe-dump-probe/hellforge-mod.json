@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.exe-dump-probe",
+  "name": "Exe Dump Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only, not for release: once the game is loaded, writes helldivers2.exe's unpacked image (its code as it runs) to exe-image.bin in the session's logs folder, for reading crash callers. Once per session; nothing else.",
+  "gameplay": false,
+  "code": {
+    "dll": "exe_dump_probe.dll",
+    "sdk": 13
+  }
+}

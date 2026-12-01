@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.image-dump",
+  "name": "Game Code Dump + Stim Test (research)",
+  "version": "0.1.0",
+  "description": "Research only, not for release: once the game has unpacked game.dll, saves a copy of its code as it is in memory to this session's logs folder (game-dll-<build>.bin, about 71 MB) and logs where a few known code patterns are. In a mission, F6 gives your Helldiver the stim's status (25) and F7 the Experimental Infusion stim's (29), to test stims without the stim item. Turn it off after testing.",
+  "gameplay": false,
+  "code": {
+    "dll": "image_dump.dll",
+    "sdk": 13
+  }
+}

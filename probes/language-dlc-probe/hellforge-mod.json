@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.language-dlc-probe",
+  "name": "Language DLC Probe (research)",
+  "version": "0.1.1",
+  "description": "Research only, not for release: logs what the game asks the platform about language DLCs (which DLC, which question, the answer) while you change the language in the options. F10 toggles answering 'no' to the first question for the language DLCs, to see what the options menu does with a language that is not there.",
+  "gameplay": false,
+  "code": {
+    "dll": "language_dlc_probe.dll",
+    "sdk": 13
+  }
+}

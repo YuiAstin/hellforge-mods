@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.dual-wield-probe",
+  "name": "Dual Wield Probe (research)",
+  "version": "0.6.1",
+  "description": "Research only, not for release: a second Liberator in your Helldiver's left hand. A visual copy that fires a round from its muzzle with each of your shots; F10 spawns a real second Liberator into wield slot 1 instead. F7 switches the copy's hand placement, F9 presses your trigger from code. Solo. Logs to DualWieldProbe.log. Needs Bingus Shared Loader and HD2Runtime.",
+  "gameplay": true,
+  "code": {
+    "dll": "dual_wield_probe.dll",
+    "sdk": 13
+  }
+}

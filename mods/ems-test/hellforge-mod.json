@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "yui.ems-test",
+  "name": "EMS Mortar Test (Veterancy research)",
+  "version": "0.1.1",
+  "description": "Test build, not for release: every EMS mortar shell that lands charges the ground around it for a few seconds; enemies inside take arcs (Leva's GL-52 carrier) and, at level 3, a Heavy Stun held for several seconds. Logs every charged circle, arc, stun and any electric hit on your Helldiver, so Veterancy System's EMS Mortar Sentry levels can be planned. Settings in ems-test.ini. Solo or host.",
+  "gameplay": true,
+  "code": { "dll": "ems_test.dll", "sdk": 13 }
+}

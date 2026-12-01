@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.lock-stim-test",
+  "name": "Lock-on & Stim Test (research)",
+  "version": "0.2.0",
+  "description": "Test build, not for release. F6 in a mission (stim_key in the .ini): your Helldiver stims itself the way a P-11 dart does (no stim used). The Rocket Sentry fires the P-33 Missile Pistol's guided missile, and each missile is handed a target (the sentry's own, else the nearest enemy ahead) so the game's guidance steers it. The GL-21 Grenade Launcher fires the same guided missile, each handed the enemy nearest your aim. Logs the missile record, every hand-off and the heal. Settings in lock-stim-test.ini. Solo or host, game build 25480438.",
+  "gameplay": true,
+  "code": {
+    "dll": "lock_stim_test.dll",
+    "sdk": 13
+  }
+}

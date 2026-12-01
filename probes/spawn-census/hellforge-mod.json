@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.spawn-census",
+  "name": "Spawn Census (research)",
+  "version": "0.1.1",
+  "description": "Research only, not for release, changes nothing: logs every entity the game spawns and removes in a mission (what, where, when, how far from you), your Helldiver's path, and the mission's objectives, to spawn-census-*.tsv in the session's logs folder. F11 writes a marker line. For working out how objective garrisons are placed.",
+  "gameplay": false,
+  "code": {
+    "dll": "spawn_census.dll",
+    "sdk": 13
+  }
+}
