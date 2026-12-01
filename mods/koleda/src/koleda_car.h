@@ -39,6 +39,7 @@ static HfFn_CanGetResource c_can;
 static int c_ready = -1;            /* -1 not looked, 0 off, 1 on */
 static uint32_t c_frv, c_unit[5];   /* the FRV the car is on, and its five units */
 static int c_tries;
+static double c_showAgain;
 static double c_next;
 
 static void* CarFn(const char* name, uintptr_t rva, const char* code)
@@ -164,7 +165,12 @@ static void CarAttach(uint32_t frv)
         k += (size_t)snprintf(line + k, sizeof line - k, "%s%s (node %u) at %.3f %.3f %.3f", j ? ", " : "", kCarJointName[j], node, (double)local[0], (double)local[1], (double)local[2]);
         if (k >= sizeof line) k = sizeof line - 1;
     }
+    /* 0.5.1 (0.5.0 played: the car spawned and linked, and was not seen): hiding the FRV hides what is linked to it,
+     * so the car is shown again after it (the hide and the shows are queued world commands, run in order); and once
+     * more a second later (CarFrame) */
     c_vis(frv, 0, 1);
+    for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1);
+    c_showAgain = g_now + 1.0;
     c_frv = frv;
     Log("the car: on the FRV Sinveiler (unit %08x): body %08x, wheels %08x %08x %08x %08x; the FRV's look hidden", frv, c_unit[0], c_unit[1], c_unit[2], c_unit[3], c_unit[4]);
     Log("the car: the FRV's wheel joints against its root (x right, y forward, z up; ours: front axle y 1.29, rear -1.29, half tracks 0.90 / 1.01, axles 0.35 up): %s", line);
@@ -173,6 +179,7 @@ static void CarAttach(uint32_t frv)
 static void CarFrame(uint32_t frvUnit)
 {
     if (c_frv && c_frv != frvUnit) CarGone();
+    if (c_frv && c_showAgain && g_now >= c_showAgain) { c_showAgain = 0; for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1); Log("the car: shown again"); }
     if (!frvUnit || c_frv == frvUnit || g_now < c_next) return;
     c_next = g_now + 0.5;
     if (!CarResolve()) return;
