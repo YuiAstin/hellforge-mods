@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -84,6 +84,23 @@ static void PlanetLog(const char* when)
     Log("planet (%s): level key 0x%08X (%u), difficulty %u, %u planets, %u types; entry %d%s, its hash 0x%08X, its type 0x%08X%s; "
         "type record %s, +0x28 0x%016llX", when, key, key, diff, np, nt, found, found < 0 ? " (not found: entry 0, as the game falls back)" : "",
         hash, type, type == MOON_TYPE ? " = THE MOON TYPE (planet_desert_sandy_moon)" : "", rec ? "found" : "not found", (unsigned long long)audio);
+    /* 0.1.1 (planet-biomes.md): the type record's first 0x200 bytes, and where the moon's description text id
+     * 0xE65057ED sits in it if it does (is the biome the player reads keyed by this same type?) */
+    if (rec && !strcmp(when, "4 s in"))
+    {
+        uint8_t b[0x200];
+        if (ReadAt(rec, b, sizeof b))
+        {
+            char hex[0x200 * 2 + 1];
+            for (size_t i = 0; i < sizeof b; i++) snprintf(hex + 2 * i, 3, "%02X", b[i]);
+            int at = -1;
+            for (size_t i = 0; i + 4 <= sizeof b && at < 0; i += 4) if (Word(b + i) == 0xE65057EDu) at = (int)i;
+            if (at >= 0) Log("type record 0x%08X: the moon's description id 0xE65057ED is at +0x%X", type, at);
+            else Log("type record 0x%08X: the moon's description id 0xE65057ED is not in its first 0x200 bytes", type);
+            for (int row = 0; row < 8; row++)   /* the log's lines hold 512 characters: 0x40 bytes a line */
+                Log("type record 0x%08X +0x%03X: %.128s", type, row * 0x40, hex + row * 0x80);
+        }
+    }
     if (!g_typesLogged && types && nt && nt < 256)
     {
         g_typesLogged = 1;
