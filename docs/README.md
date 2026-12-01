@@ -15,6 +15,7 @@
 | [research/arc-freeze.md](research/arc-freeze.md) | Holding Arc Thrower bolts for a time stop: the arc system's update and post pass skipped while frozen (played). |
 | [research/homing.md](research/homing.md) | Homing shots: what works (a game-guided seeking missile handed a target) and what didn't (HellForge's `homing` rule on ordinary shots), notes for the Destroyer. |
 | [research/lock-on.md](research/lock-on.md) | The game's lock-on and seeking missiles (static analysis plus the in-game recipe): where a missile's target lives and how to hand one to a sentry's or launcher's missiles. |
+| [research/night-lighting.md](research/night-lighting.md) | Night battles: where the time of day comes from, the sun/moon light unit and the per-frame shading variables (one chokepoint, `0x100A720`) a mod can zero for "dark except local lights", why a shadow dome would not work, and a probe plan (static). |
 
 The research notes were written while working, so their file paths point at a scratch folder (`<scratch>`, or `S` / `HF` / `RT` abbreviations defined at the top of each); the findings and addresses are what matter.
 
