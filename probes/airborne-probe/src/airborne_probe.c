@@ -5,7 +5,8 @@
  *    planet key +0xFC, the planet settings +0x2D0 (planets: count +0xB0, keys *(+0x20), entries *(+0x18); types: count
  *    +0xB8, records *(+0x30)), the planet's entry P (+0x08 its hash, +0x2D0 its type key). Moon = type key 0xE3D157D7
  *    (planet_desert_sandy_moon). Every type key is logged once a session, to check them against the 35 names' hashes.
- *    Reads only.
+ *    0.1.2: the type is named by its biome (the community's names, planet-biomes.md), and on the Moon biome the low
+ *    gravity below comes on by itself 4 s in (Ctrl+[ still turns it off and on).
  * 2. Gravity (flight.md; corrected in moon-planets.md: writable .data): the motion gravity vector at game+0x328CC60 is
  *    logged each mission. Ctrl+[ writes its z to -4.0 (about 0.4 g) and back to -9.82; it is put back at every
  *    mission's end and when the session ends. This changes every walking or falling body, enemies too.
@@ -33,7 +34,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -57,9 +58,62 @@ static double g_nextAirLog;
 static float g_lastPos[3];
 static int g_havePos;
 
+/* 0.1.2: the 35 planet types by the biome names players know (the community's; docs/research/planet-biomes.md on
+ * branch moon-research), and which of them get low gravity on their own (LOW_G_AUTO: the Moon; Ctrl+[ still toggles) */
+typedef struct Biome { uint32_t key; const char* name; } Biome;
+static const Biome kBiomes[] = {
+    {0x2B4BB55E, "Desert Dunes"},  /* planet_desert_sandy_base */
+    {0x0C3D19BB, "Desert Cliffs"},  /* planet_desert_sandy_spiky */
+    {0xE3D157D7, "Moon"},  /* planet_desert_sandy_moon */
+    {0xF2529F73, "Acidic Badlands"},  /* planet_desert_sandy_acid */
+    {0x62C9D9B0, "Rocky Canyons"},  /* planet_desert_sandy_mineral */
+    {0x3CC5671D, "desert_sandy_klen_dahth_2"},  /* planet_desert_sandy_klen_dahth_2 */
+    {0x61C3016F, "Desert Oasis"},  /* planet_desert_oasis_base */
+    {0x1177B988, "Bleak Oasis"},  /* planet_desert_oasis_bleak */
+    {0xF5E9A88F, "Magma"},  /* planet_desert_magma_base */
+    {0x6D91CD8F, "Icy Glaciers"},  /* planet_arctic_glacier_base */
+    {0x2608CA1A, "Boneyard"},  /* planet_arctic_glacier_coldrocky */
+    {0x7D2E9A7C, "forest_coniferous_base"},  /* planet_forest_coniferous_base */
+    {0x3209A632, "Deciduous Forest"},  /* planet_forest_deciduous_base */
+    {0xECCF880A, "Autumn Forest"},  /* planet_forest_deciduous_autumn */
+    {0x9BBA391A, "Crimson Forest"},  /* planet_forest_deciduous_crimson */
+    {0x52D4EE10, "Plains"},  /* planet_forest_moor_base */
+    {0x22D34C30, "Tundra"},  /* planet_forest_moor_tundra */
+    {0xCDA3D8A6, "Scorched Moor"},  /* planet_forest_moor_arid */
+    {0x35C8EB54, "Ionic Crimson"},  /* planet_forest_moor_red */
+    {0x3E5D58E1, "Volcanic Jungle"},  /* planet_forest_primordial_base */
+    {0x4FF12E81, "Deadlands"},  /* planet_forest_primordial_dead */
+    {0x527A89C5, "Ionic Jungle"},  /* planet_forest_primordial_blue */
+    {0x2CD2DB84, "Ethereal Jungle"},  /* planet_forest_primordial_purple */
+    {0x02C6558D, "Basic Swamp"},  /* planet_forest_swamp_base */
+    {0x97636B12, "Haunted Swamp"},  /* planet_forest_swamp_haunted */
+    {0xEBE88EE9, "forest_rift_base"},  /* planet_forest_rift_base */
+    {0xCE956A65, "Void Forest"},  /* planet_forest_rift_active */
+    {0x919298AA, "Hive World"},  /* planet_bug_hiveworld */
+    {0x9C99E8F7, "Cyberstan Megafactory"},  /* planet_arctic_cyberstan */
+    {0x69E83FF3, "Super Earth"},  /* planet_homeworld_superearth */
+    {0x70E28FDB, "tutorial"},  /* planet_tutorial */
+    {0x3A96685A, "tutorial_02"},  /* planet_tutorial_02 */
+    {0xB80E4940, "Supercolony"},  /* planet_forest_primordial_base_bug */
+    {0xA836FEA0, "Tien Kwan Special"},  /* planet_tien_kwan */
+    {0x543F64EB, "generation_testing"},  /* planet_generation_testing */
+};
+static const uint32_t kLowGAuto[] = {0xE3D157D7u /* Moon */};
+static const char* BiomeName(uint32_t key)
+{
+    for (size_t i = 0; i < sizeof kBiomes / sizeof kBiomes[0]; i++) if (kBiomes[i].key == key) return kBiomes[i].name;
+    return NULL;
+}
+static int LowGBiome(uint32_t key)
+{
+    for (size_t i = 0; i < sizeof kLowGAuto / sizeof kLowGAuto[0]; i++) if (kLowGAuto[i] == key) return 1;
+    return 0;
+}
+
 static uint32_t U32(uintptr_t a) { uint32_t v = 0; ReadAt(a, &v, 4); return v; }
 
 /* ---- 1. the planet and its type ------------------------------------------------------------------------------- */
+static void GravitySet(float z, const char* why);
 static void PlanetLog(const char* when)
 {
     uintptr_t g = Pointer(game + 0x3326340), lg = g ? Pointer(g + 0xAE288) : 0, s = lg ? Pointer(lg + 0x2D0) : 0;
@@ -84,6 +138,15 @@ static void PlanetLog(const char* when)
     Log("planet (%s): level key 0x%08X (%u), difficulty %u, %u planets, %u types; entry %d%s, its hash 0x%08X, its type 0x%08X%s; "
         "type record %s, +0x28 0x%016llX", when, key, key, diff, np, nt, found, found < 0 ? " (not found: entry 0, as the game falls back)" : "",
         hash, type, type == MOON_TYPE ? " = THE MOON TYPE (planet_desert_sandy_moon)" : "", rec ? "found" : "not found", (unsigned long long)audio);
+    const char* biome = BiomeName(type);
+    Log("planet (%s): biome %s", when, biome ? biome : "unknown (not one of the 35 type keys: the type field is not P+0x2D0?)");
+    if (!strcmp(when, "4 s in") && LowGBiome(type) && !g_lowG)
+    {
+        g_lowG = 1;
+        char why[96];
+        snprintf(why, sizeof why, "the biome is %s: low gravity on its own", biome ? biome : "?");
+        GravitySet(LOW_G, why);
+    }
     /* 0.1.1 (planet-biomes.md): the type record's first 0x200 bytes, and where the moon's description text id
      * 0xE65057ED sits in it if it does (is the biome the player reads keyed by this same type?) */
     if (rec && !strcmp(when, "4 s in"))
