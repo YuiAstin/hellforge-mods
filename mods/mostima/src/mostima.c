@@ -73,6 +73,9 @@
  *   wand joint's scene graph parent and how far the tip moves against her hand each cast; the band's spin is about the
  *   wand's own axis (Z in the model file), not Y.
  *
+ * 0.2.4 (Yui: no recoil, to isolate the variables): her wand has no recoil (its own WeaponData record: both recoil
+ *   blocks and their multipliers at 0), so nothing but its own animation moves it on screen.
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -99,7 +102,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.3"
+#define VERSION "0.2.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1149,6 +1152,18 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     g_wandEntity = wandId ? api->weapon_entity(wandId) : 0;
     if (g_wandEntity && api->on(mod, HF_EVENT_ENTITIES_READY, WandReady, NULL)) api->log(mod, "her wand: its attachments can't be taken off (no ENTITIES_READY)");
     api->log(mod, wandId ? "her wand is loadout item %08x" : "her wand was not added", wandId);
+    if (g_wandEntity && api->edit_entity)
+    {
+        static const HfSet noRecoil[] = {
+            {HF_FIELD(WeaponData, recoil_drift_horizontal), HF_F32(0)}, {HF_FIELD(WeaponData, recoil_drift_vertical), HF_F32(0)},
+            {HF_FIELD(WeaponData, recoil_climb_horizontal), HF_F32(0)}, {HF_FIELD(WeaponData, recoil_climb_vertical), HF_F32(0)},
+            {HF_FIELD(WeaponData, recoil_multiplier_horizontal), HF_F32(0)}, {HF_FIELD(WeaponData, recoil_multiplier_vertical), HF_F32(0)},
+            {0}};
+        HfEditDef edit = {sizeof edit};
+        edit.entity = g_wandEntity;
+        edit.set = noRecoil;
+        api->log(mod, api->edit_entity(mod, &edit) == 0 ? "her wand: no recoil (queued for when the entity data loads)" : "her wand: its recoil could not be taken off (the log above says why)");
+    }
     /* X's damage round: a copy of the Liberator's (its own type, so the square never holds it) */
     HfProjectile tick = {sizeof tick};
     tick.base = 7;
