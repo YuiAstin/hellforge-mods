@@ -36,7 +36,7 @@
 #include "kitbase/kb_extras.h"
 #include "kitbase/kb_options.h"            /* the screen itself: Shared Mods hosts it (KbOptionsHost) */
 
-#define VERSION "0.3.1"
+#define VERSION "0.3.2"
 #define BUILD "25480438"
 #define SLOTS 4
 #define RANK_MAX 5
@@ -598,7 +598,17 @@ static uint32_t PickDetour(void* hivemind, void* rdx, const float* position, uin
 }
 static float DispatchDetour(void* encounters, uint32_t rdx, void* r8)
 {
+    uint8_t before[0x38], after[0x38];
+    uintptr_t recs = 0, rec = 0;
+    int haveRec = encounters && hf->read((uintptr_t)encounters + 0x978, &recs, 8) == 0 && recs && hf->read((rec = recs + (uintptr_t)rdx * 0x38), before, sizeof before) == 0;
     float t = g_dispatchOrig(encounters, rdx, r8);
+    if (g_inMission && haveRec && hf->read(rec, after, sizeof after) == 0)
+    {
+        uint32_t kind, source, sentB, sentA;
+        memcpy(&kind, before + 0x0C, 4); memcpy(&source, before + 0x10, 4); memcpy(&sentB, before + 0x2C, 4); memcpy(&sentA, after + 0x2C, 4);
+        if (g_dispatches < 200)
+            Log("encounter %u (kind %u, source %08x): deliveries %u -> %u%s", rdx, kind, source, sentB, sentA, sentA > sentB ? "  << SENT" : "");
+    }
     if (g_inMission && g_dispatches++ < 200)
     {
         uint32_t w[16];
@@ -611,6 +621,59 @@ static float DispatchDetour(void* encounters, uint32_t rdx, void* r8)
     }
     return t;
 }
+/* TriggerEncounter (game.dll+0x8F6990, 9 arguments: game mode, kind, position, entity, source entity, a second position,
+ * a force byte, min and max distance): every encounter request goes through it, and its caller tells an enemy's alert
+ * (the AI wrappers 0x4B01D0..0x4B0370, the AI event handler 0x39F3D0) from an objective's or the extraction's. Logged
+ * from an assembly stub that keeps the call as it came (the arguments read from the caller's stack). */
+__attribute__((used)) void* g_triggerOrig;
+static unsigned g_triggers;
+__attribute__((used)) void TriggerLog(uintptr_t ret, uint32_t kind, uintptr_t pos, uintptr_t sp)
+{
+    if (!g_inMission || g_triggers++ >= 300) return;
+    float p[3] = {0, 0, 0};
+    uint32_t source = 0;
+    uint8_t force = 0;
+    float mn = 0, mx = 0;
+    if (pos) hf->read(pos, p, sizeof p);
+    hf->read(sp + 0x28, &source, 4);
+    hf->read(sp + 0x38, &force, 1);
+    hf->read(sp + 0x40, &mn, 4);
+    hf->read(sp + 0x48, &mx, 4);
+    Log("encounter request #%u at %.1f s: kind %u at %.1f %.1f %.1f, source entity %08x, force %u, distance %.0f..%.0f (from game+%llx)", g_triggers,
+        g_now - g_missionAt, kind, (double)p[0], (double)p[1], (double)p[2], source, force, (double)mn, (double)mx, (unsigned long long)GameRva(ret));
+}
+void TriggerStub(void);
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    ".globl TriggerStub\n"
+    "TriggerStub:\n"
+    "    push rcx\n"
+    "    push rdx\n"
+    "    push r8\n"
+    "    push r9\n"
+    "    sub rsp, 0x68\n"
+    "    movdqu [rsp+0x20], xmm0\n"
+    "    movdqu [rsp+0x30], xmm1\n"
+    "    movdqu [rsp+0x40], xmm2\n"
+    "    movdqu [rsp+0x50], xmm3\n"
+    "    lea r9, [rsp+0x88]\n"          /* the caller's rsp at entry: the return address at +0, the 5th argument at +0x28 */
+    "    mov rcx, [r9]\n"
+    "    mov r8, [rsp+0x70]\n"          /* the saved r8: the position */
+    "    mov edx, [rsp+0x78]\n"         /* the saved rdx: the kind */
+    "    call TriggerLog\n"
+    "    movdqu xmm0, [rsp+0x20]\n"
+    "    movdqu xmm1, [rsp+0x30]\n"
+    "    movdqu xmm2, [rsp+0x40]\n"
+    "    movdqu xmm3, [rsp+0x50]\n"
+    "    add rsp, 0x68\n"
+    "    pop r9\n"
+    "    pop r8\n"
+    "    pop rdx\n"
+    "    pop rcx\n"
+    "    jmp qword ptr [rip + g_triggerOrig]\n"
+    ".att_syntax prefix\n");
+
 static void OnStratagemLog(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfStratagemEvent* e = (const HfStratagemEvent*)info;
@@ -624,13 +687,17 @@ static void ReinforceLogInit(void)
     int a = hf_hook_PickReinforcementComposition(self, PickDetour, &g_pickOrig, 0);
     int b = hf_hook_DispatchReinforcement(self, DispatchDetour, &g_dispatchOrig, 0);
     hf->subscribe(self, HF_ON_STRATAGEM, OnStratagemLog, NULL, 0);
+    uintptr_t game = hf->module_base("game.dll", NULL);
+    const char* why = !game ? "no game.dll" : !hf->code_matches(game + 0x8F6990, "40 55 53 57 41 55 41 57 48 8D AC 24 F0 F6 FF FF") ? "not the reviewed code"
+                    : hf->hook(self, game + 0x8F6990, (void*)TriggerStub, &g_triggerOrig) || !g_triggerOrig ? "refused" : NULL;
+    Log("encounter-request log (TriggerEncounter): %s", why ? why : "on");
     Log("reinforcement log: pick hook %s, dispatch hook %s", a == 0 && g_pickOrig ? "on" : "REFUSED", b == 0 && g_dispatchOrig ? "on" : "REFUSED");
 }
 
 static void MissionStart(void)
 {
     if (g_picks || g_dispatches) Log("reinforcement log: %u picks, %u dispatches last mission", g_picks, g_dispatches);
-    g_picks = g_dispatches = 0;
+    g_picks = g_dispatches = g_triggers = 0;
     g_missionAt = g_now;
     g_kills = g_heavies = g_resisted = g_gunHits = g_pierced = g_gunByLookup = g_gunByHook = g_gunOwnedNot = 0;
     g_resistedDamage = g_gunExtra = 0;
@@ -841,6 +908,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     uintptr_t g = hf->module_base("game.dll", &gameSize);
     if (!g || gameSize != 74727424u) { Log("REFUSED: game.dll is not build " BUILD "'s: no drops this session (fitting still works)"); return; }
     game = g;
+    static int logged;
+    if (!logged) { logged = 1; ReinforceLogInit(); }
     exe = hf->module_base("helldivers2.exe", NULL);
     const uintptr_t at = game + 0xACDF50;
     if (hf->code_matches(at, "48 8B C4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 54 41 55 41 56 41 57 48 8D A8 18 FF FF FF") &&
@@ -888,6 +957,5 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) &&
              api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, -10) && api->on_game_thread(mod, Tick, NULL);
     if (!ok) api->log(mod, "events or the game thread are unavailable: no drops");
-    ReinforceLogInit();
     return 0;
 }
