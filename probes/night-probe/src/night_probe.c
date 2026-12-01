@@ -4,11 +4,13 @@
  * What it does (nothing until a key is pressed, past the logging):
  * - Hooks the game's one shading-variable setter, SetShadingVar (game.dll+0x100A720: owner, value[4], count 1 or 3,
  *   handle, name id, world), through which the sky (0x10185F0) and the atmosphere / fog / ambient (0xFE0F10) updates
- *   send ~60 values every frame. A variable is told by its name id; the probe hashes the names itself (MurmurHash64A
- *   of the name, upper 32 bits: GUESSED in the research, the log says how many ids matched).
+ *   send ~60 values every frame. A variable is told by its name id, from the engine's own name-to-id function
+ *   ([[game.dll+0x3326308]+0xC0]+0x28, called with the name, as those writers do). 0.1.0 hashed the names
+ *   (MurmurHash64A >> 32, as the research guessed): played 2026-12-01, none matched.
  * - The sun/moon light: the light_source unit's handle at Game+0x78AE980 (Game = *(game.dll+0x3326340)), its light 0
  *   from the engine's Unit table (EngineApi *(game.dll+0x3326308) +0x18, slot +0x590), turned off with HellForge's
- *   LightSetEnabled (helldivers2.exe+0x50BE10).
+ *   LightSetEnabled (helldivers2.exe+0x50BE10). HellForge 0.5's release does not map it by name (0.1.0's log), so the
+ *   probe calls it by address once its code reads as the dev kit's mapping has it (UnitNumLights the same).
  * Modes (Ctrl+; steps through them; each step logs what it did):
  *   0 vanilla (logging only)
  *   1 the sun/moon light off
@@ -38,7 +40,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -52,6 +54,10 @@
 typedef void (*SetterFn)(void* owner, const float* value, uint32_t count, uint64_t handle, uint32_t name, void* world);
 static SetterFn g_setter;
 static HfFn_LightSetEnabled g_lightSet;
+static HfFn_UnitNumLights g_numLights;
+typedef uint32_t (*NameIdFn)(const char* name);
+static int g_idsDone;
+static size_t g_exeSize;
 static int g_ready, g_mode, g_floorAt = 1;
 static const float kFloors[] = {0.01f, 0.02f, 0.05f, 0.1f, 0.25f};
 static double g_now;
@@ -109,8 +115,28 @@ static Var kVars[] = {
 #define NVARS (sizeof kVars / sizeof kVars[0])
 static Var* VarOf(uint32_t id)
 {
+    if (!g_idsDone || !id) return NULL;
     for (size_t i = 0; i < NVARS; i++) if (kVars[i].id == id) return &kVars[i];
     return NULL;
+}
+
+/* the engine's name-to-id function, as the sky writer (0x10185F0) calls it: [[game.dll+0x3326308]+0xC0]+0x28 */
+static void NameIds(void)
+{
+    g_idsDone = 1;
+    uintptr_t api = Pointer(game + 0x3326308), tab = api ? Pointer(api + 0xC0) : 0, fn = tab ? Pointer(tab + 0x28) : 0;
+    if (!fn || fn < exe || fn >= exe + g_exeSize) { Log("name ids: the engine's name-to-id function is not there (%p): no variable is matched", (void*)fn); return; }
+    NameIdFn id = (NameIdFn)fn;
+    unsigned murmur = 0;
+    for (size_t i = 0; i < NVARS; i++)
+    {
+        uint32_t h = (uint32_t)(Murmur64A(kVars[i].name, strlen(kVars[i].name)) >> 32);
+        kVars[i].id = id(kVars[i].name);
+        if (kVars[i].id == h) murmur++;
+    }
+    Log("name ids from the engine (helldivers2.exe+0x%llX): sun_light_color.rgb 0x%08X, sun_light_color.intensity 0x%08X, "
+        "ambient_diffuse_tint.intensity 0x%08X; %u of %u equal MurmurHash64A >> 32", (unsigned long long)(fn - exe), kVars[0].id, kVars[1].id,
+        kVars[11].id, murmur, (unsigned)NVARS);
 }
 
 /* ---- the setter hook ------------------------------------------------------------------------------------------- */
@@ -148,8 +174,7 @@ static void* SunLight(uint32_t* unitOut)
     if (unitOut) *unitOut = unit;
     typedef void* (*LightFn)(uint32_t unit, uint32_t index);
     LightFn light = (LightFn)Pointer(units + 0x590);
-    HfFn_UnitNumLights num = hf_fn_UnitNumLights(self);
-    if (!light || (num && num(unit) == 0)) return NULL;
+    if (!light || (g_numLights && g_numLights(unit) == 0)) return NULL;
     return light(unit, 0);
 }
 static void StateLog(const char* why)
@@ -213,6 +238,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     int was = g_inMission;
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (g_inMission && !was) { stateAt = g_now + 3; }
+    if (g_inMission && !g_idsDone) NameIds();
     if (!g_inMission && was && g_mode) { Log("mission over: back to vanilla"); g_mode = 0; g_sunOff = NULL; }
     if (stateAt && g_now >= stateAt) { stateAt = 0; g_dumpCalls = 220; StateLog("mission start"); }
     int ctrl = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000);
@@ -231,15 +257,20 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!g || !x || gs != 74727424u || xs != 60719104u) { Log("REFUSED: not build " BUILD); return; }
     game = g;
     exe = x;
-    for (size_t i = 0; i < NVARS; i++) kVars[i].id = (uint32_t)(Murmur64A(kVars[i].name, strlen(kVars[i].name)) >> 32);
+    g_exeSize = xs;
     if (!hf->code_matches(game + SETTER, "48 81 EC 88 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4"))
     { Log("REFUSED: SetShadingVar is not the reviewed code at game.dll+0x100A720"); return; }
     if (hf->hook(self, game + SETTER, (void*)SetterDetour, (void**)&g_setter) || !g_setter) { Log("REFUSED: SetShadingVar could not be hooked"); return; }
     g_lightSet = hf_fn_LightSetEnabled(self);
+    if (!g_lightSet && hf->code_matches(exe + 0x50BE10, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 83 61 60 FD 48 8B F9 0F B6 F2 8B C6 83 F0 01 03 C0"))
+        g_lightSet = (HfFn_LightSetEnabled)(exe + 0x50BE10);
+    g_numLights = hf_fn_UnitNumLights(self);
+    if (!g_numLights && hf->code_matches(exe + 0x204CF0, "48 83 EC 28 E8 ?? ?? ?? ?? 48 8B C8 48 8B 10 48 83 C4 28 48 FF A2 78 01 00 00"))
+        g_numLights = (HfFn_UnitNumLights)(exe + 0x204CF0);
+    Log("LightSetEnabled %s, UnitNumLights %s", g_lightSet ? "found" : "NOT found (the light stays on)", g_numLights ? "found" : "not found");
     g_ready = 1;
     Log("ready: Ctrl+; steps the modes (0 vanilla, 1 sun/moon off, 2 + sky at 0, 3 + ambient at 0, 4 ambient at the floor), "
         "Ctrl+' the floor, Ctrl+/ vanilla%s", g_lightSet ? "" : " (LightSetEnabled is not there: the light stays on)");
-    Log("name ids (MurmurHash64A >> 32): sun_light_color.intensity 0x%08X, ambient_diffuse_tint.intensity 0x%08X", kVars[1].id, kVars[11].id);
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
