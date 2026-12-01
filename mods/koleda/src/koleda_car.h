@@ -17,8 +17,14 @@
 #define KOLEDA_CAR_H
 
 #define CAR_UNIT_TYPE 0xE0A48D0BE9A7453FULL   /* "unit" */
-static const uint64_t kCarRes[5] = {0x164B97E142DD0706ULL, 0xEA4F3C1678076172ULL, 0xE344DB890C953FD1ULL, 0xB9640F1BDF40091FULL, 0x4174891C81AB0BAAULL};
-static const char* const kCarName[5] = {"body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
+static const uint64_t kCarRes[6] = {0x164B97E142DD0706ULL, 0xEA4F3C1678076172ULL, 0xE344DB890C953FD1ULL, 0xB9640F1BDF40091FULL, 0x4174891C81AB0BAAULL,
+                                    0x6D6E7EC4515FEC3BULL};
+/* 0.5.3, a look test (0.5.2 played: the car still unseen): the FRV is not hidden; wheel_fl draws with a copy of the FRV's
+ * own body material (the LUT shader, as the visible wand's), wheel_fr with Stingray's standard material, the rest with
+ * the vehicle shader's copy; and a sixth unit, body_std (the body with the standard material), stands unlinked 5 m to
+ * the FRV's right. Which of them shows says whether the material or the link hides the car. */
+#define CAR_LOOK_TEST 1
+static const char* const kCarName[6] = {"body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "body_std"};
 /* the FRV's spin joints for wheel_fl, fr, rl, rr (IdString32: MurmurHash64A >> 32) */
 static const uint32_t kCarJoint[4] = {0x73DE6D31u, 0xCA38C70Cu, 0x568199C8u, 0xABF3980Du};
 static const char* const kCarJointName[4] = {"l_front_rotation", "r_front_rotation", "l_rear_rotation", "r_rear_rotation"};
@@ -37,7 +43,7 @@ static HfFn_UnitWorldPose c_wpose;
 static HfFn_UnitSetLocalPose c_setPose;
 static HfFn_CanGetResource c_can;
 static int c_ready = -1;            /* -1 not looked, 0 off, 1 on */
-static uint32_t c_frv, c_unit[5];   /* the FRV the car is on, and its five units */
+static uint32_t c_frv, c_unit[6];   /* the FRV the car is on, and its five units */
 static int c_tries;
 static double c_showAgain;
 static int c_partsHidden;
@@ -104,7 +110,7 @@ static void CarDestroy(uint32_t handle)
 static void CarGone(void)
 {
     c_partsHidden = 0;
-    for (int i = 0; i < 5; i++) { CarDestroy(c_unit[i]); c_unit[i] = 0; }
+    for (int i = 0; i < 6; i++) { CarDestroy(c_unit[i]); c_unit[i] = 0; }
     c_frv = 0;
     c_tries = 0;
 }
@@ -121,7 +127,7 @@ static void CarAttach(uint32_t frv)
 {
     if (c_tries >= 20) return;
     c_tries++;
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 6; i++)
         if (!(c_can(CAR_UNIT_TYPE, kCarRes[i]) & 1)) { if (c_tries == 1 || c_tries == 20) Log("the car: yui/koleda/car/%s is not loaded (try %d)", kCarName[i], c_tries); return; }
     void* world = c_world();
     if (!world) return;
@@ -133,10 +139,13 @@ static void CarAttach(uint32_t frv)
     float pose[16];
     memcpy(pose, root, sizeof pose);
     uint64_t name = 0;
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 6; i++)
     {
         uint64_t res = kCarRes[i];
-        void* u = c_spawn(world, &res, &name, pose, 0, 0, 1, 0);
+        float at[16];
+        memcpy(at, pose, sizeof at);
+        if (i == 5) for (int a = 0; a < 3; a++) at[12 + a] += 5 * pose[a];   /* body_std: 5 m to its right, unlinked */
+        void* u = c_spawn(world, &res, &name, at, 0, 0, 1, 0);
         uint32_t h = 0;
         if (!u || !ReadAt((uintptr_t)u + 8, &h, 4) || !h) { Log("the car: %s did not spawn", kCarName[i]); CarGone(); c_tries = 20; return; }
         c_unit[i] = h;
@@ -171,11 +180,11 @@ static void CarAttach(uint32_t frv)
     /* 0.5.1 (0.5.0 played: the car spawned and linked, and was not seen): hiding the FRV hides what is linked to it,
      * so the car is shown again after it (the hide and the shows are queued world commands, run in order); and once
      * more a second later (CarFrame) */
-    c_vis(frv, 0, 1);
-    for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1);
+    if (!CAR_LOOK_TEST) { c_vis(frv, 0, 1); for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1); }
     c_showAgain = g_now + 1.0;
     c_frv = frv;
-    Log("the car: on the FRV Sinveiler (unit %08x): body %08x, wheels %08x %08x %08x %08x; the FRV's look hidden", frv, c_unit[0], c_unit[1], c_unit[2], c_unit[3], c_unit[4]);
+    Log("the car: on the FRV Sinveiler (unit %08x): body %08x, wheels %08x %08x %08x %08x, body_std %08x 5 m to its right; %s", frv, c_unit[0], c_unit[1],
+        c_unit[2], c_unit[3], c_unit[4], c_unit[5], CAR_LOOK_TEST ? "LOOK TEST: the FRV stays seen; wheel_fl the FRV's material, wheel_fr and body_std the standard one" : "the FRV's look hidden");
     Log("the car: the FRV's wheel joints against its root (x right, y forward, z up; ours: front axle y 1.29, rear -1.29, half tracks 0.90 / 1.01, axles 0.35 up): %s", line);
 }
 /* every frame in a mission: the car on the FRV Sinveiler once it is out */
@@ -184,7 +193,7 @@ static void CarFrame(uint32_t frvUnit)
     if (c_frv && c_frv != frvUnit) CarGone();
     /* 0.5.2 (Yui: the FRV's back rack and gun stay seen, and should not): once it has landed, its parts (the units that
      * came with it: the rack, the gun) are hidden too */
-    if (c_frv && !c_partsHidden && g_landed)
+    if (c_frv && !c_partsHidden && g_landed && !CAR_LOOK_TEST)
     {
         c_partsHidden = 1;
         int n = 0;
@@ -196,7 +205,7 @@ static void CarFrame(uint32_t frvUnit)
         for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1);
         Log("the car: the FRV's %d part(s) hidden (its gun %08x%s)", n, gun, gun ? "" : ": not known");
     }
-    if (c_frv && c_showAgain && g_now >= c_showAgain) { c_showAgain = 0; for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1); Log("the car: shown again"); }
+    if (c_frv && c_showAgain && g_now >= c_showAgain && !CAR_LOOK_TEST) { c_showAgain = 0; for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1); Log("the car: shown again"); }
     if (!frvUnit || c_frv == frvUnit || g_now < c_next) return;
     c_next = g_now + 0.5;
     if (!CarResolve()) return;
