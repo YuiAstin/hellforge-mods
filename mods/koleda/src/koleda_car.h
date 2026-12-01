@@ -40,6 +40,7 @@ static int c_ready = -1;            /* -1 not looked, 0 off, 1 on */
 static uint32_t c_frv, c_unit[5];   /* the FRV the car is on, and its five units */
 static int c_tries;
 static double c_showAgain;
+static int c_partsHidden;
 static double c_next;
 
 static void* CarFn(const char* name, uintptr_t rva, const char* code)
@@ -102,6 +103,7 @@ static void CarDestroy(uint32_t handle)
 /* the Sinveiler went: its car with it (the world is still there) */
 static void CarGone(void)
 {
+    c_partsHidden = 0;
     for (int i = 0; i < 5; i++) { CarDestroy(c_unit[i]); c_unit[i] = 0; }
     c_frv = 0;
     c_tries = 0;
@@ -109,6 +111,7 @@ static void CarGone(void)
 /* a new mission: the old world took the units */
 static void CarReset(void)
 {
+    c_partsHidden = 0;
     memset(c_unit, 0, sizeof c_unit);
     c_frv = 0;
     c_tries = 0;
@@ -179,6 +182,20 @@ static void CarAttach(uint32_t frv)
 static void CarFrame(uint32_t frvUnit)
 {
     if (c_frv && c_frv != frvUnit) CarGone();
+    /* 0.5.2 (Yui: the FRV's back rack and gun stay seen, and should not): once it has landed, its parts (the units that
+     * came with it: the rack, the gun) are hidden too */
+    if (c_frv && !c_partsHidden && g_landed)
+    {
+        c_partsHidden = 1;
+        int n = 0;
+        for (int i = 0; i < g_nparts; i++) if (g_parts[i]) { c_vis(g_parts[i], 0, 1); n++; }
+        uint32_t gun = g_turretEnt ? UnitOf(g_turretEnt) : 0;
+        int gunListed = 0;
+        for (int i = 0; i < g_nparts; i++) gunListed |= g_parts[i] == gun;
+        if (gun && !gunListed) { c_vis(gun, 0, 1); n++; }
+        for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1);
+        Log("the car: the FRV's %d part(s) hidden (its gun %08x%s)", n, gun, gun ? "" : ": not known");
+    }
     if (c_frv && c_showAgain && g_now >= c_showAgain) { c_showAgain = 0; for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1); Log("the car: shown again"); }
     if (!frvUnit || c_frv == frvUnit || g_now < c_next) return;
     c_next = g_now + 0.5;
