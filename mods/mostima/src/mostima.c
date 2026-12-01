@@ -65,6 +65,10 @@
  *   every component it can (own_all); the grip is written only if its Equipment record is its own (component_record
  *   finds no shared record), else she holds it as the Senator and the log says so.
  *
+ * 0.2.2 (the wand's rig played 2026-12-01: black and blue, no wave): her HUD checks the wand's animation (the wand
+ *   units' state machine, events and joints logged once; each cast, how far the swing joint turned in 0.6 s; after 3
+ *   casts with no turn it sends "fire" to the wand itself, to tell the game not sending it from the rig not playing).
+ *
  * The slow (Slow Probe 0.2.2, played 2026-11-30: a breach call slowed to a third): a slowed enemy (a share s) is held in
  * place s of every slow_pulse s (the game's own SetPosition and SetVelocity, the Warp Pack's; only this machine's walking
  * enemies), its animation plays at 1 - s (helldivers2.exe's per-unit state machine update 0x5530C0 and 0x54DAC0, hooked:
@@ -91,7 +95,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"

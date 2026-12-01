@@ -601,6 +601,78 @@ local function cast_step()
     end
 end
 
+-------------------------------------------------- 0.2.2: does her wand's own animation play? ---------------------
+-- Her wand is the unit yui/mostima/wand (our model, our bones swing and ring, our state machine: idle, fire on the
+-- event "fire"). Logged once a mission: how many wand units there are and what the first one has (a state machine, the
+-- events fire and fire_done, the joints). On each cast: the swing joint's local rotation sampled for 0.6 s, the most it
+-- turned logged. After 3 casts that turned nothing, the HUD sends "fire" to the wand itself on the next casts: if the
+-- swing turns then, the game never sends the wand its "fire"; if not, the state machine or the clip does nothing.
+local WC = {logged = false, last = nil, sample = nil, still = 0, sent = 0, lines = 0}
+local function wc_log(text) if WC.lines < 40 then WC.lines = WC.lines + 1; log('[Mostima HUD] wand check: ' .. text) end end
+local function wand_unit(S)
+    local all = {}
+    for _, world in ipairs(S.Application.worlds() or {}) do
+        local ok, list = pcall(S.World.units_by_resource, world, 'yui/mostima/wand')
+        if ok and type(list) == 'table' then for _, u in ipairs(list) do all[#all + 1] = u end end
+    end
+    return all[1], #all
+end
+local function call(f, ...) if type(f) ~= 'function' then return 'n/a' end local ok, r = pcall(f, ...) if not ok then return 'error' end return tostring(r) end
+local function swing_rot(S, u)
+    local okN, node = pcall(S.Unit.node, u, 'swing')
+    if not okN or node == nil then return nil end
+    local okR, q = pcall(S.Unit.local_rotation, u, node)
+    if not okR or q == nil then return nil end
+    local okE, x, y, z, w = pcall(S.Quaternion.to_elements, q)
+    if not okE then return nil end
+    return {x, y, z, w}
+end
+local function wand_check(dt)
+    local S = rawget(_G, 'stingray')
+    if type(S) ~= 'table' or not S.Application or not S.World or not S.Unit then return end
+    local u, n = wand_unit(S)
+    if not WC.logged and u then
+        WC.logged = true
+        local U = S.Unit
+        local has = {}
+        for _, j in ipairs({'swing', 'ring', 'body', 'ring_mesh', 'attach_muzzle'}) do has[#has + 1] = j .. ' ' .. call(U.has_node, u, j) end
+        wc_log(('%d wand unit(s); the first: state machine %s, blender %s, event fire %s, fire_done %s; joints: %s; swing now %s'):format(n,
+            call(U.has_animation_state_machine, u), call(U.has_animation_blender, u), call(U.has_animation_event, u, 'fire'),
+            call(U.has_animation_event, u, 'fire_done'), table.concat(has, ', '), (function() local r = swing_rot(S, u) return r and ('%.3f %.3f %.3f %.3f'):format(r[1], r[2], r[3], r[4]) or 'unreadable' end)()))
+    end
+    local casts = tonumber(state.wand_casts)
+    if WC.last == nil then WC.last = casts end
+    if casts ~= WC.last then
+        WC.last = casts
+        if u and not WC.sample then
+            local base = swing_rot(S, u)
+            local sent = false
+            if WC.still >= 3 and WC.sent < 5 then
+                WC.sent = WC.sent + 1
+                local ok = pcall(S.Unit.animation_event, u, 'fire')
+                sent = ok and 'sent' or 'send failed'
+            end
+            WC.sample = {u = u, base = base, t = 0, most = 0, sent = sent}
+        elseif not u then wc_log('a cast, but no wand unit found') end
+    end
+    local sm = WC.sample
+    if sm then
+        sm.t = sm.t + dt
+        local r = sm.base and swing_rot(S, sm.u)
+        if r then
+            local d = math.abs(r[1] * sm.base[1] + r[2] * sm.base[2] + r[3] * sm.base[3] + r[4] * sm.base[4])
+            local deg = 2 * math.deg(math.acos(math.min(1, d)))
+            if deg > sm.most then sm.most = deg end
+        end
+        if sm.t >= 0.6 then
+            wc_log(('cast: the swing turned at most %.1f degrees in 0.6 s%s%s'):format(sm.most, sm.base and '' or ' (its rotation unreadable)',
+                sm.sent and (', the HUD itself ' .. sm.sent .. ' "fire" to the wand') or ', the game alone'))
+            if sm.most < 1 and not sm.sent then WC.still = WC.still + 1 end
+            WC.sample = nil
+        end
+    end
+end
+
 local overlay = hd2.ui.overlay({id = 'kit', owner = OWNER})
 overlay:draw(function(d, dt)
     dt = tonumber(dt) or 0
@@ -611,6 +683,10 @@ overlay:draw(function(d, dt)
     end
     if not find(dt) then return end
     if state.in_mission == 0 then return end
+    if not WC.failed then
+        local okK, errK = pcall(wand_check, dt)
+        if not okK then WC.failed = true; log('[Mostima HUD] wand check failed, off: ' .. tostring(errK)) end
+    end
     local okW, errW = pcall(wave_scan, dt)
     if not okW then WV.done = true; log('[Mostima HUD] the event scan failed: ' .. tostring(errW)) end
     if not CT.failed then
