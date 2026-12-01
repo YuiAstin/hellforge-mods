@@ -11,6 +11,10 @@
  *     wp_frag_rate a second per cloud: slow, falling straight down, each a small fire where it lands (a copy of the
  *     enemy conscript's incendiary grenade's blast). Anything within wp_mark_radius of a landing fragment is marked: it
  *     is set on fire again whenever its fire should have burnt out, until it dies. Helldivers too.
+ *     And a burst (0.22.2): when a smoke shell, grenade or mine goes off, it throws fragments up and out in arcs, as
+ *     white phosphorus does, landing from 1 to wp_burst_reach times the cloud's radius away: wp_burst_strike a strike's
+ *     shell, wp_burst_grenade a grenade, wp_burst_mine a mine (at most wp_burst_cap a second in all). They land as the
+ *     rain's fragments do. The rain inside the cloud stays, lighter (wp_frag_rate 1).
  *   Something already burning is left alone: the mod cannot read the game's statuses, so it remembers what it lit and
  *   lights nothing again for wp_burn_seconds (how long the game's fire burns, an estimate). 0.22.1: the clouds and the
  *   marks lit what was already burning every second or two, which restarted its fire.
@@ -42,9 +46,11 @@ static double g_now;
 
 /* inigen:begin */
 static int s_wpBuildupOn = 1, s_wpLook = 2;
-static float s_wpCloudTick = 1, s_wpCloudBuildup = 50, s_wpFragRate = 3, s_wpFragSpread = 1.6f, s_wpFragCap = 12, s_wpMarkRadius = 2.5f, s_wpBurn = 6,
+static float s_wpCloudTick = 1, s_wpCloudBuildup = 50, s_wpFragRate = 1, s_wpFragSpread = 1.6f, s_wpFragCap = 12, s_wpMarkRadius = 2.5f, s_wpBurn = 6,
              s_wpFragDamage = 30, s_wpGrenadeRadius = 7, s_wpGrenadeSeconds = 20, s_wpStrikeRadius = 10, s_wpStrikeSeconds = 30, s_wpMineRadius = 6,
              s_wpMineSeconds = 15;
+static float s_wpBurstStrike = 16, s_wpBurstGrenade = 12, s_wpBurstMine = 4, s_wpBurstReach = 2.5f, s_wpBurstCap = 64, s_wpBurstSpeed = 16,
+             s_wpBurstGravity = 1;
 /* inigen:end */
 
 int wp_setting(const char* key, double v)
@@ -59,6 +65,13 @@ int wp_setting(const char* key, double v)
     else if (!strcmp(key, "wp_frag_look")) s_wpLook = (int)CL(v, 1, 4);
     else if (!strcmp(key, "wp_frag_damage")) s_wpFragDamage = (float)CL(v, 0, 10000);
     else if (!strcmp(key, "wp_mark_radius")) s_wpMarkRadius = (float)CL(v, 0.5, 10);
+    else if (!strcmp(key, "wp_burst_strike")) s_wpBurstStrike = (float)CL(v, 0, 64);
+    else if (!strcmp(key, "wp_burst_grenade")) s_wpBurstGrenade = (float)CL(v, 0, 64);
+    else if (!strcmp(key, "wp_burst_mine")) s_wpBurstMine = (float)CL(v, 0, 32);
+    else if (!strcmp(key, "wp_burst_reach")) s_wpBurstReach = (float)CL(v, 1, 6);
+    else if (!strcmp(key, "wp_burst_cap")) s_wpBurstCap = (float)CL(v, 1, 256);
+    else if (!strcmp(key, "wp_burst_speed")) s_wpBurstSpeed = (float)CL(v, 4, 60);
+    else if (!strcmp(key, "wp_burst_gravity")) s_wpBurstGravity = (float)CL(v, 0.1, 4);
     else if (!strcmp(key, "wp_burn_seconds")) s_wpBurn = (float)CL(v, 0.5, 30);
     else if (!strcmp(key, "wp_grenade_radius")) s_wpGrenadeRadius = (float)CL(v, 1, 30);
     else if (!strcmp(key, "wp_grenade_seconds")) s_wpGrenadeSeconds = (float)CL(v, 1, 120);
@@ -85,11 +98,16 @@ void wp_write_defaults(FILE* f)
                "; Anything within wp_mark_radius m of a landing fragment is set on fire again each time its fire burns out, until it dies.\n"
                "; wp_burn_seconds: how long the game's fire burns (an estimate); something lit is not lit again before that.\n"
                "wp_frag_rate = %g\nwp_frag_spread = %g\nwp_frag_cap = %g\nwp_frag_look = %d\nwp_frag_damage = %g\nwp_mark_radius = %g\nwp_burn_seconds = %g\n"
+               "; The burst (level 3): each smoke blast throws fragments up and out in arcs, landing 1 to wp_burst_reach times its\n"
+               "; cloud's radius away: wp_burst_strike for a strike's shell, wp_burst_grenade for a grenade, wp_burst_mine for a mine;\n"
+               "; at most wp_burst_cap a second. wp_burst_speed (m/s) and wp_burst_gravity (x the game's) shape the arc.\n"
+               "wp_burst_strike = %g\nwp_burst_grenade = %g\nwp_burst_mine = %g\nwp_burst_reach = %g\nwp_burst_cap = %g\nwp_burst_speed = %g\nwp_burst_gravity = %g\n"
                "; How big and how long a cloud is (estimates: the game does not say). Grenades (G-3, G-89), the Eagle and Orbital\n"
                "; Smoke Strikes' shells, Smoke Mines' mines.\n"
                "wp_grenade_radius = %g\nwp_grenade_seconds = %g\nwp_strike_radius = %g\nwp_strike_seconds = %g\nwp_mine_radius = %g\nwp_mine_seconds = %g\n",
         s_wpBuildupOn, (double)s_wpCloudTick, (double)s_wpCloudBuildup, (double)s_wpFragRate, (double)s_wpFragSpread, (double)s_wpFragCap, s_wpLook,
-        (double)s_wpFragDamage, (double)s_wpMarkRadius, (double)s_wpBurn, (double)s_wpGrenadeRadius, (double)s_wpGrenadeSeconds, (double)s_wpStrikeRadius,
+        (double)s_wpFragDamage, (double)s_wpMarkRadius, (double)s_wpBurn, (double)s_wpBurstStrike, (double)s_wpBurstGrenade, (double)s_wpBurstMine,
+        (double)s_wpBurstReach, (double)s_wpBurstCap, (double)s_wpBurstSpeed, (double)s_wpBurstGravity, (double)s_wpGrenadeRadius, (double)s_wpGrenadeSeconds, (double)s_wpStrikeRadius,
         (double)s_wpStrikeSeconds, (double)s_wpMineRadius, (double)s_wpMineSeconds);
 }
 /* inigen:end */
@@ -237,7 +255,8 @@ static void CloudFire(void)
 }
 
 /* ---- level 3: the fragments --------------------------------------------------------------------------------------- */
-static uint32_t g_fragType, g_fragDamage, g_ember;
+static uint32_t g_fragType, g_fragDamage, g_ember, g_burstType;
+static unsigned g_bursts, g_burstFrags, g_burstCut;
 static int g_fragReady;
 static void Fragments(float dt)
 {
@@ -263,6 +282,39 @@ static void Fragments(float dt)
         if (k->fragDebt > 3) k->fragDebt = 3;
     }
 }
+/* the burst: fragments thrown up and out from a smoke blast, each aimed to land at a random distance d (1 .. reach x
+ * the radius) on the high arc: sin 2a = d g / v^2, a the elevation (kept to 45..75 degrees, so the shot never slows
+ * under a tenth of its speed at the top). g is 9.81 x the row's gravity factor, which is unverified: the log gives the
+ * first landings' distances to check it. */
+#define ORIGINS 8
+static float g_origin[ORIGINS][3];
+static int g_originNext, g_landLogged;
+static void Burst(const float at[3], float radius, float count)
+{
+    if (!g_fragReady || !g_burstType || count < 1) return;
+    static double window, used;
+    if (g_now - window >= 1) { window = g_now; used = 0; }
+    float g = 9.81f * s_wpBurstGravity, v2 = s_wpBurstSpeed * s_wpBurstSpeed;
+    memcpy(g_origin[g_originNext++ % ORIGINS], at, 12);
+    g_bursts++;
+    for (int i = 0; i < (int)count; i++)
+    {
+        if (used >= s_wpBurstCap) { g_burstCut++; continue; }
+        used += 1;
+        float d = radius * (1 + (s_wpBurstReach - 1) * Rand01());
+        float x = d * g / v2;
+        if (x > 1) x = 1;
+        float a = 1.5707963f - 0.5f * asinf(x);              /* the high arc */
+        if (a < 0.785f) a = 0.785f;
+        if (a > 1.309f) a = 1.309f;
+        float az = (i + Rand01() * 0.8f) * 6.2831853f / count;
+        float dir[3] = {cosf(az) * cosf(a), sinf(az) * cosf(a), sinf(a)}, from[3] = {at[0], at[1], at[2] + 1.0f};
+        int r = g_hf->spawn_projectile(g_mod, g_burstType, from, dir);
+        if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) g_burstFrags++;
+        else g_fragRefused++;
+    }
+}
+
 /* the marked: set on fire again until they die */
 static void Relight(void)
 {
@@ -298,6 +350,19 @@ static void RowsReady(HfMod* mod, HfEvent event, void* user)
     int ok = g_hf->set_live(g_mod, g_fragDamage, &sd, &v, HF_LIVE_SHARED) != 0;
     ok &= g_hf->set_live(g_mod, g_fragDamage, &dd, &v, HF_LIVE_SHARED) != 0;
     g_fragReady = 1;
+    uintptr_t brow = g_burstType ? g_hf->projectile_row(g_burstType) : 0;
+    if (brow)
+    {
+        float bv = s_wpBurstSpeed, bg = s_wpBurstGravity, bd = 0, bl[2] = {8, 0.1f};
+        uint32_t one = 1;
+        g_hf->write(brow + offsetof(HfProjectileSettings, pellet_count), &one, 4);
+        g_hf->write(brow + offsetof(HfProjectileSettings, velocity), &bv, 4);
+        g_hf->write(brow + offsetof(HfProjectileSettings, gravity), &bg, 4);
+        g_hf->write(brow + offsetof(HfProjectileSettings, drag), &bd, 4);
+        g_hf->write(brow + offsetof(HfProjectileSettings, lifetime), bl, 8);
+        g_hf->log(g_mod, "smoke doctrine: burst fragment type %u: %g m/s, gravity x%g, no drag", g_burstType, (double)bv, (double)bg);
+    }
+    else g_burstType = 0;
     g_hf->log(g_mod, "smoke doctrine: fragment type %u (look %d) falls at 4 m/s, %g damage on a direct hit (%s); it lands as explosion %u", g_fragType, s_wpLook,
         (double)s_wpFragDamage, ok ? "set" : "REFUSED", g_ember);
 }
@@ -310,6 +375,12 @@ static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
     if (g_ember && e->type == g_ember)
     {
         /* a fragment landed: what is near it burns until it dies */
+        if (g_landLogged < 8 && g_bursts)
+        {
+            float best = 1e30f;
+            for (int i = 0; i < ORIGINS && i < g_originNext; i++) { float dd = Dist2(e->position, g_origin[i]); if (dd < best) best = dd; }
+            if (best < 60 * 60) { g_landLogged++; g_hf->log(g_mod, "smoke doctrine: a fragment landed %.1f m from the nearest burst", (double)sqrtf(best)); }
+        }
         float p[3], r2 = s_wpMarkRadius * s_wpMarkRadius;
         for (int i = 0, n = fp_foe_count(); i < n; i++)
         {
@@ -330,6 +401,9 @@ static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
     k->until = g_now + seconds;
     k->fragDebt = 0;
     k->type = e->type;
+    if (Level() >= 3)
+        Burst(e->position, radius, g_minesBlast && e->type == g_minesBlast ? s_wpBurstMine
+                                   : e->type == HF_EXPLOSION_EAGLE_SMOKE_STRIKE_PAYLOAD_IMPACT ? s_wpBurstStrike : s_wpBurstGrenade);
     if (g_clouds++ < 6)
         g_hf->log(g_mod, "smoke doctrine: a cloud (explosion %u) at %.1f %.1f %.1f, %.0f m for %.0f s", e->type, (double)e->position[0], (double)e->position[1],
             (double)e->position[2], (double)radius, (double)seconds);
@@ -367,8 +441,8 @@ int wp_hud_gear(FpGear* out, int max)
 
 static void Report(void)
 {
-    g_hf->log(g_mod, "smoke doctrine (level %d, %d smoke armaments): %u clouds, %u burn ticks, %u fire statuses applied, %u fragments (%u refused), %u marked, %u relit, %u skipped as still burning",
-        Level(), g_count, g_clouds, g_burnTicks, g_lit, g_frags, g_fragRefused, g_marked, g_relit, g_skipped);
+    g_hf->log(g_mod, "smoke doctrine (level %d, %d smoke armaments): %u clouds, %u burn ticks, %u fire statuses applied, %u fragments (%u refused), %u marked, %u relit, %u skipped as still burning; %u bursts threw %u (%u over the cap)",
+        Level(), g_count, g_clouds, g_burnTicks, g_lit, g_frags, g_fragRefused, g_marked, g_relit, g_skipped, g_bursts, g_burstFrags, g_burstCut);
 }
 void wp_tick(double now, float dt)
 {
@@ -402,6 +476,9 @@ void wp_reset(void)
     memset(g_mark, 0, sizeof g_mark);
     memset(g_litRec, 0, sizeof g_litRec);
     g_skipped = 0;
+    g_bursts = g_burstFrags = g_burstCut = 0;
+    g_landLogged = 0;
+    g_originNext = 0;
     memset(g_diver, 0, sizeof g_diver);
     g_clouds = g_burnTicks = g_lit = g_frags = g_fragRefused = g_marked = g_relit = 0;
     g_counted = 0;
@@ -428,6 +505,10 @@ int wp_init(const HfApi* hf, HfMod* mod)
     frag.impact_explosion = g_ember;
     frag.expiry_explosion = g_ember;
     g_fragType = g_ember && g_fragDamage ? hf->add_projectile(mod, &frag) : 0;
+    HfProjectile burst = frag;
+    burst.name = "yui/field_promotions/wp_burst";
+    g_burstType = g_fragType ? hf->add_projectile(mod, &burst) : 0;
+    if (g_fragType && !g_burstType) hf->log(mod, "smoke doctrine: the burst fragment was refused: level 3 rains, without bursts");
     if (!g_fragType) hf->log(mod, "smoke doctrine: the fragment was refused (%s): level 3 rains no fragments", hf->last_log ? hf->last_log(mod) : "");
     else hf->on(mod, HF_EVENT_PROJECTILES_READY, RowsReady, NULL);
     int ok = hf->subscribe(mod, HF_ON_EXPLOSION, OnExplosion, NULL, 0) & hf->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &
