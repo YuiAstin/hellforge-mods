@@ -1,0 +1,182 @@
+/* koleda_car.h: the FRV Sinveiler's own look (0.5.0, test), Yui's car model.
+ *
+ * The FRV stays the FRV underneath: its physics, driving, seats and turret. Once it is out, its own look is hidden
+ * (UnitSetUnitVisibility) and five units of the mod's package (hellforge-data.json, "yui/koleda/car") are spawned and
+ * linked to it: the body on its root, each wheel on that wheel's spin joint (l_front_rotation, r_front_rotation,
+ * l_rear_rotation, r_rear_rotation: the FRV's own names, recovered by their hashes), so the wheels turn and steer with
+ * the FRV's. A wheel's own local rotation cancels its joint's rest turn, so it sits as modelled (its axle along X).
+ * They are destroyed when the Sinveiler goes; a new mission's world takes them with it.
+ *
+ * The car model: models/koleda_car_body.glb and koleda_car_wheel_*.glb (from Yui's model, cut down in Blender: body
+ * 59k triangles with three LODs and a shadow mesh, its origin on the ground midway between the axles, +Y forward), its
+ * material a copy of the shuttle's (vehicle shader m_vehicle_base: albedo, mra, normal) with the car's own textures.
+ *
+ * Every engine function is the HellForge mapping's when the release maps it, otherwise called by address once its code
+ * reads as the HellForge dev kit's mapping has it; any one missing: the FRV keeps its own look. Logged once a Sinveiler: the FRV's wheel joints against its root (to fit the body to them). */
+#ifndef KOLEDA_CAR_H
+#define KOLEDA_CAR_H
+
+#define CAR_UNIT_TYPE 0xE0A48D0BE9A7453FULL   /* "unit" */
+static const uint64_t kCarRes[5] = {0x164B97E142DD0706ULL, 0xEA4F3C1678076172ULL, 0xE344DB890C953FD1ULL, 0xB9640F1BDF40091FULL, 0x4174891C81AB0BAAULL};
+static const char* const kCarName[5] = {"body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
+/* the FRV's spin joints for wheel_fl, fr, rl, rr (IdString32: MurmurHash64A >> 32) */
+static const uint32_t kCarJoint[4] = {0x73DE6D31u, 0xCA38C70Cu, 0x568199C8u, 0xABF3980Du};
+static const char* const kCarJointName[4] = {"l_front_rotation", "r_front_rotation", "l_rear_rotation", "r_rear_rotation"};
+
+static const int c_on = 1;
+static const float c_lift = 0;   /* metres the body sits over the FRV's root (fitting, from the logged wheel joints) */
+
+static HfFn_WorldSpawnUnit c_spawn;
+static HfFn_MainWorld c_world;
+static HfFn_WorldLinkUnitHandles c_link;
+static HfFn_UnitSetUnitVisibility c_vis;
+static HfFn_UnitHasNode c_has;
+static HfFn_UnitNode c_node;
+static HfFn_UnitWorldRotation c_wrot;
+static HfFn_UnitWorldPose c_wpose;
+static HfFn_UnitSetLocalPose c_setPose;
+static HfFn_CanGetResource c_can;
+static int c_ready = -1;            /* -1 not looked, 0 off, 1 on */
+static uint32_t c_frv, c_unit[5];   /* the FRV the car is on, and its five units */
+static int c_tries;
+static double c_next;
+
+static void* CarFn(const char* name, uintptr_t rva, const char* code)
+{
+    void* f = (void*)hf->function(self, name);
+    if (!f && exe && hf->code_matches(exe + rva, code)) f = (void*)(exe + rva);
+    if (!f) Log("the car: %s is not there (not mapped, and its code is not the reviewed one)", name);
+    return f;
+}
+static int CarResolve(void)
+{
+    if (c_ready >= 0) return c_ready;
+    c_ready = 0;
+    if (!c_on) return 0;
+    c_spawn = (HfFn_WorldSpawnUnit)CarFn("WorldSpawnUnit", 0x1A7E50, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 83 EC 60 65 48 8B 04 25 58 00 00 00 49 8B E9");
+    c_world = (HfFn_MainWorld)CarFn("MainWorld", 0x317DE0, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9 0F 57 C0 8B D1 8B D9 44 8B 98 90 05 00 00");
+    c_link = (HfFn_WorldLinkUnitHandles)CarFn("WorldLinkUnitHandles", 0x3361C0, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 30 48 8B E9 41 8B D9 8B CA 41 8B F0 E8");
+    c_vis = (HfFn_UnitSetUnitVisibility)CarFn("UnitSetUnitVisibility", 0x205680, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 41 0F B6 F0 8B FA 8B D9 E8");
+    c_has = (HfFn_UnitHasNode)CarFn("UnitHasNode", 0x1FE590, "40 53 48 83 EC 20 8B DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10");
+    c_node = (HfFn_UnitNode)CarFn("UnitNode", 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44");
+    c_wrot = (HfFn_UnitWorldRotation)CarFn("UnitWorldRotation", 0x1FD1D0, "48 89 5C 24 08 57 48 83 EC 30 48 8B F9 49 63 D8 8B CA E8");
+    c_wpose = (HfFn_UnitWorldPose)CarFn("UnitWorldPose", 0x1FD220, "40 53 48 83 EC 20 48 63 DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1");
+    c_setPose = (HfFn_UnitSetLocalPose)CarFn("UnitSetLocalPose", 0x1FCAD0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 49 8B D8 48 63 FA E8");
+    c_can = (HfFn_CanGetResource)CarFn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
+    c_ready = c_spawn && c_world && c_link && c_vis && c_has && c_node && c_wrot && c_wpose && c_setPose && c_can;
+    Log(c_ready ? "the car: ready (the FRV Sinveiler gets Yui's car)" : "the car: off (an engine function is missing): the FRV keeps its own look");
+    return c_ready;
+}
+
+/* quaternions are x, y, z, w */
+static void QMul(const float a[4], const float b[4], float o[4])
+{
+    o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+    o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+    o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+    o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+}
+/* a pose (rows: the rotated x, y and z axes, then the position) from a rotation and a position */
+static void PoseOf(const float q[4], const float p[3], float m[16])
+{
+    float x = q[0], y = q[1], z = q[2], w = q[3];
+    float r[9] = {1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w),
+                  2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w),
+                  2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)};
+    for (int i = 0; i < 3; i++) { m[4 * i] = r[3 * i]; m[4 * i + 1] = r[3 * i + 1]; m[4 * i + 2] = r[3 * i + 2]; m[4 * i + 3] = 0; }
+    m[12] = p[0]; m[13] = p[1]; m[14] = p[2]; m[15] = 1;
+}
+
+static void CarDestroy(uint32_t handle)
+{
+    typedef void (*DestroyFn)(void* world, uint32_t unit);
+    uintptr_t api, table;
+    DestroyFn destroy;
+    void* world;
+    if (!handle || !game || !(api = Pointer(game + 0x3326308)) || !(table = Pointer(api + 8)) ||
+        !(destroy = (DestroyFn)Pointer(table + 0x60)) || !(world = (void*)Pointer(game + 0x346BFA0))) return;
+    if (!hf->code_matches(game + 0x9DDA5F, "48 8b 05 a2 88 94 02 8b 16 48 8b 0d 31 e5 a8 02 4c 8b 40 08 41 ff 50 60")) return;   /* (Portals' check) */
+    destroy(world, handle);
+}
+/* the Sinveiler went: its car with it (the world is still there) */
+static void CarGone(void)
+{
+    for (int i = 0; i < 5; i++) { CarDestroy(c_unit[i]); c_unit[i] = 0; }
+    c_frv = 0;
+    c_tries = 0;
+}
+/* a new mission: the old world took the units */
+static void CarReset(void)
+{
+    memset(c_unit, 0, sizeof c_unit);
+    c_frv = 0;
+    c_tries = 0;
+}
+
+static void CarAttach(uint32_t frv)
+{
+    if (c_tries >= 20) return;
+    c_tries++;
+    for (int i = 0; i < 5; i++)
+        if (!(c_can(CAR_UNIT_TYPE, kCarRes[i]) & 1)) { if (c_tries == 1 || c_tries == 20) Log("the car: yui/koleda/car/%s is not loaded (try %d)", kCarName[i], c_tries); return; }
+    void* world = c_world();
+    if (!world) return;
+    for (int j = 0; j < 4; j++)
+        if (!c_has(frv, kCarJoint[j])) { Log("the car: the FRV has no %s joint: it keeps its own look", kCarJointName[j]); c_tries = 20; return; }
+    const float* root = c_wpose(frv, 0);
+    float rootRot[4] = {0, 0, 0, 1};
+    c_wrot(rootRot, frv, 0);
+    float pose[16];
+    memcpy(pose, root, sizeof pose);
+    uint64_t name = 0;
+    for (int i = 0; i < 5; i++)
+    {
+        uint64_t res = kCarRes[i];
+        void* u = c_spawn(world, &res, &name, pose, 0, 0, 1, 0);
+        uint32_t h = 0;
+        if (!u || !ReadAt((uintptr_t)u + 8, &h, 4) || !h) { Log("the car: %s did not spawn", kCarName[i]); CarGone(); c_tries = 20; return; }
+        c_unit[i] = h;
+    }
+    /* the body on the root, lifted by car_lift */
+    {
+        float q[4] = {0, 0, 0, 1}, p[3] = {0, 0, c_lift}, m[16];
+        c_link(world, c_unit[0], 0, frv, 0);
+        PoseOf(q, p, m);
+        c_setPose(c_unit[0], 0, m);
+    }
+    /* each wheel on its spin joint, turned back by the joint's rest turn against the root */
+    char line[512];
+    size_t k = 0;
+    for (int j = 0; j < 4; j++)
+    {
+        uint32_t node = c_node(frv, kCarJoint[j]);
+        float jr[4] = {0, 0, 0, 1}, inv[4], q[4], zero[3] = {0, 0, 0}, m[16];
+        c_wrot(jr, frv, (int32_t)node);
+        inv[0] = -jr[0]; inv[1] = -jr[1]; inv[2] = -jr[2]; inv[3] = jr[3];
+        QMul(inv, rootRot, q);
+        c_link(world, c_unit[1 + j], 0, frv, node);
+        PoseOf(q, zero, m);
+        c_setPose(c_unit[1 + j], 0, m);
+        /* where the joint sits in the FRV's frame (for fitting the body) */
+        const float* wp = c_wpose(frv, (int32_t)node);
+        float d[3] = {wp[12] - root[12], wp[13] - root[13], wp[14] - root[14]}, local[3];
+        for (int a = 0; a < 3; a++) local[a] = d[0] * root[4 * a] + d[1] * root[4 * a + 1] + d[2] * root[4 * a + 2];
+        k += (size_t)snprintf(line + k, sizeof line - k, "%s%s (node %u) at %.3f %.3f %.3f", j ? ", " : "", kCarJointName[j], node, (double)local[0], (double)local[1], (double)local[2]);
+        if (k >= sizeof line) k = sizeof line - 1;
+    }
+    c_vis(frv, 0, 1);
+    c_frv = frv;
+    Log("the car: on the FRV Sinveiler (unit %08x): body %08x, wheels %08x %08x %08x %08x; the FRV's look hidden", frv, c_unit[0], c_unit[1], c_unit[2], c_unit[3], c_unit[4]);
+    Log("the car: the FRV's wheel joints against its root (x right, y forward, z up; ours: front axle y 1.29, rear -1.29, half tracks 0.90 / 1.01, axles 0.35 up): %s", line);
+}
+/* every frame in a mission: the car on the FRV Sinveiler once it is out */
+static void CarFrame(uint32_t frvUnit)
+{
+    if (c_frv && c_frv != frvUnit) CarGone();
+    if (!frvUnit || c_frv == frvUnit || g_now < c_next) return;
+    c_next = g_now + 0.5;
+    if (!CarResolve()) return;
+    CarAttach(frvUnit);
+}
+
+#endif
