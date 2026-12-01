@@ -10,7 +10,10 @@
  *   Level 3: white phosphorus fragments rain down inside each cloud and past its edge (wp_frag_spread times its radius),
  *     wp_frag_rate a second per cloud: slow, falling straight down, each a small fire where it lands (a copy of the
  *     enemy conscript's incendiary grenade's blast). Anything within wp_mark_radius of a landing fragment is marked: it
- *     is set on fire again every wp_relight seconds until it dies. Helldivers too.
+ *     is set on fire again whenever its fire should have burnt out, until it dies. Helldivers too.
+ *   Something already burning is left alone: the mod cannot read the game's statuses, so it remembers what it lit and
+ *   lights nothing again for wp_burn_seconds (how long the game's fire burns, an estimate). 0.22.1: the clouds and the
+ *   marks lit what was already burning every second or two, which restarted its fire.
  * A cloud: every smoke blast (the G-3's, the G-89's, the Eagle and Orbital Smoke Strikes' shells, Smoke Mines' mines)
  * lasts wp_*_seconds within wp_*_radius metres of where it went off. The game does not say how big or how long a cloud
  * is: these are estimates, in the ini. Every smoke counts, a teammate's too.
@@ -39,7 +42,7 @@ static double g_now;
 
 /* inigen:begin */
 static int s_wpBuildupOn = 1, s_wpLook = 2;
-static float s_wpCloudTick = 1, s_wpCloudBuildup = 50, s_wpFragRate = 3, s_wpFragSpread = 1.6f, s_wpFragCap = 12, s_wpMarkRadius = 2.5f, s_wpRelight = 2,
+static float s_wpCloudTick = 1, s_wpCloudBuildup = 50, s_wpFragRate = 3, s_wpFragSpread = 1.6f, s_wpFragCap = 12, s_wpMarkRadius = 2.5f, s_wpBurn = 6,
              s_wpFragDamage = 30, s_wpGrenadeRadius = 7, s_wpGrenadeSeconds = 20, s_wpStrikeRadius = 10, s_wpStrikeSeconds = 30, s_wpMineRadius = 6,
              s_wpMineSeconds = 15;
 /* inigen:end */
@@ -56,7 +59,7 @@ int wp_setting(const char* key, double v)
     else if (!strcmp(key, "wp_frag_look")) s_wpLook = (int)CL(v, 1, 4);
     else if (!strcmp(key, "wp_frag_damage")) s_wpFragDamage = (float)CL(v, 0, 10000);
     else if (!strcmp(key, "wp_mark_radius")) s_wpMarkRadius = (float)CL(v, 0.5, 10);
-    else if (!strcmp(key, "wp_relight")) s_wpRelight = (float)CL(v, 0.5, 20);
+    else if (!strcmp(key, "wp_burn_seconds")) s_wpBurn = (float)CL(v, 0.5, 30);
     else if (!strcmp(key, "wp_grenade_radius")) s_wpGrenadeRadius = (float)CL(v, 1, 30);
     else if (!strcmp(key, "wp_grenade_seconds")) s_wpGrenadeSeconds = (float)CL(v, 1, 120);
     else if (!strcmp(key, "wp_strike_radius")) s_wpStrikeRadius = (float)CL(v, 1, 30);
@@ -79,13 +82,14 @@ void wp_write_defaults(FILE* f)
                "; Level 3: fragments rain in each cloud, wp_frag_rate a second, out to wp_frag_spread times its radius (at most\n"
                "; wp_frag_cap a second in all), each a small fire where it lands and wp_frag_damage on a direct hit. Their look:\n"
                "; wp_frag_look 1 the Scorcher's plasma, 2 the Liberator's tracer, 3 the MG-43's tracer, 4 a Breaker pellet.\n"
-               "; Anything within wp_mark_radius m of a landing fragment is set on fire again every wp_relight s until it dies.\n"
-               "wp_frag_rate = %g\nwp_frag_spread = %g\nwp_frag_cap = %g\nwp_frag_look = %d\nwp_frag_damage = %g\nwp_mark_radius = %g\nwp_relight = %g\n"
+               "; Anything within wp_mark_radius m of a landing fragment is set on fire again each time its fire burns out, until it dies.\n"
+               "; wp_burn_seconds: how long the game's fire burns (an estimate); something lit is not lit again before that.\n"
+               "wp_frag_rate = %g\nwp_frag_spread = %g\nwp_frag_cap = %g\nwp_frag_look = %d\nwp_frag_damage = %g\nwp_mark_radius = %g\nwp_burn_seconds = %g\n"
                "; How big and how long a cloud is (estimates: the game does not say). Grenades (G-3, G-89), the Eagle and Orbital\n"
                "; Smoke Strikes' shells, Smoke Mines' mines.\n"
                "wp_grenade_radius = %g\nwp_grenade_seconds = %g\nwp_strike_radius = %g\nwp_strike_seconds = %g\nwp_mine_radius = %g\nwp_mine_seconds = %g\n",
         s_wpBuildupOn, (double)s_wpCloudTick, (double)s_wpCloudBuildup, (double)s_wpFragRate, (double)s_wpFragSpread, (double)s_wpFragCap, s_wpLook,
-        (double)s_wpFragDamage, (double)s_wpMarkRadius, (double)s_wpRelight, (double)s_wpGrenadeRadius, (double)s_wpGrenadeSeconds, (double)s_wpStrikeRadius,
+        (double)s_wpFragDamage, (double)s_wpMarkRadius, (double)s_wpBurn, (double)s_wpGrenadeRadius, (double)s_wpGrenadeSeconds, (double)s_wpStrikeRadius,
         (double)s_wpStrikeSeconds, (double)s_wpMineRadius, (double)s_wpMineSeconds);
 }
 /* inigen:end */
@@ -184,7 +188,29 @@ static void MarkEntity(uint32_t e)
     g_marked++;
 }
 static void Unmark(uint32_t e) { for (int i = 0; i < MARKS; i++) if (g_mark[i].e == e) g_mark[i].e = 0; }
-static void Light(uint32_t e, float buildup) { if (g_hf->apply_status(g_mod, e, HF_STATUS_FIRE, buildup)) g_lit++; }
+/* what the mod lit and until when it should be burning: nothing is lit again while it burns (re-applying restarts it) */
+#define LIT 256
+typedef struct Lit { uint32_t e; float acc; double until; } Lit;
+static Lit g_litRec[LIT];
+static unsigned g_skipped;
+static void Light(uint32_t e, float buildup)
+{
+    Lit* r = NULL;
+    int oldest = 0;
+    for (int i = 0; i < LIT; i++)
+    {
+        if (g_litRec[i].e == e) { r = &g_litRec[i]; break; }
+        if (g_litRec[i].until < g_litRec[oldest].until) oldest = i;
+    }
+    if (!r) { r = &g_litRec[oldest]; if (r->until > g_now && r->e) return; r->e = e; r->acc = 0; r->until = 0; }
+    if (r->until > g_now) { g_skipped++; return; }
+    if (buildup > 100 - r->acc) buildup = 100 - r->acc;   /* never more than ignites it */
+    if (buildup <= 0) buildup = 100;
+    if (!g_hf->apply_status(g_mod, e, HF_STATUS_FIRE, buildup)) return;
+    g_lit++;
+    r->acc += buildup;
+    if (r->acc >= 100) { r->acc = 0; r->until = g_now + s_wpBurn; }
+}
 
 /* every wp_cloud_tick s: what stands in a cloud gets fire build-up */
 static void CloudFire(void)
@@ -245,9 +271,10 @@ static void Relight(void)
         Mark* m = &g_mark[i];
         if (!m->e || m->next > g_now) continue;
         if (fp_living(m->e) == 0) { m->e = 0; continue; }
-        m->next = g_now + s_wpRelight;
+        m->next = g_now + 0.5;
+        unsigned before = g_lit;
         Light(m->e, 100.0f);
-        g_relit++;
+        if (g_lit != before) g_relit++;
     }
 }
 
@@ -340,8 +367,8 @@ int wp_hud_gear(FpGear* out, int max)
 
 static void Report(void)
 {
-    g_hf->log(g_mod, "smoke doctrine (level %d, %d smoke armaments): %u clouds, %u burn ticks, %u fire statuses applied, %u fragments (%u refused), %u marked, %u relit",
-        Level(), g_count, g_clouds, g_burnTicks, g_lit, g_frags, g_fragRefused, g_marked, g_relit);
+    g_hf->log(g_mod, "smoke doctrine (level %d, %d smoke armaments): %u clouds, %u burn ticks, %u fire statuses applied, %u fragments (%u refused), %u marked, %u relit, %u skipped as still burning",
+        Level(), g_count, g_clouds, g_burnTicks, g_lit, g_frags, g_fragRefused, g_marked, g_relit, g_skipped);
 }
 void wp_tick(double now, float dt)
 {
@@ -373,6 +400,8 @@ void wp_reset(void)
     if (g_clouds || g_lit) Report();
     memset(g_cloud, 0, sizeof g_cloud);
     memset(g_mark, 0, sizeof g_mark);
+    memset(g_litRec, 0, sizeof g_litRec);
+    g_skipped = 0;
     memset(g_diver, 0, sizeof g_diver);
     g_clouds = g_burnTicks = g_lit = g_frags = g_fragRefused = g_marked = g_relit = 0;
     g_counted = 0;
