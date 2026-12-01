@@ -627,6 +627,38 @@ local function swing_rot(S, u)
     if not okE then return nil end
     return {x, y, z, w}
 end
+-- 0.2.3 (0.2.2 played: the swing joint turns 27-60 degrees each cast, yet the wand does not wave): where the meshes'
+-- joints hang (each one's scene graph parent) and how far the body joint and the tip move in the world each cast, against
+-- the swing: if body moves and the picture does not, the mesh is not drawn on its joint
+local function node_of(S, u, name) local ok, i = pcall(S.Unit.node, u, name) if ok then return i end return nil end
+local function wpos(S, u, name)
+    local i = node_of(S, u, name)
+    if i == nil then return nil end
+    local ok, v = pcall(S.Unit.world_position, u, i)
+    if not ok or v == nil then return nil end
+    local okE, x, y, z = pcall(S.Vector3.to_elements, v)
+    if not okE then return nil end
+    return {x, y, z}
+end
+local function dist(a, b) if not a or not b then return 0 end return math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2) end
+local function parents(S, u)
+    local idx = {}
+    for _, j in ipairs({'swing', 'ring', 'body', 'ring_mesh', 'attach_muzzle', 'IK_right'}) do idx[j] = node_of(S, u, j) end
+    local name_of = {}
+    for j, i in pairs(idx) do if i ~= nil then name_of[i] = j end end
+    local out = {}
+    for _, j in ipairs({'body', 'ring_mesh', 'ring', 'attach_muzzle', 'swing'}) do
+        local i = idx[j]
+        local p = 'n/a'
+        if i ~= nil and S.Unit.scene_graph_parent then
+            local ok, pi = pcall(S.Unit.scene_graph_parent, u, i)
+            if ok then p = pi == nil and 'none' or (name_of[pi] or ('#' .. tostring(pi))) end
+        end
+        out[#out + 1] = ('%s(#%s) under %s'):format(j, tostring(i), p)
+    end
+    local okN, n = pcall(S.Unit.num_scene_graph_items, u)
+    return table.concat(out, ', ') .. '; ' .. tostring(okN and n or '?') .. ' scene graph items'
+end
 local function wand_check(dt)
     local S = rawget(_G, 'stingray')
     if type(S) ~= 'table' or not S.Application or not S.World or not S.Unit then return end
@@ -639,6 +671,8 @@ local function wand_check(dt)
         wc_log(('%d wand unit(s); the first: state machine %s, blender %s, event fire %s, fire_done %s; joints: %s; swing now %s'):format(n,
             call(U.has_animation_state_machine, u), call(U.has_animation_blender, u), call(U.has_animation_event, u, 'fire'),
             call(U.has_animation_event, u, 'fire_done'), table.concat(has, ', '), (function() local r = swing_rot(S, u) return r and ('%.3f %.3f %.3f %.3f'):format(r[1], r[2], r[3], r[4]) or 'unreadable' end)()))
+        local okP, pl = pcall(parents, S, u)
+        wc_log('joints: ' .. (okP and pl or ('unreadable: ' .. tostring(pl))))
     end
     local casts = tonumber(state.wand_casts)
     if WC.last == nil then WC.last = casts end
@@ -652,7 +686,7 @@ local function wand_check(dt)
                 local ok = pcall(S.Unit.animation_event, u, 'fire')
                 sent = ok and 'sent' or 'send failed'
             end
-            WC.sample = {u = u, base = base, t = 0, most = 0, sent = sent}
+            WC.sample = {u = u, base = base, t = 0, most = 0, sent = sent, hand0 = wpos(S, u, 'IK_right'), body0 = wpos(S, u, 'body'), tip0 = wpos(S, u, 'attach_muzzle'), bodyMost = 0, tipMost = 0}
         elseif not u then wc_log('a cast, but no wand unit found') end
     end
     local sm = WC.sample
@@ -664,8 +698,16 @@ local function wand_check(dt)
             local deg = 2 * math.deg(math.acos(math.min(1, d)))
             if deg > sm.most then sm.most = deg end
         end
+        -- against her hand (IK_right stays still in the wand: it hangs off the root), so her own moving does not count
+        local h, b, t = wpos(S, sm.u, 'IK_right'), wpos(S, sm.u, 'body'), wpos(S, sm.u, 'attach_muzzle')
+        if h and sm.hand0 and b and sm.body0 and t and sm.tip0 then
+            local function rel(p, q) return {p[1] - q[1], p[2] - q[2], p[3] - q[3]} end
+            local db, dtip = dist(rel(b, h), rel(sm.body0, sm.hand0)), dist(rel(t, h), rel(sm.tip0, sm.hand0))
+            if db > sm.bodyMost then sm.bodyMost = db end
+            if dtip > sm.tipMost then sm.tipMost = dtip end
+        end
         if sm.t >= 0.6 then
-            wc_log(('cast: the swing turned at most %.1f degrees in 0.6 s%s%s'):format(sm.most, sm.base and '' or ' (its rotation unreadable)',
+            wc_log(('cast: the swing turned at most %.1f degrees in 0.6 s; against the hand the body joint moved %.3f m, the tip %.3f m%s%s'):format(sm.most, sm.bodyMost, sm.tipMost, sm.base and '' or ' (its rotation unreadable)',
                 sm.sent and (', the HUD itself ' .. sm.sent .. ' "fire" to the wand') or ', the game alone'))
             if sm.most < 1 and not sm.sent then WC.still = WC.still + 1 end
             WC.sample = nil
