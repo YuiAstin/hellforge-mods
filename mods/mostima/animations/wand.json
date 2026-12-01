@@ -1,0 +1,102 @@
+// Mostima's wand: a flick on each cast (swing turns about the hand: tip up, down, back) and the blue band spins once.
+{
+  "bones": [
+    "swing",
+    "ring"
+  ],
+  "clips": {
+    "idle": {
+      "length": 1
+    },
+    "fire": {
+      "length": 0.45,
+      "keys": {
+        "swing": {
+          "rotation": [
+            [
+              0.07,
+              0.30071,
+              0,
+              0,
+              0.95372
+            ],
+            [
+              0.18,
+              -0.21644,
+              0,
+              0,
+              0.9763
+            ],
+            [
+              0.32,
+              0.05234,
+              0,
+              0,
+              0.99863
+            ],
+            [
+              0.45,
+              0.0,
+              0,
+              0,
+              1.0
+            ]
+          ]
+        },
+        "ring": {
+          "rotation": [
+            [
+              0.15,
+              0,
+              0.86603,
+              0,
+              0.5
+            ],
+            [
+              0.3,
+              0,
+              0.86603,
+              0,
+              -0.5
+            ],
+            [
+              0.45,
+              0,
+              0,
+              0,
+              -1
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "layers": [
+    {
+      "default": "idle",
+      "states": {
+        "idle": {
+          "clip": "idle",
+          "loop": true,
+          "on": {
+            "fire": [
+              "fire",
+              0.05
+            ]
+          }
+        },
+        "fire": {
+          "clip": "fire",
+          "end": "fire_done",
+          "on": {
+            "fire": "fire",
+            "fire_done": [
+              "idle",
+              0.1
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
