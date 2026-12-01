@@ -34,7 +34,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.6"
+#define VERSION "0.1.7"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -140,10 +140,10 @@ static const char* BiomeOfRecord(uintptr_t rec, const char* when)
     g_recBiome = hit;
     return hit;
 }
-static int g_typeMoon;
+static int g_typeMoon, g_biomeMoon;
 static int LowGBiome(uint32_t key)
 {
-    if (g_typeMoon) return 1;
+    if (g_typeMoon || g_biomeMoon) return 1;
     if (g_recBiome && !strcmp(g_recBiome, "Moon")) return 1;
     for (size_t i = 0; i < sizeof kLowGAuto / sizeof kLowGAuto[0]; i++) if (kLowGAuto[i] == key) return 1;
     return 0;
@@ -211,6 +211,18 @@ static void PlanetLog(const char* when)
      * pairs at +0x08/+0x10, +0x18/+0x20, +0x28/+0x30. The ids against the engine's own name-to-id function (the one the
      * sky writer calls: [[game.dll+0x3326308]+0xC0]+0x28) of each planet type's name, and the pointers' text */
     if (!biome && rec) biome = BiomeOfRecord(rec, when);
+    /* 0.1.7 (0.1.6 on the moon world: the entry's +0xD8 is a 64-bit biome hash, its top half +0xDC the Moon's key,
+     * +0x60 the text "region_sandy_moon"): the biome from +0xDC */
+    if (p)
+    {
+        uint32_t bk = U32(p + 0xDC);
+        const char* bn = BiomeName(bk);
+        char region[96];
+        Text(Pointer(p + 0x60), region, sizeof region);
+        Log("planet (%s): biome key 0x%08X = %s, region %s", when, bk, bn ? bn : "not one of the 35", region);
+        g_biomeMoon = bn && !strcmp(bn, "Moon");
+        if (bn) biome = bn;
+    }
     if (rec)   /* 0.1.5: the type's own name, "planet_type_<x>" (0.1.4: "planet_type_swamp"): a moon by name */
     {
         char t[96];
