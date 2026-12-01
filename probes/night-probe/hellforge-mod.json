@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.night-probe",
+  "name": "Night Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only: can the sun, moon and sky light be turned off so only flashlights, flares, fire and explosions light a mission? Ctrl+; steps through 0 vanilla, 1 the sun/moon light off, 2 + the sky and direct light at 0, 3 + the ambient light at 0, 4 ambient at a small floor (Ctrl+' changes it). Ctrl+/ puts everything back. Only your own screen changes. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "night_probe.dll",
+    "sdk": 16
+  }
+}
