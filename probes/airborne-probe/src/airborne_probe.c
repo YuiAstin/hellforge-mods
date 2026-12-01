@@ -34,7 +34,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -60,43 +60,43 @@ static int g_havePos;
 
 /* 0.1.2: the 35 planet types by the biome names players know (the community's; docs/research/planet-biomes.md on
  * branch moon-research), and which of them get low gravity on their own (LOW_G_AUTO: the Moon; Ctrl+[ still toggles) */
-typedef struct Biome { uint32_t key; const char* name; } Biome;
+typedef struct Biome { uint32_t key; const char* name; const char* file; } Biome;
 static const Biome kBiomes[] = {
-    {0x2B4BB55E, "Desert Dunes"},  /* planet_desert_sandy_base */
-    {0x0C3D19BB, "Desert Cliffs"},  /* planet_desert_sandy_spiky */
-    {0xE3D157D7, "Moon"},  /* planet_desert_sandy_moon */
-    {0xF2529F73, "Acidic Badlands"},  /* planet_desert_sandy_acid */
-    {0x62C9D9B0, "Rocky Canyons"},  /* planet_desert_sandy_mineral */
-    {0x3CC5671D, "desert_sandy_klen_dahth_2"},  /* planet_desert_sandy_klen_dahth_2 */
-    {0x61C3016F, "Desert Oasis"},  /* planet_desert_oasis_base */
-    {0x1177B988, "Bleak Oasis"},  /* planet_desert_oasis_bleak */
-    {0xF5E9A88F, "Magma"},  /* planet_desert_magma_base */
-    {0x6D91CD8F, "Icy Glaciers"},  /* planet_arctic_glacier_base */
-    {0x2608CA1A, "Boneyard"},  /* planet_arctic_glacier_coldrocky */
-    {0x7D2E9A7C, "forest_coniferous_base"},  /* planet_forest_coniferous_base */
-    {0x3209A632, "Deciduous Forest"},  /* planet_forest_deciduous_base */
-    {0xECCF880A, "Autumn Forest"},  /* planet_forest_deciduous_autumn */
-    {0x9BBA391A, "Crimson Forest"},  /* planet_forest_deciduous_crimson */
-    {0x52D4EE10, "Plains"},  /* planet_forest_moor_base */
-    {0x22D34C30, "Tundra"},  /* planet_forest_moor_tundra */
-    {0xCDA3D8A6, "Scorched Moor"},  /* planet_forest_moor_arid */
-    {0x35C8EB54, "Ionic Crimson"},  /* planet_forest_moor_red */
-    {0x3E5D58E1, "Volcanic Jungle"},  /* planet_forest_primordial_base */
-    {0x4FF12E81, "Deadlands"},  /* planet_forest_primordial_dead */
-    {0x527A89C5, "Ionic Jungle"},  /* planet_forest_primordial_blue */
-    {0x2CD2DB84, "Ethereal Jungle"},  /* planet_forest_primordial_purple */
-    {0x02C6558D, "Basic Swamp"},  /* planet_forest_swamp_base */
-    {0x97636B12, "Haunted Swamp"},  /* planet_forest_swamp_haunted */
-    {0xEBE88EE9, "forest_rift_base"},  /* planet_forest_rift_base */
-    {0xCE956A65, "Void Forest"},  /* planet_forest_rift_active */
-    {0x919298AA, "Hive World"},  /* planet_bug_hiveworld */
-    {0x9C99E8F7, "Cyberstan Megafactory"},  /* planet_arctic_cyberstan */
-    {0x69E83FF3, "Super Earth"},  /* planet_homeworld_superearth */
-    {0x70E28FDB, "tutorial"},  /* planet_tutorial */
-    {0x3A96685A, "tutorial_02"},  /* planet_tutorial_02 */
-    {0xB80E4940, "Supercolony"},  /* planet_forest_primordial_base_bug */
-    {0xA836FEA0, "Tien Kwan Special"},  /* planet_tien_kwan */
-    {0x543F64EB, "generation_testing"},  /* planet_generation_testing */
+    {0x2B4BB55E, "Desert Dunes", "planet_desert_sandy_base"},
+    {0x0C3D19BB, "Desert Cliffs", "planet_desert_sandy_spiky"},
+    {0xE3D157D7, "Moon", "planet_desert_sandy_moon"},
+    {0xF2529F73, "Acidic Badlands", "planet_desert_sandy_acid"},
+    {0x62C9D9B0, "Rocky Canyons", "planet_desert_sandy_mineral"},
+    {0x3CC5671D, "desert_sandy_klen_dahth_2", "planet_desert_sandy_klen_dahth_2"},
+    {0x61C3016F, "Desert Oasis", "planet_desert_oasis_base"},
+    {0x1177B988, "Bleak Oasis", "planet_desert_oasis_bleak"},
+    {0xF5E9A88F, "Magma", "planet_desert_magma_base"},
+    {0x6D91CD8F, "Icy Glaciers", "planet_arctic_glacier_base"},
+    {0x2608CA1A, "Boneyard", "planet_arctic_glacier_coldrocky"},
+    {0x7D2E9A7C, "forest_coniferous_base", "planet_forest_coniferous_base"},
+    {0x3209A632, "Deciduous Forest", "planet_forest_deciduous_base"},
+    {0xECCF880A, "Autumn Forest", "planet_forest_deciduous_autumn"},
+    {0x9BBA391A, "Crimson Forest", "planet_forest_deciduous_crimson"},
+    {0x52D4EE10, "Plains", "planet_forest_moor_base"},
+    {0x22D34C30, "Tundra", "planet_forest_moor_tundra"},
+    {0xCDA3D8A6, "Scorched Moor", "planet_forest_moor_arid"},
+    {0x35C8EB54, "Ionic Crimson", "planet_forest_moor_red"},
+    {0x3E5D58E1, "Volcanic Jungle", "planet_forest_primordial_base"},
+    {0x4FF12E81, "Deadlands", "planet_forest_primordial_dead"},
+    {0x527A89C5, "Ionic Jungle", "planet_forest_primordial_blue"},
+    {0x2CD2DB84, "Ethereal Jungle", "planet_forest_primordial_purple"},
+    {0x02C6558D, "Basic Swamp", "planet_forest_swamp_base"},
+    {0x97636B12, "Haunted Swamp", "planet_forest_swamp_haunted"},
+    {0xEBE88EE9, "forest_rift_base", "planet_forest_rift_base"},
+    {0xCE956A65, "Void Forest", "planet_forest_rift_active"},
+    {0x919298AA, "Hive World", "planet_bug_hiveworld"},
+    {0x9C99E8F7, "Cyberstan Megafactory", "planet_arctic_cyberstan"},
+    {0x69E83FF3, "Super Earth", "planet_homeworld_superearth"},
+    {0x70E28FDB, "tutorial", "planet_tutorial"},
+    {0x3A96685A, "tutorial_02", "planet_tutorial_02"},
+    {0xB80E4940, "Supercolony", "planet_forest_primordial_base_bug"},
+    {0xA836FEA0, "Tien Kwan Special", "planet_tien_kwan"},
+    {0x543F64EB, "generation_testing", "planet_generation_testing"},
 };
 static const uint32_t kLowGAuto[] = {0xE3D157D7u /* Moon */};
 static const char* BiomeName(uint32_t key)
@@ -104,8 +104,45 @@ static const char* BiomeName(uint32_t key)
     for (size_t i = 0; i < sizeof kBiomes / sizeof kBiomes[0]; i++) if (kBiomes[i].key == key) return kBiomes[i].name;
     return NULL;
 }
+static size_t g_exeSize;
+static uint32_t U32(uintptr_t a);
+static const char* g_recBiome;   /* the biome the record matched, for LowGBiome */
+static void Text(uintptr_t at, char* out, size_t size)
+{
+    out[0] = 0;
+    char b[64] = {0};
+    if (!at || !ReadAt(at, b, sizeof b - 1)) { snprintf(out, size, "(unreadable)"); return; }
+    size_t n = 0;
+    for (; n < sizeof b - 1 && b[n]; n++) if ((unsigned char)b[n] < 32 || (unsigned char)b[n] > 126) break;
+    if (n == 0 || (b[n] && n < sizeof b - 1)) { snprintf(out, size, "(not text: %02X %02X %02X %02X)", (uint8_t)b[0], (uint8_t)b[1], (uint8_t)b[2], (uint8_t)b[3]); return; }
+    snprintf(out, size, "\"%.*s\"", (int)n, b);
+}
+static const char* BiomeOfRecord(uintptr_t rec, const char* when)
+{
+    typedef uint32_t (*NameIdFn)(const char*);
+    uintptr_t api = Pointer(game + 0x3326308), tab = api ? Pointer(api + 0xC0) : 0, fn = tab ? Pointer(tab + 0x28) : 0;
+    uint32_t ids[3] = {U32(rec + 0x10), U32(rec + 0x20), U32(rec + 0x30)};
+    char t[3][96];
+    for (int i = 0; i < 3; i++) Text(Pointer(rec + 0x08 + 0x10ull * i), t[i], sizeof t[i]);
+    const char* hit = NULL;
+    int at = -1;
+    if (fn >= exe && fn < exe + g_exeSize)
+    {
+        NameIdFn id = (NameIdFn)fn;
+        for (size_t b = 0; b < sizeof kBiomes / sizeof kBiomes[0] && !hit; b++)
+        {
+            uint32_t v = id(kBiomes[b].file);
+            for (int i = 0; i < 3; i++) if (v && v == ids[i]) { hit = kBiomes[b].name; at = i; break; }
+        }
+    }
+    Log("planet (%s): type record ids 0x%08X 0x%08X 0x%08X, texts %s %s %s; by the engine's name ids: %s%s", when, ids[0], ids[1], ids[2],
+        t[0], t[1], t[2], hit ? hit : (fn ? "no planet type name matched" : "no name-to-id function"), hit ? (at == 0 ? " (+0x10)" : at == 1 ? " (+0x20)" : " (+0x30)") : "");
+    g_recBiome = hit;
+    return hit;
+}
 static int LowGBiome(uint32_t key)
 {
+    if (g_recBiome && !strcmp(g_recBiome, "Moon")) return 1;
     for (size_t i = 0; i < sizeof kLowGAuto / sizeof kLowGAuto[0]; i++) if (kLowGAuto[i] == key) return 1;
     return 0;
 }
@@ -139,6 +176,10 @@ static void PlanetLog(const char* when)
         "type record %s, +0x28 0x%016llX", when, key, key, diff, np, nt, found, found < 0 ? " (not found: entry 0, as the game falls back)" : "",
         hash, type, type == MOON_TYPE ? " = THE MOON TYPE (planet_desert_sandy_moon)" : "", rec ? "found" : "not found", (unsigned long long)audio);
     const char* biome = BiomeName(type);
+    /* 0.1.3: the type field is an index (0.1.2's log: 17 types keyed 0-16); the record holds three (pointer, id)
+     * pairs at +0x08/+0x10, +0x18/+0x20, +0x28/+0x30. The ids against the engine's own name-to-id function (the one the
+     * sky writer calls: [[game.dll+0x3326308]+0xC0]+0x28) of each planet type's name, and the pointers' text */
+    if (!biome && rec) biome = BiomeOfRecord(rec, when);
     Log("planet (%s): biome %s", when, biome ? biome : "unknown (not one of the 35 type keys: the type field is not P+0x2D0?)");
     if (!strcmp(when, "4 s in") && LowGBiome(type) && !g_lowG)
     {
@@ -298,6 +339,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!g || !x || gs != 74727424u || xs != 60719104u) { Log("REFUSED: not build " BUILD); return; }
     game = g;
     exe = x;
+    g_exeSize = xs;
     KbWorldInstall();
     float z = GravityZ();
     if (z > -9.80f || z < -9.84f) { Log("REFUSED: gravity z reads %.3f, not -9.82: not the reviewed layout", (double)z); return; }
