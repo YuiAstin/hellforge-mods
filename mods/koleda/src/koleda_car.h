@@ -150,6 +150,18 @@ static void CarAttach(uint32_t frv)
         if (!u || !ReadAt((uintptr_t)u + 8, &h, 4) || !h) { Log("the car: %s did not spawn", kCarName[i]); CarGone(); c_tries = 20; return; }
         c_unit[i] = h;
     }
+    /* The control: the FRV's own unit, spawned the same way 5 m to its left. Seen, the spawn works and our units are
+     * at fault; unseen, units spawned this way are never drawn. */
+    {
+        uint64_t res = 0x9B2140378640432EULL;
+        float at[16];
+        memcpy(at, pose, sizeof at);
+        for (int a = 0; a < 3; a++) at[12 + a] -= 5 * pose[a];
+        void* u = (c_can(CAR_UNIT_TYPE, res) & 1) ? c_spawn(world, &res, &name, at, 0, 0, 1, 0) : NULL;
+        uint32_t h = 0;
+        if (u) ReadAt((uintptr_t)u + 8, &h, 4);
+        Log("the car: control, a second FRV unit 5 m to its left: %s (unit %08x)", h ? "spawned" : "not spawned", h);
+    }
     /* the body on the root, lifted by car_lift */
     {
         float q[4] = {0, 0, 0, 1}, p[3] = {0, 0, c_lift}, m[16];
