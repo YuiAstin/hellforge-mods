@@ -2,7 +2,7 @@
 
 What building Lenna, Faelynn and Leva established about Helldivers 2 (build **25480438**) and HellForge (SDK 15). Addresses are RVAs in `game.dll` unless marked `exe+`. "Live" means seen working in game; "static" means read from code only.
 
-For broader topics see [ai-modding.md](ai-modding.md) (sentries, guard dogs, enemy AI), [teleport-blink.md](teleport-blink.md) (moving a Helldiver) and [ias-stutter.md](ias-stutter.md) (HD2Runtime + IAS frame spikes).
+For broader topics see [ai-modding.md](ai-modding.md) (sentries, guard dogs, enemy AI), [teleport-blink.md](teleport-blink.md) (moving a Helldiver) and [ias-stutter.md](ias-stutter.md) (HD2Runtime + IAS frame spikes). Model units, the FRV, planet biomes, low-gravity dives and shield walls are in [models-world-notes.md](models-world-notes.md).
 
 ## HellForge behaviour
 
