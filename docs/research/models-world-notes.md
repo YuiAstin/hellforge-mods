@@ -75,14 +75,17 @@ Findings from the Mostima wand, Koleda's car, the Airborne, Night and Shield Wal
   shield; `shield.blocks_enemies` (`+0x152`) only for the FX-12 relay's bubble (bubble unit `0xC6E942A840EF3E09`):
   a ring of navmesh material 6 and a hold on each object's one motion write (`native/mod-loader/shield_block.c`).
 - The SH-51's wall is entity `directional_energy_shield` `0xB56FA3F5510000AB`, linked to the backpack
-  `0xA4E796F84801B40A`. The Shield Wall Probe spawns it alone (not yet played).
+  `0xA4E796F84801B40A`. Spawned alone with `RequestEntitySpawn` (Shield Wall Probe), it stands on the ground where it is put,
+  stops bullets on its far side (the side facing away from whoever placed it) and lets shots out from behind, comes
+  back after it breaks, and does not stop enemies.
+- HellForge 0.5 will not copy this wall: it has a component (194) HellForge does not know, and `add_entity` refuses the
+  copy at load, with or without `own_all`.
 - Neither flag reaches the SH-51 wall today. Its Shield record has radius 0 (use the model's shape), and
   `ShieldBlockAdd` skips every shield with radius 0 or less before reading either flag.
 - The wall's collision (archive `93fa804787551c15`) is one actor, `c_collision`, on the bubble's filter `0xC61AD6E5`.
   It is a curved panel about 4.33 m wide, 1.65 m tall and 0.65 m deep, centred on its node, bulging toward +Y.
 - Its front is about y = 0.255 - 0.06x². The node is at mid-height, so a wall placed alone goes about 0.8 m up.
-- The backpack names the wall only through one 8-byte component record. Alone, the wall probably stands and stops
-  bullets one way, as the lone relay bubble does (not yet played).
+- The backpack names the wall only through one 8-byte component record. 
 - A wall mode for `shield_block.c` would need: a half-space hold test, 1-3 thin box hulls for the navmesh cut, the
   facing read from the physics body, and no cut or hold while the wall moves.
 - `shield_block.c` hooks the per-object motion write with 3 arguments; the mapped signature has 6 (not checked).
