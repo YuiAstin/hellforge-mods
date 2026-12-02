@@ -25,6 +25,40 @@ static const uint64_t kCarRes[6] = {0x164B97E142DD0706ULL, 0xEA4F3C1678076172ULL
  * the FRV's right. Which of them shows says whether the material or the link hides the car. */
 #define CAR_LOOK_TEST 1
 static const char* const kCarName[6] = {"body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "body_std"};
+
+#include "hellforge_functions.h"
+/* The entity route: a copy of the M-103 FRV wearing the car's body, spawned as the game spawns its own vehicles (the
+ * game draws what it spawns as an entity; a unit spawned on its own, ours or the FRV's, was never seen). */
+static uint64_t c_carEntity;
+static uint8_t c_spawnContext[0x8A0];
+static void CarEntityAdd(const HfApi* api, HfMod* mod)
+{
+    if (!api->add_entity) return;
+    HfEntity e = {sizeof e};
+    e.base = 0x9B2140378640432EULL;
+    e.name = "yui/koleda/car_frv";
+    e.unit = "yui/koleda/car/body_std";
+    c_carEntity = api->add_entity(mod, &e);
+    api->log(mod, c_carEntity ? "the car: entity yui/koleda/car_frv (the FRV with the car's body) added" : "the car: the car entity was refused (the log above says why)");
+}
+static void CarEntitySpawn(const float* pose)
+{
+    HfFn_RequestEntitySpawn spawn = hf_fn_RequestEntitySpawn(self);
+    if (!c_carEntity || !spawn) { Log("the car: entity route skipped (%s)", c_carEntity ? "RequestEntitySpawn not mapped" : "no entity"); return; }
+    struct { uint32_t one, network; float pose[16]; void* context; uint64_t pad; } info;
+    _Static_assert(sizeof info == 0x58, "the spawn record is 0x58 bytes");
+    memset(&info, 0, sizeof info);
+    memset(c_spawnContext, 0, sizeof c_spawnContext);
+    info.one = 1;
+    info.network = 0x7FFF;
+    memcpy(info.pose, pose, sizeof info.pose);
+    for (int a = 0; a < 3; a++) info.pose[12 + a] -= 10 * pose[a];
+    info.pose[14] += 0.5f;
+    info.context = c_spawnContext;
+    uint32_t out = 0;
+    spawn(&out, c_carEntity, &info);
+    Log("the car: entity route, the FRV copy with the car's body 10 m to its left: %s (entity %u)", out && out != UINT32_MAX ? "spawned" : "nothing came back", out);
+}
 /* the FRV's spin joints for wheel_fl, fr, rl, rr (IdString32: MurmurHash64A >> 32) */
 static const uint32_t kCarJoint[4] = {0x73DE6D31u, 0xCA38C70Cu, 0x568199C8u, 0xABF3980Du};
 static const char* const kCarJointName[4] = {"l_front_rotation", "r_front_rotation", "l_rear_rotation", "r_rear_rotation"};
@@ -162,6 +196,7 @@ static void CarAttach(uint32_t frv)
         if (u) ReadAt((uintptr_t)u + 8, &h, 4);
         Log("the car: control, a second FRV unit 5 m to its left: %s (unit %08x)", h ? "spawned" : "not spawned", h);
     }
+    CarEntitySpawn(pose);
     /* the body on the root, lifted by car_lift */
     {
         float q[4] = {0, 0, 0, 1}, p[3] = {0, 0, c_lift}, m[16];
