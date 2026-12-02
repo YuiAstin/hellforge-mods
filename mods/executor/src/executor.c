@@ -55,7 +55,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.7"
+#define VERSION "0.3.8"
 #define BUILD "25480438"
 
 /* S3 sets off a blast on every enemy it hit, 0.1 s apart: room for 12 of his own blasts within the guard's 1.2 s */
@@ -1361,6 +1361,20 @@ HF_MOD_EXPORT int executor_option_set(const char* name, double value)
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "TESTAMENT EXACTED", "His next {s1_rounds} shots deal {s1_mult} times their damage and pierce more armour. Cooldown "
+        "{s1_cooldown} s.", NULL},
+    {1, "CLOSE COMBAT", "His next {s2_rounds} shots deal {s2_mult} times their damage. He takes {s2_reduce%} less damage, and"
+        " a hit on him has a {s2_dodge}% chance to miss and give a round back. Cooldown {s2_cooldown} s.", NULL},
+    {2, "DAMNATUS EX FOEDERE", "His next {s3_rounds} shots deal {s3_mult} times their damage, more with each round, and his heals "
+        "are {s3_heal_mult} times. When it ends, a blast on every enemy it hit. Cooldown {s3_cooldown} s.", NULL},
+    {-1, "EX FOEDERE", "Every enemy his shot hits heals him {heal_pct}% of his health (up to {heal_cap} a shot) and mends "
+        "his injured limbs.", NULL},
+    {-1, "THE CHOSEN ONE", "Each shot has a {chosen_pct}% chance to fire a free extra round. Each shot also fires a round at "
+        "every enemy in a {area_size} m square in front of him ({area_size_s3} m during Damnatus Ex Foedere).", NULL},
+    {-1, "EMPATHY BY SHOTGUN", "Each skill gets one more round for every other Laterano kit installed.", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -1384,6 +1398,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Arknights. A Laterano Guard with a shotgun who heals with every enemy he hits.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "executor", "Executor", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     if (api->add_projectile)
     {

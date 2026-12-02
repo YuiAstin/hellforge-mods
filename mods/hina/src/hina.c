@@ -52,7 +52,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1776,6 +1776,21 @@ HF_MOD_EXPORT int hina_option_set(const char* name, double value) { return Optio
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "THE END: DESTROYER", "Her own machine gun in her hands: {gun_rounds} rounds at {gun_rpm} a minute, armour penetration "
+        "{gun_ap}, and a {shield_max} shield while she holds it (refilled every {shield_every} s). It goes "
+        "when she switches weapons or drops it. Cooldown {gun_cooldown} s.", NULL},
+    {1, "RELOAD AND DESTROY", "The gun in her hands is refilled. Her own machine gun also gets +{ll_ergonomics} ergonomics and no "
+        "recoil. Cooldown {ll_cooldown} s.", NULL},
+    {2, "ISHBOSHETH", "Her next shot starts {ish_duration} s of tracers across a fan in front of her while she fires. The "
+        "nearest enemies in it take {ish_mult%} of her gun's round. Tighter while she aims. Cooldown "
+        "{ish_cooldown} s.", NULL},
+    {-1, "LOCK & LOAD", "An emptied magazine reloads at once (once every {reload_cooldown} s for each gun), and her shots "
+        "deal {reload_buff%} more for {reload_seconds} s.", NULL},
+    {-1, "PREFECT TEAM MEMBER JUDGMENT", "Her own machine gun fires {judgment_rate%} faster.", NULL},
+    {-1, "OUT-AND-OUT", "Her shots deal {oao_bonus%} more while she is crouched or prone.", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -1867,6 +1882,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         g_bpRes = g_gunRes[0] && api->add_entity ? api->add_entity(mod, &bp) : 0;
         api->log(mod, "her gun's backpack (a copy of the Maxigun Backpack): entity %016llx", (unsigned long long)g_bpRes);
     }
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Blue Archive. The Gehenna Prefect, who puts as many rounds down range as possible.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "hina", "Hina", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
     api->log(mod, "Hina %s: keys %s / %s / %s (The End: Destroyer, Reload and Destroy, Ishbosheth)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
     if (s_badKey) api->log(mod, "hina.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);

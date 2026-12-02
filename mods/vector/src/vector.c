@@ -30,7 +30,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.9"
+#define VERSION "0.2.10"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire bursts come often */
@@ -1468,6 +1468,22 @@ static void OptionAfter(const char* name, int changed) { (void)name; (void)chang
 HF_MOD_EXPORT int vector_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int vector_option_set(const char* name, double value) { return OptionSet(name, value); }
 
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "DEAD END MELTDOWN", "For {s1_seconds} s her shots set enemies on fire. A shot on a burning enemy sets off a fire burst "
+        "and Overburns it: fire deals {overburn_mult} times on it for {overburn_seconds} s. Cooldown "
+        "{s1_cooldown} s.", NULL},
+    {1, "PORTENT OF DOOM", "A napalm blast on the enemy under her crosshair sets it on fire and makes it Smolder: fire deals "
+        "{smolder_mult} times on it for {smolder_seconds} s. Cooldown {s2_cooldown} s.", NULL},
+    {2, "SEARING FINALE", "{s3_shells} napalm shells fall where she aims. Fire deals {accelerant_mult} times for "
+        "{accelerant_seconds} s, and her other skills are ready again. Cooldown {s3_cooldown} s.", NULL},
+    {-1, "CONFECTANCE INDEX", "Each skill gives {conf_cast} points. At {conf_max} they are spent: her hits deal {conf_mult} times "
+        "for {conf_seconds} s.", NULL},
+    {-1, "PERCEPTION BLOCK", "Fire does nothing to her. Tanks, gunships and other machines the game's fire cannot hurt burn by her"
+        " hand instead.", NULL},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
+        "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -1485,6 +1501,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Girls' Frontline 2. A fire support whom fire cannot touch.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "vector", "Vector", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
     g_fireElem = s_fireElement;
     api->log(mod, "Vector %s: keys %s / %s / %s (Dead End Meltdown, Portent of Doom, Searing Finale); fire does %s to her", VERSION, s_keys[0].label,

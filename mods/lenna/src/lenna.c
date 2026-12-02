@@ -37,7 +37,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.7"
+#define VERSION "0.3.8"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1295,6 +1295,21 @@ HF_MOD_EXPORT int lenna_option_set(const char* name, double value)
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "WILD EXTINCTION", "For {we_window} s her hits deal {we_mult} times their damage and each sets off an arc where it "
+        "lands. Cooldown {we_cooldown} s.", NULL},
+    {1, "LEAPING PURSUIT", "A teleport {lp_distance} m along her aim. An arc burst at both ends stuns enemies within "
+        "{lp_burst_radius} m for {lp_stun} s, and she heals {lp_heal} and runs faster. Cooldown {lp_cooldown}"
+        " s.", NULL},
+    {2, "HUNTING STRATEGY", "An arc zap on every enemy within {hs_radius} m of her, then {hs_pulses} more. Zapped enemies are "
+        "stunned for {hs_stun} s and marked. Cooldown {hs_cooldown} s.", NULL},
+    {-1, "CI", "She holds up to {ci_max} CI. Enhanced abilities spend 3.", NULL},
+    {-1, "KING'S AUTHORITY", "Her own blasts do not touch her. Marked enemies take {mark_mult} times the damage for {mark_seconds}"
+        " s.", NULL},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
+        "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -1313,6 +1328,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Girls' Frontline 2. Charged shots, a teleport and stuns, all built on arcs.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "lenna", "Lenna", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     api->log(mod, "Lenna %s: keys %s / %s / %s (Wild Extinction, Leaping Pursuit, Hunting Strategy); CI up to %d", VERSION, s_keys[0].label,
         s_keys[1].label, s_keys[2].label, s_ciMax);

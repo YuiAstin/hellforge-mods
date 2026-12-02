@@ -51,7 +51,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.4.23"
+#define VERSION "0.4.24"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 48   /* 0.3.0: Kinetic Release's rings and the Drift's rockets */
@@ -3941,6 +3941,22 @@ HF_MOD_EXPORT int koleda_option_set(const char* name, double value) { return Opt
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "SNOW WOLF'S EYE / FULL SPEED", "On foot: +1 Upshift, then {s1_rounds} heavy rounds at her target, stronger with each Upshift, and "
+        "Turbo Boost ({turbo_mult} times the damage for {turbo_seconds} s). The Sinveiler goes to S+. In the "
+        "Sinveiler: a burst of speed, firing ahead and ramming harder. Cooldown {s1_cooldown} s.", NULL},
+    {1, "TACTICAL ROUTEBOOK / DRIFT", "On foot: +2 Upshift and Kinetic Recovery ({kr_mult} times the damage for {kr_seconds} s). The "
+        "Sinveiler goes to S. In the Sinveiler: waves of EMS bursts around it. Cooldown {s2_cooldown} s.", NULL},
+    {2, "LET'S GO FOR A SPIN! / THE WINNER", "She gets into the Sinveiler, where nothing can hurt her. In it: The Winner restores it, every "
+        "{winner_cooldown} s.", NULL},
+    {-1, "SPECTRE", "The Supply FRV from her loadout becomes her Sinveiler (without one, a Patriot exosuit). It takes "
+        "{share_pct}% of the damage aimed at her and fights by its gear, D, N, S, S+ or P.", NULL},
+    {-1, "UPSHIFT", "The Sinveiler's actions build Upshift: each stack gives {upshift_damage%} more damage, up to "
+        "{upshift_max}. At {upshift_max} she takes {upshift_guard%} less damage.", NULL},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
+        "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -3962,6 +3978,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Girls' Frontline 2. A Vanguard who fights beside her Sinveiler, the Supply FRV.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "koleda", "Koleda", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     RoundsAdd();
     SinnerAdd(api, mod);

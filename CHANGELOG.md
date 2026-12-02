@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-02: Alva 0.2.12, Ascalon 0.7.7, Destroyer 0.2.17, Executor 0.3.8, Exusiai 0.3.8, Hina 0.1.5, Koleda 0.4.24, Lemuen 0.1.18, Lenna 0.3.8, Leva 0.6.7, Vector 0.2.10, Voymastina 0.4.10, W 0.9.2
+
+- New: a SKILLS button on each kit's page of the options screen (F9), as on Faelynn. It shows her portrait and a short line on each skill and passive, with your own numbers filled in, and her keys as you set them.
+- The view can play a demo clip under each skill; these kits have none yet.
+
 ## 2026-12-02: Veterancy System 0.22.3
 
 - New: the **smoke doctrine**. Smoke armaments are white phosphorus in disguise. Its level comes from your loadout, not from kills: each smoke armament you bring counts one (Eagle Smoke Strike, Orbital Smoke Strike, a G-3 or G-89 smoke grenade, and MD-S8 Smoke Mines from the Smoke Mines mod). Three of them: Veteran. All four: Elite.
