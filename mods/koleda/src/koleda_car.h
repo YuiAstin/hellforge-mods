@@ -215,7 +215,9 @@ static void CarAttach(uint32_t frv)
     /* 0.5.1 (0.5.0 played: the car spawned and linked, and was not seen): hiding the FRV hides what is linked to it,
      * so the car is shown again after it (the hide and the shows are queued world commands, run in order); and once
      * more a second later (CarFrame) */
-    if (!CAR_LOOK_TEST) { c_vis(frv, 0, 1); for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1); }
+    /* The third argument is Stingray's include_children: 1 hid the car linked to the FRV with it (and showing it again
+     * did not undo that), so the FRV is hidden alone. */
+    if (!CAR_LOOK_TEST) { c_vis(frv, 0, 0); for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1); }
     c_showAgain = g_now + 1.0;
     c_frv = frv;
     Log("the car: on the FRV Sinveiler (unit %08x): body %08x, wheels %08x %08x %08x %08x; %s", frv, c_unit[0], c_unit[1],
@@ -232,11 +234,11 @@ static void CarFrame(uint32_t frvUnit)
     {
         c_partsHidden = 1;
         int n = 0;
-        for (int i = 0; i < g_nparts; i++) if (g_parts[i]) { c_vis(g_parts[i], 0, 1); n++; }
+        for (int i = 0; i < g_nparts; i++) if (g_parts[i]) { c_vis(g_parts[i], 0, 0); n++; }
         uint32_t gun = g_turretEnt ? UnitOf(g_turretEnt) : 0;
         int gunListed = 0;
         for (int i = 0; i < g_nparts; i++) gunListed |= g_parts[i] == gun;
-        if (gun && !gunListed) { c_vis(gun, 0, 1); n++; }
+        if (gun && !gunListed) { c_vis(gun, 0, 0); n++; }
         for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1);
         Log("the car: the FRV's %d part(s) hidden (its gun %08x%s)", n, gun, gun ? "" : ": not known");
     }
