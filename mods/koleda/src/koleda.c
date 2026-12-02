@@ -51,7 +51,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.5.8"
+#define VERSION "0.5.9"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 48   /* 0.3.0: Kinetic Release's rings and the Drift's rockets */
@@ -3990,7 +3990,6 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     KbOptionsStart(api, mod, "koleda", "Koleda", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     RoundsAdd();
     SinnerAdd(api, mod);
-    CarEntityAdd(api, mod);
     SelfDestructAdd(api, mod);
     /* (0.2.12: no FRV Sinveiler call of her own: its package could not be loaded reliably. The M-103 she brings in her
      * loadout is the FRV Sinveiler) */

@@ -31,7 +31,7 @@ static const char* const kCarName[6] = {"body", "wheel_fl", "wheel_fr", "wheel_r
  * game draws what it spawns as an entity; a unit spawned on its own, ours or the FRV's, was never seen). */
 static uint64_t c_carEntity;
 static uint8_t c_spawnContext[0x8A0];
-static void CarEntityAdd(const HfApi* api, HfMod* mod)
+static __attribute__((unused)) void CarEntityAdd(const HfApi* api, HfMod* mod)
 {
     if (!api->add_entity) return;
     HfEntity e = {sizeof e};
@@ -41,7 +41,7 @@ static void CarEntityAdd(const HfApi* api, HfMod* mod)
     c_carEntity = api->add_entity(mod, &e);
     api->log(mod, c_carEntity ? "the car: entity yui/koleda/car_frv (the FRV with the car's body) added" : "the car: the car entity was refused (the log above says why)");
 }
-static void CarEntitySpawn(const float* pose)
+static __attribute__((unused)) void CarEntitySpawn(const float* pose)
 {
     HfFn_RequestEntitySpawn spawn = hf_fn_RequestEntitySpawn(self);
     if (!c_carEntity || !spawn) { Log("the car: entity route skipped (%s)", c_carEntity ? "RequestEntitySpawn not mapped" : "no entity"); return; }
@@ -196,7 +196,8 @@ static void CarAttach(uint32_t frv)
         if (u) ReadAt((uintptr_t)u + 8, &h, 4);
         Log("the car: control, a second FRV unit 5 m to its left: %s (unit %08x)", h ? "spawned" : "not spawned", h);
     }
-    CarEntitySpawn(pose);
+    /* No entity route: an FRV copy wearing the car crashed the game as it stood (game.dll+0x6f94c1, the FRV's landing
+     * code): its components look for the FRV's own joints, which the car's body does not have. */
     /* the body on the root, lifted by car_lift */
     {
         float q[4] = {0, 0, 0, 1}, p[3] = {0, 0, c_lift}, m[16];
