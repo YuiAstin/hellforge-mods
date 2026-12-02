@@ -139,6 +139,14 @@ static void PoseOf(const float q[4], const float p[3], float m[16])
     m[12] = p[0]; m[13] = p[1]; m[14] = p[2]; m[15] = 1;
 }
 
+/* UnitSetLocalPose takes the engine's local pose, not a 4x4: a 3x3 rotation (rows right, forward, up), the position at
+ * +9, the scale at +12. A 4x4 handed to it (0.5.13) stretched the body across the sky. */
+static void SetPose(uint32_t unit, const float m[16])
+{
+    float l[16] = {m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10], m[12], m[13], m[14], 1, 1, 1, 0};
+    c_setPose(unit, 0, l);
+}
+
 static void CarDestroy(uint32_t handle)
 {
     typedef void (*DestroyFn)(void* world, uint32_t unit);
@@ -238,14 +246,14 @@ static void CarFollow(uint32_t frv)
     float id[4] = {0, 0, 0, 1}, lift[3] = {0, 0, c_lift}, zero[3] = {0, 0, 0}, local[16], m[16];
     PoseOf(id, lift, local);
     MatMul(local, root, m);
-    c_setPose(c_unit[0], 0, m);
+    SetPose(c_unit[0], m);
     for (int j = 0; j < 4; j++)
     {
         const float* jw = c_wpose(frv, (int32_t)c_wnode[j]);
         if (!jw) continue;
         PoseOf(c_wq[j], zero, local);
         MatMul(local, jw, m);
-        c_setPose(c_unit[1 + j], 0, m);
+        SetPose(c_unit[1 + j], m);
     }
     /* 0.5.14 (0.5.13 played: a dark sheet across the sky): where the body ends up against what it was given, every 2 s */
     static double next;
