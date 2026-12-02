@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.shield-wall-probe",
   "name": "Shield Wall Probe (research)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Research only, for Hoshino's planted shield: can a directional shield wall stand on its own, in front of a spot, as cover? In a mission, Ctrl+, puts a wall (a copy that also stops grenades) 4 m in front of you, Ctrl+. the game's own wall, Ctrl+Shift+, removes them. Logs whether each stands and holds. Solo or host. Turn off when done.",
   "gameplay": false,
   "code": {

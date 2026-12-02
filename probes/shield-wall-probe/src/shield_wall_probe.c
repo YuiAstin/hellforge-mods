@@ -25,7 +25,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -47,8 +47,10 @@ static uint64_t g_wallRes[MAX_WALLS];
 static double g_wallAt[MAX_WALLS], g_nextLog;
 static uint8_t g_context[0x8A0];
 
+/* No own_all: the wall has a component HellForge cannot copy, and refuses the whole entity for it; setting the flag
+ * gives the copy its own Shield record anyway. */
 static const HfSet kCopySet[] = {{HF_FIELD(Shield, blocks_grenades), HF_U8(1)}, {0}};
-static HfEntityDef g_copyDef = {.size = sizeof(HfEntityDef), .name = "yui/shield_wall_probe/wall", .base = WALL, .set = kCopySet, .own_all = 1};
+static HfEntityDef g_copyDef = {.size = sizeof(HfEntityDef), .name = "yui/shield_wall_probe/wall", .base = WALL, .set = kCopySet};
 
 static const char* Which(uint64_t res) { return res == WALL ? "the game's wall" : "the copy (stops grenades)"; }
 
@@ -163,7 +165,13 @@ static void Tick(HfMod* mod, float dt, void* user)
     int f = Focused(), ctrl = f && (GetAsyncKeyState(VK_CONTROL) & 0x8000), shift = f && (GetAsyncKeyState(VK_SHIFT) & 0x8000);
     int k[3] = {ctrl && !shift && (GetAsyncKeyState(VK_OEM_COMMA) & 0x8000), ctrl && !shift && (GetAsyncKeyState(VK_OEM_PERIOD) & 0x8000),
                 ctrl && shift && (GetAsyncKeyState(VK_OEM_COMMA) & 0x8000)};
-    if (k[0] && !prev[0]) { if (g_copy) Ask((uint64_t)g_copy); else Log("Ctrl+,: the copy was refused at load: Ctrl+. for the game's own"); }
+    /* An entity the loader refused after registering crashes the game when spawned: its Shield record is the proof. */
+    if (k[0] && !prev[0])
+    {
+        uint32_t stride = 0;
+        if (g_copy && hf->component_record("ShieldComponentData", g_copy, &stride)) Ask((uint64_t)g_copy);
+        else Log("Ctrl+,: the copy is not in the game's data (refused at load): Ctrl+. for the game's own");
+    }
     if (k[1] && !prev[1]) Ask(WALL);
     if (k[2] && !prev[2]) RemoveAll();
     memcpy(prev, k, sizeof prev);
