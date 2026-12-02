@@ -15,6 +15,8 @@
  *     white phosphorus does, landing from 1 to wp_burst_reach times the cloud's radius away: wp_burst_strike a strike's
  *     shell, wp_burst_grenade a grenade, wp_burst_mine a mine (at most wp_burst_cap a second in all). They land as the
  *     rain's fragments do. The rain inside the cloud stays, lighter (wp_frag_rate 1).
+ *   A fragment lands as a copy of the MD-I4 Incendiary Mines' mine blast (0.22.3), whose package (the stratagem's
+ *   loadout package) the mod loads in a mission at level 3, so its fire shows whatever the loadout.
  *   Something already burning is left alone: the mod cannot read the game's statuses, so it remembers what it lit and
  *   lights nothing again for wp_burn_seconds (how long the game's fire burns, an estimate). 0.22.1: the clouds and the
  *   marks lit what was already burning every second or two, which restarted its fire.
@@ -37,7 +39,8 @@
 #define STABLE_ORBITAL_SMOKE 0xDD588E38u
 #define SMOKE_MINES_NAME "yui/smoke-mines/smoke_mines"
 #define SMOKE_MINES_BLAST "yui/smoke-mines/mine_smoke"
-#define EMBER_BASE HF_EXPLOSION_CONSCRIPT_GRENADE_INCENDIARY_DETONATION
+#define EMBER_BASE HF_EXPLOSION_MDI4_INCENDIARY_MINES_MINE   /* 0.22.3: was the Automaton conscript's incendiary grenade (318),
+                                                         * whose package is not loaded on most missions: its blast never showed */
 
 static const HfApi* g_hf;
 static HfMod* g_mod;
@@ -256,6 +259,8 @@ static void CloudFire(void)
 
 /* ---- level 3: the fragments --------------------------------------------------------------------------------------- */
 static uint32_t g_fragType, g_fragDamage, g_ember, g_burstType;
+static uint64_t g_emberPackage;
+static int g_emberPkg;
 static unsigned g_bursts, g_burstFrags, g_burstCut;
 static int g_fragReady;
 static void Fragments(float dt)
@@ -465,6 +470,23 @@ void wp_tick(double now, float dt)
     static unsigned lastLit;
     if (now >= nextReport) { nextReport = now + 30; if (g_lit != lastLit) { lastLit = g_lit; Report(); } }
     if (Level() < 2) return;
+    /* level 3: the fragments' blast needs the MD-I4's package in */
+    if (Level() >= 3 && g_emberPkg != HF_PACKAGE_RESIDENT && g_emberPackage != ~0ull)
+    {
+        if (!g_emberPackage)
+        {
+            uint32_t stride = 0;
+            uintptr_t p = g_hf->component_record("LoadoutPackageComponentData", HF_ENTITY_MDI4_INCENDIARY_MINES, &stride);
+            if (!p || !ReadAt(p + 8, &g_emberPackage, 8) || !g_emberPackage) { g_emberPackage = ~0ull; g_hf->log(g_mod, "smoke doctrine: the MD-I4's package was not found: the fragments' fire may not show"); }
+        }
+        if (g_emberPackage && g_emberPackage != ~0ull)
+        {
+            int was = g_emberPkg;
+            g_emberPkg = g_hf->load_package(g_mod, g_emberPackage);
+            if (!g_emberPkg) { g_hf->log(g_mod, "smoke doctrine: the MD-I4's package %016llx was refused: the fragments' fire may not show", (unsigned long long)g_emberPackage); g_emberPackage = ~0ull; }
+            else if (g_emberPkg == HF_PACKAGE_RESIDENT && was != HF_PACKAGE_RESIDENT) g_hf->log(g_mod, "smoke doctrine: the MD-I4's package %016llx is in: the fragments' fire shows", (unsigned long long)g_emberPackage);
+        }
+    }
     AddDiver(g_avatar);   /* yours, also when it spawned before the mission's reset */
     if (s_wpBuildupOn && now >= nextBurn) { nextBurn = now + s_wpCloudTick; CloudFire(); }
     if (Level() >= 3) { Fragments(dt); Relight(); }
