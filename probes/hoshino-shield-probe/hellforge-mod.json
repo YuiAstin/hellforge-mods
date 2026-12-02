@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.hoshino-shield-probe",
+  "name": "Hoshino Shield Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only, for Hoshino's kit: the SH-20 Ballistic Shield wears the Iron Horus (Blue Archive), cut on the SH-20's two hinges so the game's own fold, draw and holster move it. Equip the SH-20 and watch it unfold, fold onto the back and take bullets. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "hoshino_shield_probe.dll",
+    "sdk": 16
+  }
+}
