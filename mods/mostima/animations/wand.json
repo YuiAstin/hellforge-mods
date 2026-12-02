@@ -1,3 +1,4 @@
+// TEST (not for release): while idle the wand twirls end over end, one turn every 2 s, so a still mesh is obvious.
 // Mostima's wand: a flick on each cast (swing turns about the hand: tip up, down, back) and the blue band spins once
 // about the wand's own axis (Z in the model file: the wand runs along -Z).
 {
@@ -7,7 +8,12 @@
   ],
   "clips": {
     "idle": {
-      "length": 1
+      "length": 2,
+      "keys": {
+        "swing": {
+          "rotation": [[0.5, 0.70711, 0, 0, 0.70711], [1.0, 1, 0, 0, 0], [1.5, 0.70711, 0, 0, -0.70711], [2.0, 0, 0, 0, -1]]
+        }
+      }
     },
     "fire": {
       "length": 0.45,
