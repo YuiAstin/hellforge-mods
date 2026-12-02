@@ -17,7 +17,9 @@
  *   Delete   takes the decoys away
  * A TM-1 you throw yourself is watched for 30 s too (every 0.5 s: who targets it, which lists hold it, its health): how
  * the vanilla lure pulls enemies, with no taunt.
- * At the game's start, which components each kind has (component_record: present or not). */
+ * At the game's start, which components each kind has (component_record: present or not).
+ * 0.1.1 (played 0.1.0: Insert pressed past the kind wanted, so all four Ends spawned lure mines): End now moves on to the
+ *   next kind after each spawn, SEAF first, so four presses test all four in order; the start is SEAF. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -32,7 +34,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_world.h"
@@ -40,9 +42,9 @@
 
 #define SEAF UINT64_C(0x75F7E96AF7DCD303)
 #define MG43_ENTITY UINT64_C(0x11C27D3BABB38956)
-enum { K_LURE, K_SMOKE, K_PROP, K_SEAF, K_N };
-static const char* const kKind[K_N] = {"TM-1 Lure Mine (hits cancelled)", "G-3 Smoke grenade", "MG-43 on the ground (no side, no health)", "SEAF trooper (control)"};
-static const uint64_t kRes[K_N] = {HF_ENTITY_TM1_LURE_MINE, HF_ENTITY_G3_SMOKE, MG43_ENTITY, SEAF};
+enum { K_SEAF, K_LURE, K_SMOKE, K_PROP, K_N };
+static const char* const kKind[K_N] = {"SEAF trooper (control)", "TM-1 Lure Mine (hits cancelled)", "G-3 Smoke grenade", "MG-43 on the ground (no side, no health)"};
+static const uint64_t kRes[K_N] = {SEAF, HF_ENTITY_TM1_LURE_MINE, HF_ENTITY_G3_SMOKE, MG43_ENTITY};
 static int g_kind;
 
 #define DECOYS 6
@@ -172,6 +174,8 @@ static void SpawnFrame(void)
         Decoy* d = Free();
         d->entity = e; d->kind = g_want; d->since = g_now; d->tauntAt = g_now + 1; d->reportUntil = g_now + 13;
         Log("End: %s spawned 15 m in front of you: entity %u; the taunt in 1 s", kKind[g_want], e);
+        g_kind = (g_want + 1) % K_N;
+        Log("  the next End: %s", kKind[g_kind]);
     }
     g_want = -1;
 }
