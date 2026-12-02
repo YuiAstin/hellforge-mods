@@ -35,35 +35,61 @@
           "name": "yui/koleda/car/body",
           "materials": {
             "Material_0": "yui/koleda/car/m_body"
-          }
+          },
+          "lods": [
+            100,
+            0.486,
+            0.243,
+            0.097
+          ]
         },
         {
           "model": "models/koleda_car_wheel_fl.glb",
           "name": "yui/koleda/car/wheel_fl",
           "materials": {
             "Material_0": "yui/koleda/car/m_frv"
-          }
+          },
+          "lods": [
+            100,
+            0.486,
+            0.243
+          ]
         },
         {
           "model": "models/koleda_car_wheel_fr.glb",
           "name": "yui/koleda/car/wheel_fr",
           "materials": {
             "Material_0": "yui/koleda/car/m_std"
-          }
+          },
+          "lods": [
+            100,
+            0.486,
+            0.243
+          ]
         },
         {
           "model": "models/koleda_car_wheel_rl.glb",
           "name": "yui/koleda/car/wheel_rl",
           "materials": {
             "Material_0": "yui/koleda/car/m_body"
-          }
+          },
+          "lods": [
+            100,
+            0.486,
+            0.243
+          ]
         },
         {
           "model": "models/koleda_car_wheel_rr.glb",
           "name": "yui/koleda/car/wheel_rr",
           "materials": {
             "Material_0": "yui/koleda/car/m_body"
-          }
+          },
+          "lods": [
+            100,
+            0.486,
+            0.243
+          ]
         },
         {
           "type": "material",
@@ -84,7 +110,13 @@
           "name": "yui/koleda/car/body_std",
           "materials": {
             "Material_0": "yui/koleda/car/m_std"
-          }
+          },
+          "lods": [
+            100,
+            0.486,
+            0.243,
+            0.097
+          ]
         }
       ]
     }
