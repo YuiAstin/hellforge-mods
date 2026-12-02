@@ -51,7 +51,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.5.12"
+#define VERSION "0.5.13"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 48   /* 0.3.0: Kinetic Release's rings and the Drift's rockets */
@@ -1575,7 +1575,16 @@ static void ArrivalFrame(void)
         uint8_t d[24];
         if (!g_spawned[i].entity || g_spawned[i].entity == g_sinner || fabs(g_spawned[i].at - g_sinBorn) > 3.0 || !Descriptor(g_spawned[i].entity, d)) continue;
         uint32_t by = 0;
-        if (Friend(g_spawned[i].entity) || (WielderOf(g_spawned[i].entity, &by) && by == g_sinner)) g_parts[g_nparts++] = Word(d + 12);
+        int wielded = WielderOf(g_spawned[i].entity, &by);
+        /* 0.5.13: a friend spawned near its landing is not always its own (Yui's SH-20 shield, drawn then, was hidden
+         * with it): another's gear is left out, and a part is within 6 m of the FRV */
+        if (wielded && by != g_sinner) continue;
+        float pm[16], fm[16];
+        uint32_t pu = Word(d + 12);
+        if (!UnitPose(pu, 0, pm) || !UnitPose(g_sinUnit, 0, fm)) continue;
+        float dx = pm[12] - fm[12], dy = pm[13] - fm[13], dz = pm[14] - fm[14];
+        if (dx * dx + dy * dy + dz * dz > 36) continue;
+        if (Friend(g_spawned[i].entity) || (wielded && by == g_sinner)) g_parts[g_nparts++] = pu;
     }
     int32_t hp = 0;
     uint32_t life = 0;

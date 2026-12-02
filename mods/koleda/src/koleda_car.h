@@ -111,6 +111,16 @@ static int CarResolve(void)
 }
 
 /* quaternions are x, y, z, w */
+/* 0.5.13: the car follows the FRV instead of being linked to it (hidden, the FRV took what was linked with it, with or
+ * without include_children): each frame its units are placed on the FRV's root and wheel joints. */
+static uint32_t c_wnode[4];
+static float c_wq[4][4];
+static void MatMul(const float a[16], const float b[16], float o[16])   /* row vectors: a then b */
+{
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            o[4 * r + c] = a[4 * r] * b[c] + a[4 * r + 1] * b[4 + c] + a[4 * r + 2] * b[8 + c] + a[4 * r + 3] * b[12 + c];
+}
 static void QMul(const float a[4], const float b[4], float o[4])
 {
     o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
@@ -187,10 +197,7 @@ static void CarAttach(uint32_t frv)
      * code): its components look for the FRV's own joints, which the car's body does not have. */
     /* the body on the root, lifted by car_lift */
     {
-        float q[4] = {0, 0, 0, 1}, p[3] = {0, 0, c_lift}, m[16];
-        c_link(world, c_unit[0], 0, frv, 0);
-        PoseOf(q, p, m);
-        c_setPose(c_unit[0], 0, m);
+        (void)world;
     }
     /* each wheel on its spin joint, turned back by the joint's rest turn against the root */
     char line[512];
@@ -202,9 +209,9 @@ static void CarAttach(uint32_t frv)
         c_wrot(jr, frv, (int32_t)node);
         inv[0] = -jr[0]; inv[1] = -jr[1]; inv[2] = -jr[2]; inv[3] = jr[3];
         QMul(inv, rootRot, q);
-        c_link(world, c_unit[1 + j], 0, frv, node);
-        PoseOf(q, zero, m);
-        c_setPose(c_unit[1 + j], 0, m);
+        c_wnode[j] = node;
+        memcpy(c_wq[j], q, sizeof q);
+        (void)zero; (void)m;
         /* where the joint sits in the FRV's frame (for fitting the body) */
         const float* wp = c_wpose(frv, (int32_t)node);
         float d[3] = {wp[12] - root[12], wp[13] - root[13], wp[14] - root[14]}, local[3];
@@ -223,6 +230,23 @@ static void CarAttach(uint32_t frv)
     Log("the car: on the FRV Sinveiler (unit %08x): body %08x, wheels %08x %08x %08x %08x; %s", frv, c_unit[0], c_unit[1],
         c_unit[2], c_unit[3], c_unit[4], CAR_LOOK_TEST ? "LOOK TEST: the FRV stays seen; wheel_fl the FRV's material, wheel_fr and body_std the standard one" : "the FRV's look hidden");
     Log("the car: the FRV's wheel joints against its root (x right, y forward, z up; ours: front axle y 1.29, rear -1.29, half tracks 0.90 / 1.01, axles 0.35 up): %s", line);
+}
+static void CarFollow(uint32_t frv)
+{
+    const float* root = c_wpose(frv, 0);
+    if (!root) return;
+    float id[4] = {0, 0, 0, 1}, lift[3] = {0, 0, c_lift}, zero[3] = {0, 0, 0}, local[16], m[16];
+    PoseOf(id, lift, local);
+    MatMul(local, root, m);
+    c_setPose(c_unit[0], 0, m);
+    for (int j = 0; j < 4; j++)
+    {
+        const float* jw = c_wpose(frv, (int32_t)c_wnode[j]);
+        if (!jw) continue;
+        PoseOf(c_wq[j], zero, local);
+        MatMul(local, jw, m);
+        c_setPose(c_unit[1 + j], 0, m);
+    }
 }
 /* every frame in a mission: the car on the FRV Sinveiler once it is out */
 static void CarFrame(uint32_t frvUnit)
@@ -243,7 +267,8 @@ static void CarFrame(uint32_t frvUnit)
         Log("the car: the FRV's %d part(s) hidden (its gun %08x%s)", n, gun, gun ? "" : ": not known");
     }
     if (c_frv && c_showAgain && g_now >= c_showAgain && !CAR_LOOK_TEST) { c_showAgain = 0; for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1); Log("the car: shown again"); }
-    if (!frvUnit || c_frv == frvUnit || g_now < c_next) return;
+    if (c_frv && c_frv == frvUnit) { CarFollow(frvUnit); return; }
+    if (!frvUnit || g_now < c_next) return;
     c_next = g_now + 0.5;
     if (!CarResolve()) return;
     CarAttach(frvUnit);
