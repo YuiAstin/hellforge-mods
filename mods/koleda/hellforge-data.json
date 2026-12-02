@@ -37,34 +37,27 @@
             "Material_0": "yui/koleda/car/m_body"
           },
           "lods": [
-            100,
-            0.486,
-            0.243,
-            0.097
+            100
           ]
         },
         {
           "model": "models/koleda_car_wheel_fl.glb",
           "name": "yui/koleda/car/wheel_fl",
           "materials": {
-            "Material_0": "yui/koleda/car/m_frv"
+            "Material_0": "yui/koleda/car/m_body"
           },
           "lods": [
-            100,
-            0.486,
-            0.243
+            100
           ]
         },
         {
           "model": "models/koleda_car_wheel_fr.glb",
           "name": "yui/koleda/car/wheel_fr",
           "materials": {
-            "Material_0": "yui/koleda/car/m_std"
+            "Material_0": "yui/koleda/car/m_body"
           },
           "lods": [
-            100,
-            0.486,
-            0.243
+            100
           ]
         },
         {
@@ -74,9 +67,7 @@
             "Material_0": "yui/koleda/car/m_body"
           },
           "lods": [
-            100,
-            0.486,
-            0.243
+            100
           ]
         },
         {
@@ -86,36 +77,7 @@
             "Material_0": "yui/koleda/car/m_body"
           },
           "lods": [
-            100,
-            0.486,
-            0.243
-          ]
-        },
-        {
-          "type": "material",
-          "copy": "0x7CFCE6C5BD563D9A",
-          "name": "yui/koleda/car/m_std",
-          "textures": {
-            "color_map": "yui/koleda/car/albedo",
-            "normal_map": "yui/koleda/car/normal"
-          }
-        },
-        {
-          "type": "material",
-          "copy": "0x659DC3843E9B9574",
-          "name": "yui/koleda/car/m_frv"
-        },
-        {
-          "model": "models/koleda_car_body.glb",
-          "name": "yui/koleda/car/body_std",
-          "materials": {
-            "Material_0": "yui/koleda/car/m_std"
-          },
-          "lods": [
-            100,
-            0.486,
-            0.243,
-            0.097
+            100
           ]
         }
       ]

@@ -7,9 +7,9 @@
  * the FRV's. A wheel's own local rotation cancels its joint's rest turn, so it sits as modelled (its axle along X).
  * They are destroyed when the Sinveiler goes; a new mission's world takes them with it.
  *
- * The car model: models/koleda_car_body.glb and koleda_car_wheel_*.glb (from Yui's model, cut down in Blender: body
- * 59k triangles with three LODs and a shadow mesh, its origin on the ground midway between the axles, +Y forward), its
- * material a copy of the shuttle's (vehicle shader m_vehicle_base: albedo, mra, normal) with the car's own textures.
+ * The car model: models/koleda_car_body.glb and koleda_car_wheel_*.glb, built by models/src/koleda_car_build.py from
+ * "Cyberpunk car" by 4d_Bob (CC BY 4.0): the body stretched onto the FRV's wheelbase, its origin on the FRV's root;
+ * each wheel's on its centre. Its material a copy of the shuttle's (vehicle shader m_vehicle_base: albedo, mra, normal).
  *
  * Every engine function is the HellForge mapping's when the release maps it, otherwise called by address once its code
  * reads as the HellForge dev kit's mapping has it; any one missing: the FRV keeps its own look. Logged once a Sinveiler: the FRV's wheel joints against its root (to fit the body to them). */
@@ -23,7 +23,7 @@ static const uint64_t kCarRes[6] = {0x164B97E142DD0706ULL, 0xEA4F3C1678076172ULL
  * own body material (the LUT shader, as the visible wand's), wheel_fr with Stingray's standard material, the rest with
  * the vehicle shader's copy; and a sixth unit, body_std (the body with the standard material), stands unlinked 5 m to
  * the FRV's right. Which of them shows says whether the material or the link hides the car. */
-#define CAR_LOOK_TEST 1
+#define CAR_LOOK_TEST 0
 static const char* const kCarName[6] = {"body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "body_std"};
 
 #include "hellforge_functions.h"
@@ -161,7 +161,7 @@ static void CarAttach(uint32_t frv)
 {
     if (c_tries >= 20) return;
     c_tries++;
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 5; i++)
         if (!(c_can(CAR_UNIT_TYPE, kCarRes[i]) & 1)) { if (c_tries == 1 || c_tries == 20) Log("the car: yui/koleda/car/%s is not loaded (try %d)", kCarName[i], c_tries); return; }
     void* world = c_world();
     if (!world) return;
@@ -173,28 +173,15 @@ static void CarAttach(uint32_t frv)
     float pose[16];
     memcpy(pose, root, sizeof pose);
     uint64_t name = 0;
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 5; i++)
     {
         uint64_t res = kCarRes[i];
         float at[16];
         memcpy(at, pose, sizeof at);
-        if (i == 5) for (int a = 0; a < 3; a++) at[12 + a] += 5 * pose[a];   /* body_std: 5 m to its right, unlinked */
         void* u = c_spawn(world, &res, &name, at, 0, 0, 1, 0);
         uint32_t h = 0;
         if (!u || !ReadAt((uintptr_t)u + 8, &h, 4) || !h) { Log("the car: %s did not spawn", kCarName[i]); CarGone(); c_tries = 20; return; }
         c_unit[i] = h;
-    }
-    /* The control: the FRV's own unit, spawned the same way 5 m to its left. Seen, the spawn works and our units are
-     * at fault; unseen, units spawned this way are never drawn. */
-    {
-        uint64_t res = 0x9B2140378640432EULL;
-        float at[16];
-        memcpy(at, pose, sizeof at);
-        for (int a = 0; a < 3; a++) at[12 + a] -= 5 * pose[a];
-        void* u = (c_can(CAR_UNIT_TYPE, res) & 1) ? c_spawn(world, &res, &name, at, 0, 0, 1, 0) : NULL;
-        uint32_t h = 0;
-        if (u) ReadAt((uintptr_t)u + 8, &h, 4);
-        Log("the car: control, a second FRV unit 5 m to its left: %s (unit %08x)", h ? "spawned" : "not spawned", h);
     }
     /* No entity route: an FRV copy wearing the car crashed the game as it stood (game.dll+0x6f94c1, the FRV's landing
      * code): its components look for the FRV's own joints, which the car's body does not have. */
@@ -231,8 +218,8 @@ static void CarAttach(uint32_t frv)
     if (!CAR_LOOK_TEST) { c_vis(frv, 0, 1); for (int i = 0; i < 5; i++) c_vis(c_unit[i], 1, 1); }
     c_showAgain = g_now + 1.0;
     c_frv = frv;
-    Log("the car: on the FRV Sinveiler (unit %08x): body %08x, wheels %08x %08x %08x %08x, body_std %08x 5 m to its right; %s", frv, c_unit[0], c_unit[1],
-        c_unit[2], c_unit[3], c_unit[4], c_unit[5], CAR_LOOK_TEST ? "LOOK TEST: the FRV stays seen; wheel_fl the FRV's material, wheel_fr and body_std the standard one" : "the FRV's look hidden");
+    Log("the car: on the FRV Sinveiler (unit %08x): body %08x, wheels %08x %08x %08x %08x; %s", frv, c_unit[0], c_unit[1],
+        c_unit[2], c_unit[3], c_unit[4], CAR_LOOK_TEST ? "LOOK TEST: the FRV stays seen; wheel_fl the FRV's material, wheel_fr and body_std the standard one" : "the FRV's look hidden");
     Log("the car: the FRV's wheel joints against its root (x right, y forward, z up; ours: front axle y 1.29, rear -1.29, half tracks 0.90 / 1.01, axles 0.35 up): %s", line);
 }
 /* every frame in a mission: the car on the FRV Sinveiler once it is out */
