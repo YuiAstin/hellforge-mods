@@ -39,7 +39,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.16"
+#define VERSION "0.2.17"
 #define BUILD "25480438"
 
 #define KB_KEYS 4   /* Annihilation Directive, Doom Barrage, Party Time, Ammo Frenzy */
@@ -2141,6 +2141,25 @@ HF_MOD_EXPORT int destroyer_option_set(const char* name, double value) { return 
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "ANNIHILATION DIRECTIVE", "A leap of up to {s1_leap} m with a blast where she lands, then a line and a cone of high-explosive "
+        "rounds out to {s1_line} m. Costs {s1_cost%} of her health. Cooldown {s1_cooldown} s.", NULL},
+    {1, "DOOM BARRAGE", "A barrage of blasts over {s2_length} m ahead of her. Costs {s2_cost%} of her health. Cooldown "
+        "{s2_cooldown} s.", NULL},
+    {2, "PARTY TIME", "A leap of up to {s3_leap} m that blasts the whole path. Each enemy hit heals her {s3_heal%} of her "
+        "health. Cooldown {s3_cooldown} s.", NULL},
+    {3, "AMMO FRENZY", "At 3 Fang: one strike of {frenzy_damage}, shared among every enemy within {frenzy_radius} m of her "
+        "target.", NULL},
+    {-1, "RAGE", "The less health she has, the harder her skills hit and the less damage she takes. No skill takes her"
+        " below {cost_floor%} of her health.", NULL},
+    {-1, "SANGVIS FERRI", "Against Automatons, each one near her makes her skills stronger, and she takes less damage.", NULL},
+    {-1, "DENIED EXIT", "A killing hit leaves her at 1 health and nothing hurts her for {denied_seconds} s. Then "
+        "{denied_cooldown} s before it can again.", NULL},
+    {-1, "HER HANDS", "She holds every weapon in one hand, and a grenade launcher's grenades arm at once and home.", NULL},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
+        "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -2160,6 +2179,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Girls' Frontline 2. A leaping shotgunner who pays for her skills with her own health.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "destroyer", "Destroyer", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     api->log(mod, "Destroyer %s: keys %s / %s / %s / %s (Annihilation Directive, Doom Barrage, Party Time, Ammo Frenzy); skills cost %.0f%% and %.0f%% of her health, never below %.0f%%",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_keys[3].label, (double)s_s1Cost * 100, (double)s_s2Cost * 100, (double)s_costFloor * 100);

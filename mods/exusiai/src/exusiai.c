@@ -38,7 +38,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.7"
+#define VERSION "0.3.8"
 
 #include <stdatomic.h>
 /* rounds the mod itself spawned since the shot counter was last read (her guns', her free bursts'): the game counts them
@@ -1308,6 +1308,17 @@ HF_MOD_EXPORT int exusiai_option_set(const char* name, double value)
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {1, "SHOOTING MODE", "For {s2_seconds} s two guns at her shoulders fire at what she keeps hitting. Cooldown {s2_cooldown} "
+        "s.", NULL},
+    {2, "OVERLOADING MODE", "For {s3_seconds} s four more guns each hunt their own target within {s3_range} m: a shotgun for the "
+        "nearest, heavy rounds for the most armoured, staggering rounds for whoever hit her, quick rounds for"
+        " the weakest. Cooldown {s3_cooldown} s.", NULL},
+    {-1, "CHARGING MODE", "Every {ch_every} bursts she fires, the next sets off {ch_free} more bursts for free.", NULL},
+    {-1, "FAST CARTRIDGE", "Her guns fire {fire_rate} times as fast.", NULL},
+    {-1, "ANGEL'S BLESSINGS", "Her shots deal {bless_mult} times their damage, and she has {hp_mult} times a Helldiver's health.", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -1330,6 +1341,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Arknights. A gunner whose extra guns hover beside her and fire with her.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "exusiai", "Exusiai", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     RoundsAdd();
     api->log(mod, "Exusiai %s: keys %s / %s / %s (Charging Mode, Shooting Mode, Overloading Mode)", VERSION, s_keys[0].label,
