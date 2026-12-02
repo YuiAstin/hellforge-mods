@@ -144,10 +144,7 @@ static void CarDestroy(uint32_t handle)
 static void CarGone(void)
 {
     c_partsHidden = 0;
-    /* The body and wheels are linked to the FRV and go with it: destroyed here as well, the FRV's wreck took them a
-     * second time when it was cleared (about 20 s after) and the game crashed drawing them. Only body_std stands alone. */
-    CarDestroy(c_unit[5]);
-    memset(c_unit, 0, sizeof c_unit);
+    for (int i = 0; i < 6; i++) { CarDestroy(c_unit[i]); c_unit[i] = 0; }
     c_frv = 0;
     c_tries = 0;
 }
