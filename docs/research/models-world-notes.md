@@ -3,20 +3,16 @@
 Findings from the Mostima wand, Koleda's car, the Airborne, Night and Shield Wall probes, and the Iron Horus shield mod
 (Hoshino). Build 25480438, HellForge 0.5.0-beta. "Not yet played" marks what is untested in game.
 
-## Model units built by HellForge (the wand that does not wave)
+## Model units built by HellForge (animated wands)
 
-- A HellForge `model` unit with its own `animations` plays them: the joints move. Mostima's HUD read the wand's
-  `swing` joint turning 33-58 degrees per cast and its tip moving 0.3-0.4 m against her hand (Mostima 0.2.2-0.2.5).
-- The geometry does not follow, rigid or skinned (a glTF skin weighting each vertex to its joint did not help).
-- Unit dumps (`unitdump.py`, mesh headers at the unit's `+0x64` section) show the difference: the game's units (AR-23,
-  Senator, SH-20 shield) and units built by other tools (the Iron Horus mod) give each mesh a joint of its own,
-  named as the mesh (mesh header `+0x28` the name hash, `+0x2C`/`+0x30` that joint's index). HellForge put every
-  mesh on joint 0, the root.
-- Fix written on Yui's HellForge fork, branch `fix-model-mesh-joints` (`ModelUnit.cs`: a joint per mesh, named as the
-  mesh, under the root). Under test on the wand (its data built by the fixed CLI and shipped in `data/`, the spec
-  renamed `hellforge-data.json.off`). Not yet proven.
-- Mesh header fields seen: `+0x24` 9 render / 10 shadow (0 and 1 on some of the Senator's), `+0x38` the skeleton map
-  index (`0xFFFFFFFF` for meshes with none), `+0x3C` the vertex layout.
+- A HellForge `model` unit with its own `animations` plays them, and its geometry follows: an idle clip twirling the
+  wand's `swing` joint a full turn every 2 s was plain to see, built by HellForge 0.5's own builder (Mostima 0.2.6).
+- A cast flick of 30-60 degrees on a wand in hand is easy to miss beside the arm's recoil; test a clip with a big, slow
+  movement first.
+- Game units, and those of the Iron Horus mod, give each mesh a joint of its own, named as the mesh (mesh header
+  `+0x28` the name hash, `+0x2C`/`+0x30` that joint's index). HellForge puts every mesh on joint 0, the root; that
+  draws and animates as well. Mesh header fields seen: `+0x24` 9 render / 10 shadow, `+0x38` the skeleton map index
+  (`0xFFFFFFFF` for none), `+0x3C` the vertex layout.
 
 ## The Iron Horus shield mod (Nexus 17132)
 
@@ -41,9 +37,11 @@ Findings from the Mostima wand, Koleda's car, the Airborne, Night and Shield Wal
 - `m_vehicle_base` (`0x55F47C155E2A16FE`, in `global_resources`) takes a plain `albedo` (BC1), `mra` (R metal, G
   roughness, B AO) and `normal` (BC5); m_shuttle `0x8F88D00CC016E00E` is the least weathered copy. Stingray's
   standard `0x7CFCE6C5BD563D9A` takes `color_map` and `normal_map`.
-- Our model units spawned with `WorldSpawnUnit` and linked with `WorldLinkUnitHandles` were not seen, hidden FRV or
-  not, shown again or not (Koleda 0.5.0-0.5.2). 0.5.3 is a look test (one wheel on the FRV's material, one on the
-  standard one, a body standing alone 5 m away).
+- A unit spawned with `WorldSpawnUnit` is never seen, ours or the game's: a second FRV unit spawned that way 5 m from
+  the FRV did not show, nor our car's units, linked or alone, whatever their material or LOD ranges (Koleda
+  0.5.0-0.5.6). The handle comes back and the units exist.
+- Koleda 0.5.7 tries the entity route instead: a copy of the FRV entity whose `unit` is the car's body, spawned with
+  `RequestEntitySpawn` (not yet played).
 - `UnitSetUnitVisibility(unit, 0, 1)` on the FRV hides it but not the units the FRV brings (rack, gun); those hid
   separately once listed.
 - HellForge 0.5's release maps neither `LightSetEnabled` nor `UnitNumLights` by name, nor (probably) several unit
