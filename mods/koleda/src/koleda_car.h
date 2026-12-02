@@ -247,6 +247,20 @@ static void CarFollow(uint32_t frv)
         MatMul(local, jw, m);
         c_setPose(c_unit[1 + j], 0, m);
     }
+    /* 0.5.14 (0.5.13 played: a dark sheet across the sky): where the body ends up against what it was given, every 2 s */
+    static double next;
+    if (g_now >= next)
+    {
+        next = g_now + 2;
+        PoseOf(id, lift, local);
+        MatMul(local, root, m);
+        const float* got = c_wpose(c_unit[0], 0);
+        if (got)
+            Log("the car: FRV root %.2f %.2f %.2f, x row %.2f %.2f %.2f %.2f; body given %.2f %.2f %.2f, now at %.2f %.2f %.2f, x row %.2f %.2f %.2f %.2f, w column %.2f %.2f %.2f %.2f",
+                (double)root[12], (double)root[13], (double)root[14], (double)root[0], (double)root[1], (double)root[2], (double)root[3],
+                (double)m[12], (double)m[13], (double)m[14], (double)got[12], (double)got[13], (double)got[14],
+                (double)got[0], (double)got[1], (double)got[2], (double)got[3], (double)got[3], (double)got[7], (double)got[11], (double)got[15]);
+    }
 }
 /* every frame in a mission: the car on the FRV Sinveiler once it is out */
 static void CarFrame(uint32_t frvUnit)
