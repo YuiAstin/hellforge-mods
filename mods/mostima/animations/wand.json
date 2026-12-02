@@ -1,20 +1,48 @@
-// TEST (not for release): on each cast the wand's hand points move, IK_left 35 cm up then down and forward, IK_right
-// 15 cm, to see whether her hands follow the weapon's grip points. Game axes: x right, y forward (the wand's tip), z up.
-// Mostima's wand: a flick on each cast (swing turns about the hand: tip up, down, back) and the blue band spins once
-// about the wand's own axis (Z in the model file: the wand runs along -Z).
+// TEST (not for release): while idle, IK_left rises 60 cm over 1 s, holds, and comes back, every 3 s (does the game
+// follow the grip point's animation?); IK_right's rest sits 25 cm higher in the model (does it read the rest pose?).
+// Game axes: x right, y forward (the wand's tip), z up.
 {
   "bones": [
     "swing",
     "ring",
-    "IK_left",
-    "IK_right"
+    "IK_left"
   ],
   "clips": {
     "idle": {
-      "length": 1
+      "length": 3,
+      "keys": {
+        "IK_left": {
+          "position": [
+            [
+              1.0,
+              -0.03,
+              -0.04,
+              0.57
+            ],
+            [
+              1.5,
+              -0.03,
+              -0.04,
+              0.57
+            ],
+            [
+              2.5,
+              -0.03,
+              -0.04,
+              -0.03
+            ],
+            [
+              3.0,
+              -0.03,
+              -0.04,
+              -0.03
+            ]
+          ]
+        }
+      }
     },
     "fire": {
-      "length": 0.85,
+      "length": 0.45,
       "keys": {
         "swing": {
           "rotation": [
@@ -70,50 +98,6 @@
               0,
               0,
               -1
-            ]
-          ]
-        },
-        "IK_left": {
-          "position": [
-            [
-              0.25,
-              -0.03,
-              -0.14,
-              0.32
-            ],
-            [
-              0.55,
-              -0.03,
-              0.31,
-              -0.13
-            ],
-            [
-              0.85,
-              -0.03,
-              -0.04,
-              -0.03
-            ]
-          ]
-        },
-        "IK_right": {
-          "position": [
-            [
-              0.25,
-              0.0,
-              -0.1,
-              0.15
-            ],
-            [
-              0.55,
-              0.0,
-              0.1,
-              -0.05
-            ],
-            [
-              0.85,
-              0.0,
-              -0.05,
-              0.0
             ]
           ]
         }
