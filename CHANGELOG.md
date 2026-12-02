@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-02: Veterancy System 0.22.3
+
+- New: the **smoke doctrine**. Smoke armaments are white phosphorus in disguise. Its level comes from your loadout, not from kills: each smoke armament you bring counts one (Eagle Smoke Strike, Orbital Smoke Strike, a G-3 or G-89 smoke grenade, and MD-S8 Smoke Mines from the Smoke Mines mod). Three of them: Veteran. All four: Elite.
+- Veteran: whatever stands in a smoke cloud catches fire, Helldivers included. It is the game's own burning, so you can leave the cloud and dive to put it out.
+- Elite: each smoke blast throws white phosphorus fragments up and out in arcs, landing up to 2.5x the cloud's radius away, and a light rain of them falls inside the cloud. Each lands as a small incendiary blast, and whatever is near it keeps burning until it dies.
+- Something already burning is not set on fire again until its fire should have burnt out, so fires are not restarted.
+- Cloud sizes and lengths, fragment counts and the burn time are in field-promotions.ini (wp_ settings).
+
+## 2026-12-02: Smoke Mines 0.3.1 (first release, for HellForge 0.5)
+
+- First release: a new stratagem, MD-S8 Smoke Mines (Down, Down, Up, Down, Up). The MD-8 Gas Mines' minefield, but each mine an enemy sets off pops a smoke screen (the G-3 Smoke grenade's) instead of gas. No damage, and one mine going off does not set off the rest.
+- Brought with Gas Mines, each field keeps its own: gas fields stay gas.
+- Its own stratagem icon. Solo or host; every player's game must run it.
+
 ## 2026-12-01: Portals 0.1.8 (first release)
 
 - First release: a new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses). A portal opens where the beacon lands, facing you.
