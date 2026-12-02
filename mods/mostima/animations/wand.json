@@ -1,16 +1,20 @@
+// TEST (not for release): on each cast the wand's hand points move, IK_left 35 cm up then down and forward, IK_right
+// 15 cm, to see whether her hands follow the weapon's grip points. Game axes: x right, y forward (the wand's tip), z up.
 // Mostima's wand: a flick on each cast (swing turns about the hand: tip up, down, back) and the blue band spins once
 // about the wand's own axis (Z in the model file: the wand runs along -Z).
 {
   "bones": [
     "swing",
-    "ring"
+    "ring",
+    "IK_left",
+    "IK_right"
   ],
   "clips": {
     "idle": {
       "length": 1
     },
     "fire": {
-      "length": 0.45,
+      "length": 0.85,
       "keys": {
         "swing": {
           "rotation": [
@@ -66,6 +70,50 @@
               0,
               0,
               -1
+            ]
+          ]
+        },
+        "IK_left": {
+          "position": [
+            [
+              0.25,
+              -0.03,
+              -0.14,
+              0.32
+            ],
+            [
+              0.55,
+              -0.03,
+              0.31,
+              -0.13
+            ],
+            [
+              0.85,
+              -0.03,
+              -0.04,
+              -0.03
+            ]
+          ]
+        },
+        "IK_right": {
+          "position": [
+            [
+              0.25,
+              0.0,
+              -0.1,
+              0.15
+            ],
+            [
+              0.55,
+              0.0,
+              0.1,
+              -0.05
+            ],
+            [
+              0.85,
+              0.0,
+              -0.05,
+              0.0
             ]
           ]
         }
