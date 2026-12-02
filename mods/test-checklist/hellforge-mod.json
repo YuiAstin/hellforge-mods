@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.test-checklist",
+  "name": "Test Checklist (tool)",
+  "version": "0.1.0",
+  "description": "A to-do list of what to test, drawn over the game, that ticks itself: tasks tick when you press their probe key, when an entity spawns or a stratagem is called; others by hand. A small list sits top right in a mission; F11 opens the full list with what to look for. Reads checklist.txt in its folder. A personal testing tool.",
+  "gameplay": false,
+  "code": {
+    "dll": "test_checklist.dll",
+    "sdk": 17
+  }
+}

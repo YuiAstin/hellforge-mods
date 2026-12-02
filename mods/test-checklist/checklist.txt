@@ -1,0 +1,14 @@
+# Test Checklist: what to test this round. Each line: what ticks it | the task | what to look for
+# key <key> [xN]  ticks when that key is pressed in a mission (N times)
+# spawn <resource hex>  ticks when an entity of that resource spawns
+# stratagem <type>  ticks when that stratagem is called
+# do  ticked by hand on the full list (the open key)
+open = F11
+
+[Decoy Probe 0.1.0]
+do | Find a group of enemies already on you | They need to be targeting you before End
+key Insert x3 | Cycle through the decoy kinds | Lure, Smoke, MG-43, SEAF: the log names each
+key End x4 | Spawn and taunt each decoy kind, SEAF first | Enemies on you turn to the decoy; which kinds hold them
+key Home | Turn re-taunt every 3 s on, then End once more | Do they stay on the decoy longer?
+spawn a20683199dfc19e8 | Throw a TM-1 Lure Mine yourself | How enemies react to the real lure, no taunt
+key Delete | Take the decoys away | They vanish; enemies come back to you
