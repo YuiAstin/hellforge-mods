@@ -5,10 +5,12 @@ Usage: python3 iron_horus_build.py <the downloaded glb> <probe folder>
 
 Writes models/iron_horus.glb and textures/iron_horus_albedo.png, textures/flat_normal.png.
 
-- The SH-20's animations move ten joints; HellForge refuses a model without each of them at the SH-20's own rest pose
-  (HellForge.Cli unit-joints on 0x967ED15E0BAE363B). They are here with their names and rest poses, under the same parents.
-- The shield is cut on the SH-20's two hinges, 0.265 m above and 0.252 m below its centre: the top band rides shield_top,
-  the bottom band shield_bot, the middle boss (which the fold does not move). Triangles across a cut are split on it.
+- Scaled 1.5x (the SH-20 is larger than the file's shield) and cut on the shield's own seams, 0.173 m above and 0.172 m
+  below its centre before scaling: the top band rides shield_top, the bottom band shield_bot, the middle boss.
+  Triangles across a cut are split on it.
+- The fold is the mod's own (animations/iron_horus.json), a Z fold: shield_top's hinge is on the back face, so the top
+  band folds behind the middle; shield_bot's on the front face, so the bottom band folds in front. The SH-20's joint
+  names are kept (HellForge.Cli unit-joints on 0x967ED15E0BAE363B) so its collision sits as on the SH-20.
 - The file's pistol and shells (left of the shield) are left out.
 - Placement in the game's axes (x right, y forward, z up): the shield centred on x and z, its outer face (the dark side)
   forward, its thickness centred 0.07 m forward (the SH-20's own parts sit at y 0.071).
@@ -19,7 +21,8 @@ import pygltflib
 from PIL import Image
 
 SRC, OUT = sys.argv[1], sys.argv[2]
-TOP, BOT, DEPTH = 0.265, -0.252, 0.07
+SCALE, DEPTH = 1.5, 0.07
+TOP, BOT = 0.173 * SCALE, -0.172 * SCALE
 
 g = pygltflib.GLTF2().load(SRC)
 blob = g.binary_blob()
@@ -52,7 +55,11 @@ G = np.c_[-W[:, 0], W[:, 2], W[:, 1]]
 Gn = np.c_[-Wn[:, 0], Wn[:, 2], Wn[:, 1]]
 keep = np.all(W[I][:, :, 0] > -0.3, axis=1)          # the pistol and shells sit left of x -0.3
 I = I[keep]
-G[:, 1] += DEPTH - (G[np.unique(I.ravel()), 1].min() + G[np.unique(I.ravel()), 1].max()) / 2
+G *= SCALE
+used = np.unique(I.ravel())
+G[:, 1] += DEPTH - (G[used, 1].min() + G[used, 1].max()) / 2
+BACK, FRONT = G[used, 1].min(), G[used, 1].max()
+print('faces at y', round(BACK, 3), round(FRONT, 3))
 
 
 def clip(tris, z, keep_above):
@@ -100,8 +107,8 @@ JOINTS = [
     ('c_collision', 'collision', (0, 0, -0.002), (0, 0, 0, 1)),
     ('skeleton', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
     ('boss', 'skeleton', (0, 0, 0), (0, 0, 0, 1)),
-    ('shield_bot', 'boss', (0, 0.092, -0.252), (0, 0, 0, 1)),
-    ('shield_top', 'boss', (0, 0.092, 0.265), (0, 0, 0, 1)),
+    ('shield_bot', 'boss', (0, FRONT, BOT), (0, 0, 0, 1)),
+    ('shield_top', 'boss', (0, BACK, TOP), (0, 0, 0, 1)),
     ('game_mesh', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
     ('g_ballistic_shield_broken', 'game_mesh', (0, 0.071, 0.066), (0, 0, 0, 1)),
     ('g_ballistic_shield', 'game_mesh', (0, 0, 0), (0, 0, -0.70710678, 0.70710678)),

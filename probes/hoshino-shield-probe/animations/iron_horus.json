@@ -1,0 +1,188 @@
+// The Iron Horus's Z fold, on the SH-20's own events (draw, draw_done, holster, holster_done, as its state machine has
+// them). Rest is unfolded; folded turns shield_top and shield_bot half a turn about x: the top band behind the middle,
+// the bottom band in front. Its folded idle holds the fold from 1 ms on (time 0 is the rest pose).
+{
+ "bones": [
+  "shield_top",
+  "shield_bot"
+ ],
+ "clips": {
+  "folded": {
+   "length": 10,
+   "keys": {
+    "shield_top": {
+     "rotation": [
+      [
+       0.001,
+       1,
+       0,
+       0,
+       0
+      ],
+      [
+       10,
+       1,
+       0,
+       0,
+       0
+      ]
+     ]
+    },
+    "shield_bot": {
+     "rotation": [
+      [
+       0.001,
+       1,
+       0,
+       0,
+       0
+      ],
+      [
+       10,
+       1,
+       0,
+       0,
+       0
+      ]
+     ]
+    }
+   }
+  },
+  "extended": {
+   "length": 10
+  },
+  "holster": {
+   "length": 0.5,
+   "keys": {
+    "shield_top": {
+     "rotation": [
+      [
+       0.25,
+       0.70711,
+       0,
+       0,
+       0.70711
+      ],
+      [
+       0.5,
+       1,
+       0,
+       0,
+       0
+      ]
+     ]
+    },
+    "shield_bot": {
+     "rotation": [
+      [
+       0.25,
+       0.70711,
+       0,
+       0,
+       0.70711
+      ],
+      [
+       0.5,
+       1,
+       0,
+       0,
+       0
+      ]
+     ]
+    }
+   }
+  },
+  "draw": {
+   "length": 0.5,
+   "keys": {
+    "shield_top": {
+     "rotation": [
+      [
+       0.001,
+       1,
+       0,
+       0,
+       0
+      ],
+      [
+       0.25,
+       0.70711,
+       0,
+       0,
+       0.70711
+      ],
+      [
+       0.5,
+       0,
+       0,
+       0,
+       1
+      ]
+     ]
+    },
+    "shield_bot": {
+     "rotation": [
+      [
+       0.001,
+       1,
+       0,
+       0,
+       0
+      ],
+      [
+       0.25,
+       0.70711,
+       0,
+       0,
+       0.70711
+      ],
+      [
+       0.5,
+       0,
+       0,
+       0,
+       1
+      ]
+     ]
+    }
+   }
+  }
+ },
+ "layers": [
+  {
+   "default": "folded",
+   "states": {
+    "folded": {
+     "clip": "folded",
+     "loop": true,
+     "on": {
+      "draw": "draw"
+     }
+    },
+    "draw": {
+     "clip": "draw",
+     "end": "draw_done",
+     "on": {
+      "draw_done": "extended",
+      "holster": "holster"
+     }
+    },
+    "extended": {
+     "clip": "extended",
+     "loop": true,
+     "on": {
+      "holster": "holster"
+     }
+    },
+    "holster": {
+     "clip": "holster",
+     "end": "holster_done",
+     "on": {
+      "holster_done": "folded",
+      "draw": "draw"
+     }
+    }
+   }
+  }
+ ]
+}

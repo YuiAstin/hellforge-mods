@@ -5,13 +5,40 @@
       "package": "yui/hoshino_shield_probe",
       "load": "session",
       "resources": [
-        { "texture": "textures/iron_horus_albedo.png", "name": "yui/hoshino_shield_probe/albedo", "format": "bc1" },
-        { "texture": "textures/flat_normal.png", "name": "yui/hoshino_shield_probe/normal", "format": "bc5" },
-        { "type": "material", "copy": "0x7CFCE6C5BD563D9A", "name": "yui/hoshino_shield_probe/m_shield",
-          "textures": { "color_map": "yui/hoshino_shield_probe/albedo", "normal_map": "yui/hoshino_shield_probe/normal" } },
-        { "model": "models/iron_horus.glb", "name": "yui/hoshino_shield_probe/iron_horus",
-          "materials": { "iron_horus": "yui/hoshino_shield_probe/m_shield" },
-          "lods": [100], "physics": "0x967ED15E0BAE363B", "animationsFrom": "0x967ED15E0BAE363B" }
+        {
+          "texture": "textures/iron_horus_albedo.png",
+          "name": "yui/hoshino_shield_probe/albedo",
+          "format": "bc1"
+        },
+        {
+          "texture": "textures/flat_normal.png",
+          "name": "yui/hoshino_shield_probe/normal",
+          "format": "bc5"
+        },
+        {
+          "type": "material",
+          "copy": "0x7CFCE6C5BD563D9A",
+          "name": "yui/hoshino_shield_probe/m_shield",
+          "textures": {
+            "color_map": "yui/hoshino_shield_probe/albedo",
+            "normal_map": "yui/hoshino_shield_probe/normal"
+          }
+        },
+        {
+          "model": "models/iron_horus.glb",
+          "name": "yui/hoshino_shield_probe/iron_horus",
+          "materials": {
+            "iron_horus": "yui/hoshino_shield_probe/m_shield"
+          },
+          "lods": [
+            100
+          ],
+          "physics": "0x967ED15E0BAE363B"
+        },
+        {
+          "animations": "animations/iron_horus.json",
+          "unit": "yui/hoshino_shield_probe/iron_horus"
+        }
       ]
     }
   ]
