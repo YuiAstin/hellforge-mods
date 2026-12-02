@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.decoy-probe",
   "name": "Decoy Probe (research)",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Research only, for a ghost-play decoy: can enemies be made to target any entity? In a mission (solo or host): End spawns the next decoy kind in turn (a SEAF trooper as the control, a TM-1 Lure Mine with its hits cancelled, a G-3 Smoke grenade, an MG-43 lying on the ground; Insert skips a kind) and 15 m ahead and taunts enemies targeting you onto it, then logs for 12 s how many keep it; Home re-taunts every 3 s; Delete takes the decoys away. A TM-1 you throw yourself is watched for 30 s with no taunt. Turn off when done.",
   "gameplay": false,
   "code": {

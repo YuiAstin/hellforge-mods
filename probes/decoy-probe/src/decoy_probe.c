@@ -19,7 +19,10 @@
  * the vanilla lure pulls enemies, with no taunt.
  * At the game's start, which components each kind has (component_record: present or not).
  * 0.1.1 (played 0.1.0: Insert pressed past the kind wanted, so all four Ends spawned lure mines): End now moves on to the
- *   next kind after each spawn, SEAF first, so four presses test all four in order; the start is SEAF. */
+ *   next kind after each spawn, SEAF first, so four presses test all four in order; the start is SEAF.
+ * 0.1.2 (played 0.1.1 twice: a taunt onto the G-3 Smoke grenade crashed the game 12 ms later, both times, at
+ *   game.dll+0x8D5728: something reads the target's health, and a grenade has none): a taunt is refused onto anything
+ *   without a health record, and only SEAF and the TM-1 copy are left to spawn. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -34,7 +37,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_world.h"
@@ -42,9 +45,10 @@
 
 #define SEAF UINT64_C(0x75F7E96AF7DCD303)
 #define MG43_ENTITY UINT64_C(0x11C27D3BABB38956)
-enum { K_SEAF, K_LURE, K_SMOKE, K_PROP, K_N };
-static const char* const kKind[K_N] = {"SEAF trooper (control)", "TM-1 Lure Mine (hits cancelled)", "G-3 Smoke grenade", "MG-43 on the ground (no side, no health)"};
-static const uint64_t kRes[K_N] = {SEAF, HF_ENTITY_TM1_LURE_MINE, HF_ENTITY_G3_SMOKE, MG43_ENTITY};
+enum { K_SEAF, K_LURE, K_SMOKE, K_PROP, K_ALL };
+#define K_N 2   /* 0.1.2: the smoke grenade and the MG-43 crash a taunt */
+static const char* const kKind[K_ALL] = {"SEAF trooper (control)", "TM-1 Lure Mine (hits cancelled)", "G-3 Smoke grenade", "MG-43 on the ground (no side, no health)"};
+static const uint64_t kRes[K_ALL] = {SEAF, HF_ENTITY_TM1_LURE_MINE, HF_ENTITY_G3_SMOKE, MG43_ENTITY};
 static int g_kind;
 
 #define DECOYS 6
@@ -102,6 +106,9 @@ static int Taunt(uint32_t e, const char* why)
     float p[3];
     uint32_t me = atomic_load(&g_avatar);
     if (!e || !me || !EntityPos(e, p)) { Log("%s: the decoy %u's position is not readable (or your Helldiver unknown): no taunt", why, e); return 0; }
+    int32_t hp = 0;
+    uint32_t life = 0;
+    if (!HealthOf(e, &hp, &life) || hp <= 0 || life) { Log("%s: decoy %u has no health (or is dead): no taunt (onto a smoke grenade it crashed the game)", why, e); return 0; }
     uintptr_t recs;
     uint32_t n = Behaviours(&recs);
     int found = 0, added = 0, full = 0, set = 0, had = 0;
