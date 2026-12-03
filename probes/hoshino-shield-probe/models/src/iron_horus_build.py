@@ -1,16 +1,16 @@
-"""The Iron Horus (from "[Blue Archive Weapon] - Takanashi Hoshino" by A-Time, Sketchfab) on the SH-20 Ballistic
-Shield's rig, so the game's own fold, draw and holster animations move it.
+"""The Iron Horus (from "[Blue Archive Weapon] - Takanashi Hoshino" by A-Time, Sketchfab) as three bands that the probe
+places on the SH-20 Ballistic Shield's animated joints, so the game's draw and holster (or the Iron Horus mod's fold)
+move them.
 
 Usage: python3 iron_horus_build.py <the downloaded glb> <probe folder>
 
-Writes models/iron_horus.glb and textures/iron_horus_albedo.png, textures/flat_normal.png.
+Writes models/band_{top,mid,bot}.glb and textures/iron_horus_albedo.png, textures/flat_normal.png.
 
 - Scaled 1.5x (the SH-20 is larger than the file's shield) and cut on the SH-20's hinges, 0.265 m above and 0.252 m
   below its centre, where the scaled shield's own seams also fall: the top band rides shield_top, the bottom band
   shield_bot, the middle boss. Triangles across a cut are split on it.
-- The joints the SH-20's animations move are here at the SH-20's own names, order and rest poses (HellForge.Cli
-  unit-joints on 0x967ED15E0BAE363B), so the unit plays the animations the game has under 0x967ED15E0BAE363B: the
-  Iron Horus mod's fold (Nexus 17132, used with its author's permission) when its patch is in.
+- Each band is in its joint's frame, from the SH-20's rest poses (HellForge.Cli unit-joints on 0x967ED15E0BAE363B).
+  The Iron Horus mod's fold (Nexus 17132) is used with its author's permission.
 - The file's pistol and shells (left of the shield) are left out.
 - Placement in the game's axes (x right, y forward, z up): the shield centred on x and z, its outer face (the dark side)
   forward, its thickness centred 0.07 m forward (the SH-20's own parts sit at y 0.071).
@@ -99,10 +99,7 @@ def to_gltf(v):                 # the game's (x, y, z) as glTF's: HellForge turn
     return np.array([v[0], v[2], -v[1]])
 
 
-# joints: name, parent, the game-axes position, the rotation as a game-axes quaternion (x, y, z, w). In the SH-20's own
-# order (its bones resource: StingrayEntityRoot, which HellForge adds, then these): HellForge numbers joints depth-first,
-# so the joints whose parents rest at the origin hang straight from ballistic_shield_backpack, which keeps every joint
-# where the game's clips expect it by number as well as by name.
+# the SH-20's joints the bands ride: name, parent, the game-axes position, the rotation (x, y, z, w)
 JOINTS = [
     ('FbxAxisSystem_ConvertNode', None, (0, 0, 0), (0, 0, 0, 1)),
     ('ballistic_shield_backpack', 'FbxAxisSystem_ConvertNode', (0, 0, 0), (0, 0, 0, 1)),
@@ -115,39 +112,14 @@ JOINTS = [
     ('boss', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
     ('shield_top', 'boss', (0, 0.092, TOP), (0, 0, 0, 1)),
     ('shield_bot', 'boss', (0, 0.092, BOT), (0, 0, 0, 1)),
-    # the bands' own joints, after the SH-20's twelve: the clips move boss, shield_top and shield_bot above by number,
-    # and the probe's code copies those turns (or a fold of its own) onto these
-    ('hs_boss', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
-    ('hs_top', 'hs_boss', (0, 0.092, TOP), (0, 0, 0, 1)),
-    ('hs_bot', 'hs_boss', (0, 0.092, BOT), (0, 0, 0, 1)),
 ]
 world = {}
 for name, parent, pos, _ in JOINTS:
     world[name] = np.array(pos, float) + (world[parent] if parent else 0)
-# each band is the mesh of its joint's own node, so no extra node comes between the joints
-MESHES = [('panel_top', 'hs_top', 'top'), ('panel_mid', 'hs_boss', 'mid'), ('panel_bot', 'hs_bot', 'bot')]
+MESHES = [('panel_top', 'shield_top', 'top'), ('panel_mid', 'boss', 'mid'), ('panel_bot', 'shield_bot', 'bot')]
 
-out = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0)
-out.materials = [pygltflib.Material(name='iron_horus')]
-nodes, data, views, accs = [], bytearray(), [], []
-
-
-def add(arr, kind, target):
-    global data
-    arr = np.ascontiguousarray(arr)
-    views.append(pygltflib.BufferView(buffer=0, byteOffset=len(data), byteLength=arr.nbytes, target=target))
-    data += arr.tobytes()
-    while len(data) % 4:
-        data += b'\0'
-    ct = 5125 if arr.dtype == np.uint32 else 5126
-    a = pygltflib.Accessor(bufferView=len(views) - 1, componentType=ct, count=arr.shape[0] if kind != 'SCALAR' else arr.size, type=kind)
-    if kind == 'VEC3' and target == 34962 and len(accs) % 4 == 0:
-        a.min, a.max = arr.min(0).tolist(), arr.max(0).tolist()
-    accs.append(a)
-    return len(accs) - 1
-
-
-meshes = []
+# The bands as units of their own (band_top, band_mid, band_bot), each in its joint's frame: the probe places them on
+# the SH-20's animated joints every frame, as HellForge 0.5.0-beta's model units draw every mesh at rest.
 for mname, joint, band in MESHES:
     tris = bands[band]
     pos = np.array([to_gltf(c[0] - world[joint]) for t in tris for c in t], np.float32)
@@ -155,27 +127,24 @@ for mname, joint, band in MESHES:
     nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-12
     uv = np.array([c[2] for t in tris for c in t], np.float32)
     idx = np.arange(len(pos), dtype=np.uint32)
-    p = add(pos, 'VEC3', 34962); n = add(nrm, 'VEC3', 34962); u = add(uv, 'VEC2', 34962); ix = add(idx, 'SCALAR', 34963)
-    meshes.append(pygltflib.Mesh(name=mname, primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=p, NORMAL=n, TEXCOORD_0=u), indices=ix, material=0)]))
-
-index = {}
-mesh_of = {joint: k for k, (_, joint, _) in enumerate(MESHES)}
-for name, parent, pos, rot in JOINTS:
-    q = (rot[0], rot[2], -rot[1], rot[3])
-    index[name] = len(nodes)
-    nodes.append(pygltflib.Node(name=name, translation=to_gltf(np.array(pos, float)).tolist(), rotation=list(q), children=[], mesh=mesh_of.get(name)))
-for name, parent, _, _ in JOINTS:
-    if parent:
-        nodes[index[parent]].children.append(index[name])
-for nd in nodes:
-    if not nd.children:
-        nd.children = None
-out.nodes, out.meshes, out.bufferViews, out.accessors = nodes, meshes, views, accs
-out.scenes = [pygltflib.Scene(nodes=[0])]
-out.buffers = [pygltflib.Buffer(byteLength=len(data))]
-out.set_binary_blob(bytes(data))
-os.makedirs(f'{OUT}/models', exist_ok=True)
-out.save(f'{OUT}/models/iron_horus.glb')
+    blob_ = b''.join(a.tobytes() for a in (pos, nrm, uv, idx))
+    one = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0, scenes=[pygltflib.Scene(nodes=[0])])
+    one.nodes = [pygltflib.Node(name='band', mesh=0)]
+    one.materials = [pygltflib.Material(name='iron_horus')]
+    off, bvs = 0, []
+    for a, tgt in ((pos, 34962), (nrm, 34962), (uv, 34962), (idx, 34963)):
+        bvs.append(pygltflib.BufferView(buffer=0, byteOffset=off, byteLength=a.nbytes, target=tgt))
+        off += a.nbytes
+    one.bufferViews = bvs
+    one.accessors = [
+        pygltflib.Accessor(bufferView=0, componentType=5126, count=len(pos), type='VEC3', min=pos.min(0).tolist(), max=pos.max(0).tolist()),
+        pygltflib.Accessor(bufferView=1, componentType=5126, count=len(pos), type='VEC3'),
+        pygltflib.Accessor(bufferView=2, componentType=5126, count=len(pos), type='VEC2'),
+        pygltflib.Accessor(bufferView=3, componentType=5125, count=idx.size, type='SCALAR')]
+    one.meshes = [pygltflib.Mesh(primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=0, NORMAL=1, TEXCOORD_0=2), indices=3, material=0)])]
+    one.buffers = [pygltflib.Buffer(byteLength=len(blob_))]
+    one.set_binary_blob(blob_)
+    one.save(f'{OUT}/models/{mname.replace("panel", "band")}.glb')
 
 os.makedirs(f'{OUT}/textures', exist_ok=True)
 im = g.images[g.textures[g.materials[0].pbrMetallicRoughness.baseColorTexture.index].source]

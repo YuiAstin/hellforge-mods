@@ -25,16 +25,34 @@
           }
         },
         {
-          "model": "models/iron_horus.glb",
-          "name": "yui/hoshino_shield_probe/iron_horus",
+          "model": "models/band_top.glb",
+          "name": "yui/hoshino_shield_probe/band_top",
           "materials": {
             "iron_horus": "yui/hoshino_shield_probe/m_shield"
           },
           "lods": [
             100
-          ],
-          "physics": "0x967ED15E0BAE363B",
-          "animationsFrom": "0x967ED15E0BAE363B"
+          ]
+        },
+        {
+          "model": "models/band_mid.glb",
+          "name": "yui/hoshino_shield_probe/band_mid",
+          "materials": {
+            "iron_horus": "yui/hoshino_shield_probe/m_shield"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/band_bot.glb",
+          "name": "yui/hoshino_shield_probe/band_bot",
+          "materials": {
+            "iron_horus": "yui/hoshino_shield_probe/m_shield"
+          },
+          "lods": [
+            100
+          ]
         }
       ]
     }
