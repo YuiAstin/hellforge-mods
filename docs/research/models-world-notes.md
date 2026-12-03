@@ -14,14 +14,35 @@ Findings from the Mostima wand, Koleda's car, the Airborne, Night and Shield Wal
   draws and animates as well. Mesh header fields seen: `+0x24` 9 render / 10 shadow, `+0x38` the skeleton map index
   (`0xFFFFFFFF` for none), `+0x3C` the vertex layout.
 
-## The Iron Horus shield mod (Nexus 17132)
+## The Iron Horus shield mod (Nexus 17132, by Loveablemint)
 
-- Model: kir'shop's IRON HORUS (BOOTH, 300 yen): "Redistribution and sale of the 3D model are prohibited." Yui has
-  asked kir'shop for permission.
-- Its patch replaces the SH-20 Ballistic Shield's units (`0x967ED15E0BAE363B` and the Mk2 `0xF5C67AED5CB5ACA0`, in
-  bundle `fc1a5bf2f3ff15df`) with rebuilt ones: 12 bones (the game's 30 trimmed), the game's own animations
-  (`extended`, `collapsed`, `draw`, `holster`) and state machine. The fold is the game's: the halves ride the game's
-  `shield_top` and `shield_bot` joints.
+- Model: kir'shop's IRON HORUS (BOOTH, 300 yen): "Redistribution and sale of the 3D model are prohibited." kir'shop
+  has been inactive on BOOTH for two years. Loveablemint lets Yui take over the mod and use its work, with credit;
+  that covers their work (the fold, the setup), not kir'shop's model.
+- Its patch (bundle `fc1a5bf2f3ff15df`) replaces the SH-20 Ballistic Shield's units (`0x967ED15E0BAE363B`, the Mk2
+  `0xF5C67AED5CB5ACA0`) and, under the same ids, the SH-20's state machine and its four clips. Those clips are their
+  own (2-9 KB against the game's 0.5-1.3 KB); the bones resource is the game's. The fold is in three bands: top and
+  bottom turn on the SH-20's `shield_top` and `shield_bot` hinges, the middle stays.
+- In first person it hides a square in the middle of the shield (from HAL9000/FAL9000's Immersive First Person View).
+
+## The SH-20 Ballistic Shield's rig (`0x967ED15E0BAE363B`)
+
+- `HellForge.Cli unit-joints` names its joints: `StingrayEntityRoot`, `FbxAxisSystem_ConvertNode`,
+  `ballistic_shield_backpack`, `collision` > `c_collision` (z -0.002), `skeleton` > `boss` > `shield_bot`
+  (0, 0.092, -0.252) and `shield_top` (0, 0.092, 0.265), `game_mesh` > `g_ballistic_shield` (turned -90 degrees about z)
+  and `g_ballistic_shield_broken` (0, 0.071, 0.066). Game axes: x right, y forward, z up. All rest rotations identity
+  but `g_ballistic_shield`'s.
+- Its state machine: one layer, four states. Holstered (loop) --`draw`--> drawing --`draw_done`--> drawn (loop)
+  --`holster`--> holstering --`holster_done`--> holstered. A fifth event, `0xE62AFEFC`, is unnamed.
+- The shield is about 1.1 m tall in the SH-20's frame. The Blue Archive Iron Horus (A-Time, Sketchfab) needs 1.5x to
+  look right on it; at 1.5x its panel seams fall within 6 mm of the two hinges.
+- A HellForge model with `"animationsFrom"` does not copy the game unit's animations: its header points at that unit's
+  own bones and state machine ids. Whatever the game holds under those ids plays, a mod's patch included.
+- `edit_entity` on `HF_ENTITY_SH20_BALLISTIC_SHIELD_BACKPACK` with `Unit.unit` set to a mod's model swaps every SH-20's
+  look, on the back and in hand. `edit_entity` returns 0 when it applied.
+- The swapped unit has an animation state machine and blender (`UnitHasAnimationStateMachine`,
+  `UnitHasAnimationBlender`). With the game's SH-20 clips, and with a state machine of HellForge's own on the SH-20's
+  events (`draw`, `draw_done`, `holster`, `holster_done`), the bands did not move (Hoshino Shield Probe 0.1.0-0.1.2).
 
 ## Koleda's car on the FRV
 
@@ -37,13 +58,22 @@ Findings from the Mostima wand, Koleda's car, the Airborne, Night and Shield Wal
 - `m_vehicle_base` (`0x55F47C155E2A16FE`, in `global_resources`) takes a plain `albedo` (BC1), `mra` (R metal, G
   roughness, B AO) and `normal` (BC5); m_shuttle `0x8F88D00CC016E00E` is the least weathered copy. Stingray's
   standard `0x7CFCE6C5BD563D9A` takes `color_map` and `normal_map`.
-- A unit spawned with `WorldSpawnUnit` is never seen, ours or the game's: a second FRV unit spawned that way 5 m from
-  the FRV did not show, nor our car's units, linked or alone, whatever their material or LOD ranges (Koleda
-  0.5.0-0.5.6). The handle comes back and the units exist.
-- Koleda 0.5.7 tries the entity route instead: a copy of the FRV entity whose `unit` is the car's body, spawned with
-  `RequestEntitySpawn` (not yet played).
-- `UnitSetUnitVisibility(unit, 0, 1)` on the FRV hides it but not the units the FRV brings (rack, gun); those hid
-  separately once listed.
+- The FRV spawns in the air under its Pelican and lands about 16 s later; anything placed at its spawn pose stays in
+  the sky. Placed after it lands, units spawned with `WorldSpawnUnit` show: ours and a second FRV unit.
+- An entity copy of the FRV with another unit (the car's body) crashed the game as it stood (game.dll+0x6f94c1, the
+  FRV's landing code): the FRV's components look for its own joints.
+- `UnitSetLocalPose` takes the engine's local pose, not a 4x4: a 3x3 rotation (rows right, forward, up), the position
+  at +9 floats, the scale at +12. `UnitWorldPose` gives a 4x4, position in the last row. A 4x4 handed to
+  `UnitSetLocalPose` stretched the car across the sky.
+- The car (Koleda 0.5.16): 4d_Bob's "Cyberpunk car" (Sketchfab, CC BY 4.0, 11.4k triangles), its wheels split off by
+  connectivity, stretched 16% long and 6% tall onto the FRV's wheelbase, then 1.3x about the ground under the FRV's
+  root (0.283 m below it). It follows the FRV each frame unlinked: the body on the FRV's root, each wheel on its wheel
+  joint, spread by the same 1.3x.
+- `UnitSetUnitVisibility(unit, visible, include_children)`: hiding the FRV with include_children 1 hid the car linked
+  to it, and showing the car again did not undo it; with 0 the linked car still did not show. The units the FRV
+  brings (rack, gun) are hidden one by one.
+- Those units are the friendly entities spawned within 3 s of the FRV; that also caught Yui's SH-20 drawn then.
+  Koleda keeps those within 6 m of the FRV and held by no one else.
 - HellForge 0.5's release maps neither `LightSetEnabled` nor `UnitNumLights` by name, nor (probably) several unit
   functions; the dev kit's `mappings/functions.json` gives each one's address and code, so a mod calls it by address
   after `code_matches`.
@@ -90,3 +120,19 @@ Findings from the Mostima wand, Koleda's car, the Airborne, Night and Shield Wal
   facing read from the physics body, and no cut or hold while the wall moves.
 - `shield_block.c` hooks the per-object motion write with 3 arguments; the mapped signature has 6 (not checked).
 - Enemy melee reaches through energy shields, and the host alone moves enemies in co-op.
+
+## The Helldiver's animations
+
+- The Helldiver (entity `0x4D1C334D294DFA97`) has the largest state machine in the game data, in archive
+  `18235e0c9ec0e636` (11 MB, 31 layers, 1295 events). HellForge's game copy is DSAR-compressed (`bundles.nxa`).
+- Event names checked against it (thin hash `MurmurHash64A >> 32`): `spawn_hellpod` (`0x4BA8C3EB`), `throw_short`,
+  `throw_end`, `throw_done`, `melee`, `melee_exit`, `melee_done`, `stratagem_call`, `fire_pistol`, `reload_pistol`,
+  `reload_revolver`, `reload_rifle`, `reload_battlerifle`, `ammocheck_pistol`, `ammocheck_revolver`,
+  `ammocheck_marksmanrifle`, `draw_primary`, `pickup_weapon`, `heal`, `emote_exit`, `emote_cancel`, `exit_emote`.
+- A weapon names the Helldiver's moves it triggers: `WeaponReload.wielder_event_0..3` (its reloads),
+  `Equipment.wield_animation`, `holster_animation`, `ammocheck_animation`, `grip_type`.
+- A mod can replace one of the Helldiver's clips: "entry_animation_ciallo" (Nexus 18396) replaces
+  `0x12638B0F2BA80270`, the clip `spawn_hellpod` plays (90 bones, 1.67 s), with a pose of its own. It changes that move
+  for every Helldiver.
+- The weapon's grip points pull her hands: a HellForge weapon model's `IK_left`, animated, moved her left arm 60 cm;
+  `IK_right` moved in the model did nothing (the weapon hangs from her right hand) (Mostima 0.2.7-0.2.8).
