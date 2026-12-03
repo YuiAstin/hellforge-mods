@@ -2,10 +2,11 @@
  * Iron Horus (Blue Archive). It wears a rig, a unit of this mod's data (models/src/iron_horus_build.py) with the SH-20's
  * joints, collision and animations and nothing to see, and three bands, units of their own, are placed every frame on
  * the rig's animated joints boss, shield_top and shield_bot. So the game's draw and holster move them, and with the Iron
- * Horus mod on, that mod's fold (its author lets Yui use it). Ctrl+J hides and shows the bands. Every SH-20 changes.
+ * Horus mod on, that mod's fold (its author lets Yui use it). Ctrl+J switches Yui's fold and the Iron Horus fold. Every SH-20 changes.
  * 0.3.0 hid the SH-20's own unit instead: the Iron Horus mod's Lua shows its meshes again in third person.
  * 0.3.1 played: folded, the middle band was at the back and the bottom band inside it, too low and the wrong way up for
- * its handles to line up with the top band's; fold.ini places the bottom band (see ReadFold).
+ * its handles to line up with the top band's. 0.3.2 placed it from fold.ini, which HellForge keeps locked in game.
+ * 0.4.0 plays Yui's fold, made in Blender (yui_fold.h), timed by the clips; Ctrl+J switches to the Iron Horus fold.
  *
  * Why separate units: HellForge 0.5.0-beta's model units draw every mesh at rest. A unit wearing the bands on those
  * joints played the clips (boss, shield_top and shield_bot each turned 180 degrees when stowed, by the log) and stayed
@@ -26,7 +27,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.3.2"
+#define VERSION "0.4.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -58,7 +59,7 @@ static int s_ready;
 static double g_now;
 
 static uint32_t g_entity, g_unit, g_ride[3], g_node[NJ], g_band[3];
-static int g_bandsOn = 1, g_keyJ, g_shown;
+static int g_bandsOn = 1, g_yours = 1, g_keyJ, g_shown;
 static double g_since, g_next;
 
 /* a node's world pose (rows right, forward, up, position) from the scene graph, 0 when the unit is gone */
@@ -129,42 +130,17 @@ static int Spawn(uint32_t shield)
     return 1;
 }
 
-/* The fold's layout, from fold.ini in the mod folder (read again every second, so it can be tuned in game). The
- * Iron Horus mod's fold suits that mod's thinner bands: on these the bottom band ends up inside the middle one. So the
- * bottom band is placed by this code when folded: turned (fold_bottom_turn: 0 not, 1 about x, upside down and facing
- * back; 2 about the forward axis, upside down and facing out) at (0, bottom_y, bottom_z) against the shield's root.
- * top_dy, top_dz, middle_dy, middle_dz move those bands when folded (metres, root's forward and up). */
-static int g_turn = 1;
-static float g_botY = -0.06f, g_botZ = -0.164f, g_topDy, g_topDz, g_midDy, g_midDz;
-static double g_readAt;
-static void ReadFold(void)
+#include "yui_fold.h"
+
+/* how far the Iron Horus clips have folded (shield_top turned against boss, in degrees) to the time in the fold: the
+ * clips ease, 180 degrees at 0.83 s of 1 s */
+static float FoldTime(float deg)
 {
-    if (g_now < g_readAt) return;
-    g_readAt = g_now + 1;
-    const char* dir = hf->mod_folder ? hf->mod_folder(self) : NULL;
-    char path[1024], line[256];
-    if (!dir) return;
-    snprintf(path, sizeof path, "%s\\fold.ini", dir);
-    FILE* f = fopen(path, "r");
-    if (!f) return;
-    int turn = g_turn;
-    float v[6] = {g_botY, g_botZ, g_topDy, g_topDz, g_midDy, g_midDz};
-    static const char* const keys[6] = {"bottom_y", "bottom_z", "top_dy", "top_dz", "middle_dy", "middle_dz"};
-    while (fgets(line, sizeof line, f))
-    {
-        char key[64];
-        float x;
-        if (sscanf(line, " %63[a-z_] = %f", key, &x) != 2) continue;
-        if (!strcmp(key, "bottom_turn")) turn = (int)x;
-        for (int k = 0; k < 6; k++)
-            if (!strcmp(key, keys[k])) v[k] = x;
-    }
-    fclose(f);
-    if (turn != g_turn || v[0] != g_botY || v[1] != g_botZ || v[2] != g_topDy || v[3] != g_topDz || v[4] != g_midDy || v[5] != g_midDz)
-        Log("fold.ini: bottom_turn %d, bottom_y %.3f, bottom_z %.3f, top_dy %.3f, top_dz %.3f, middle_dy %.3f, middle_dz %.3f", turn,
-            (double)v[0], (double)v[1], (double)v[2], (double)v[3], (double)v[4], (double)v[5]);
-    g_turn = turn;
-    g_botY = v[0]; g_botZ = v[1]; g_topDy = v[2]; g_topDz = v[3]; g_midDy = v[4]; g_midDz = v[5];
+    static const float kDeg[6] = {0, 19.3f, 65.1f, 119.2f, 163.5f, 180};
+    if (deg <= 0) return 0;
+    for (int i = 1; i < 6; i++)
+        if (deg <= kDeg[i]) return ((float)(i - 1) + (deg - kDeg[i - 1]) / (kDeg[i] - kDeg[i - 1])) / 6.0f;
+    return 1;
 }
 
 static void SetBand(int b, const float r[9], const float p[3])
@@ -173,7 +149,8 @@ static void SetBand(int b, const float r[9], const float p[3])
     s_setPose(g_band[b], 0, l);
 }
 
-/* the bands on the rig's joints; how far the fold is (0 open, 1 folded) is how far shield_top is turned against boss */
+/* The bands. Yui's fold (g_yours, Ctrl+J): kFold at the time the clips have reached, against the rig's root; the
+ * Iron Horus fold: each band on its joint. */
 static void Place(const float root[16])
 {
     float m[3][16];
@@ -183,32 +160,27 @@ static void Place(const float root[16])
         if (!w) return;
         memcpy(m[b], w, sizeof m[b]);
     }
-    float t = (float)(Rel(m[1], m[0]) / 180.0);
-    if (t > 1) t = 1;
-    static const float* const kD[2] = {&g_topDy, &g_midDy};
-    for (int b = 0; b < 2; b++)
+    if (!g_yours)
     {
-        float dy = *kD[b] * t, dz = *(kD[b] == &g_topDy ? &g_topDz : &g_midDz) * t;
-        float r[9] = {m[b][0], m[b][1], m[b][2], m[b][4], m[b][5], m[b][6], m[b][8], m[b][9], m[b][10]};
-        float p[3];
-        for (int k = 0; k < 3; k++) p[k] = m[b][12 + k] + dy * root[4 + k] + dz * root[8 + k];
+        for (int b = 0; b < 3; b++)
+        {
+            float r[9] = {m[b][0], m[b][1], m[b][2], m[b][4], m[b][5], m[b][6], m[b][8], m[b][9], m[b][10]};
+            SetBand(b, r, &m[b][12]);
+        }
+        return;
+    }
+    float f = FoldTime((float)Rel(m[1], m[0])) * 24, w = f - floorf(f);
+    int i = (int)f;
+    if (i >= 24) { i = 23; w = 1; }
+    for (int b = 0; b < 3; b++)
+    {
+        float l[12], r[9], p[3];
+        for (int k = 0; k < 12; k++) l[k] = kFold[b][i][k] * (1 - w) + kFold[b][i + 1][k] * w;
+        for (int a = 0; a < 3; a++)
+            for (int j = 0; j < 3; j++) r[3 * a + j] = l[3 * a] * root[j] + l[3 * a + 1] * root[4 + j] + l[3 * a + 2] * root[8 + j];
+        for (int j = 0; j < 3; j++) p[j] = root[12 + j] + l[9] * root[j] + l[10] * root[4 + j] + l[11] * root[8 + j];
         SetBand(b, r, p);
     }
-    /* the bottom band: turned by t x 180 degrees about the chosen axis of the root, moved from its joint to its place */
-    float a = 3.14159265f * t * (g_turn ? 1.0f : 0.0f), c = cosf(a), sn = sinf(a);
-    float rl[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-    if (g_turn == 1) { rl[4] = c; rl[5] = sn; rl[7] = -sn; rl[8] = c; }
-    else if (g_turn == 2) { rl[0] = c; rl[2] = -sn; rl[6] = sn; rl[8] = c; }
-    float r[9], p[3];
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) r[3 * i + j] = rl[3 * i] * root[j] + rl[3 * i + 1] * root[4 + j] + rl[3 * i + 2] * root[8 + j];
-    for (int k = 0; k < 3; k++)
-    {
-        float target = root[12 + k] + g_botY * root[4 + k] + g_botZ * root[8 + k];
-        p[k] = (1 - t) * m[2][12 + k] + t * target;
-    }
-    if (t < 0.01f) { float r0[9] = {m[2][0], m[2][1], m[2][2], m[2][4], m[2][5], m[2][6], m[2][8], m[2][9], m[2][10]}; SetBand(2, r0, p); }
-    else SetBand(2, r, p);
 }
 
 static void Watch(void)
@@ -250,11 +222,10 @@ static void Tick(HfMod* mod, float dt, void* user)
     int down = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState('J') & 0x8000);
     if (down && !g_keyJ)
     {
-        g_bandsOn = !g_bandsOn;
-        Log("Ctrl+J: the bands %s", g_bandsOn ? "shown" : "hidden");
+        g_yours = !g_yours;
+        Log("Ctrl+J: %s", g_yours ? "Yui's fold" : "the Iron Horus fold");
     }
     g_keyJ = down;
-    ReadFold();
     Watch();
 }
 
@@ -273,7 +244,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     s_can = (HfFn_CanGetResource)Fn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
     s_node = (HfFn_UnitNode)Fn("UnitNode", 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44");
     s_ready = s_spawn && s_world && s_vis && s_wpose && s_setPose && s_can && s_node;
-    Log(s_ready ? "ready: equip the SH-20, draw and stow it; Ctrl+J hides and shows the bands" : "off: an engine function is missing (see above)");
+    Log(s_ready ? "ready: equip the SH-20, draw and stow it; Ctrl+J switches Yui's fold and the Iron Horus fold" : "off: an engine function is missing (see above)");
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)

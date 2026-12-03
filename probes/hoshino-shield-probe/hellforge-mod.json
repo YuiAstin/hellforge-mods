@@ -2,8 +2,8 @@
   "format": 1,
   "id": "yui.hoshino-shield-probe",
   "name": "Hoshino Shield Probe (research)",
-  "version": "0.3.2",
-  "description": "Research only, for Hoshino's kit: the SH-20 Ballistic Shield looks like the Iron Horus (Blue Archive), in three bands that follow its joints, so it folds with the Iron Horus mod's fold. Ctrl+J hides and shows the bands. Turn off when done.",
+  "version": "0.4.0",
+  "description": "Research only, for Hoshino's kit: the SH-20 Ballistic Shield looks like the Iron Horus (Blue Archive), in three bands that fold as Yui made it in Blender, timed by the Iron Horus mod's fold (keep that mod on). Ctrl+J switches between Yui's fold and the Iron Horus fold. Turn off when done.",
   "gameplay": false,
   "code": {
     "dll": "hoshino_shield_probe.dll",
