@@ -3,24 +3,109 @@
  * hinge joints (models/src/iron_horus_build.py) and a Z fold of its own on the SH-20's draw and holster events.
  * Every SH-20 in the session changes; turn it off when done.
  *
- * Watch: does the shield show, unfold when drawn, fold onto the back when put away, and stop bullets as the SH-20 does. */
+ * 0.1.1 played: the shield stayed flat on the back and in hand. Each SH-20 that spawns is logged: whether its unit has
+ * an animation state machine and blender, and every second for a minute how far its hinges are from each other and
+ * from its root (they move if the fold plays). Draw and stow it a few times while it logs. */
+#include <math.h>
+#include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
+#include <windows.h>
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 #include "hellforge_components.h"
+#include "hellforge_functions.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
+#include "kitbase/kb_core.h"
+
 #define IRON_HORUS 0x52D7E3D6B05D45D3ull   /* "yui/hoshino_shield_probe/iron_horus" */
+#define SHIELD_TOP 0x6D3309E2u              /* thin hashes of the joints' names */
+#define SHIELD_BOT 0x067204DFu
 
 static const HfSet kShieldSet[] = {{HF_FIELD(Unit, unit), HF_U64(IRON_HORUS)}, {0}};
 static const HfEditDef kShield = {sizeof kShield, .entity = HF_ENTITY_SH20_BALLISTIC_SHIELD_BACKPACK, .set = kShieldSet};
 
+typedef uint8_t (*HasFn)(uint32_t unit);
+typedef uint32_t (*NodeFn)(uint32_t unit, uint32_t name);
+typedef uint32_t (*CountFn)(uint32_t unit);
+static HasFn s_hasMachine, s_hasBlender;
+static NodeFn s_node;
+static CountFn s_count;
+static int s_ready;
+static double g_now;
+
+static uint32_t g_entity, g_unit, g_top, g_bot;
+static double g_since, g_next;
+
+static void* Fn(const char* name, uintptr_t rva, const char* code)
+{
+    void* f = (void*)hf->function(self, name);
+    if (!f && exe && hf->code_matches(exe + rva, code)) f = (void*)(exe + rva);
+    if (!f) Log("%s is not there (not mapped, and its code is not the reviewed one)", name);
+    return f;
+}
+
+static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    if (s->resource != HF_ENTITY_SH20_BALLISTIC_SHIELD_BACKPACK) return;
+    g_entity = s->entity;
+    g_unit = 0;
+    g_since = g_now;
+}
+
+static void Watch(void)
+{
+    if (!g_entity || !s_ready) return;
+    if (!g_unit)
+    {
+        uint8_t d[24];
+        if (!Descriptor(g_entity, d) || !(g_unit = Word(d + 12))) return;
+        g_top = s_node(g_unit, SHIELD_TOP);
+        g_bot = s_node(g_unit, SHIELD_BOT);
+        Log("SH-20 %u: unit %08x, %u nodes, state machine %s, blender %s; shield_top node %u, shield_bot node %u", g_entity,
+            g_unit, s_count(g_unit), s_hasMachine(g_unit) ? "yes" : "NO", s_hasBlender(g_unit) ? "yes" : "NO", g_top, g_bot);
+    }
+    if (g_now < g_next || g_now - g_since > 60) return;
+    g_next = g_now + 1;
+    float r[3], t[3], b[3];
+    if (!UnitNode(g_unit, 0, r) || !UnitNode(g_unit, g_top, t) || !UnitNode(g_unit, g_bot, b)) { Log("  the SH-20's unit is gone"); g_entity = 0; return; }
+    Log("  %2.0f s: hinge to hinge %.3f m, top hinge to root %.3f m, bottom hinge to root %.3f m", g_now - g_since,
+        sqrt(Dist2(t, b)), sqrt(Dist2(t, r)), sqrt(Dist2(b, r)));
+}
+
+static void Tick(HfMod* mod, float dt, void* user)
+{
+    g_now += dt;
+    Watch();
+}
+
+static void Loaded(HfMod* mod, HfEvent event, void* user)
+{
+    size_t gs = 0, xs = 0;
+    uintptr_t g = hf->module_base("game.dll", &gs), x = hf->module_base("helldivers2.exe", &xs);
+    if (!g || !x || gs != 74727424u || xs != 60719104u) { Log("REFUSED: not build " BUILD); return; }
+    game = g;
+    exe = x;
+    s_hasMachine = (HasFn)Fn("UnitHasAnimationStateMachine", 0x2016B0, "48 83 EC 28 E8 ?? ?? ?? ?? 48 8B C8 48 8B 10 FF 92 B0 01 00 00 33 C9 48 85 C0 0F 95 C1 8B C1 48");
+    s_hasBlender = (HasFn)Fn("UnitHasAnimationBlender", 0x2016E0, "48 83 EC 28 E8 ?? ?? ?? ?? 48 8B C8 48 8B 10 FF 92 A8 01 00 00 33 C9 48 85 C0 0F 95 C1 8B C1 48");
+    s_node = (NodeFn)Fn("UnitNode", 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44");
+    s_count = (CountFn)Fn("UnitNumSceneGraphItems", 0x2047B0, "48 83 EC 28 E8 ?? ?? ?? ?? 48 8B C8 48 8B 10 FF 92 E8 00 00 00 8B 40 10 48 83 C4 28 C3");
+    s_ready = s_hasMachine && s_hasBlender && s_node && s_count;
+    Log(s_ready ? "ready: equip the SH-20, then draw and stow it while it logs" : "the checks are off (see above)");
+}
+
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
+    hf = api;
+    self = mod;
     if (!api || api->version < 16 || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
-    api->log(mod, "Hoshino Shield Probe " VERSION ": the SH-20 Ballistic Shield wears the Iron Horus");
-    if (api->edit_entity(mod, &kShield)) api->log(mod, "the SH-20's unit could not be changed (the log above says why)");
+    Log("Hoshino Shield Probe " VERSION ": the SH-20 Ballistic Shield wears the Iron Horus");
+    if (api->edit_entity(mod, &kShield)) Log("the SH-20's unit could not be changed (the log above says why)");
+    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    if (!api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) || !api->on_game_thread(mod, Tick, NULL)) Log("events or the game thread are unavailable");
     return 0;
 }
