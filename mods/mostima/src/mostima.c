@@ -87,7 +87,7 @@
  *   that), a dropped weapon removed 0.5 s after the take, and Z waits 1.5 s after a swap. 0.3.4 (Yui: the blast is
  *   small): the bolt's blast is the plasma overcharge blast's look with the Scorcher impact's damage, twice its radii.
  *   0.3.5: the wand fires with the Scorcher's sound. 0.3.6 (Yui: the overcharge blast is not blue): the Epoch's blue
- *   plasma blast instead, its package loaded on Z with the Scorcher's.
+ *   plasma blast instead, its package loaded on Z with the Scorcher's. 0.3.7 logs the two blast rows whole.
  *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
@@ -119,7 +119,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.6"
+#define VERSION "0.3.7"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1261,7 +1261,16 @@ static void BoltReady(HfMod* mod, HfEvent event, void* user)
         Log("her wand: its blast %.1f / %.1f m (shockwave %.1f m), %.0fx the Scorcher's", (double)b->inner_radius, (double)b->outer_radius,
             (double)b->shockwave_radius, (double)WAND_BLAST);
     }
-    else Log("her wand: its blast's rows were not found: the overcharge blast at its own size");
+    else Log("her wand: its blast's rows were not found: the Epoch's blast at its own size");
+    /* the rows whole, to find where a row names its look (a particles resource) for a recoloured copy of our own */
+    for (int k = 0; k < 2; k++)
+    {
+        const uint8_t* row = (const uint8_t*)(k ? r : b);
+        if (!row) continue;
+        char hex[2 * 152 + 1];
+        for (int i = 0; i < 152; i++) snprintf(hex + 2 * i, 3, "%02x", row[i]);
+        Log("her wand: %s row: %s", k ? "the Scorcher impact's" : "the blast's (the Epoch's)", hex);
+    }
 }
 static void WandReady(HfMod* mod, HfEvent event, void* user)
 {
