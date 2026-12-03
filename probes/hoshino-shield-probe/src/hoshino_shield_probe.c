@@ -10,7 +10,12 @@
  * few times while it logs.
  *
  * 0.1.4 played with the Iron Horus mod on: still flat. The model's joints had the SH-20's names but not its order (the
- * game's clips may find joints by number), so 0.1.5 has them in the SH-20's order and logs each joint's number. */
+ * game's clips may find joints by number), so 0.1.5 has them in the SH-20's order and logs each joint's number.
+ *
+ * 0.1.5 played: the hinges turned (50 degrees, both) and the shield stayed flat. HellForge 0.5.0-beta draws a model's
+ * meshes from its root joint, so moving joints leave them at rest; branch fix-model-mesh-joints puts each mesh on a joint
+ * of its own. To test before that lands, the installed copy carries data built by that branch's CLI as a patch on the
+ * SH-20's bundle (fc1a5bf2f3ff15df) in data/, in place of hellforge-data.json. The game bytes stay out of the repo. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -22,7 +27,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
