@@ -16,7 +16,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -40,7 +40,7 @@ static volatile LONG g_avatar;           /* the local Helldiver's entity (the we
 static volatile LONG g_hits;             /* hits soaked while up */
 static volatile LONG g_up;
 static uint32_t g_unit;                  /* the bubble's unit, spawned once and shown or hidden */
-static int g_size = 1;
+static int g_size = 2;                  /* relay: the in-between size blocked the camera */
 static double g_now, g_raised;
 static int g_keyB, g_keyN;
 
