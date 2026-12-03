@@ -22,7 +22,7 @@ from PIL import Image
 SRC, OUT = sys.argv[1], sys.argv[2]
 LONG, UP = 3.35 / 2.89, 1.06
 WHEEL_Z = 0.15
-SIZE = 1.2          # the whole car 30% larger about the ground under the FRV's root (Koleda's car_size); the wheels spread with it
+SIZE = 1.2          # the whole car 20% larger about the ground under the FRV's root (Koleda's car_size); the wheels spread with it
 
 g = pygltflib.GLTF2().load(SRC)
 blob = g.binary_blob()
