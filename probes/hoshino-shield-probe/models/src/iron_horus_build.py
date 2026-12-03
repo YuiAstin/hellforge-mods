@@ -115,12 +115,17 @@ JOINTS = [
     ('boss', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
     ('shield_top', 'boss', (0, 0.092, TOP), (0, 0, 0, 1)),
     ('shield_bot', 'boss', (0, 0.092, BOT), (0, 0, 0, 1)),
+    # the bands' own joints, after the SH-20's twelve: the clips move boss, shield_top and shield_bot above by number,
+    # and the probe's code copies those turns (or a fold of its own) onto these
+    ('hs_boss', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
+    ('hs_top', 'hs_boss', (0, 0.092, TOP), (0, 0, 0, 1)),
+    ('hs_bot', 'hs_boss', (0, 0.092, BOT), (0, 0, 0, 1)),
 ]
 world = {}
 for name, parent, pos, _ in JOINTS:
     world[name] = np.array(pos, float) + (world[parent] if parent else 0)
 # each band is the mesh of its joint's own node, so no extra node comes between the joints
-MESHES = [('panel_top', 'shield_top', 'top'), ('panel_mid', 'boss', 'mid'), ('panel_bot', 'shield_bot', 'bot')]
+MESHES = [('panel_top', 'hs_top', 'top'), ('panel_mid', 'hs_boss', 'mid'), ('panel_bot', 'hs_bot', 'bot')]
 
 out = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0)
 out.materials = [pygltflib.Material(name='iron_horus')]
