@@ -82,7 +82,9 @@
  *   (kb_wield.h and kb_world.h both define ResOf). 0.3.2 (0.3.1 played: the game crashed as she drew the wand
  *   in a mission she had another sidearm, and the bolt had no look): the wand's data is a package of the mod's own,
  *   loaded all session (the Senator's archive held it, which HellForge cannot load on request), with the Senator's three
- *   textures its material still uses; Z loads the Scorcher's package first, for the bolt's look.
+ *   textures its material still uses; Z loads the Scorcher's package first, for the bolt's look. 0.3.3 (0.3.2 played:
+ *   a normal round, and a crash a minute after quick toggles): the bolt in its rounds record (the Senator fires from
+ *   that), a dropped weapon removed 0.5 s after the take, and Z waits 1.5 s after a swap.
  *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
@@ -114,7 +116,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.2"
+#define VERSION "0.3.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -770,17 +772,32 @@ static int g_w;
 static uint32_t g_wand, g_wOld, g_wNew, g_wSel;
 static uint64_t g_wOldRes, g_wPkg;
 static double g_wAt;
-static void WandRemove(uint32_t e, uint64_t res)
+/* a weapon the take dropped is removed 0.5 s later, as W's King of Hearts lets go before it removes (0.3.2 removed it
+ * in the take's frame and the game crashed a minute after quick toggles) */
+static struct { uint32_t e; uint64_t res; double at; } g_wGone[4];
+static void WandRemoveNow(uint32_t e, uint64_t res)
 {
     HfFn_RemoveEntity remove = hf_fn_RemoveEntity(self);
     void* em = hf_global_EntityManager(self);
     if (e && ResOf(e) == res && remove && em) remove(em, e);
 }
+static void WandRemove(uint32_t e, uint64_t res)
+{
+    for (int i = 0; i < 4; i++)
+        if (!g_wGone[i].e) { g_wGone[i].e = e; g_wGone[i].res = res; g_wGone[i].at = g_now + 0.5; return; }
+    WandRemoveNow(e, res);
+}
+static void WandGoneFrame(void)
+{
+    for (int i = 0; i < 4; i++)
+        if (g_wGone[i].e && g_now >= g_wGone[i].at) { WandRemoveNow(g_wGone[i].e, g_wGone[i].res); g_wGone[i].e = 0; }
+}
+static double g_wSwapAt;
 static void WandAbort(const char* why)
 {
     if (g_w == W_IDLE) return;
     Log("her wand: stopped (%s)", why);
-    if (g_inMission && g_wand) WandRemove(g_wand, g_wandEntity);
+    if (g_inMission && g_wand) WandRemoveNow(g_wand, g_wandEntity);
     g_wand = g_wNew = 0;
     g_w = W_IDLE;
 }
@@ -808,12 +825,14 @@ static void WandBack(void)
 }
 static void ZPress(void)
 {
+    if (g_now < g_wSwapAt + 1.5) return;   /* a swap a moment ago: let it settle */
     if (g_w == W_IDLE) { AtkUp(); WandOut(); }
     else if (g_w == W_HELD) WandBack();
 }
 static void WandFrame(void)
 {
     uint32_t me = atomic_load(&g_avatar);
+    WandGoneFrame();
     if (g_w == W_IDLE) return;
     if (!g_alive || !InventoryRecord(me)) { WandAbort("she is down or gone"); return; }
     switch (g_w)
@@ -859,6 +878,7 @@ static void WandFrame(void)
         WieldAsk(KB_SLOT_SECONDARY, "her wand in hand");
         FillUp(g_wand);
         g_w = W_HELD;
+        g_wSwapAt = g_now;
         Log("her wand: in her hands (%u), %d rounds", g_wand, MagRounds(g_wand));
         break;
     case W_HELD:
@@ -879,6 +899,7 @@ static void WandFrame(void)
         FillUp(g_wNew);
         WieldAsk(g_wSel, "her own weapon back in hand");
         Log("her wand: put away, her sidearm %u back", g_wNew);
+        g_wSwapAt = g_now;
         g_wand = g_wNew = 0;
         g_w = W_IDLE;
         break;
@@ -1023,6 +1044,8 @@ static void Reset(const char* why)
     }
     XClose(why);
     WandAbort(why);
+    memset(g_wGone, 0, sizeof g_wGone);   /* a new mission's entities are not the last one's */
+    g_wSwapAt = 0;
     g_nshot = 0;
     memset(g_casts, 0, sizeof g_casts);
     g_nthr = 0;
@@ -1210,7 +1233,7 @@ static void WandGrip(void)
 #define WAND_DAMAGE 834
 #define WAND_AP 10u
 #define WAND_RPM 40.0f       /* a bolt every 1.5 s */
-static uint32_t g_boltDamage;
+static uint32_t g_boltDamage, g_boltType;
 static void BoltReady(HfMod* mod, HfEvent event, void* user)
 {
     HfDamageInfo* d = g_boltDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_boltDamage) : NULL;
@@ -1235,6 +1258,15 @@ static void WandReady(HfMod* mod, HfEvent event, void* user)
             Log("her wand: %.0f rounds a minute, never runs dry", (double)WAND_RPM);
         }
         else Log("her wand: its ProjectileWeapon record is not its own: it fires at the Senator's rate");
+        /* the Senator fires what its rounds record names (+0x40), not its ProjectileWeapon's: a revolver's "rounds"
+         * mechanism (mappings/references.json) */
+        HfWeaponRounds* wr = g_boltType ? (HfWeaponRounds*)hf->component_record("WeaponRoundsComponentData", g_wandEntity, &st) : NULL;
+        if (wr && st >= sizeof *wr)
+        {
+            wr->primary_projectile = wr->alternate_projectile = g_boltType;
+            Log("her wand: its rounds fire the plasma bolt (projectile %u)", g_boltType);
+        }
+        else Log("her wand: its WeaponRounds record is not its own: it fires the Senator's round");
     }
     uint32_t stride = 0;
     uintptr_t r = hf->component_record("WeaponCustomizationComponentData", g_wandEntity, &stride);
@@ -1325,6 +1357,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     bolt.name = "yui/mostima/wand_bolt";
     bolt.damage = g_boltDamage;
     uint32_t boltType = g_boltDamage ? api->add_projectile(mod, &bolt) : 0;
+    g_boltType = boltType;
     if (!boltType || api->on(mod, HF_EVENT_PROJECTILES_READY, BoltReady, NULL)) api->log(mod, "her wand: its plasma bolt was refused: it fires the Senator's round");
     /* her wand (0.1.7): the Senator with her model */
     HfWeapon wand = {sizeof wand};
