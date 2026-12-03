@@ -24,8 +24,8 @@ static const uint64_t kCarRes[6] = {0x164B97E142DD0706ULL, 0xEA4F3C1678076172ULL
  * the vehicle shader's copy; and a sixth unit, body_std (the body with the standard material), stands unlinked 5 m to
  * the FRV's right. Which of them shows says whether the material or the link hides the car. */
 #define CAR_LOOK_TEST 0
-/* models/src/koleda_car_build.py: the car 1.3x about the ground under the FRV's root, 0.283 m below it */
-#define CAR_SIZE 1.3f
+/* models/src/koleda_car_build.py: the car 1.2x about the ground under the FRV's root, 0.283 m below it */
+#define CAR_SIZE 1.2f
 #define CAR_GROUND (-0.283f)
 /* her size while she drives it, so her head stays inside the roof */
 #define CAR_RIDER 0.8f

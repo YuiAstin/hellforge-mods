@@ -7,7 +7,7 @@ Writes models/koleda_car_body.glb, models/koleda_car_wheel_{fl,fr,rl,rr}.glb and
 - The model is one mesh; its wheels are the pieces (tyre, rim, hub) around each corner's axle, split off by connectivity.
 - The FRV's axles are 3.35 m apart, the car's 2.89 m: the body is stretched 16% lengthwise and 6% upward so its arches
   sit on the FRV's wheels; the wheels are scaled 6%, kept round.
-- Then all of it 1.3x about the ground under the FRV's root (its seat sat too high in the car); koleda_car.h spreads the
+- Then all of it 1.2x about the ground under the FRV's root (its seat sat too high in the car); koleda_car.h spreads the
   wheels' places by the same factor (CAR_SIZE).
 - Origins: the body's on the FRV's root (the wheel centres 0.15 m above it, as the FRV's wheel joints are), each wheel's
   on its own centre. glTF axes as the source: x right, y up, -z forward.
@@ -22,7 +22,7 @@ from PIL import Image
 SRC, OUT = sys.argv[1], sys.argv[2]
 LONG, UP = 3.35 / 2.89, 1.06
 WHEEL_Z = 0.15
-SIZE = 1.3          # the whole car 30% larger about the ground under the FRV's root (Koleda's car_size); the wheels spread with it
+SIZE = 1.2          # the whole car 30% larger about the ground under the FRV's root (Koleda's car_size); the wheels spread with it
 
 g = pygltflib.GLTF2().load(SRC)
 blob = g.binary_blob()
