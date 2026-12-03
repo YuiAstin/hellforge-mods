@@ -37,7 +37,11 @@ speeds her own cooldowns only so far; her allies' kits come later.
 
 ### Z
 
-- **S1 as it is:** +100% damage for 30 s. Later, a wand for this slot (Yui's own model, made in Blender).
+- **Her wand, toggled:** Z puts the wand in her hands, Z again puts it away and gives her own sidearm back. The wand
+  comes only from Z.
+- **The wand's shot:** the PLAS-1 Scorcher's plasma bolt, **834 damage**, armour penetration **10**, one every **1.5 s**,
+  never running dry.
+- **ATK Up each time it comes out:** S1 as it is, +100% damage for 30 s, with its cooldown.
 
 ### Passive
 

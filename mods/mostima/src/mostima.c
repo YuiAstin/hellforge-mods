@@ -76,6 +76,10 @@
  * 0.2.4 (Yui: no recoil, to isolate the variables): her wand has no recoil (its own WeaponData record: both recoil
  *   blocks and their multipliers at 0), so nothing but its own animation moves it on screen.
  *
+ * 0.3.0: Z toggles her wand in her hands (only from Z now: her sidearm goes back after), with ATK Up each time it comes
+ *   out; the wand fires the PLAS-1 Scorcher's plasma bolt (834 damage, armour penetration 10) at 40 rounds a minute and
+ *   never runs dry. The 0.2.8 hand-point test (IK_left's idle rise) is still in.
+ *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
  *   rigid mesh where its node rests), and its fire ability (the firing motion every shot starts) is 0.
@@ -106,7 +110,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.8"
+#define VERSION "0.3.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -118,6 +122,7 @@
 #include "kitbase/kb_settings.h"
 #include "kitbase/kb_options.h"
 #include "kitbase/kb_roster.h"
+#include "kitbase/kb_wield.h"
 
 KB_ROSTER_EXPORTS(mostima)
 KB_OPTIONS_EXPORTS(mostima)
@@ -154,7 +159,8 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
 fprintf(f, "; Mostima %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
                "; combo (Shift+Q), or Shift, Ctrl or Alt alone. The game still sees the keys too, so pick ones it leaves alone.\n"
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
-               "; ATK Up: z_mult more damage on her hits (1: +100%%) for z_seconds s; cooldown z_cooldown s.\n"
+               "; Z: her wand in hand (Z again puts it away); each time it comes out, ATK Up: z_mult more damage on her hits\n"
+               "; (1: +100%%) for z_seconds s, cooldown z_cooldown s.\n"
                "z_cooldown = %g\nz_mult = %g\nz_seconds = %g\n"
                "; Lock of Shattered Time: a square x_size m wide in front of her, toggled; it drains while on and charges while off,\n"
                "; x_charge s at most. Enemies in it are slowed by x_slow (0.98: to 2%% speed) and take x_dps damage a second (dealt\n"
@@ -746,6 +752,126 @@ static void AtkUp(void)
     g_casts[0]++;
     Log("ATK Up: +%.0f%% for %.0f s", (double)(s_zMult * 100), (double)s_zSeconds);
 }
+/* Z: her wand in her hands (in the secondary slot, her own sidearm put back after), with ATK Up each time it comes
+ * out. The swap is kitbase wield's (W's King of Hearts, Hina's fresh gun): the wand spawned at her feet with its
+ * package loaded, 0.75 s for its spawn, the inventory's take into the slot (it drops what the slot held, removed after)
+ * and her switch request. Back: a new sidearm of her own kind the same way, or, without one, the wand dropped. */
+enum { W_IDLE, W_PACKAGE, W_SPAWNED, W_HELD, W_BACKPACKAGE, W_BACKSPAWNED };
+static int g_w;
+static uint32_t g_wand, g_wOld, g_wNew, g_wSel;
+static uint64_t g_wOldRes, g_wPkg;
+static double g_wAt;
+static void WandRemove(uint32_t e, uint64_t res)
+{
+    HfFn_RemoveEntity remove = hf_fn_RemoveEntity(self);
+    void* em = hf_global_EntityManager(self);
+    if (e && ResOf(e) == res && remove && em) remove(em, e);
+}
+static void WandAbort(const char* why)
+{
+    if (g_w == W_IDLE) return;
+    Log("her wand: stopped (%s)", why);
+    if (g_inMission && g_wand) WandRemove(g_wand, g_wandEntity);
+    g_wand = g_wNew = 0;
+    g_w = W_IDLE;
+}
+static void WandOut(void)
+{
+    uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
+    uintptr_t rec;
+    if (!g_wandEntity || !WieldReady()) { Log("her wand: the swap is off (no wand, or the game's code is not the reviewed one)"); return; }
+    if (!(rec = InventoryRecord(me)) || !ReadAt(rec, slots, sizeof slots)) { Log("her wand: her inventory was not found"); return; }
+    g_wSel = slots[7] >= 1 && slots[7] <= 3 ? slots[7] : 1;
+    g_wOld = slots[1];
+    g_wOldRes = ResOf(g_wOld);
+    if (!LoadoutPackage(g_wandEntity, &g_wPkg)) g_wPkg = 0;
+    g_w = W_PACKAGE;
+    g_wAt = g_now + 8;
+    Log("her wand: out (her selection %u, her sidearm %u, %016llx)", g_wSel, g_wOld, (unsigned long long)g_wOldRes);
+}
+static void WandBack(void)
+{
+    g_wPkg = 0;
+    if (g_wOldRes && !LoadoutPackage(g_wOldRes, &g_wPkg)) g_wPkg = 0;
+    g_w = W_BACKPACKAGE;
+    g_wAt = g_now + 8;
+    Log("her wand: back (her sidearm %016llx)", (unsigned long long)g_wOldRes);
+}
+static void ZPress(void)
+{
+    if (g_w == W_IDLE) { AtkUp(); WandOut(); }
+    else if (g_w == W_HELD) WandBack();
+}
+static void WandFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    if (g_w == W_IDLE) return;
+    if (!g_alive || !InventoryRecord(me)) { WandAbort("she is down or gone"); return; }
+    switch (g_w)
+    {
+    case W_PACKAGE:
+    case W_BACKPACKAGE:
+    {
+        int st = g_wPkg ? hf->load_package(self, g_wPkg) : HF_PACKAGE_RESIDENT;
+        if (st == HF_PACKAGE_LOADING) { if (g_now > g_wAt) WandAbort("a package did not load"); break; }
+        if (g_w == W_PACKAGE)
+        {
+            if (!(g_wand = SpawnNear(g_wandEntity, "her wand"))) { WandAbort("no wand came"); break; }
+            g_w = W_SPAWNED;
+        }
+        else if (g_wOldRes)
+        {
+            if (!(g_wNew = SpawnNear(g_wOldRes, "a sidearm of her own kind"))) { g_wOldRes = 0; break; }
+            g_w = W_BACKSPAWNED;
+        }
+        else
+        {
+            WieldDrop(me, g_wand, 0x4);
+            WandRemove(g_wand, g_wandEntity);
+            g_wand = 0;
+            WieldAsk(g_wSel == 2 ? 1 : g_wSel, "her own weapon back in hand");
+            g_w = W_IDLE;
+            Log("her wand: put away (she had no sidearm)");
+            break;
+        }
+        g_wAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+        break;
+    }
+    case W_SPAWNED:
+        if (g_now < g_wAt) break;
+        if (ResOf(g_wand) != g_wandEntity) { WandAbort("the wand does not read as one"); break; }
+        WieldTake(me, g_wand, KB_SLOT_SECONDARY);   /* drops her sidearm */
+        if (g_wOld) WandRemove(g_wOld, g_wOldRes);
+        WieldAsk(KB_SLOT_SECONDARY, "her wand in hand");
+        FillUp(g_wand);
+        g_w = W_HELD;
+        Log("her wand: in her hands (%u), %d rounds", g_wand, MagRounds(g_wand));
+        break;
+    case W_HELD:
+    {
+        static double next;
+        if (ResOf(g_wand) != g_wandEntity) { WandAbort("the wand is gone"); break; }
+        if (g_now < next) break;
+        next = g_now + 0.1;
+        int have = MagRounds(g_wand), cap = MagCapacity(g_wand);   /* unlimited: the magazine kept full */
+        if (have >= 0 && cap > have) MagAdd(g_wand, cap - have);
+        break;
+    }
+    case W_BACKSPAWNED:
+        if (g_now < g_wAt) break;
+        if (ResOf(g_wNew) != g_wOldRes) { Log("her wand: her new sidearm does not read as one: the wand stays"); g_w = W_HELD; break; }
+        WieldTake(me, g_wNew, KB_SLOT_SECONDARY);   /* drops the wand */
+        WandRemove(g_wand, g_wandEntity);
+        FillUp(g_wNew);
+        WieldAsk(g_wSel, "her own weapon back in hand");
+        Log("her wand: put away, her sidearm %u back", g_wNew);
+        g_wand = g_wNew = 0;
+        g_w = W_IDLE;
+        break;
+    default: g_w = W_IDLE;
+    }
+}
+
 static void XOpen(void)
 {
     if (!Me(g_xAt, g_xFwd)) return;
@@ -850,7 +976,7 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
         g_alive = 1;
         LearnNet();
     }
-    else { g_alive = 0; XClose("she is down"); }
+    else { g_alive = 0; XClose("she is down"); WandAbort("she is down"); }
 }
 /* her Helldiver's network id from the player list (Hina 0.1.4: no spawn event of hers may name it) */
 static void NetFromPlayers(void)
@@ -882,6 +1008,7 @@ static void Reset(const char* why)
             atomic_exchange(&g_animSlowed, 0), atomic_exchange(&g_abilSlowed, 0));
     }
     XClose(why);
+    WandAbort(why);
     g_nshot = 0;
     memset(g_casts, 0, sizeof g_casts);
     g_nthr = 0;
@@ -913,7 +1040,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     KbWorldInstall();
     SlowInstall();
     ThrownInstall(exeSize);
-    Log("ready: ATK Up on %s, Lock of Shattered Time on %s, Key of Chronology on %s", s_keys[0].label, s_keys[1].label, s_keys[2].label);
+    WieldPins();
+    Log("ready: her wand and ATK Up on %s, Lock of Shattered Time on %s, Key of Chronology on %s", s_keys[0].label, s_keys[1].label, s_keys[2].label);
 }
 
 /* ---- for the HUD (read by the Mostima HUD addon through LuaJIT's ffi; layout version 1, the same struct in mostima_hud.lua) */
@@ -1016,13 +1144,14 @@ static void Tick(HfMod* mod, float dt, void* user)
         }
         if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
         {
-            if (i == 0) AtkUp();
+            if (i == 0) ZPress();
             else if (i == 1) LockOfShatteredTime();
             else KeyOfChronology();
         }
         prev[i] = down;
     }
     RetryFrame();
+    WandFrame();
     WavesFrame();
     SlowFrame();
     TickFrame();
@@ -1063,9 +1192,36 @@ static void WandGrip(void)
     *(volatile uint32_t*)(r + 0xC4) = flags | 1;
     Log("her wand: grip pose %d (the Senator's: %u), one-handed (flags %08X)", s_wandGrip, was, flags | 1);
 }
+#define SCORCHER_BOLT 142u   /* the PLAS-1 Scorcher's projectile (shared with an AA turret's) */
+#define WAND_DAMAGE 834
+#define WAND_AP 10u
+#define WAND_RPM 40.0f       /* a bolt every 1.5 s */
+static uint32_t g_boltDamage;
+static void BoltReady(HfMod* mod, HfEvent event, void* user)
+{
+    HfDamageInfo* d = g_boltDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_boltDamage) : NULL;
+    if (!d) { Log("her wand: its bolt's damage row was not found: it deals the Scorcher's damage"); return; }
+    int standard = d->standard_damage;
+    /* durable damage kept in the Scorcher's proportion to standard */
+    d->durable_damage = standard > 0 ? (int32_t)((int64_t)WAND_DAMAGE * d->durable_damage / standard) : WAND_DAMAGE;
+    d->standard_damage = WAND_DAMAGE;
+    for (int i = 0; i < 4; i++) d->armor_penetration[i] = WAND_AP;
+    Log("her wand: its bolt deals %d (durable %d), armour penetration %u", d->standard_damage, d->durable_damage, WAND_AP);
+}
 static void WandReady(HfMod* mod, HfEvent event, void* user)
 {
     WandGrip();
+    {
+        uint32_t st = 0;
+        HfProjectileWeapon* pw = (HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", g_wandEntity, &st);
+        if (pw && st >= sizeof *pw)
+        {
+            for (int i = 0; i < 3; i++) pw->fire_rate[i] = WAND_RPM;
+            pw->infinite_ammo = 1;
+            Log("her wand: %.0f rounds a minute, never runs dry", (double)WAND_RPM);
+        }
+        else Log("her wand: its ProjectileWeapon record is not its own: it fires at the Senator's rate");
+    }
     uint32_t stride = 0;
     uintptr_t r = hf->component_record("WeaponCustomizationComponentData", g_wandEntity, &stride);
     if (!r || stride < sizeof(HfWeaponCustomization)) { Log("her wand: its WeaponCustomization record was not found: the Senator's attachments stay"); return; }
@@ -1078,7 +1234,9 @@ static void WandReady(HfMod* mod, HfEvent event, void* user)
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 /* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
 static const KbOpSkill kSkills[] = {
-    {0, "ATK UP", "Her hits deal {z_mult%} more damage for {z_seconds} s. Cooldown {z_cooldown} s."},
+    {0, "FALLEN MESSENGER'S WAND", "Press to take her wand in hand, press again to put it away. The wand fires a plasma bolt every "
+        "1.5 s for 834 damage that pierces any armour, and never runs dry. Each time it comes out, ATK Up: her hits deal "
+        "{z_mult%} more damage for {z_seconds} s (cooldown {z_cooldown} s)."},
     {1, "LOCK OF SHATTERED TIME", "Press to open a {x_size} m square in front of her, press again to close it. Enemies inside are slowed by "
         "{x_slow%} (movement, animation and abilities) and take {x_dps} damage a second. Every shot and grenade inside, "
         "yours, your allies' and the enemies', is held in the air and flies on when it closes. It runs on a battery: "
@@ -1115,7 +1273,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
     kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "mostima", "Mostima", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
-    api->log(mod, "Mostima %s: keys %s / %s / %s (ATK Up, Lock of Shattered Time, Key of Chronology)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
+    api->log(mod, "Mostima %s: keys %s / %s / %s (her wand and ATK Up, Lock of Shattered Time, Key of Chronology)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
     if (s_badKey) api->log(mod, "mostima.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     /* C's blast: the Frag's with a small shockwave (it threw her about); X's looks: copies with no reach */
@@ -1142,13 +1300,26 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         look.shockwave_radius = 0.05f;
         g_effect[k] = api->add_explosion(mod, &look);
     }
-    /* her wand (0.1.7): the Senator with her model; nothing of its own yet */
+    /* her wand's shot: the PLAS-1 Scorcher's plasma bolt (projectile 142) dealing a copy of its damage, set at
+     * PROJECTILES_READY to WAND_DAMAGE with armour penetration WAND_AP; its impact blast stays the Scorcher's */
+    HfDamage boltDamage = {sizeof boltDamage};
+    boltDamage.base = HF_DAMAGE_PLAS1_SCORCHER_AND_1_OTHER;
+    boltDamage.name = "yui/mostima/wand_bolt_damage";
+    g_boltDamage = api->add_damage(mod, &boltDamage);
+    HfProjectile bolt = {sizeof bolt};
+    bolt.base = SCORCHER_BOLT;
+    bolt.name = "yui/mostima/wand_bolt";
+    bolt.damage = g_boltDamage;
+    uint32_t boltType = g_boltDamage ? api->add_projectile(mod, &bolt) : 0;
+    if (!boltType || api->on(mod, HF_EVENT_PROJECTILES_READY, BoltReady, NULL)) api->log(mod, "her wand: its plasma bolt was refused: it fires the Senator's round");
+    /* her wand (0.1.7): the Senator with her model */
     HfWeapon wand = {sizeof wand};
+    wand.projectile = boltType;
     wand.base = HF_ITEM_P4_SENATOR;
     wand.unit = "yui/mostima/wand";
     wand.designation = "MST-1";
     wand.name = "Fallen Messenger's Wand";
-    wand.description = "Mostima's wand, a black rod with a blue ring. For now it fires like a P-4 Senator.";
+    wand.description = "Mostima's wand, a black rod with a blue ring. It fires a heavy plasma bolt every 1.5 s and never runs dry.";
     static const char* const wandOwn[] = {"WeaponCustomizationComponentData", NULL};
     wand.own_components = wandOwn;
     wand.own_all = 1;   /* (EquipmentComponentData is not one own_components takes: its own copy, if own_all makes one) */
