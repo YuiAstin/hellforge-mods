@@ -86,7 +86,8 @@
  *   a normal round, and a crash a minute after quick toggles): the bolt in its rounds record (the Senator fires from
  *   that), a dropped weapon removed 0.5 s after the take, and Z waits 1.5 s after a swap. 0.3.4 (Yui: the blast is
  *   small): the bolt's blast is the plasma overcharge blast's look with the Scorcher impact's damage, twice its radii.
- *   0.3.5: the wand fires with the Scorcher's sound.
+ *   0.3.5: the wand fires with the Scorcher's sound. 0.3.6 (Yui: the overcharge blast is not blue): the Epoch's blue
+ *   plasma blast instead, its package loaded on Z with the Scorcher's.
  *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
@@ -118,7 +119,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.5"
+#define VERSION "0.3.6"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -768,6 +769,7 @@ static void AtkUp(void)
  * package loaded, 0.75 s for its spawn, the inventory's take into the slot (it drops what the slot held, removed after)
  * and her switch request. Back: a new sidearm of her own kind the same way, or, without one, the wand dropped. */
 #define SCORCHER_PACKAGE UINT64_C(0xC51F160470B34AE3)   /* packages/generated/loadout/plasma_rifle */
+#define EPOCH_PACKAGE UINT64_C(0xA7B23B55209766AE)      /* packages/generated/loadout/plasma_blaster (the PLAS-45 Epoch) */
 #define UNIT_TYPE UINT64_C(0xE0A48D0BE9A7453F)
 enum { W_IDLE, W_PACKAGE, W_SPAWNED, W_HELD, W_BACKPACKAGE, W_BACKSPAWNED };
 static int g_w;
@@ -843,7 +845,9 @@ static void WandFrame(void)
     case W_BACKPACKAGE:
     {
         int st = g_wPkg ? hf->load_package(self, g_wPkg) : HF_PACKAGE_RESIDENT;
-        if (st == HF_PACKAGE_LOADING) { if (g_now > g_wAt) WandAbort("a package did not load"); break; }
+        /* the Epoch's package: its blast's look (asked each time; once in, it answers at once) */
+        int st2 = g_w == W_PACKAGE ? hf->load_package(self, EPOCH_PACKAGE) : HF_PACKAGE_RESIDENT;
+        if (st == HF_PACKAGE_LOADING || st2 == HF_PACKAGE_LOADING) { if (g_now > g_wAt) WandAbort("a package did not load"); break; }
         if (g_w == W_PACKAGE)
         {
             /* 0.3.1 crashed the game drawing a wand whose model was not loaded (the Senator's archive held it) */
@@ -1370,14 +1374,14 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     bolt.base = SCORCHER_BOLT;
     bolt.name = "yui/mostima/wand_bolt";
     bolt.damage = g_boltDamage;
-    /* its blast: the plasma weapons' overcharge blast (a bigger look than the Scorcher's impact, from the Scorcher's
-     * package, loaded on Z) dealing the Scorcher impact's damage, its radii WAND_BLAST x the Scorcher impact's (read
-     * from a copy of that, at PROJECTILES_READY) */
+    /* its blast: the PLAS-45 Epoch's blue plasma blast (a bigger look than the Scorcher's impact; its package loaded on
+     * Z) dealing the Scorcher impact's damage, its radii WAND_BLAST x the Scorcher impact's (read from a copy of that,
+     * at PROJECTILES_READY). 0.3.4's overcharge blast was not blue. */
     HfDamage blastDamage = {sizeof blastDamage};
     blastDamage.base = HF_DAMAGE_PLAS1_SCORCHER_IMPACT;
     blastDamage.name = "yui/mostima/wand_blast_damage";
     HfExplosion blast = {sizeof blast};
-    blast.base = HF_EXPLOSION_PLAS101_PURIFIER_OVERCHARGE;
+    blast.base = HF_EXPLOSION_PLAS45_EPOCH_IMPACT;
     blast.name = "yui/mostima/wand_blast";
     blast.damage = api->add_damage(mod, &blastDamage);
     HfExplosion scorcherBlast = {sizeof scorcherBlast};
