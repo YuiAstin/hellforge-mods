@@ -21,6 +21,11 @@
           "format": "bc5"
         },
         {
+          "texture": "textures/car_emissive.png",
+          "name": "yui/koleda/car/emissive",
+          "format": "bc1"
+        },
+        {
           "type": "material",
           "copy": "0x8F88D00CC016E00E",
           "name": "yui/koleda/car/m_body",
@@ -31,10 +36,22 @@
           }
         },
         {
+          "type": "material",
+          "copy": "0x87DA288C087E87E2",
+          "name": "yui/koleda/car/m_lights",
+          "textures": {
+            "albedo": "yui/koleda/car/albedo",
+            "mra": "yui/koleda/car/mra",
+            "normal": "yui/koleda/car/normal",
+            "emissive_color": "yui/koleda/car/emissive"
+          }
+        },
+        {
           "model": "models/koleda_car_body.glb",
           "name": "yui/koleda/car/body",
           "materials": {
-            "Material_0": "yui/koleda/car/m_body"
+            "Material_0": "yui/koleda/car/m_body",
+            "Material_1": "yui/koleda/car/m_lights"
           },
           "lods": [
             100
@@ -44,7 +61,8 @@
           "model": "models/koleda_car_wheel_fl.glb",
           "name": "yui/koleda/car/wheel_fl",
           "materials": {
-            "Material_0": "yui/koleda/car/m_body"
+            "Material_0": "yui/koleda/car/m_body",
+            "Material_1": "yui/koleda/car/m_lights"
           },
           "lods": [
             100
@@ -54,7 +72,8 @@
           "model": "models/koleda_car_wheel_fr.glb",
           "name": "yui/koleda/car/wheel_fr",
           "materials": {
-            "Material_0": "yui/koleda/car/m_body"
+            "Material_0": "yui/koleda/car/m_body",
+            "Material_1": "yui/koleda/car/m_lights"
           },
           "lods": [
             100
@@ -64,7 +83,8 @@
           "model": "models/koleda_car_wheel_rl.glb",
           "name": "yui/koleda/car/wheel_rl",
           "materials": {
-            "Material_0": "yui/koleda/car/m_body"
+            "Material_0": "yui/koleda/car/m_body",
+            "Material_1": "yui/koleda/car/m_lights"
           },
           "lods": [
             100
@@ -74,7 +94,8 @@
           "model": "models/koleda_car_wheel_rr.glb",
           "name": "yui/koleda/car/wheel_rr",
           "materials": {
-            "Material_0": "yui/koleda/car/m_body"
+            "Material_0": "yui/koleda/car/m_body",
+            "Material_1": "yui/koleda/car/m_lights"
           },
           "lods": [
             100

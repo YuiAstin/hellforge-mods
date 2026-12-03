@@ -29,6 +29,7 @@ static const uint64_t kCarRes[6] = {0x164B97E142DD0706ULL, 0xEA4F3C1678076172ULL
 #define CAR_GROUND (-0.283f)
 /* her size while she drives it, so her head stays inside the roof */
 #define CAR_RIDER 0.8f
+#define CAR_BACK 0.25f      /* metres the whole car sits behind the FRV, so its seats come back to where she sits */
 static const char* const kCarName[6] = {"body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "body_std"};
 
 #include "hellforge_functions.h"
@@ -263,7 +264,7 @@ static void CarFollow(uint32_t frv)
 {
     const float* root = c_wpose(frv, 0);
     if (!root) return;
-    float id[4] = {0, 0, 0, 1}, lift[3] = {0, 0, c_lift}, zero[3] = {0, 0, 0}, local[16], m[16];
+    float id[4] = {0, 0, 0, 1}, lift[3] = {0, -CAR_BACK, c_lift}, zero[3] = {0, 0, 0}, local[16], m[16];
     PoseOf(id, lift, local);
     MatMul(local, root, m);
     SetPose(c_unit[0], m);
@@ -278,7 +279,7 @@ static void CarFollow(uint32_t frv)
         for (int a = 0; a < 3; a++) l[a] = d[0] * root[4 * a] + d[1] * root[4 * a + 1] + d[2] * root[4 * a + 2];
         l[2] -= CAR_GROUND;
         for (int a = 0; a < 3; a++) l[a] *= CAR_SIZE - 1;
-        for (int k = 0; k < 3; k++) m[12 + k] += l[0] * root[k] + l[1] * root[4 + k] + l[2] * root[8 + k];
+        for (int k = 0; k < 3; k++) m[12 + k] += l[0] * root[k] + (l[1] - CAR_BACK) * root[4 + k] + l[2] * root[8 + k];
         SetPose(c_unit[1 + j], m);
     }
     /* 0.5.14 (0.5.13 played: a dark sheet across the sky): where the body ends up against what it was given, every 2 s */
