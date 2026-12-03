@@ -1,6 +1,7 @@
 /* Hoshino Shield Probe (yui.hoshino-shield-probe): research for Hoshino's kit. The SH-20 Ballistic Shield wears the
  * Iron Horus: a unit of this mod's data (hellforge-data.json) with the SH-20's collision, its three bands on the
- * hinge joints (models/src/iron_horus_build.py) and a Z fold of its own on the SH-20's draw and holster events.
+ * SH-20's hinge joints (models/src/iron_horus_build.py), playing the animations the game has under the SH-20's name:
+ * with the Iron Horus mod on as well, that mod's fold (its author lets Yui use it).
  * Every SH-20 in the session changes; turn it off when done.
  *
  * 0.1.1 played: the shield stayed flat on the back and in hand. Each SH-20 that spawns is logged: whether its unit has
@@ -18,7 +19,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 

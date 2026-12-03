@@ -33,11 +33,8 @@
           "lods": [
             100
           ],
-          "physics": "0x967ED15E0BAE363B"
-        },
-        {
-          "animations": "animations/iron_horus.json",
-          "unit": "yui/hoshino_shield_probe/iron_horus"
+          "physics": "0x967ED15E0BAE363B",
+          "animationsFrom": "0x967ED15E0BAE363B"
         }
       ]
     }

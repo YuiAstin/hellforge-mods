@@ -5,12 +5,12 @@ Usage: python3 iron_horus_build.py <the downloaded glb> <probe folder>
 
 Writes models/iron_horus.glb and textures/iron_horus_albedo.png, textures/flat_normal.png.
 
-- Scaled 1.5x (the SH-20 is larger than the file's shield) and cut on the shield's own seams, 0.173 m above and 0.172 m
-  below its centre before scaling: the top band rides shield_top, the bottom band shield_bot, the middle boss.
-  Triangles across a cut are split on it.
-- The fold is the mod's own (animations/iron_horus.json), a Z fold: shield_top's hinge is on the back face, so the top
-  band folds behind the middle; shield_bot's on the front face, so the bottom band folds in front. The SH-20's joint
-  names are kept (HellForge.Cli unit-joints on 0x967ED15E0BAE363B) so its collision sits as on the SH-20.
+- Scaled 1.5x (the SH-20 is larger than the file's shield) and cut on the SH-20's hinges, 0.265 m above and 0.252 m
+  below its centre, where the scaled shield's own seams also fall: the top band rides shield_top, the bottom band
+  shield_bot, the middle boss. Triangles across a cut are split on it.
+- The joints the SH-20's animations move are here at the SH-20's own names, parents and rest poses (HellForge.Cli
+  unit-joints on 0x967ED15E0BAE363B), so the unit plays the animations the game has under 0x967ED15E0BAE363B: the
+  Iron Horus mod's fold (Nexus 17132, used with its author's permission) when its patch is in.
 - The file's pistol and shells (left of the shield) are left out.
 - Placement in the game's axes (x right, y forward, z up): the shield centred on x and z, its outer face (the dark side)
   forward, its thickness centred 0.07 m forward (the SH-20's own parts sit at y 0.071).
@@ -22,7 +22,7 @@ from PIL import Image
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 SCALE, DEPTH = 1.5, 0.07
-TOP, BOT = 0.173 * SCALE, -0.172 * SCALE
+TOP, BOT = 0.265, -0.252           # the SH-20's hinges; at 1.5x the shield's own seams fall within 6 mm of them
 
 g = pygltflib.GLTF2().load(SRC)
 blob = g.binary_blob()
@@ -107,8 +107,8 @@ JOINTS = [
     ('c_collision', 'collision', (0, 0, -0.002), (0, 0, 0, 1)),
     ('skeleton', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
     ('boss', 'skeleton', (0, 0, 0), (0, 0, 0, 1)),
-    ('shield_bot', 'boss', (0, FRONT, BOT), (0, 0, 0, 1)),
-    ('shield_top', 'boss', (0, BACK, TOP), (0, 0, 0, 1)),
+    ('shield_bot', 'boss', (0, 0.092, BOT), (0, 0, 0, 1)),
+    ('shield_top', 'boss', (0, 0.092, TOP), (0, 0, 0, 1)),
     ('game_mesh', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
     ('g_ballistic_shield_broken', 'game_mesh', (0, 0.071, 0.066), (0, 0, 0, 1)),
     ('g_ballistic_shield', 'game_mesh', (0, 0, 0), (0, 0, -0.70710678, 0.70710678)),
