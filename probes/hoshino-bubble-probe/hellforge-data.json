@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/hoshino_bubble_probe",
+      "load": "session",
+      "resources": [
+        { "type": "unit", "copy": "0xC6E942A840EF3E09", "name": "yui/hoshino_bubble_probe/bubble" },
+        { "type": "material", "include": ["0xBF6C75E150316E2A"] },
+        { "type": "texture", "include": ["0xADE577895418CA9B", "0x2342A389F1904C56"] }
+      ]
+    }
+  ]
+}
