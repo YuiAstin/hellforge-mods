@@ -29,7 +29,7 @@ static const uint64_t kCarRes[6] = {0x164B97E142DD0706ULL, 0xEA4F3C1678076172ULL
 #define CAR_GROUND (-0.283f)
 /* her size while she drives it, so her head stays inside the roof */
 #define CAR_RIDER 0.8f
-#define CAR_BACK 0.25f      /* metres the whole car sits behind the FRV, so its seats come back to where she sits */
+#define CAR_BACK (-0.25f)   /* metres the whole car sits behind the FRV (negative: ahead): 0.5.18 at +0.25 put the seats further forward of her */
 static const char* const kCarName[6] = {"body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "body_std"};
 
 #include "hellforge_functions.h"

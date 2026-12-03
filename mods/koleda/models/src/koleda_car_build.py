@@ -2,7 +2,7 @@
 
 Usage: python3 koleda_car_build.py <cyberpunk_car glb (the 4K one)> <mod folder>
 
-Writes models/koleda_car_body.glb, models/koleda_car_wheel_{fl,fr,rl,rr}.glb and textures/car_{albedo,mra,normal,emissive}.png.
+Writes models/koleda_car_body.glb, models/koleda_car_wheel_{fl,fr,rl,rr}.glb and textures/car_{albedo,mra,normal}.png.
 
 - The model is one mesh; its wheels are the pieces (tyre, rim, hub) around each corner's axle, split off by connectivity.
 - The FRV's axles are 3.35 m apart, the car's 2.89 m: the body is stretched 16% lengthwise and 6% upward so its arches
@@ -12,9 +12,10 @@ Writes models/koleda_car_body.glb, models/koleda_car_wheel_{fl,fr,rl,rr}.glb and
 - Origins: the body's on the FRV's root (the wheel centres 0.15 m above it, as the FRV's wheel joints are), each wheel's
   on its own centre. glTF axes as the source: x right, y up, -z forward.
 - The triangles the model's emissive map lights (the head and tail lights, the rims' rings) are a second primitive on
-  Material_1, the glowing material; the rest is Material_0.
+  their own primitive: Material_1 where the map is blue (front lights, rims), Material_2 where it is warm (tail
+  lights); the rest is Material_0.
 - Textures at 2048: albedo; mra from glTF's ORM (R occlusion, G roughness, B metal) as R metal, G roughness, B occlusion;
-  the normal map as it is; the emissive map as it is.
+  the normal map as it is.
 """
 import io, os, sys
 import numpy as np
@@ -102,15 +103,21 @@ print({k: int((wheel_of == k).sum()) for k in centres}, 'body', int((wheel_of ==
 _pb = g.materials[0]
 _im = g.images[g.textures[_pb.emissiveTexture.index].source]
 _bv = g.bufferViews[_im.bufferView]
-EM = np.array(Image.open(io.BytesIO(blob[_bv.byteOffset:_bv.byteOffset + _bv.byteLength])).convert('RGB')).max(2)
+EC = np.array(Image.open(io.BytesIO(blob[_bv.byteOffset:_bv.byteOffset + _bv.byteLength])).convert('RGB')).astype(int)
+EM = EC.max(2)
 tuv = UV[I].astype(np.float64)
 points = [tuv[:, k] for k in range(3)] + [(tuv[:, k] + tuv[:, (k + 1) % 3]) / 2 for k in range(3)] + [tuv.mean(1)]
-lit = np.zeros(len(I), bool)
+best = np.zeros(len(I), int)
+warm = np.zeros(len(I), bool)
 for q in points:
     x = np.clip((q[:, 0] % 1) * EM.shape[1], 0, EM.shape[1] - 1).astype(int)
     y = np.clip((q[:, 1] % 1) * EM.shape[0], 0, EM.shape[0] - 1).astype(int)
-    lit |= EM[y, x] > 40
-print('glowing triangles', int(lit.sum()))
+    v = EM[y, x]
+    brighter = v > best
+    warm[brighter] = EC[y, x, 0][brighter] > EC[y, x, 2][brighter]
+    best = np.maximum(best, v)
+lit = np.where(best > 40, np.where(warm, 2, 1), 0)
+print('glowing triangles: blue', int((lit == 1).sum()), 'warm', int((lit == 2).sum()))
 
 mid_z = (centres['fl'][0][2] + centres['rl'][0][2]) / 2
 axle_y = np.mean([c[1] for c, _ in centres.values()])
@@ -120,8 +127,8 @@ def write(path, tris, pos, nrm, tan):
     used, remap = np.unique(I[tris].ravel(), return_inverse=True)
     idx = remap.reshape(-1, 3).astype(np.uint32)
     glow = lit[tris]
-    groups = [g_ for g_ in (idx[~glow], idx[glow]) if len(g_)]
-    mats = [0, 1] if glow.any() and (~glow).any() else [1 if glow.all() else 0]
+    mats = [m for m in (0, 1, 2) if (glow == m).any()]
+    groups = [idx[glow == m] for m in mats]
     idx = np.concatenate(groups)
     attrs = [pos[used].astype(np.float32), nrm[used].astype(np.float32)]
     if tan is not None:
@@ -130,7 +137,7 @@ def write(path, tris, pos, nrm, tan):
     data = b''.join(a.tobytes() for a in attrs) + idx.tobytes()
     out = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0, scenes=[pygltflib.Scene(nodes=[0])])
     out.nodes = [pygltflib.Node(name='body', mesh=0)]
-    out.materials = [pygltflib.Material(name='Material_0'), pygltflib.Material(name='Material_1')]
+    out.materials = [pygltflib.Material(name=f'Material_{k}') for k in range(3)]
     views, accs, off = [], [], 0
     kinds = ['VEC3', 'VEC3'] + (['VEC4'] if tan is not None else []) + ['VEC2']
     for a, kind in zip(attrs, kinds):
@@ -153,7 +160,7 @@ def write(path, tris, pos, nrm, tan):
     out.buffers = [pygltflib.Buffer(byteLength=len(data))]
     out.set_binary_blob(data)
     out.save(path)
-    print(path, len(idx), 'triangles,', int(glow.sum()), 'glowing')
+    print(path, len(idx), 'triangles,', int((glow > 0).sum()), 'glowing')
 
 
 os.makedirs(f'{OUT}/models', exist_ok=True)
@@ -192,5 +199,4 @@ image(pb.baseColorTexture.index).convert('RGB').resize(size, Image.LANCZOS).save
 orm = np.array(image(pb.metallicRoughnessTexture.index).convert('RGB').resize(size, Image.LANCZOS))
 Image.fromarray(orm[:, :, [2, 1, 0]]).save(f'{OUT}/textures/car_mra.png')
 image(mat.normalTexture.index).convert('RGB').resize(size, Image.LANCZOS).save(f'{OUT}/textures/car_normal.png')
-image(mat.emissiveTexture.index).convert('RGB').resize(size, Image.BOX).save(f'{OUT}/textures/car_emissive.png')
 print('textures written')
