@@ -84,7 +84,8 @@
  *   loaded all session (the Senator's archive held it, which HellForge cannot load on request), with the Senator's three
  *   textures its material still uses; Z loads the Scorcher's package first, for the bolt's look. 0.3.3 (0.3.2 played:
  *   a normal round, and a crash a minute after quick toggles): the bolt in its rounds record (the Senator fires from
- *   that), a dropped weapon removed 0.5 s after the take, and Z waits 1.5 s after a swap.
+ *   that), a dropped weapon removed 0.5 s after the take, and Z waits 1.5 s after a swap. 0.3.4 (Yui: the blast is
+ *   small): the bolt's blast is the plasma overcharge blast's look with the Scorcher impact's damage, twice its radii.
  *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
@@ -116,7 +117,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.3"
+#define VERSION "0.3.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1233,7 +1234,8 @@ static void WandGrip(void)
 #define WAND_DAMAGE 834
 #define WAND_AP 10u
 #define WAND_RPM 40.0f       /* a bolt every 1.5 s */
-static uint32_t g_boltDamage, g_boltType;
+static uint32_t g_boltDamage, g_boltType, g_blast, g_blastRef;
+#define WAND_BLAST 2.0f      /* the blast's radii against the Scorcher impact's */
 static void BoltReady(HfMod* mod, HfEvent event, void* user)
 {
     HfDamageInfo* d = g_boltDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_boltDamage) : NULL;
@@ -1244,6 +1246,17 @@ static void BoltReady(HfMod* mod, HfEvent event, void* user)
     d->standard_damage = WAND_DAMAGE;
     for (int i = 0; i < 4; i++) d->armor_penetration[i] = WAND_AP;
     Log("her wand: its bolt deals %d (durable %d), armour penetration %u", d->standard_damage, d->durable_damage, WAND_AP);
+    HfExplosionSettings* b = g_blast && hf->explosion_row ? (HfExplosionSettings*)hf->explosion_row(g_blast) : NULL;
+    HfExplosionSettings* r = g_blastRef && hf->explosion_row ? (HfExplosionSettings*)hf->explosion_row(g_blastRef) : NULL;
+    if (b && r)
+    {
+        b->inner_radius = r->inner_radius * WAND_BLAST;
+        b->outer_radius = r->outer_radius * WAND_BLAST;
+        b->shockwave_radius = r->shockwave_radius * WAND_BLAST;
+        Log("her wand: its blast %.1f / %.1f m (shockwave %.1f m), %.0fx the Scorcher's", (double)b->inner_radius, (double)b->outer_radius,
+            (double)b->shockwave_radius, (double)WAND_BLAST);
+    }
+    else Log("her wand: its blast's rows were not found: the overcharge blast at its own size");
 }
 static void WandReady(HfMod* mod, HfEvent event, void* user)
 {
@@ -1356,6 +1369,22 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     bolt.base = SCORCHER_BOLT;
     bolt.name = "yui/mostima/wand_bolt";
     bolt.damage = g_boltDamage;
+    /* its blast: the plasma weapons' overcharge blast (a bigger look than the Scorcher's impact, from the Scorcher's
+     * package, loaded on Z) dealing the Scorcher impact's damage, its radii WAND_BLAST x the Scorcher impact's (read
+     * from a copy of that, at PROJECTILES_READY) */
+    HfDamage blastDamage = {sizeof blastDamage};
+    blastDamage.base = HF_DAMAGE_PLAS1_SCORCHER_IMPACT;
+    blastDamage.name = "yui/mostima/wand_blast_damage";
+    HfExplosion blast = {sizeof blast};
+    blast.base = HF_EXPLOSION_PLAS101_PURIFIER_OVERCHARGE;
+    blast.name = "yui/mostima/wand_blast";
+    blast.damage = api->add_damage(mod, &blastDamage);
+    HfExplosion scorcherBlast = {sizeof scorcherBlast};
+    scorcherBlast.base = HF_EXPLOSION_PLAS1_SCORCHER_IMPACT;
+    scorcherBlast.name = "yui/mostima/scorcher_blast_reference";
+    g_blast = blast.damage ? api->add_explosion(mod, &blast) : 0;
+    g_blastRef = g_blast ? api->add_explosion(mod, &scorcherBlast) : 0;
+    bolt.impact_explosion = g_blast;
     uint32_t boltType = g_boltDamage ? api->add_projectile(mod, &bolt) : 0;
     g_boltType = boltType;
     if (!boltType || api->on(mod, HF_EVENT_PROJECTILES_READY, BoltReady, NULL)) api->log(mod, "her wand: its plasma bolt was refused: it fires the Senator's round");
