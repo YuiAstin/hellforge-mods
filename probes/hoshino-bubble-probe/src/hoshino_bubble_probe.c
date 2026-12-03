@@ -2,7 +2,9 @@
  * around the local Helldiver: the FX-12 relay's bubble unit (a sphere of radius 1, copied into this mod's package so it
  * loads without the relay), placed on her every frame at the chosen size. While it is up, every hit on her is
  * cancelled and counted; the 25th pops it. Ctrl+N steps the size: backpack, in-between, relay.
- * The bubble only draws and counts: enemies and their shots still pass through it. */
+ * The bubble only draws and counts: enemies and their shots still pass through it.
+ * 0.1.0 played: nothing happened on Ctrl+B. It read the hf_on_ helpers' 0 (subscribed) as a failure and never asked
+ * for the game thread. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -14,7 +16,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -161,7 +163,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 16 || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Hoshino Bubble Probe " VERSION);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
-    if (!hf_on_weapon(mod, OnWeapon, NULL, 0) || !hf_on_damage_pre(mod, OnDamagePre, NULL, 0) || !api->on_game_thread(mod, Tick, NULL))
-        Log("events or the game thread are unavailable");
+    /* the hf_on_ helpers return 0 when subscribed; on_game_thread returns 1 when hooked */
+    if (hf_on_weapon(mod, OnWeapon, NULL, 0)) Log("the weapon event is unavailable: the probe cannot tell which Helldiver is you");
+    if (hf_on_damage_pre(mod, OnDamagePre, NULL, 0)) Log("the damage-before event is unavailable: hits are not soaked");
+    if (!api->on_game_thread(mod, Tick, NULL)) Log("the game thread is unavailable: the keys do nothing");
     return 0;
 }

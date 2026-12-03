@@ -7,7 +7,10 @@
  * 0.1.1 played: the shield stayed flat on the back and in hand. Each SH-20 that spawns is logged: whether its unit has
  * an animation state machine and blender, and every second for a minute how its two hinges are turned against its root
  * (0 degrees flat, 180 folded). 0.1.2 logged distances, which a turn about a hinge does not change. Draw and stow it a
- * few times while it logs. */
+ * few times while it logs.
+ *
+ * 0.1.4 played with the Iron Horus mod on: still flat. The model's joints had the SH-20's names but not its order (the
+ * game's clips may find joints by number), so 0.1.5 has them in the SH-20's order and logs each joint's number. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -19,13 +22,20 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
 #define IRON_HORUS 0x52D7E3D6B05D45D3ull   /* "yui/hoshino_shield_probe/iron_horus" */
 #define SHIELD_TOP 0x6D3309E2u              /* thin hashes of the joints' names */
 #define SHIELD_BOT 0x067204DFu
+
+/* the SH-20's joints in its own order (numbers 2 to 11; 0 and 1 are StingrayEntityRoot and FbxAxisSystem_ConvertNode) */
+static const struct { uint32_t hash; const char* name; } kJoints[] = {
+    {0xF6A74A61u, "ballistic_shield_backpack"}, {0x315CD161u, "game_mesh"}, {0xA3D491D1u, "collision"}, {0x975CEBBDu, "skeleton"},
+    {0x2E586D69u, "g_ballistic_shield"}, {0xF8B92F89u, "g_ballistic_shield_broken"}, {0xCAE4EE78u, "c_collision"},
+    {0x9B115563u, "boss"}, {0x6D3309E2u, "shield_top"}, {0x067204DFu, "shield_bot"},
+};
 
 static const HfSet kShieldSet[] = {{HF_FIELD(Unit, unit), HF_U64(IRON_HORUS)}, {0}};
 static const HfEditDef kShield = {sizeof kShield, .entity = HF_ENTITY_SH20_BALLISTIC_SHIELD_BACKPACK, .set = kShieldSet};
@@ -88,6 +98,14 @@ static void Watch(void)
         g_bot = s_node(g_unit, SHIELD_BOT);
         Log("SH-20 %u: unit %08x, %u nodes, state machine %s, blender %s; shield_top node %u, shield_bot node %u", g_entity,
             g_unit, s_count(g_unit), s_hasMachine(g_unit) ? "yes" : "NO", s_hasBlender(g_unit) ? "yes" : "NO", g_top, g_bot);
+        char line[512];
+        size_t k = 0;
+        for (size_t j = 0; j < sizeof kJoints / sizeof kJoints[0]; j++)
+        {
+            k += (size_t)snprintf(line + k, sizeof line - k, "%s%s %u (SH-20: %u)", j ? ", " : "", kJoints[j].name, s_node(g_unit, kJoints[j].hash), (unsigned)j + 2);
+            if (k >= sizeof line) k = sizeof line - 1;
+        }
+        Log("  joint numbers: %s", line);
     }
     if (g_now < g_next || g_now - g_since > 60) return;
     g_next = g_now + 1;

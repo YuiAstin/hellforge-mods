@@ -8,7 +8,7 @@ Writes models/iron_horus.glb and textures/iron_horus_albedo.png, textures/flat_n
 - Scaled 1.5x (the SH-20 is larger than the file's shield) and cut on the SH-20's hinges, 0.265 m above and 0.252 m
   below its centre, where the scaled shield's own seams also fall: the top band rides shield_top, the bottom band
   shield_bot, the middle boss. Triangles across a cut are split on it.
-- The joints the SH-20's animations move are here at the SH-20's own names, parents and rest poses (HellForge.Cli
+- The joints the SH-20's animations move are here at the SH-20's own names, order and rest poses (HellForge.Cli
   unit-joints on 0x967ED15E0BAE363B), so the unit plays the animations the game has under 0x967ED15E0BAE363B: the
   Iron Horus mod's fold (Nexus 17132, used with its author's permission) when its patch is in.
 - The file's pistol and shells (left of the shield) are left out.
@@ -99,23 +99,27 @@ def to_gltf(v):                 # the game's (x, y, z) as glTF's: HellForge turn
     return np.array([v[0], v[2], -v[1]])
 
 
-# joints: name, parent, the game-axes position, the rotation as a game-axes quaternion (x, y, z, w)
+# joints: name, parent, the game-axes position, the rotation as a game-axes quaternion (x, y, z, w). In the SH-20's own
+# order (its bones resource: StingrayEntityRoot, which HellForge adds, then these): HellForge numbers joints depth-first,
+# so the joints whose parents rest at the origin hang straight from ballistic_shield_backpack, which keeps every joint
+# where the game's clips expect it by number as well as by name.
 JOINTS = [
     ('FbxAxisSystem_ConvertNode', None, (0, 0, 0), (0, 0, 0, 1)),
     ('ballistic_shield_backpack', 'FbxAxisSystem_ConvertNode', (0, 0, 0), (0, 0, 0, 1)),
-    ('collision', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
-    ('c_collision', 'collision', (0, 0, -0.002), (0, 0, 0, 1)),
-    ('skeleton', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
-    ('boss', 'skeleton', (0, 0, 0), (0, 0, 0, 1)),
-    ('shield_bot', 'boss', (0, 0.092, BOT), (0, 0, 0, 1)),
-    ('shield_top', 'boss', (0, 0.092, TOP), (0, 0, 0, 1)),
     ('game_mesh', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
-    ('g_ballistic_shield_broken', 'game_mesh', (0, 0.071, 0.066), (0, 0, 0, 1)),
-    ('g_ballistic_shield', 'game_mesh', (0, 0, 0), (0, 0, -0.70710678, 0.70710678)),
+    ('collision', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
+    ('skeleton', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
+    ('g_ballistic_shield', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, -0.70710678, 0.70710678)),
+    ('g_ballistic_shield_broken', 'ballistic_shield_backpack', (0, 0.071, 0.066), (0, 0, 0, 1)),
+    ('c_collision', 'ballistic_shield_backpack', (0, 0, -0.002), (0, 0, 0, 1)),
+    ('boss', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
+    ('shield_top', 'boss', (0, 0.092, TOP), (0, 0, 0, 1)),
+    ('shield_bot', 'boss', (0, 0.092, BOT), (0, 0, 0, 1)),
 ]
 world = {}
 for name, parent, pos, _ in JOINTS:
     world[name] = np.array(pos, float) + (world[parent] if parent else 0)
+# each band is the mesh of its joint's own node, so no extra node comes between the joints
 MESHES = [('panel_top', 'shield_top', 'top'), ('panel_mid', 'boss', 'mid'), ('panel_bot', 'shield_bot', 'bot')]
 
 out = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0)
@@ -150,16 +154,14 @@ for mname, joint, band in MESHES:
     meshes.append(pygltflib.Mesh(name=mname, primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=p, NORMAL=n, TEXCOORD_0=u), indices=ix, material=0)]))
 
 index = {}
+mesh_of = {joint: k for k, (_, joint, _) in enumerate(MESHES)}
 for name, parent, pos, rot in JOINTS:
     q = (rot[0], rot[2], -rot[1], rot[3])
     index[name] = len(nodes)
-    nodes.append(pygltflib.Node(name=name, translation=to_gltf(np.array(pos, float)).tolist(), rotation=list(q), children=[]))
+    nodes.append(pygltflib.Node(name=name, translation=to_gltf(np.array(pos, float)).tolist(), rotation=list(q), children=[], mesh=mesh_of.get(name)))
 for name, parent, _, _ in JOINTS:
     if parent:
         nodes[index[parent]].children.append(index[name])
-for k, (mname, joint, _) in enumerate(MESHES):
-    nodes.append(pygltflib.Node(name=mname, mesh=k))
-    nodes[index[joint]].children.append(len(nodes) - 1)
 for nd in nodes:
     if not nd.children:
         nd.children = None
