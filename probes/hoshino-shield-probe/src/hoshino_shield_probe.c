@@ -4,8 +4,9 @@
  * Every SH-20 in the session changes; turn it off when done.
  *
  * 0.1.1 played: the shield stayed flat on the back and in hand. Each SH-20 that spawns is logged: whether its unit has
- * an animation state machine and blender, and every second for a minute how far its hinges are from each other and
- * from its root (they move if the fold plays). Draw and stow it a few times while it logs. */
+ * an animation state machine and blender, and every second for a minute how its two hinges are turned against its root
+ * (0 degrees flat, 180 folded). 0.1.2 logged distances, which a turn about a hinge does not change. Draw and stow it a
+ * few times while it logs. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -17,7 +18,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -39,6 +40,24 @@ static double g_now;
 
 static uint32_t g_entity, g_unit, g_top, g_bot;
 static double g_since, g_next;
+
+/* a node's world axes, as kb_core's UnitNode reads its position: the node's 4x4 world pose, rows right, forward, up */
+static int NodeAxes(uint32_t unit, uint32_t node, float m[12])
+{
+    uintptr_t registry = Pointer(exe + 0x1A100F0), objects, object, nodes;
+    uint32_t count, slot = unit & 0x3FFFFF;
+    if (!registry || !ReadAt(registry + 0x98, &count, 4) || slot >= count || !(objects = Pointer(registry + 0x88)) ||
+        !(object = Pointer(objects + 8u * slot)) || !ReadAt(object + 0x70, &count, 4) || node >= count || !(nodes = Pointer(object + 0x88)))
+        return 0;
+    return ReadAt(nodes + 64u * node, m, 48);
+}
+static double Turn(const float a[12], const float b[12])   /* the angle between two nodes' up axes, in degrees */
+{
+    double d = a[8] * b[8] + a[9] * b[9] + a[10] * b[10];
+    if (d > 1) d = 1;
+    if (d < -1) d = -1;
+    return acos(d) * 57.29578;
+}
 
 static void* Fn(const char* name, uintptr_t rva, const char* code)
 {
@@ -71,10 +90,9 @@ static void Watch(void)
     }
     if (g_now < g_next || g_now - g_since > 60) return;
     g_next = g_now + 1;
-    float r[3], t[3], b[3];
-    if (!UnitNode(g_unit, 0, r) || !UnitNode(g_unit, g_top, t) || !UnitNode(g_unit, g_bot, b)) { Log("  the SH-20's unit is gone"); g_entity = 0; return; }
-    Log("  %2.0f s: hinge to hinge %.3f m, top hinge to root %.3f m, bottom hinge to root %.3f m", g_now - g_since,
-        sqrt(Dist2(t, b)), sqrt(Dist2(t, r)), sqrt(Dist2(b, r)));
+    float r[12], t[12], b[12];
+    if (!NodeAxes(g_unit, 0, r) || !NodeAxes(g_unit, g_top, t) || !NodeAxes(g_unit, g_bot, b)) { Log("  the SH-20's unit is gone"); g_entity = 0; return; }
+    Log("  %2.0f s: top hinge turned %.0f degrees, bottom hinge %.0f degrees (against the root)", g_now - g_since, Turn(t, r), Turn(b, r));
 }
 
 static void Tick(HfMod* mod, float dt, void* user)
