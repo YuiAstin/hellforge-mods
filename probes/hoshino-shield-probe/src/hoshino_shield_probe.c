@@ -7,7 +7,7 @@
  * 0.3.1 played: folded, the middle band was at the back and the bottom band inside it, too low and the wrong way up for
  * its handles to line up with the top band's. 0.3.2 placed it from fold.ini, which HellForge keeps locked in game.
  * 0.4.0 plays Yui's fold, made in Blender (yui_fold.h), timed by the clips; Ctrl+J switches to the Iron Horus fold.
- * 0.4.0 played: the bands came out turned against each other, as it took the root from the scene graph's raw record.
+ * 0.4.0-0.4.3 played: stowed, the bands stopped at frame 20 of 24, as 180 degrees was read as 0.83 of the fold.
  *
  * Why separate units: HellForge 0.5.0-beta's model units draw every mesh at rest. A unit wearing the bands on those
  * joints played the clips (boss, shield_top and shield_bot each turned 180 degrees when stowed, by the log) and stayed
@@ -28,7 +28,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.3"
+#define VERSION "0.4.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -133,14 +133,14 @@ static int Spawn(uint32_t shield)
 
 #include "yui_fold.h"
 
-/* how far the Iron Horus clips have folded (shield_top turned against boss, in degrees) to the time in the fold: the
- * clips ease, 180 degrees at 0.83 s of 1 s */
+/* how far the Iron Horus clips have folded (shield_top turned against boss, in degrees) to the time in Yui's fold, 0
+ * to 1: the clips ease and reach 180 degrees at 0.83 s of their 1 s, so 180 is the end of the fold */
 static float FoldTime(float deg)
 {
     static const float kDeg[6] = {0, 19.3f, 65.1f, 119.2f, 163.5f, 180};
     if (deg <= 0) return 0;
     for (int i = 1; i < 6; i++)
-        if (deg <= kDeg[i]) return ((float)(i - 1) + (deg - kDeg[i - 1]) / (kDeg[i] - kDeg[i - 1])) / 6.0f;
+        if (deg <= kDeg[i]) return ((float)(i - 1) + (deg - kDeg[i - 1]) / (kDeg[i] - kDeg[i - 1])) / 5.0f;
     return 1;
 }
 
@@ -152,11 +152,14 @@ static void SetBand(int b, const float r[9], const float p[3])
 
 /* The poses the game ends up with (root, then each band's world pose as the engine reports it a frame later), when
  * folded and when open, a few times: to rebuild the scene in Blender against what Yui made. */
-static double g_poseLogAt;
+static double g_poseLogAt;   /* 0.4.3's six went on the open shield: one each way is enough */
 static int g_poseLogs;
 static void PoseLog(const float root[16], float t)
 {
-    if (g_poseLogs >= 6 || g_now < g_poseLogAt || (t > 0.001f && t < 0.999f)) return;
+    static int folded = -1;
+    int now = t >= 0.999f ? 1 : t <= 0.001f ? 0 : -1;
+    if (g_poseLogs >= 6 || g_now < g_poseLogAt || now < 0 || now == folded) return;
+    folded = now;
     g_poseLogAt = g_now + 5;
     g_poseLogs++;
     char line[1024];
@@ -180,7 +183,7 @@ static void Place(void)
     float m[3][16], root[16];
     const float* r0 = s_wpose(g_unit, 0);
     if (!r0) return;
-    memcpy(root, r0, sizeof root);   /* the engine's own world pose: the scene graph's raw record is laid out otherwise */
+    memcpy(root, r0, sizeof root);
     for (int b = 0; b < 3; b++)
     {
         const float* w = s_wpose(g_unit, (int32_t)g_ride[b]);
