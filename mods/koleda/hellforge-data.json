@@ -31,52 +31,36 @@
           }
         },
         {
-          "type": "texture",
-          "include": [
-            "0xA5770B9C044E7CD5"
-          ]
-        },
-        {
           "type": "material",
-          "copy": "0xC6130A81C56DFF6E",
+          "copy": "0x95337C7DF646C33C",
           "name": "yui/koleda/car/m_light_blue",
           "colours": {
             "0xC985395A": [
-              3,
-              11,
-              20
+              0.2,
+              0.6,
+              1.0
             ],
             "0xA26623EB": [
-              3,
-              11,
-              20
-            ],
-            "0x80205CCA": [
-              20,
-              20,
-              20
+              0.2,
+              0.6,
+              1.0
             ]
           }
         },
         {
           "type": "material",
-          "copy": "0xC6130A81C56DFF6E",
+          "copy": "0x95337C7DF646C33C",
           "name": "yui/koleda/car/m_light_warm",
           "colours": {
             "0xC985395A": [
-              20,
-              5,
-              1
+              1.0,
+              0.2,
+              0.05
             ],
             "0xA26623EB": [
-              20,
-              5,
-              1
-            ],
-            "0x80205CCA": [
-              20,
-              20,
-              20
+              1.0,
+              0.2,
+              0.05
             ]
           }
         },
