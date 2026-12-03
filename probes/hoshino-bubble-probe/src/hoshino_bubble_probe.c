@@ -8,7 +8,11 @@
  * out), and the grenade and what spawns within 3 m of it in its first 8 s (not an enemy that happens to drop in
  * nearby) are moved onto her every frame by the Warp Pack's position setter
  * (game.dll+0x5A2BB0, kitbase world's). Ctrl+B again stops following (what was spawned stays where it is).
- * The log says whether the grenade deploys when spawned rather than thrown, and whether the bubble moves with her. */
+ * The log says whether the grenade deploys when spawned rather than thrown, and whether the bubble moves with her.
+ *
+ * 0.2.0 crashed the game the moment it moved the grenade: the Warp Pack's setter is for characters (game.dll+0x5A2C69,
+ * writing). 0.2.1 moves nothing: Ctrl+B spawns the grenade at her and logs what it puts out and where; Ctrl+B again
+ * removes them. First: does a spawned Shield grenade put up its bubble, and does that bubble stop shots. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -20,7 +24,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -28,8 +32,6 @@
 #define SHIELD_PACKAGE 0xF111FA26003C0DE9ull   /* packages/generated/loadout/shield_grenade */
 #define FOLLOW 8
 
-typedef void (*SetVecFn)(void*, uint32_t, const float*);
-static SetVecFn s_setPosition;
 static HfFn_UnitWorldPose s_wpose;
 static int s_ready;
 
@@ -90,7 +92,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
     int has = Descriptor(s->entity, d) && UnitNode(Word(d + 12), 0, p);
     int close = has && g_nFollow && g_now - g_askedAt < 8 && Dist2(p, g_grenadeAt) < 3 * 3;
     Log("  spawned %.1f s after Ctrl+B: entity %u, resource %016llx, %.1f m from the grenade%s", g_now - g_askedAt, s->entity,
-        (unsigned long long)s->resource, has ? sqrt(Dist2(p, g_grenadeAt)) : -1.0, close ? ": followed" : "");
+        (unsigned long long)s->resource, has ? sqrt(Dist2(p, g_grenadeAt)) : -1.0, close ? ": kept (removed on Ctrl+B)" : "");
     if (close) Follow(s->entity, s->resource);
 }
 
@@ -131,13 +133,7 @@ static void Frame(void)
         return;
     }
     float me[3];
-    if (!s_setPosition || !HerFeet(me)) return;
-    for (int i = 0; i < g_nFollow; i++)
-    {
-        uint8_t d[24];
-        if (!Descriptor(g_follow[i], d) || Quad(d) != g_followRes[i]) continue;
-        s_setPosition(NULL, g_follow[i], me);
-    }
+    if (!HerFeet(me)) return;
     static double next;
     if (g_now >= next && g_now < g_watchUntil + 30)
     {
@@ -161,7 +157,19 @@ static void Tick(HfMod* mod, float dt, void* user)
     int down = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState('B') & 0x8000);
     if (down && !g_keyB)
     {
-        if (g_on) { g_on = g_asked = 0; Log("Ctrl+B: following stopped (%d entities)", g_nFollow); }
+        if (g_on)
+        {
+            HfFn_RemoveEntity remove = hf_fn_RemoveEntity(self);
+            void* em = hf_global_EntityManager(self);
+            int n = 0;
+            for (int i = 0; i < g_nFollow; i++)
+            {
+                uint8_t d[24];
+                if (remove && em && Descriptor(g_follow[i], d) && Quad(d) == g_followRes[i]) { remove(em, g_follow[i]); n++; }
+            }
+            g_on = g_asked = 0;
+            Log("Ctrl+B: %d of %d removed", n, g_nFollow);
+        }
         else Start();
     }
     g_keyB = down;
@@ -175,13 +183,11 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!g || !x || gs != 74727424u || xs != 60719104u) { Log("REFUSED: not build " BUILD); return; }
     game = g;
     exe = x;
-    if (hf->code_matches(game + 0x5A2BB0, "48 89 5c 24 08 48 89 6c 24 10 56 57 41 54 41 56 41 57 48 83 ec 40")) s_setPosition = (SetVecFn)(game + 0x5A2BB0);
-    else Log("the position setter is not the reviewed code: nothing follows her");
     s_wpose = (HfFn_UnitWorldPose)hf->function(self, "UnitWorldPose");
     if (!s_wpose && hf->code_matches(exe + 0x1FD220, "40 53 48 83 EC 20 48 63 DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1"))
         s_wpose = (HfFn_UnitWorldPose)(exe + 0x1FD220);
     s_ready = s_wpose != NULL;
-    Log(s_ready ? "ready: Ctrl+B spawns a Shield grenade at her and keeps what it puts out on her; Ctrl+B again stops" : "off: UnitWorldPose is missing");
+    Log(s_ready ? "ready: Ctrl+B spawns a Shield grenade at her (nothing follows her yet); Ctrl+B again removes it" : "off: UnitWorldPose is missing");
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
