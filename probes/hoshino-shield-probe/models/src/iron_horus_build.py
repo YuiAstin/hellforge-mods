@@ -4,7 +4,7 @@ move them.
 
 Usage: python3 iron_horus_build.py <the downloaded glb> <probe folder>
 
-Writes models/band_{top,mid,bot}.glb and textures/iron_horus_albedo.png, textures/flat_normal.png.
+Writes models/band_{top,mid,bot}.glb, models/rig.glb and textures/iron_horus_albedo.png, textures/flat_normal.png.
 
 - Scaled 1.5x (the SH-20 is larger than the file's shield) and cut on the SH-20's hinges, 0.265 m above and 0.252 m
   below its centre, where the scaled shield's own seams also fall: the top band rides shield_top, the bottom band
@@ -145,6 +145,43 @@ for mname, joint, band in MESHES:
     one.buffers = [pygltflib.Buffer(byteLength=len(blob_))]
     one.set_binary_blob(blob_)
     one.save(f'{OUT}/models/{mname.replace("panel", "band")}.glb')
+
+# The rig the SH-20 wears in place of its own unit: its twelve joints in its order (HellForge numbers them depth-first,
+# and the clips find them by number), so its clips, or the Iron Horus mod's, play on them; its one mesh is a 1 mm
+# triangle, as a model unit needs a mesh and the bands are what shows.
+rig = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0, scenes=[pygltflib.Scene(nodes=[0])])
+tri = np.array([[0, 0, 0], [0.001, 0, 0], [0, 0.001, 0]], np.float32)
+tn = np.array([[0, 0, 1]] * 3, np.float32)
+tuv = np.zeros((3, 2), np.float32)
+ti = np.arange(3, dtype=np.uint32)
+rblob = b''.join(a.tobytes() for a in (tri, tn, tuv, ti))
+off, bvs = 0, []
+for a, tgt in ((tri, 34962), (tn, 34962), (tuv, 34962), (ti, 34963)):
+    bvs.append(pygltflib.BufferView(buffer=0, byteOffset=off, byteLength=a.nbytes, target=tgt))
+    off += a.nbytes
+rig.bufferViews = bvs
+rig.accessors = [
+    pygltflib.Accessor(bufferView=0, componentType=5126, count=3, type='VEC3', min=tri.min(0).tolist(), max=tri.max(0).tolist()),
+    pygltflib.Accessor(bufferView=1, componentType=5126, count=3, type='VEC3'),
+    pygltflib.Accessor(bufferView=2, componentType=5126, count=3, type='VEC2'),
+    pygltflib.Accessor(bufferView=3, componentType=5125, count=3, type='SCALAR')]
+rig.materials = [pygltflib.Material(name='iron_horus')]
+rig.meshes = [pygltflib.Mesh(primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=0, NORMAL=1, TEXCOORD_0=2), indices=3, material=0)])]
+rig.buffers = [pygltflib.Buffer(byteLength=len(rblob))]
+rig.set_binary_blob(rblob)
+rnodes, rindex = [], {}
+for name, parent, pos, rot in JOINTS:
+    rindex[name] = len(rnodes)
+    rnodes.append(pygltflib.Node(name=name, translation=to_gltf(np.array(pos, float)).tolist(), rotation=[rot[0], rot[2], -rot[1], rot[3]], children=[]))
+for name, parent, _, _ in JOINTS:
+    if parent:
+        rnodes[rindex[parent]].children.append(rindex[name])
+rnodes[rindex['boss']].mesh = 0
+for nd in rnodes:
+    if not nd.children:
+        nd.children = None
+rig.nodes = rnodes
+rig.save(f'{OUT}/models/rig.glb')
 
 os.makedirs(f'{OUT}/textures', exist_ok=True)
 im = g.images[g.textures[g.materials[0].pbrMetallicRoughness.baseColorTexture.index].source]

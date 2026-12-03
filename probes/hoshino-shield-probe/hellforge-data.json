@@ -53,6 +53,18 @@
           "lods": [
             100
           ]
+        },
+        {
+          "model": "models/rig.glb",
+          "name": "yui/hoshino_shield_probe/rig",
+          "materials": {
+            "iron_horus": "yui/hoshino_shield_probe/m_shield"
+          },
+          "lods": [
+            100
+          ],
+          "physics": "0x967ED15E0BAE363B",
+          "animationsFrom": "0x967ED15E0BAE363B"
         }
       ]
     }

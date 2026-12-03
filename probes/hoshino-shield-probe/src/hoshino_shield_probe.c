@@ -1,8 +1,9 @@
 /* Hoshino Shield Probe (yui.hoshino-shield-probe): research for Hoshino's kit. The SH-20 Ballistic Shield looks like the
- * Iron Horus (Blue Archive): its own look is hidden and three bands, units of this mod's data
- * (models/src/iron_horus_build.py), are placed every frame on its animated joints boss, shield_top and shield_bot. So
- * the game's draw and holster move them, and with the Iron Horus mod on, that mod's fold (its author lets Yui use it).
- * Ctrl+J switches between the bands and the SH-20's own look, to compare. Every SH-20 in the session changes.
+ * Iron Horus (Blue Archive). It wears a rig, a unit of this mod's data (models/src/iron_horus_build.py) with the SH-20's
+ * joints, collision and animations and nothing to see, and three bands, units of their own, are placed every frame on
+ * the rig's animated joints boss, shield_top and shield_bot. So the game's draw and holster move them, and with the Iron
+ * Horus mod on, that mod's fold (its author lets Yui use it). Ctrl+J hides and shows the bands. Every SH-20 changes.
+ * 0.3.0 hid the SH-20's own unit instead: the Iron Horus mod's Lua shows its meshes again in third person.
  *
  * Why separate units: HellForge 0.5.0-beta's model units draw every mesh at rest. A unit wearing the bands on those
  * joints played the clips (boss, shield_top and shield_bot each turned 180 degrees when stowed, by the log) and stayed
@@ -23,11 +24,14 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
 #define UNIT_TYPE 0xE0A48D0BE9A7453Full
+#define RIG 0x6FA27373C69A7EF6ull         /* "yui/hoshino_shield_probe/rig" */
+static const HfSet kRigSet[] = {{HF_FIELD(Unit, unit), HF_U64(RIG)}, {0}};
+static const HfEditDef kRig = {sizeof kRig, .entity = HF_ENTITY_SH20_BALLISTIC_SHIELD_BACKPACK, .set = kRigSet};
 /* the bands ("yui/hoshino_shield_probe/band_top", _mid, _bot) and the joints they ride (thin hashes of their names) */
 static const uint64_t kBand[3] = {0xA2F5BA932ACC5392ull, 0x283FA715CECB524Full, 0xCE70CEA5ED171A9Aull};
 static const uint32_t kRide[3] = {0x6D3309E2u, 0x9B115563u, 0x067204DFu};
@@ -137,8 +141,6 @@ static void Watch(void)
     }
     float root[16];
     if (!NodePose(g_unit, 0, root)) { Log("the SH-20's unit is gone: bands hidden"); g_entity = 0; ShowBands(0); return; }
-    /* both every frame: the game may show the SH-20 again (its draw, first person) */
-    s_vis(g_unit, (uint8_t)!g_bandsOn, 1);
     ShowBands(g_bandsOn);
     if (g_bandsOn)
         for (int b = 0; b < 3; b++)
@@ -172,7 +174,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (down && !g_keyJ)
     {
         g_bandsOn = !g_bandsOn;
-        Log("Ctrl+J: %s", g_bandsOn ? "the Iron Horus bands" : "the SH-20's own look");
+        Log("Ctrl+J: the bands %s", g_bandsOn ? "shown" : "hidden");
     }
     g_keyJ = down;
     Watch();
@@ -193,7 +195,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     s_can = (HfFn_CanGetResource)Fn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
     s_node = (HfFn_UnitNode)Fn("UnitNode", 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44");
     s_ready = s_spawn && s_world && s_vis && s_wpose && s_setPose && s_can && s_node;
-    Log(s_ready ? "ready: equip the SH-20, draw and stow it; Ctrl+J switches the bands and the SH-20's own look" : "off: an engine function is missing (see above)");
+    Log(s_ready ? "ready: equip the SH-20, draw and stow it; Ctrl+J hides and shows the bands" : "off: an engine function is missing (see above)");
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -202,6 +204,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     self = mod;
     if (!api || api->version < 16 || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Hoshino Shield Probe " VERSION ": the SH-20 wears the Iron Horus as three bands on its joints");
+    if (api->edit_entity(mod, &kRig)) Log("the SH-20's unit could not be changed (the log above says why)");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     if (!api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) || !api->on_game_thread(mod, Tick, NULL)) Log("events or the game thread are unavailable");
     return 0;
