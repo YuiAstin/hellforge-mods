@@ -15,7 +15,11 @@
  * 0.1.5 played: the hinges turned (50 degrees, both) and the shield stayed flat. HellForge 0.5.0-beta draws a model's
  * meshes from its root joint, so moving joints leave them at rest; branch fix-model-mesh-joints puts each mesh on a joint
  * of its own. To test before that lands, the installed copy carries data built by that branch's CLI as a patch on the
- * SH-20's bundle (fc1a5bf2f3ff15df) in data/, in place of hellforge-data.json. The game bytes stay out of the repo. */
+ * SH-20's bundle (fc1a5bf2f3ff15df) in data/, in place of hellforge-data.json. The game bytes stay out of the repo.
+ *
+ * 0.1.6 played: still flat, and top and bottom always turned together (0 or 50 degrees against the root): the whole
+ * shield tilting, not a fold. 0.1.7 leaves the SH-20 as it is (MEASURE 1), so with the Iron Horus mod on it measures
+ * that mod's own shield, and logs every joint turned against its parent: the joints its fold moves, and how far. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -27,7 +31,8 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.6"
+#define VERSION "0.1.7"
+#define MEASURE 1   /* 1: leave the SH-20 as it is and measure the shield it has */
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -36,11 +41,22 @@
 #define SHIELD_BOT 0x067204DFu
 
 /* the SH-20's joints in its own order (numbers 2 to 11; 0 and 1 are StingrayEntityRoot and FbxAxisSystem_ConvertNode) */
-static const struct { uint32_t hash; const char* name; } kJoints[] = {
-    {0xF6A74A61u, "ballistic_shield_backpack"}, {0x315CD161u, "game_mesh"}, {0xA3D491D1u, "collision"}, {0x975CEBBDu, "skeleton"},
-    {0x2E586D69u, "g_ballistic_shield"}, {0xF8B92F89u, "g_ballistic_shield_broken"}, {0xCAE4EE78u, "c_collision"},
-    {0x9B115563u, "boss"}, {0x6D3309E2u, "shield_top"}, {0x067204DFu, "shield_bot"},
+static const struct { uint32_t hash; const char* name; int parent; } kJoints[] = {
+    {0xF6A74A61u, "ballistic_shield_backpack", -1}, {0x315CD161u, "game_mesh", 0}, {0xA3D491D1u, "collision", 0}, {0x975CEBBDu, "skeleton", 0},
+    {0x2E586D69u, "g_ballistic_shield", 1}, {0xF8B92F89u, "g_ballistic_shield_broken", 1}, {0xCAE4EE78u, "c_collision", 2},
+    {0x9B115563u, "boss", 3}, {0x6D3309E2u, "shield_top", 7}, {0x067204DFu, "shield_bot", 7},
 };
+#define NJ (sizeof kJoints / sizeof kJoints[0])
+static uint32_t g_node[NJ];
+static double Rel(const float a[12], const float b[12])   /* how far b's frame is turned against a's, in degrees */
+{
+    double t = 0;
+    for (int r = 0; r < 3; r++) t += a[4 * r] * b[4 * r] + a[4 * r + 1] * b[4 * r + 1] + a[4 * r + 2] * b[4 * r + 2];
+    double c = (t - 1) / 2;
+    if (c > 1) c = 1;
+    if (c < -1) c = -1;
+    return acos(c) * 57.29578;
+}
 
 static const HfSet kShieldSet[] = {{HF_FIELD(Unit, unit), HF_U64(IRON_HORUS)}, {0}};
 static const HfEditDef kShield = {sizeof kShield, .entity = HF_ENTITY_SH20_BALLISTIC_SHIELD_BACKPACK, .set = kShieldSet};
@@ -105,8 +121,9 @@ static void Watch(void)
             g_unit, s_count(g_unit), s_hasMachine(g_unit) ? "yes" : "NO", s_hasBlender(g_unit) ? "yes" : "NO", g_top, g_bot);
         char line[512];
         size_t k = 0;
-        for (size_t j = 0; j < sizeof kJoints / sizeof kJoints[0]; j++)
+        for (size_t j = 0; j < NJ; j++)
         {
+            g_node[j] = s_node(g_unit, kJoints[j].hash);
             k += (size_t)snprintf(line + k, sizeof line - k, "%s%s %u (SH-20: %u)", j ? ", " : "", kJoints[j].name, s_node(g_unit, kJoints[j].hash), (unsigned)j + 2);
             if (k >= sizeof line) k = sizeof line - 1;
         }
@@ -114,9 +131,19 @@ static void Watch(void)
     }
     if (g_now < g_next || g_now - g_since > 60) return;
     g_next = g_now + 1;
-    float r[12], t[12], b[12];
-    if (!NodeAxes(g_unit, 0, r) || !NodeAxes(g_unit, g_top, t) || !NodeAxes(g_unit, g_bot, b)) { Log("  the SH-20's unit is gone"); g_entity = 0; return; }
-    Log("  %2.0f s: top hinge turned %.0f degrees, bottom hinge %.0f degrees (against the root)", g_now - g_since, Turn(t, r), Turn(b, r));
+    float root[12], m[NJ][12];
+    if (!NodeAxes(g_unit, 0, root)) { Log("  the SH-20's unit is gone"); g_entity = 0; return; }
+    char line[512];
+    size_t k = 0;
+    for (size_t j = 0; j < NJ; j++)
+    {
+        if (!NodeAxes(g_unit, g_node[j], m[j])) { Log("  joint %s unreadable", kJoints[j].name); g_entity = 0; return; }
+        double a = Rel(kJoints[j].parent < 0 ? root : m[kJoints[j].parent], m[j]);
+        if (a < 2) continue;
+        k += (size_t)snprintf(line + k, sizeof line - k, "%s%s %.0f", k ? ", " : "", kJoints[j].name, a);
+        if (k >= sizeof line) k = sizeof line - 1;
+    }
+    Log("  %2.0f s: turned against its parent: %s", g_now - g_since, k ? line : "nothing");
 }
 
 static void Tick(HfMod* mod, float dt, void* user)
@@ -145,8 +172,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     if (!api || api->version < 16 || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
-    Log("Hoshino Shield Probe " VERSION ": the SH-20 Ballistic Shield wears the Iron Horus");
-    if (api->edit_entity(mod, &kShield)) Log("the SH-20's unit could not be changed (the log above says why)");
+    Log("Hoshino Shield Probe " VERSION ");
+    if (MEASURE) Log("measuring only: the SH-20 keeps its own unit (the Iron Horus mod's, when that is on)");
+    else if (api->edit_entity(mod, &kShield)) Log("the SH-20's unit could not be changed (the log above says why)");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     if (!api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) || !api->on_game_thread(mod, Tick, NULL)) Log("events or the game thread are unavailable");
     return 0;
