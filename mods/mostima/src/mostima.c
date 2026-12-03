@@ -86,6 +86,7 @@
  *   a normal round, and a crash a minute after quick toggles): the bolt in its rounds record (the Senator fires from
  *   that), a dropped weapon removed 0.5 s after the take, and Z waits 1.5 s after a swap. 0.3.4 (Yui: the blast is
  *   small): the bolt's blast is the plasma overcharge blast's look with the Scorcher impact's damage, twice its radii.
+ *   0.3.5: the wand fires with the Scorcher's sound.
  *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
@@ -117,7 +118,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.4"
+#define VERSION "0.3.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1391,6 +1392,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     /* her wand (0.1.7): the Senator with her model */
     HfWeapon wand = {sizeof wand};
     wand.projectile = boltType;
+    wand.sound_from = HF_ITEM_PLAS1_SCORCHER;   /* its banks are in the Scorcher's package, which Z loads */
     wand.base = HF_ITEM_P4_SENATOR;
     wand.unit = "yui/mostima/wand";
     wand.designation = "MST-1";
