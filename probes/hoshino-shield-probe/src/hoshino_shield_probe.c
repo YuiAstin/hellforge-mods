@@ -26,7 +26,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -169,7 +169,8 @@ static void Watch(void)
         }
         Log("  joint numbers: %s", line);
         for (int b = 0; b < 3; b++) g_band[b] = s_node(g_unit, kBand[b]);
-        Log("  band joints: hs_boss %u, hs_top %u, hs_bot %u (12, 13, 14 expected); posing: %s", g_band[0], g_band[1], g_band[2], kMode[g_mode]);
+        Log("  band joints (12, 13, 14 expected): %s %u, %s %u, %s %u; posing: %s", kBandName[0], g_band[0], kBandName[1], g_band[1],
+            kBandName[2], g_band[2], kMode[g_mode]);
     }
     Pose();
     if (g_now < g_next || g_now - g_since > 60) return;
