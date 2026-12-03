@@ -79,7 +79,10 @@
  * 0.3.0: Z toggles her wand in her hands (only from Z now: her sidearm goes back after), with ATK Up each time it comes
  *   out; the wand fires the PLAS-1 Scorcher's plasma bolt (834 damage, armour penetration 10) at 40 rounds a minute and
  *   never runs dry. The 0.2.8 hand-point test (IK_left's idle rise) is still in. 0.3.1: 0.3.0 did not compile
- *   (kb_wield.h and kb_world.h both define ResOf).
+ *   (kb_wield.h and kb_world.h both define ResOf). 0.3.2 (0.3.1 played: the game crashed as she drew the wand
+ *   in a mission she had another sidearm, and the bolt had no look): the wand's data is a package of the mod's own,
+ *   loaded all session (the Senator's archive held it, which HellForge cannot load on request), with the Senator's three
+ *   textures its material still uses; Z loads the Scorcher's package first, for the bolt's look.
  *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
@@ -111,7 +114,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.1"
+#define VERSION "0.3.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -760,6 +763,8 @@ static void AtkUp(void)
  * out. The swap is kitbase wield's (W's King of Hearts, Hina's fresh gun): the wand spawned at her feet with its
  * package loaded, 0.75 s for its spawn, the inventory's take into the slot (it drops what the slot held, removed after)
  * and her switch request. Back: a new sidearm of her own kind the same way, or, without one, the wand dropped. */
+#define SCORCHER_PACKAGE UINT64_C(0xC51F160470B34AE3)   /* packages/generated/loadout/plasma_rifle */
+#define UNIT_TYPE UINT64_C(0xE0A48D0BE9A7453F)
 enum { W_IDLE, W_PACKAGE, W_SPAWNED, W_HELD, W_BACKPACKAGE, W_BACKSPAWNED };
 static int g_w;
 static uint32_t g_wand, g_wOld, g_wNew, g_wSel;
@@ -788,7 +793,7 @@ static void WandOut(void)
     g_wSel = slots[7] >= 1 && slots[7] <= 3 ? slots[7] : 1;
     g_wOld = slots[1];
     g_wOldRes = ResOf(g_wOld);
-    if (!LoadoutPackage(g_wandEntity, &g_wPkg)) g_wPkg = 0;
+    g_wPkg = SCORCHER_PACKAGE;   /* its bolt's look (the wand itself is in the mod's own package, loaded all session) */
     g_w = W_PACKAGE;
     g_wAt = g_now + 8;
     Log("her wand: out (her selection %u, her sidearm %u, %016llx)", g_wSel, g_wOld, (unsigned long long)g_wOldRes);
@@ -820,6 +825,11 @@ static void WandFrame(void)
         if (st == HF_PACKAGE_LOADING) { if (g_now > g_wAt) WandAbort("a package did not load"); break; }
         if (g_w == W_PACKAGE)
         {
+            /* 0.3.1 crashed the game drawing a wand whose model was not loaded (the Senator's archive held it) */
+            HfFn_CanGetResource can = hf_fn_CanGetResource(self);
+            if (!can && exe && hf->code_matches(exe + 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00"))
+                can = (HfFn_CanGetResource)(exe + 0x321930);
+            if (can && !(can(UNIT_TYPE, g_wandEntity) & 1)) { WandAbort("its model is not loaded"); break; }
             if (!(g_wand = SpawnNear(g_wandEntity, "her wand"))) { WandAbort("no wand came"); break; }
             g_w = W_SPAWNED;
         }

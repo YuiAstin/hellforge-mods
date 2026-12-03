@@ -2,10 +2,17 @@
   "format": 1,
   "patches": [
     {
-      "archives": [
-        "94b554570b12c088"
-      ],
+      "package": "yui/mostima/wand_package",
+      "load": "session",
       "resources": [
+        {
+          "type": "texture",
+          "include": [
+            "0xC63313CFB9807732",
+            "0xCF09834590C7A89B",
+            "0xE478C9D8E259F027"
+          ]
+        },
         {
           "texture": "textures/wand_base_data.png",
           "name": "yui/mostima/wand/base_data",
