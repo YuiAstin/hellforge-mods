@@ -7,6 +7,7 @@
  * 0.3.1 played: folded, the middle band was at the back and the bottom band inside it, too low and the wrong way up for
  * its handles to line up with the top band's. 0.3.2 placed it from fold.ini, which HellForge keeps locked in game.
  * 0.4.0 plays Yui's fold, made in Blender (yui_fold.h), timed by the clips; Ctrl+J switches to the Iron Horus fold.
+ * 0.4.0 played: the bands came out turned against each other, as it took the root from the scene graph's raw record.
  *
  * Why separate units: HellForge 0.5.0-beta's model units draw every mesh at rest. A unit wearing the bands on those
  * joints played the clips (boss, shield_top and shield_bot each turned 180 degrees when stowed, by the log) and stayed
@@ -27,7 +28,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.0"
+#define VERSION "0.4.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -151,9 +152,12 @@ static void SetBand(int b, const float r[9], const float p[3])
 
 /* The bands. Yui's fold (g_yours, Ctrl+J): kFold at the time the clips have reached, against the rig's root; the
  * Iron Horus fold: each band on its joint. */
-static void Place(const float root[16])
+static void Place(void)
 {
-    float m[3][16];
+    float m[3][16], root[16];
+    const float* r0 = s_wpose(g_unit, 0);
+    if (!r0) return;
+    memcpy(root, r0, sizeof root);   /* the engine's own world pose: the scene graph's raw record is laid out otherwise */
     for (int b = 0; b < 3; b++)
     {
         const float* w = s_wpose(g_unit, (int32_t)g_ride[b]);
@@ -198,7 +202,7 @@ static void Watch(void)
     float root[16];
     if (!NodePose(g_unit, 0, root)) { Log("the SH-20's unit is gone: bands hidden"); g_entity = 0; ShowBands(0); return; }
     ShowBands(g_bandsOn);
-    if (g_bandsOn) Place(root);
+    if (g_bandsOn) Place();
 
     if (g_now < g_next || g_now - g_since > 60) return;
     g_next = g_now + 1;
