@@ -7,6 +7,8 @@ Writes models/koleda_car_body.glb, models/koleda_car_wheel_{fl,fr,rl,rr}.glb and
 - The model is one mesh; its wheels are the pieces (tyre, rim, hub) around each corner's axle, split off by connectivity.
 - The FRV's axles are 3.35 m apart, the car's 2.89 m: the body is stretched 16% lengthwise and 6% upward so its arches
   sit on the FRV's wheels; the wheels are scaled 6%, kept round.
+- Then all of it 1.3x about the ground under the FRV's root (its seat sat too high in the car); koleda_car.h spreads the
+  wheels' places by the same factor (CAR_SIZE).
 - Origins: the body's on the FRV's root (the wheel centres 0.15 m above it, as the FRV's wheel joints are), each wheel's
   on its own centre. glTF axes as the source: x right, y up, -z forward.
 - Textures at 2048: albedo; mra from glTF's ORM (R occlusion, G roughness, B metal) as R metal, G roughness, B occlusion;
@@ -20,6 +22,7 @@ from PIL import Image
 SRC, OUT = sys.argv[1], sys.argv[2]
 LONG, UP = 3.35 / 2.89, 1.06
 WHEEL_Z = 0.15
+SIZE = 1.3          # the whole car 30% larger about the ground under the FRV's root (Koleda's car_size); the wheels spread with it
 
 g = pygltflib.GLTF2().load(SRC)
 blob = g.binary_blob()
@@ -133,6 +136,9 @@ os.makedirs(f'{OUT}/models', exist_ok=True)
 S = np.array([1.0, UP, LONG])
 body = wheel_of == ''
 bp = (W - [0, axle_y, mid_z]) * S + [0, WHEEL_Z, 0]
+ground = WHEEL_Z - axle_y * UP
+bp = (bp - [0, ground, 0]) * SIZE + [0, ground, 0]
+print('ground under the root at', round(ground, 3))
 bn = Nw / S
 bn /= np.linalg.norm(bn, axis=1, keepdims=True)
 bt = None
@@ -143,7 +149,7 @@ if Tw is not None:
 write(f'{OUT}/models/koleda_car_body.glb', body, bp, bn, bt)
 for key, (c, _) in centres.items():
     name = {'fl': 'fl', 'fr': 'fr', 'rl': 'rl', 'rr': 'rr'}[key]
-    write(f'{OUT}/models/koleda_car_wheel_{name}.glb', wheel_of == key, (W - c) * UP, Nw, Tw)
+    write(f'{OUT}/models/koleda_car_wheel_{name}.glb', wheel_of == key, (W - c) * UP * SIZE, Nw, Tw)
 
 # textures
 mat = g.materials[0]

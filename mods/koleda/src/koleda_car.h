@@ -24,6 +24,11 @@ static const uint64_t kCarRes[6] = {0x164B97E142DD0706ULL, 0xEA4F3C1678076172ULL
  * the vehicle shader's copy; and a sixth unit, body_std (the body with the standard material), stands unlinked 5 m to
  * the FRV's right. Which of them shows says whether the material or the link hides the car. */
 #define CAR_LOOK_TEST 0
+/* models/src/koleda_car_build.py: the car 1.3x about the ground under the FRV's root, 0.283 m below it */
+#define CAR_SIZE 1.3f
+#define CAR_GROUND (-0.283f)
+/* her size while she drives it, so her head stays inside the roof */
+#define CAR_RIDER 0.8f
 static const char* const kCarName[6] = {"body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "body_std"};
 
 #include "hellforge_functions.h"
@@ -83,6 +88,9 @@ static double c_showAgain;
 static int c_partsHidden;
 static double c_next;
 
+typedef void (*ScaleFn)(uint32_t unit, int32_t node, const float* scale);
+static ScaleFn c_scale;
+static uint32_t c_rider;
 static void* CarFn(const char* name, uintptr_t rva, const char* code)
 {
     void* f = (void*)hf->function(self, name);
@@ -104,6 +112,7 @@ static int CarResolve(void)
     c_wrot = (HfFn_UnitWorldRotation)CarFn("UnitWorldRotation", 0x1FD1D0, "48 89 5C 24 08 57 48 83 EC 30 48 8B F9 49 63 D8 8B CA E8");
     c_wpose = (HfFn_UnitWorldPose)CarFn("UnitWorldPose", 0x1FD220, "40 53 48 83 EC 20 48 63 DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1");
     c_setPose = (HfFn_UnitSetLocalPose)CarFn("UnitSetLocalPose", 0x1FCAD0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 49 8B D8 48 63 FA E8");
+    c_scale = (ScaleFn)CarFn("UnitSetLocalScale", 0x1FC8F0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 60 49 8B F8 48 63 F2 E8");
     c_can = (HfFn_CanGetResource)CarFn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
     c_ready = c_spawn && c_world && c_link && c_vis && c_has && c_node && c_wrot && c_wpose && c_setPose && c_can;
     Log(c_ready ? "the car: ready (the FRV Sinveiler gets Yui's car)" : "the car: off (an engine function is missing): the FRV keeps its own look");
@@ -147,6 +156,15 @@ static void SetPose(uint32_t unit, const float m[16])
     c_setPose(unit, 0, l);
 }
 
+/* her Helldiver at CAR_RIDER while she rides the car, back to 1 when she gets out or it goes (0: her unit as it is) */
+static void CarRider(uint32_t avatarUnit)
+{
+    if (!c_scale || CAR_LOOK_TEST) return;
+    if (avatarUnit != c_rider && c_rider) { float one[3] = {1, 1, 1}; c_scale(c_rider, 0, one); Log("the car: she is her size again"); }
+    if (avatarUnit) { float s[3] = {CAR_RIDER, CAR_RIDER, CAR_RIDER}; c_scale(avatarUnit, 0, s); if (avatarUnit != c_rider) Log("the car: she sits at %.0f%% of her size", (double)(CAR_RIDER * 100)); }
+    c_rider = avatarUnit;
+}
+
 static void CarDestroy(uint32_t handle)
 {
     typedef void (*DestroyFn)(void* world, uint32_t unit);
@@ -162,6 +180,7 @@ static void CarDestroy(uint32_t handle)
 static void CarGone(void)
 {
     c_partsHidden = 0;
+    CarRider(0);
     for (int i = 0; i < 6; i++) { CarDestroy(c_unit[i]); c_unit[i] = 0; }
     c_frv = 0;
     c_tries = 0;
@@ -170,6 +189,7 @@ static void CarGone(void)
 static void CarReset(void)
 {
     c_partsHidden = 0;
+    CarRider(0);
     memset(c_unit, 0, sizeof c_unit);
     c_frv = 0;
     c_tries = 0;
@@ -253,6 +273,12 @@ static void CarFollow(uint32_t frv)
         if (!jw) continue;
         PoseOf(c_wq[j], zero, local);
         MatMul(local, jw, m);
+        /* the car is CAR_SIZE larger than the FRV about the ground under its root: its wheels sit that much further out */
+        float d[3] = {jw[12] - root[12], jw[13] - root[13], jw[14] - root[14]}, l[3];
+        for (int a = 0; a < 3; a++) l[a] = d[0] * root[4 * a] + d[1] * root[4 * a + 1] + d[2] * root[4 * a + 2];
+        l[2] -= CAR_GROUND;
+        for (int a = 0; a < 3; a++) l[a] *= CAR_SIZE - 1;
+        for (int k = 0; k < 3; k++) m[12 + k] += l[0] * root[k] + l[1] * root[4 + k] + l[2] * root[8 + k];
         SetPose(c_unit[1 + j], m);
     }
     /* 0.5.14 (0.5.13 played: a dark sheet across the sky): where the body ends up against what it was given, every 2 s */

@@ -51,7 +51,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.5.15"
+#define VERSION "0.5.16"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 48   /* 0.3.0: Kinetic Release's rings and the Drift's rockets */
@@ -2390,6 +2390,9 @@ static void SinnerFrame(void)
         g_piloting = SeatVehicle() == g_sinner;
         if (was != g_piloting) Log(g_frv ? (g_piloting ? "she rides the FRV Sinveiler" : "she left the FRV Sinveiler") :
                                    g_piloting ? "she pilots the Sinveiler: it stops driving itself" : "she left the Sinveiler: it drives itself again");
+        uint8_t me[24];
+        uint32_t av = atomic_load(&g_avatar);
+        CarRider(g_piloting && g_frv && c_frv && Descriptor(av, me) && Quad(me) == AVATAR ? Word(me + 12) : 0);
     }
     float me[3];
     atomic_store(&g_shareOk, g_landed && !g_piloting && g_sinPosOk && PlayerPose(me, NULL) && Flat(me, g_sinPos) <= s_shareRange);
