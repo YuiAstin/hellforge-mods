@@ -28,7 +28,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.2"
+#define VERSION "0.4.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -150,6 +150,29 @@ static void SetBand(int b, const float r[9], const float p[3])
     s_setPose(g_band[b], 0, l);
 }
 
+/* The poses the game ends up with (root, then each band's world pose as the engine reports it a frame later), when
+ * folded and when open, a few times: to rebuild the scene in Blender against what Yui made. */
+static double g_poseLogAt;
+static int g_poseLogs;
+static void PoseLog(const float root[16], float t)
+{
+    if (g_poseLogs >= 6 || g_now < g_poseLogAt || (t > 0.001f && t < 0.999f)) return;
+    g_poseLogAt = g_now + 5;
+    g_poseLogs++;
+    char line[1024];
+    size_t k = (size_t)snprintf(line, sizeof line, "poses at fold %.2f: root", (double)t);
+    const float* m[4] = {root, NULL, NULL, NULL};
+    for (int b = 0; b < 3; b++) m[1 + b] = s_wpose(g_band[b], 0);
+    for (int u = 0; u < 4; u++)
+    {
+        if (u) k += (size_t)snprintf(line + k, sizeof line - k, "; %s", kBandName[u - 1]);
+        if (!m[u]) continue;
+        for (int c = 0; c < 15 && k < sizeof line; c++)
+            if (c != 3 && c != 7 && c != 11) k += (size_t)snprintf(line + k, sizeof line - k, " %.3f", (double)m[u][c]);
+    }
+    Log("%s", line);
+}
+
 /* The bands. Yui's fold (g_yours, Ctrl+J): kFold at the time the clips have reached, against the rig's root; the
  * Iron Horus fold: each band on its joint. */
 static void Place(void)
@@ -185,6 +208,7 @@ static void Place(void)
         for (int j = 0; j < 3; j++) p[j] = root[12 + j] + l[9] * root[j] + l[10] * root[4 + j] + l[11] * root[8 + j];
         SetBand(b, r, p);
     }
+    PoseLog(root, f / 24);
 }
 
 static void Watch(void)
