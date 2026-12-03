@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.hoshino-bubble-probe",
   "name": "Hoshino Bubble Probe (research)",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Research only, for Hoshino's kit: Ctrl+B raises a bubble shield around you that soaks 25 hits, then pops. Ctrl+N changes its size (relay by default, backpack, in-between). Turn off when done.",
   "gameplay": true,
   "code": {

@@ -16,7 +16,7 @@
 #include "hellforge_components.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -110,9 +110,11 @@ static void OnDamagePre(HfMod* mod, HfDamagePreEvent* e, void* user)
 {
     if (!g_up || !g_avatar || e->damage.target != (uint32_t)g_avatar) return;
     if (e->damage.kind == 8 || e->damage.kind == 9) return;   /* drowning and bleeding out are not hits */
+    int32_t amount = e->damage.amount;
     e->cancel = 1;
+    e->damage.amount = 0;   /* both: 0.1.2 cancelled every hit, and Yui says they still got through */
     LONG n = InterlockedIncrement(&g_hits);
-    Log("  hit %ld/%d soaked: kind %u, amount %d, dealer %u", (long)n, HITS, e->damage.kind, e->damage.amount, e->damage.dealer);
+    Log("  hit %ld/%d soaked: kind %u, amount %d, dealer %u", (long)n, HITS, e->damage.kind, amount, e->damage.dealer);
 }
 
 static int Pressed(int vk, int* was)
