@@ -78,7 +78,8 @@
  *
  * 0.3.0: Z toggles her wand in her hands (only from Z now: her sidearm goes back after), with ATK Up each time it comes
  *   out; the wand fires the PLAS-1 Scorcher's plasma bolt (834 damage, armour penetration 10) at 40 rounds a minute and
- *   never runs dry. The 0.2.8 hand-point test (IK_left's idle rise) is still in.
+ *   never runs dry. The 0.2.8 hand-point test (IK_left's idle rise) is still in. 0.3.1: 0.3.0 did not compile
+ *   (kb_wield.h and kb_world.h both define ResOf).
  *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
@@ -110,7 +111,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -122,7 +123,10 @@
 #include "kitbase/kb_settings.h"
 #include "kitbase/kb_options.h"
 #include "kitbase/kb_roster.h"
+/* kb_wield.h and kb_world.h both define ResOf (the same read); kb_wield's is renamed while it is included */
+#define ResOf ResOfWield
 #include "kitbase/kb_wield.h"
+#undef ResOf
 
 KB_ROSTER_EXPORTS(mostima)
 KB_OPTIONS_EXPORTS(mostima)

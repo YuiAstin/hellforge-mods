@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.mostima",
   "name": "Mostima",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "icon": "icon.png",
   "description": "Mostima's kit from Arknights for your Helldiver: the Fallen messenger who bends time. Her wand (Z): in her hands, Z again to put it away; a plasma bolt every 1.5 s for 834 damage that pierces any armour, never running dry; each time it comes out, ATK Up: +100% damage for 30 s. Lock of Shattered Time (X): a 25 m square in front of her, toggled like a battery (7 s of charge, drains while on, recharges while off): enemies in it are slowed to 2% speed, near a stop (movement, animation and abilities: a breach call takes three times as long) and take 500 damage a second, and every shot in it, yours, other Helldivers' and the enemies', is held in the air (grenades too) and flies on when it closes. Key of Chronology (C): for 27 s, a wave of grenade blasts ripples out from her in a 180-degree fan every 1.5 s, slowing every enemy it reaches by 70%. Subjective Time Dilation (passive): enemies near her slowed 15%. Skill Aura (passive): her cooldowns 50% faster. Solo or host. Pick Mostima in the character picker on the options screen (F9). Her HUD needs Bingus Shared Loader and HD2Runtime. No character model included. Untested build.",
   "gameplay": true,
