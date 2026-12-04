@@ -2,9 +2,12 @@
  * - HUD markers: the game's ping and beacon markers (AddHudMarker game.dll+0x13D0A90, its ring at [game+0x347CE30],
  *   0x58-byte entries, 128 of them) show in the world and on the compass. The probe adds its own to see whether they
  *   also show on the minimap, whether a stratagem's icon can be copied onto one, and whether expiring one removes it.
- *   Types 5-8 are uncategorized (9999 s) and on the compass. The ring can wrap, so lost markers are re-added once a
- *   second. Ctrl+J adds one 6 m ahead (each press the next type), Ctrl+H copies the icon of the newest stratagem
- *   beacon marker (throw any stratagem first) onto them, Ctrl+G removes them.
+ *   0.1.0 played: types 5-8 drew the enemy ping in the world only (not on the compass or the minimap), and an icon
+ *   written onto a live marker did not change it. So 0.1.1 tries types 7, 21 (the map waypoint's) and 20 (a stratagem
+ *   beacon's), all uncategorized (9999 s), and Ctrl+H makes each marker again with the icon written at its creation.
+ *   The ring can wrap, so lost markers are re-added once a second. Ctrl+J adds one 6 m ahead (each press the next
+ *   type), Ctrl+H copies the icon of the newest stratagem beacon marker (throw any stratagem first) onto them, Ctrl+G
+ *   removes them.
  * - The minimap's transform: its item layer (0x18B13D0) maps a world x, y to map units as ((x, y) - origin(+0x120)) *
  *   scale(+0x148) + offset(+0x130) * scale on the map object UpdateMapScreen (0x18A7C60) takes. The probe keeps that
  *   object (a pass-through hook) and logs those values with your position and heading when they change, at most
@@ -17,7 +20,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -55,7 +58,7 @@ static uint64_t MapDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
 typedef struct Mark { int on; uint32_t type, slot; float pos[3]; unsigned readds; } Mark;
 static Mark g_mark[MAX_MARKS];
 static int g_nextType;
-static const uint32_t kTypes[] = {7, 8, 5, 6};
+static const uint32_t kTypes[] = {7, 21, 20, 8};
 typedef struct Icon { int have; uint32_t name, kind; uint64_t icon; float colour[4]; } Icon;
 static Icon g_icon;
 
@@ -145,13 +148,21 @@ static void TakeIcon(void)
         g_icon.icon = Quad(b + 0x38);
         g_icon.kind = Word(b + 0x40);
         memcpy(g_icon.colour, b + 0x44, 16);
+        /* 0.1.0: written onto live markers, the icon did not change (the widget takes it when the marker is new), so
+         * each marker is made again with the icon written right after the add */
         for (int k = 0; k < MAX_MARKS; k++)
-            if (g_mark[k].on)
-            {
-                uintptr_t m = EntryAt(sys, g_mark[k].slot);
-                ApplyIcon(m);
-                LogEntry("Ctrl+H: now", m);
-            }
+        {
+            Mark* m = &g_mark[k];
+            if (!m->on) continue;
+            uintptr_t old = EntryAt(sys, m->slot);
+            float life;
+            if (Live(old, m->type, m->pos) && ReadAt(old + 0x10, &life, 4)) hf->write(old + 0x14, &life, 4);
+            float at[3] = {m->pos[0], m->pos[1] + 0.15f, m->pos[2]};
+            int slot = AddMarker(m->type, at, "Ctrl+H: made again with the icon");
+            if (slot < 0) { m->on = 0; continue; }
+            m->slot = (uint32_t)slot;
+            memcpy(m->pos, at, 12);
+        }
         return;
     }
     Log("Ctrl+H: no stratagem marker in the ring (ring %u..%u): throw a stratagem first", head, tail);
@@ -275,7 +286,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         Log("UpdateMapScreen is not the reviewed code: no minimap logging");
     else if (hf->hook(self, g + UPDATE_MAP, (void*)MapDetour, (void**)&s_update)) Log("UpdateMapScreen could not be hooked: no minimap logging");
     else Log("UpdateMapScreen hooked");
-    Log("ready: Ctrl+J adds a marker 6 m ahead (types 7, 8, 5, 6 in turn), Ctrl+H copies a thrown stratagem's icon onto them, Ctrl+G removes them, Ctrl+B logs the minimap");
+    Log("ready: Ctrl+J adds a marker 6 m ahead (types 7, 21 the waypoint's, 20 the beacon's, 8 in turn), Ctrl+H copies a thrown stratagem's icon onto them, Ctrl+G removes them, Ctrl+B logs the minimap");
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)

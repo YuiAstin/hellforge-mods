@@ -2,8 +2,8 @@
   "format": 1,
   "id": "yui.portal-marker-probe",
   "name": "Portal Marker Probe (research)",
-  "version": "0.1.0",
-  "description": "Research for Portals' map icons. Ctrl+J: a marker 6 m ahead of you (each press another type). Ctrl+H: copy a thrown stratagem's icon onto them. Ctrl+G: remove them. Ctrl+B: log the minimap. Lost markers come back once a second. Solo or host. Turn off when done.",
+  "version": "0.1.1",
+  "description": "Research for Portals' map icons. Ctrl+J: a marker 6 m ahead of you (each press another type: ping, waypoint, beacon). Ctrl+H: copy a thrown stratagem's icon onto them. Ctrl+G: remove them. Ctrl+B: log the minimap. Lost markers come back once a second. Solo or host. Turn off when done.",
   "gameplay": false,
   "code": {
     "dll": "portal_marker_probe.dll",
