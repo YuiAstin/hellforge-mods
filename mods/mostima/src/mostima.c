@@ -90,7 +90,7 @@
  *   plasma blast instead, its package loaded on Z with the Scorcher's. 0.3.7 logs the two blast rows whole.
  *   0.3.8 (Yui: the blast barely hurts): the 834 is on the blast, the bolt keeps the Scorcher's; both pierce at 10.
  *   0.3.11: the blast's look is the Scorcher impact at the Epoch's size. 0.3.12: the hand-point test (IK_left's idle
- *   rise) is gone; her skills' icons and her mod icon.
+ *   rise) is gone; her skills' icons and her mod icon. 0.3.13: the wand is no armory weapon (an entity copy).
  *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
@@ -122,7 +122,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.12"
+#define VERSION "0.3.13"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1307,6 +1307,18 @@ static void WandReady(HfMod* mod, HfEvent event, void* user)
         {
             for (int i = 0; i < 3; i++) pw->fire_rate[i] = WAND_RPM;
             pw->infinite_ammo = 1;
+            if (g_boltType) pw->projectile = g_boltType;
+            /* the Scorcher's firing sounds: the members HellForge's sound_from copies (MIDI flag and timing, loop,
+             * single shot, fire modes, silenced events and flag); its banks load with the Scorcher's package on Z */
+            uint32_t ss = 0;
+            const uint8_t* sc = (const uint8_t*)hf->component_record("ProjectileWeaponComponentData", HF_ENTITY_PLAS1_SCORCHER, &ss);
+            if (sc && ss == st)
+            {
+                static const uint16_t blocks[4][2] = {{237, 1}, {240, 44}, {528, 12}, {556, 1}};
+                for (int k = 0; k < 4; k++) memcpy((uint8_t*)pw + blocks[k][0], sc + blocks[k][0], blocks[k][1]);
+                Log("her wand: the Scorcher's firing sounds");
+            }
+            else Log("her wand: the Scorcher's ProjectileWeapon record was not found: the Senator's sounds");
             Log("her wand: %.0f rounds a minute, never runs dry", (double)WAND_RPM);
         }
         else Log("her wand: its ProjectileWeapon record is not its own: it fires at the Senator's rate");
@@ -1427,22 +1439,20 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     uint32_t boltType = g_boltDamage ? api->add_projectile(mod, &bolt) : 0;
     g_boltType = boltType;
     if (!boltType || api->on(mod, HF_EVENT_PROJECTILES_READY, BoltReady, NULL)) api->log(mod, "her wand: its plasma bolt was refused: it fires the Senator's round");
-    /* her wand (0.1.7): the Senator with her model */
-    HfWeapon wand = {sizeof wand};
-    wand.projectile = boltType;
-    wand.sound_from = HF_ITEM_PLAS1_SCORCHER;   /* its banks are in the Scorcher's package, which Z loads */
-    wand.base = HF_ITEM_P4_SENATOR;
+    /* her wand: an entity copy of the Senator with her model, not an arsenal weapon, so it has no armory entry and is
+     * in no loadout; its rounds, sounds and attachments are set in its own records at ENTITIES_READY (WandReady). The
+     * name keeps the entity id the arsenal weapon had (the unit's hash). */
+    HfEntity wand = {sizeof wand};
+    wand.base = HF_ENTITY_P4_SENATOR;
+    wand.name = "yui/mostima/wand";
     wand.unit = "yui/mostima/wand";
+    wand.own_all = 1;
     wand.designation = "MST-1";
-    wand.name = "Fallen Messenger's Wand";
+    wand.title = "Fallen Messenger's Wand";
     wand.description = "Mostima's wand, a black rod with a blue ring. It fires a heavy plasma bolt every 1.5 s and never runs dry.";
-    static const char* const wandOwn[] = {"WeaponCustomizationComponentData", NULL};
-    wand.own_components = wandOwn;
-    wand.own_all = 1;   /* (EquipmentComponentData is not one own_components takes: its own copy, if own_all makes one) */
-    uint32_t wandId = api->add_weapon(mod, &wand);
-    g_wandEntity = wandId ? api->weapon_entity(wandId) : 0;
+    g_wandEntity = api->add_entity ? api->add_entity(mod, &wand) : 0;
     if (g_wandEntity && api->on(mod, HF_EVENT_ENTITIES_READY, WandReady, NULL)) api->log(mod, "her wand: its attachments can't be taken off (no ENTITIES_READY)");
-    api->log(mod, wandId ? "her wand is loadout item %08x" : "her wand was not added", wandId);
+    api->log(mod, g_wandEntity ? "her wand is entity %016llx" : "her wand was not added", (unsigned long long)g_wandEntity);
     if (g_wandEntity && api->edit_entity)
     {
         static const HfSet noRecoil[] = {
