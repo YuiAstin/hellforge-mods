@@ -29,12 +29,17 @@
  * Skills (2026-11-30, ElectroDasher's idea, first on Mostima): a kit that sets kb_op_skills (and kb_op_nskills) gets a
  * SKILLS button in its title bar. It swaps her rows for her portrait (kb_op_portrait, kb_op_portrait_size squared RGBA8;
  * NULL: her icon) and a short line on each skill, her numbers filled in: {setting} is a setting's value, {setting%} its
- * value as a percentage. A kit without them shows no button. */
+ * value as a percentage. A kit without them shows no button.
+ *
+ * Skill demos (2026-12-01, first on Faelynn): a skill's demo is a GIF in the kit's folder (KbOpSkill.demo, "demos/x.gif"),
+ * played under its text while it is on screen (kb_gif.h decodes one frame at a time; a demo scrolled out of view, or the
+ * view closed, is freed). A missing file shows nothing. */
 #ifndef KB_OPTIONS_H
 #define KB_OPTIONS_H
 
 #include "kb_roster.h"
 #include "kb_settings.h"
+#include "kb_gif.h"
 
 /* a row's control: a slider (few steps), a switch (0 or 1), a field to type in with - and + (a wide range: its limits
  * are the setting's own in the .ini, not the slider's), or one button a choice (choices: "A|B|C" for 0, 1, 2) */
@@ -94,7 +99,7 @@ KB_FN KbOpHub* OpHub(void)
 KB_FN int KbOptionsOn(void) { return g_opOn && kb_ophub && kb_ophub->screen; }
 
 /* her skills, for the SKILLS view: key 0..2 (her skill keys), -1 a passive */
-typedef struct KbOpSkill { int key; const char* name; const char* text; } KbOpSkill;
+typedef struct KbOpSkill { int key; const char* name; const char* text; const char* demo; } KbOpSkill;
 KB_VAR const KbOpSkill* kb_op_skills;
 KB_VAR int kb_op_nskills;
 KB_VAR const char* kb_op_role;         /* one line under her name, or NULL */
@@ -104,6 +109,10 @@ KB_VAR int g_opInfo;                   /* the SKILLS view is shown */
 KB_VAR float g_opInfoScroll;
 KB_VAR HfImage* g_opPortraitImg;
 KB_VAR const unsigned char* g_opPortraitOf;
+/* the skill demos' players (one per skill, while on screen) */
+#define KB_OP_DEMOS 12
+typedef struct OpDemo { KbGif* gif; HfImage* img; uint8_t* rgba; float wait; int failed; } OpDemo;
+KB_VAR OpDemo g_opDemo[KB_OP_DEMOS];
 
 KB_VAR const OpRow* kb_op_rows;
 KB_VAR int kb_op_n;
@@ -483,14 +492,63 @@ KB_FN float OpWrap(const HfDraw* d, float x, float y, float width, const char* t
     }
     return h;
 }
-/* the SKILLS view: her portrait, her name and role, each skill with its key */
-KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float top, float bottom)
+/* a demo off screen: its decoder, pixels and picture freed (failed stays, so a missing file is not looked for again) */
+KB_FN void OpDemoFree(const HfDraw* d, int i)
+{
+    OpDemo* m = &g_opDemo[i];
+    if (m->gif) KbGifClose(m->gif);
+    free(m->rgba);
+    if (m->img && d && d->image_free) d->image_free(m->img);
+    m->gif = NULL; m->rgba = NULL; m->img = NULL; m->wait = 0;
+}
+KB_FN void OpDemosFree(const HfDraw* d) { for (int i = 0; i < KB_OP_DEMOS; i++) OpDemoFree(d, i); }
+/* a demo on screen: opened if need be, moved on by dt, drawn in r (fitted, its sides kept) */
+KB_FN void OpDemoDraw(const HfDraw* d, int i, const char* file, HfRect r, float dt, uint32_t A)
+{
+    OpDemo* m = &g_opDemo[i];
+    const int canUpdate = d->size >= offsetof(HfDraw, image_free) + sizeof d->image_free && d->image_update && d->image_free;
+    if (!m->gif && !m->failed && canUpdate)
+    {
+        char path[MAX_PATH * 2];
+        snprintf(path, sizeof path, "%s\\%s", hf->mod_folder(self), file);
+        for (char* c = path; *c; c++) if (*c == '/') *c = '\\';
+        m->gif = KbGifOpen(OpenUtf8(path, L"rb"));
+        if (m->gif) m->rgba = (uint8_t*)malloc((size_t)m->gif->width * m->gif->height * 4);
+        if (!m->gif || !m->rgba)
+        {
+            m->failed = 1;
+            OpDemoFree(d, i);
+            hf->log(self, "options: no skill demo at %s", path);
+            return;
+        }
+        int ms = KbGifNext(m->gif, m->rgba);
+        m->img = ms ? d->image_create(m->gif->width, m->gif->height, m->rgba) : NULL;
+        if (!m->img) { m->failed = 1; OpDemoFree(d, i); return; }
+        m->wait = ms / 1000.0f;
+    }
+    if (!m->img) return;
+    m->wait -= dt;
+    if (m->wait < -0.5f) m->wait = 0;   /* after a stall: on from here, not a burst of frames */
+    if (m->wait <= 0)
+    {
+        int steps = 0, ms = 0;
+        while (m->wait <= 0 && steps++ < 4) { ms = KbGifNext(m->gif, m->rgba); if (!ms) break; m->wait += ms / 1000.0f; }
+        if (ms) d->image_update(m->img, m->rgba);
+    }
+    float w = r.x1 - r.x0, h = r.y1 - r.y0, gw = (float)m->gif->width, gh = (float)m->gif->height;
+    float s = w / gw < h / gh ? w / gw : h / gh, cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
+    HfRect fit = {cx - gw * s / 2, cy - gh * s / 2, cx + gw * s / 2, cy + gh * s / 2};
+    d->image(m->img, &fit, NULL, HF_RGBA(255, 255, 255, A));
+}
+/* the SKILLS view: her portrait, her name and role, each skill with its key (and its demo) */
+KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float top, float bottom, float dt)
 {
     const float x0 = box->x0, x1 = box->x1, a = box->alpha;
     const uint32_t A = (uint32_t)(a * 255);
     const HfColour yellow = HF_RGBA(255, 232, 0, A), white = HF_RGBA(240, 240, 240, A), grey = HF_RGBA(150, 154, 158, A),
                    accent = HF_RGBA((kb_op_accent >> 16) & 255, (kb_op_accent >> 8) & 255, kb_op_accent & 255, A);
     const float lx = x0 + 44, width = x1 - 44 - lx, pic = 200;
+    const float demoW = width < 540 ? width : 540, demoH = demoW * 9 / 16;
     if (in->x < x1) g_opInfoScroll -= in->wheel * 46 * 2;
     /* the content's height first, for the scroll */
     float content = pic + 36;
@@ -499,6 +557,7 @@ KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float 
     {
         OpFill(kb_op_skills[i].text, text, sizeof text);
         content += 40 + OpWrap(d, lx, 0, width, text, 20, white, 0, 0, 0) + 18;
+        if (kb_op_skills[i].demo && !(i < KB_OP_DEMOS && g_opDemo[i].failed)) content += demoH + 22;
     }
     float maxScroll = content - (bottom - top);
     if (maxScroll < 0) maxScroll = 0;
@@ -532,6 +591,16 @@ KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float 
         y += 40;
         OpFill(k->text, text, sizeof text);
         y += OpWrap(d, lx, y, width, text, 20, white, 1, top, bottom) + 18;
+        if (k->demo && i < KB_OP_DEMOS && !g_opDemo[i].failed)
+        {
+            if (y + demoH > top && y < bottom)
+            {
+                d->rect(lx, y, lx + demoW, y + demoH, HF_RGBA(8, 9, 10, (uint32_t)(200 * a)), accent, 1);
+                OpDemoDraw(d, i, k->demo, (HfRect){lx + 1, y + 1, lx + demoW - 1, y + demoH - 1}, dt, A);
+            }
+            else OpDemoFree(d, i);
+            y += demoH + 22;
+        }
     }
     d->clip_pop();
     if (maxScroll > 0)
@@ -550,7 +619,7 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
     const int firstAdv = OpFirstAdv(), hasAdv = firstAdv < kb_op_n;
     const int N = g_opAdvOpen ? kb_op_n : firstAdv;   /* the rows shown */
     KbOpHub* hub = kb_ophub;
-    if (hub && hub->opens != g_opOpens) { g_opOpens = hub->opens; g_opDrag = -1; g_opEdit = -1; g_opKeyEdit = -1; g_opT = 0; g_opKeyMsgUntil = 0; }
+    if (hub && hub->opens != g_opOpens) { OpDemosFree(d); g_opOpens = hub->opens; g_opDrag = -1; g_opEdit = -1; g_opKeyEdit = -1; g_opT = 0; g_opKeyMsgUntil = 0; }
     g_opT += dt;
     float a = box->alpha;
     uint32_t A = (uint32_t)(a * 255);
@@ -571,8 +640,8 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
         int over = OpIn(in, bx0, by0, bx1, by1);
         d->rect(bx0, by0, bx1, by1, ink, over ? white : ink, 2);
         d->text((bx0 + bx1) / 2, (by0 + by1) / 2, g_opInfo ? "SETTINGS" : "SKILLS", 22, HF_FACE_TITLE, HF_ALIGN_CENTRE, yellow);
-        if (over && click) { g_opInfo = !g_opInfo; g_opInfoScroll = 0; click = 0; g_opEdit = -1; g_opKeyEdit = -1; }
-        if (g_opInfo) { OpInfo(d, in, box, y0 + 74, y1 - 96); return; }
+        if (over && click) { g_opInfo = !g_opInfo; g_opInfoScroll = 0; click = 0; g_opEdit = -1; g_opKeyEdit = -1; if (!g_opInfo) OpDemosFree(d); }
+        if (g_opInfo) { OpInfo(d, in, box, y0 + 74, y1 - 96, dt); return; }
     }
 
     /* the list: a group's heading, then its rows */

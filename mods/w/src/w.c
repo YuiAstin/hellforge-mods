@@ -145,7 +145,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.9.1"
+#define VERSION "0.9.2"
 #define BUILD "25480438"
 
 #define MARKS_MAX 12
@@ -1820,6 +1820,21 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         (double)s_damage, (double)s_cooldown, (double)s_freezeSeconds, (double)s_freezeRadius, g_setPosition ? "ready" : "off (frozen enemies may slide)");
 }
 
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "KING OF HEARTS", "A grenade launcher with {koh_rounds} rounds in her hands. Each blast does {koh_damage} times its "
+        "damage and freezes enemies within {koh_freeze_radius} m for {koh_freeze_seconds} s. Her own weapon "
+        "comes back refilled. Cooldown {koh_cooldown} s.", NULL},
+    {1, "JACK IN THE BOX", "Up to {jib_charges} charges, one back every {jib_charge_every} s. Each lays a mine under the enemy "
+        "nearest her aim. An enemy sets it off: {jib_damage} times the damage, freezing for {jib_freeze} s.", NULL},
+    {2, "D12", "Marks up to {d12_marks} enemies, bug holes or structures on her aim line, out to {d12_range} m.", NULL},
+    {3, "D12: DETONATE", "Blows the marks: {d12_damage} times the damage, freezing enemies within {d12_freeze_radius} m for "
+        "{d12_freeze} s. She can mark again {d12_cooldown} s after.", NULL},
+    {-1, "ARTILLERYMAN", "Her shots burst where they land on an enemy.", NULL},
+    {-1, "INSULT TO INJURY", "Enemies her skills hold take {insult_mult} times her damage.", NULL},
+    {-1, "AMBUSH", "After {ambush_after} s without firing, {ambush_miss%} of the hits on her miss and enemies see her "
+        "{ambush_visual_cut}% less far.", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -1858,6 +1873,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         if (g_d12Big) api->log(mod, "D12's blast: explosion %u, a copy of %d reaching %.1f m, its damage %u", g_d12Big, s_d12Explosion, (double)s_d12Radius, g_d12Damage);
         else api->log(mod, "D12's blast: the copy of %d was refused: the plain one", s_d12Explosion);
     }
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Arknights. A mercenary with a grenade launcher, mines and remote bombs whose blasts freeze enemies.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "w", "W", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
     api->log(mod, "W %s (King of Hearts on %s, Jack in the Box on %s, D12 on %s, its detonation on %s)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_keys[3].label);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;

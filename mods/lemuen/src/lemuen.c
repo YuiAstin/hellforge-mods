@@ -37,7 +37,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.17"
+#define VERSION "0.1.18"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1296,6 +1296,19 @@ HF_MOD_EXPORT int lemuen_option_set(const char* name, double value)
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "SALVE ETIAM", "With a sniper or marksman rifle in hand, her shots deal {s1_mult} times their damage until she "
+        "reloads. Cooldown {s1_cooldown} s.", NULL},
+    {1, "HONESTA MISSIO", "Until she reloads, the enemy in the middle of her scope builds up damage, from {s2_min} to {s2_max} "
+        "times. Cooldown {s2_cooldown} s.", NULL},
+    {2, "MEMENTO MORI", "An Orbital 120mm shell falls on every enemy she has marked (at most {s3_max}). Cooldown "
+        "{s3_cooldown} s.", NULL},
+    {-1, "PERSECUTION", "A tough enemy she keeps in sight for {mark_seconds} s is marked, and in first person the enemy under"
+        " her crosshair is marked at once. Marked enemies take {mark_mult} times the damage from her. At most"
+        " {mark_max} at once.", NULL},
+    {-1, "MODUS EXTRADITIO", "{modus_after} s after she lands, her shots deal {modus_mult} times their damage.", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -1317,6 +1330,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Arknights. A long-range sniper who marks the toughest enemies for the kill.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "lemuen", "Lemuen", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     api->log(mod, "Lemuen %s: keys %s / %s / %s (Salve Etiam, Honesta Missio, Memento Mori)", VERSION, s_keys[0].label, s_keys[1].label,
              s_keys[2].label);

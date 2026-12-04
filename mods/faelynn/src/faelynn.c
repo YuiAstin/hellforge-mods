@@ -40,7 +40,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.4.7"
+#define VERSION "0.4.8"
 #define BUILD "25480438"
 
 #define KB_STEADY 1
@@ -1289,6 +1289,26 @@ static int HellbombVeto(void) { return g_dying; }
 static void HitBefore(KbHitCall* c) { c->restore = Shred(c->hit, c->saved) > 0; }
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
+/* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage; a demo GIF from demos/ under each */
+static const KbOpSkill kSkills[] = {
+    {0, "TRIPLE MAUL", "A gas blast ({tm_radius} m) on the enemy nearest her aim, up to {tm_range} m out. Everything around it gets her "
+        "Scent Trail (it takes {mark_mult} times the damage for {mark_seconds} s) and a Toxic Mist cloud stays behind. Gives 1 Combo "
+        "Pounce. Cooldown {tm_cooldown} s.", "demos/triple_maul.gif"},
+    {1, "KNIFE-EARED HUNT", "For {kh_seconds} s she runs {kh_speed} times as fast, her stamina never drains, she deals {kh_mult} times "
+        "the damage, and Pursuit Instinct costs no Combo Pounce. Cooldown {kh_cooldown} s.", "demos/knife_eared_hunt.gif"},
+    {2, "LOYAL DASH / PURSUIT INSTINCT", "She teleports {ld_distance} m the way she moves, leaving a strip of gas blasts and mist; "
+        "enemies near it are marked. Press again within {pursuit_window} s for Pursuit Instinct I, II and III (1 Combo Pounce each): "
+        "each stage adds more Corrosion, makes her hits on marked enemies {pursuit_bonus%} stronger per stage and her {pursuit_speed%} "
+        "faster per stage, for {pursuit_hold} s. Cooldown {ld_cooldown} s.", "demos/loyal_dash.gif"},
+    {-1, "CORROSION", "Enemies in her gas build Corrosion stacks (up to {corrosion_max}). Each stack makes gas hit them "
+        "{corrosion_per_stack%} harder, and every hit on them, anyone's, pierces more armour.", "demos/corrosion.gif"},
+    {-1, "DETERMINED COUNTERPOUNCE", "She is never knocked down, any gas leaves her alone, and in her own gas she takes only "
+        "{damage_taken%} of any hit.", NULL},
+    {-1, "LAST BARK", "A hit that would kill her is blocked: a ring of {bark_blasts} gas blasts goes off around her ({bark_radius} m), "
+        "then her gas immunity drops and her own gas takes her.", "demos/last_bark.gif"},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs out, a "
+        "Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", "demos/tdoll_body.gif"},
+};
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
@@ -1310,6 +1330,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Girls' Frontline 2. Gas, marks and dashes that chain into each other.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "faelynn", "Faelynn", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     api->log(mod, "Faelynn %s: keys %s / %s / %s (Triple Maul and Pursuit, Knife-Eared Hunt, Loyal Dash); Combo Pounce up to %d", VERSION,
         s_keys[0].label, s_keys[1].label, s_keys[2].label, s_cpMax);

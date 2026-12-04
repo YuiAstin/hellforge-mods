@@ -42,7 +42,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.6.6"
+#define VERSION "0.6.7"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 64
@@ -1993,6 +1993,21 @@ HF_MOD_EXPORT int leva_option_set(const char* name, double value)
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "RATIONAL SUPPRESSION", "A lockdown zone {rs_distance} m ahead of her that keeps arcing, charging and paralysing enemies for "
+        "{rs_seconds} s. Cooldown {rs_cooldown} s.", NULL},
+    {1, "ORDERLY DISRUPTION", "For {od_seconds} s her bullets set off arcs where they hit, charging enemies. On charged enemies "
+        "those arcs deal {od_charged} times. Cooldown {od_cooldown} s.", NULL},
+    {2, "QUANTUM CALCULATION / SUPERCONDUCT BLITZ", "Four rings of arcs out to {ult_radius} m around her. Pressed again within {blitz_window} s: arcs at "
+        "the end of a {blitz_length} m line that chain back to her, then Stealth. Cooldown {ult_cooldown} s.", NULL},
+    {-1, "NEGATIVE CHARGE", "Charged enemies take {nc_mult} times the damage from her arcs and shots for {nc_seconds} s.", NULL},
+    {-1, "POSITIVE CHARGE", "She heals {pc_heal} every {pc_every} s, and her arcs on charged enemies deal {pc_mult} times again.", NULL},
+    {-1, "WISE SUPPORT", "Newly charged enemies within {fs_radius} m get extra arcs, each taking {fs_cut} s off her ultimate.", NULL},
+    {-1, "VOLTAGE ZONES", "Zones of {vz_radius} m that last {vz_seconds} s and burst.", NULL},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
+        "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -2011,6 +2026,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Girls' Frontline 2. Arcs and area lockdown.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "leva", "Leva", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     api->log(mod, "Leva %s: keys %s / %s / %s (Rational Suppression, Orderly Disruption, Quantum Calculation and Superconduct Blitz)",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);

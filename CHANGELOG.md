@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-02: Alva 0.2.12, Ascalon 0.7.7, Destroyer 0.2.17, Executor 0.3.8, Exusiai 0.3.8, Hina 0.1.5, Koleda 0.4.24, Lemuen 0.1.18, Lenna 0.3.8, Leva 0.6.7, Vector 0.2.10, Voymastina 0.4.10, W 0.9.2
+
+- New: a SKILLS button on each kit's page of the options screen (F9), as on Faelynn. It shows her portrait and a short line on each skill and passive, with your own numbers filled in, and her keys as you set them.
+- The view can play a demo clip under each skill; these kits have none yet.
+
+## 2026-12-02: Veterancy System 0.22.3
+
+- New: the **smoke doctrine**. Smoke armaments are white phosphorus in disguise. Its level comes from your loadout, not from kills: each smoke armament you bring counts one (Eagle Smoke Strike, Orbital Smoke Strike, a G-3 or G-89 smoke grenade, and MD-S8 Smoke Mines from the Smoke Mines mod). Three of them: Veteran. All four: Elite.
+- Veteran: whatever stands in a smoke cloud catches fire, Helldivers included. It is the game's own burning, so you can leave the cloud and dive to put it out.
+- Elite: each smoke blast throws white phosphorus fragments up and out in arcs, landing up to 2.5x the cloud's radius away, and a light rain of them falls inside the cloud. Each lands as a small incendiary blast, and whatever is near it keeps burning until it dies.
+- Something already burning is not set on fire again until its fire should have burnt out, so fires are not restarted.
+- Cloud sizes and lengths, fragment counts and the burn time are in field-promotions.ini (wp_ settings).
+
+## 2026-12-02: Smoke Mines 0.3.1 (first release, for HellForge 0.5)
+
+- First release: a new stratagem, MD-S8 Smoke Mines (Down, Down, Up, Down, Up). The MD-8 Gas Mines' minefield, but each mine an enemy sets off pops a smoke screen (the G-3 Smoke grenade's) instead of gas. No damage, and one mine going off does not set off the rest.
+- Brought with Gas Mines, each field keeps its own: gas fields stay gas.
+- Its own stratagem icon. Solo or host; every player's game must run it.
+
+## 2026-12-01: Portals 0.1.8 (first release)
+
+- First release: a new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses). A portal opens where the beacon lands, facing you.
+- Walk into a portal to come out of the next one placed after it; the last one leads back to the first. Place as many as you like.
+- Each portal is numbered with where it leads (its HUD draws them: Bingus Shared Loader and HD2Runtime).
+- Co-op: everyone needs the mod; every player sees the same portals in the same order, late joiners included. Not tested in co-op yet.
+
 ## 2026-11-28: Hina 0.1.4 (first release, for HellForge 0.5)
 
 - First release: Sorasaki Hina's kit from Blue Archive for your Helldiver, the Gehenna Prefect who puts as many rounds down range as possible. Solo or host; no character model included. It needs HellForge 0.5.
@@ -9,6 +35,15 @@
 - Lock & Load (passive): an emptied magazine reloads at once (magazine guns, shotguns loaded by shells, her own gun's belt), once a minute for each gun, and her shots deal 21% more for 16 s.
 - Prefect Team Member Judgment (passive): her gun fires 14% faster. Out-and-Out (passive): 2.7% more damage while crouched or prone.
 - HUD: her skills beside the stratagem list with icons, keys and cooldowns. Her numbers, her keys and the character picker are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
+
+## 2026-11-27: Veterancy System 0.20.0 (for HellForge 0.5)
+
+- Needs HellForge 0.5 (it does not load on 0.4).
+- The MD-6 Anti-Personnel Minefield ranks up (Veteran 30 kills, Elite 150). From Veteran, a minefield you call in is run by the mod as it lands: the same mines in the same spots, with the same look and blast.
+- Veteran: a mine that goes off grows back on its spot 10 s later (armed 2 s after it shows), for 3 minutes after the field lands.
+- Elite: launcher mines. An enemy within 10 m makes a mine launch a shot straight up that turns onto it and lands the mine's own blast. A field fires one mine every 0.5 s (all fields together one every 0.2 s), so a field that lands in a horde works through it instead of emptying at once.
+- The mines leave mission objects (things with no faction, such as a black box), dead bodies, SEAF and other allies alone.
+- Fixed: the Rocket Sentry's Last Stand found no enemies on HellForge 0.5, which moves the game's entity records; it now finds them through the game's own lookup.
 
 ## 2026-11-27: W 0.9.1
 

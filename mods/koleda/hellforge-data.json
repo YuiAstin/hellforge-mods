@@ -1,0 +1,130 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/koleda/car",
+      "load": "session",
+      "resources": [
+        {
+          "texture": "textures/car_albedo.png",
+          "name": "yui/koleda/car/albedo",
+          "format": "bc1"
+        },
+        {
+          "texture": "textures/car_mra.png",
+          "name": "yui/koleda/car/mra",
+          "format": "bc1"
+        },
+        {
+          "texture": "textures/car_normal.png",
+          "name": "yui/koleda/car/normal",
+          "format": "bc5"
+        },
+        {
+          "type": "material",
+          "copy": "0x8F88D00CC016E00E",
+          "name": "yui/koleda/car/m_body",
+          "textures": {
+            "albedo": "yui/koleda/car/albedo",
+            "mra": "yui/koleda/car/mra",
+            "normal": "yui/koleda/car/normal"
+          }
+        },
+        {
+          "type": "material",
+          "copy": "0x95337C7DF646C33C",
+          "name": "yui/koleda/car/m_light_blue",
+          "colours": {
+            "0xC985395A": [
+              0.2,
+              0.6,
+              1.0
+            ],
+            "0xA26623EB": [
+              0.2,
+              0.6,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "material",
+          "copy": "0x95337C7DF646C33C",
+          "name": "yui/koleda/car/m_light_warm",
+          "colours": {
+            "0xC985395A": [
+              1.0,
+              0.02,
+              0.02
+            ],
+            "0xA26623EB": [
+              1.0,
+              0.02,
+              0.02
+            ]
+          }
+        },
+        {
+          "model": "models/koleda_car_body.glb",
+          "name": "yui/koleda/car/body",
+          "materials": {
+            "Material_0": "yui/koleda/car/m_body",
+            "Material_1": "yui/koleda/car/m_light_blue",
+            "Material_2": "yui/koleda/car/m_light_warm"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/koleda_car_wheel_fl.glb",
+          "name": "yui/koleda/car/wheel_fl",
+          "materials": {
+            "Material_0": "yui/koleda/car/m_body",
+            "Material_1": "yui/koleda/car/m_light_blue",
+            "Material_2": "yui/koleda/car/m_light_warm"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/koleda_car_wheel_fr.glb",
+          "name": "yui/koleda/car/wheel_fr",
+          "materials": {
+            "Material_0": "yui/koleda/car/m_body",
+            "Material_1": "yui/koleda/car/m_light_blue",
+            "Material_2": "yui/koleda/car/m_light_warm"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/koleda_car_wheel_rl.glb",
+          "name": "yui/koleda/car/wheel_rl",
+          "materials": {
+            "Material_0": "yui/koleda/car/m_body",
+            "Material_1": "yui/koleda/car/m_light_blue",
+            "Material_2": "yui/koleda/car/m_light_warm"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/koleda_car_wheel_rr.glb",
+          "name": "yui/koleda/car/wheel_rr",
+          "materials": {
+            "Material_0": "yui/koleda/car/m_body",
+            "Material_1": "yui/koleda/car/m_light_blue",
+            "Material_2": "yui/koleda/car/m_light_warm"
+          },
+          "lods": [
+            100
+          ]
+        }
+      ]
+    }
+  ]
+}
