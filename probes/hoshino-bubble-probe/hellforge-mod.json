@@ -2,8 +2,8 @@
   "format": 1,
   "id": "yui.hoshino-bubble-probe",
   "name": "Hoshino Bubble Probe (research)",
-  "version": "0.2.1",
-  "description": "Research only, for Hoshino's kit: Ctrl+B spawns a real G/SH-39 Shield grenade at your feet, to see whether it puts up its bubble and stops shots; Ctrl+B again removes it. Turn off when done.",
+  "version": "0.2.2",
+  "description": "Research only, for Hoshino's kit: Ctrl+B drops a real G/SH-39 Shield grenade at your feet, marked thrown, to see whether it puts up its bubble and stops shots; Ctrl+B again removes it. Turn off when done.",
   "gameplay": true,
   "code": {
     "dll": "hoshino_bubble_probe.dll",
