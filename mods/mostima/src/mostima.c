@@ -120,7 +120,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.8"
+#define VERSION "0.3.9"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1146,6 +1146,8 @@ HF_MOD_EXPORT int mostima_key(unsigned version, int skill, int* vk, int* mods)
     return 1;
 }
 
+static unsigned g_blastFx;
+static void BlastLook(void);
 static void Tick(HfMod* mod, float dt, void* user)
 {
     KbOptionsTick();   /* the options screen's changes, in a mission or not */
@@ -1193,6 +1195,12 @@ static void Tick(HfMod* mod, float dt, void* user)
             else KeyOfChronology();
         }
         prev[i] = down;
+    }
+    {
+        static int kPrev;
+        int kDown = focused && mods == KM_CTRL && (GetAsyncKeyState('K') & 0x8000) != 0;
+        if (kDown && !kPrev) { g_blastFx++; BlastLook(); }
+        kPrev = kDown;
     }
     RetryFrame();
     WandFrame();
@@ -1242,6 +1250,24 @@ static void WandGrip(void)
 #define WAND_RPM 40.0f       /* a bolt every 1.5 s */
 static uint32_t g_boltDamage, g_boltType, g_blast, g_blastRef, g_blastDamage;
 #define WAND_BLAST 2.0f      /* the blast's radii against the Scorcher impact's */
+/* The blast's look (row +0x38, a particles resource): the Scorcher impact's own effect, resized as copies in
+ * hellforge-data.json (its 0x28 channel is the size: the Epoch's blast is the same effect with bigger values there).
+ * Ctrl+K steps through them in game until Yui picks one. */
+static const struct { uint64_t fx; const char* name; } kBlastFx[] = {
+    {UINT64_C(0x3466A987F0D130E9), "the Scorcher's at the Epoch blast's size"},
+    {UINT64_C(0xDA42577A1EA9ECC5), "the Scorcher's at the Epoch blast's size and spread"},
+    {UINT64_C(0x9BCA71E593C7F357), "the Scorcher's at twice its size and spread"},
+    {UINT64_C(0x9510B0536383164F), "the Scorcher's own"},
+    {UINT64_C(0x0F33079C1CD06CB9), "the Epoch's"},
+};
+static void BlastLook(void)
+{
+    uint8_t* b = g_blast && hf->explosion_row ? (uint8_t*)hf->explosion_row(g_blast) : NULL;
+    if (!b) { Log("her wand: its blast's row was not found: its look stays"); return; }
+    const unsigned n = sizeof kBlastFx / sizeof kBlastFx[0];
+    memcpy(b + 0x38, &kBlastFx[g_blastFx % n].fx, 8);
+    Log("her wand: its blast looks like %s (%u of %u, Ctrl+K for the next)", kBlastFx[g_blastFx % n].name, g_blastFx % n + 1, n);
+}
 static void BoltReady(HfMod* mod, HfEvent event, void* user)
 {
     /* the bolt keeps the Scorcher's direct damage; its blast deals WAND_DAMAGE (0.3.7 had it on the bolt, and the blast
@@ -1284,6 +1310,7 @@ static void BoltReady(HfMod* mod, HfEvent event, void* user)
         for (int i = 0; i < 152; i++) snprintf(hex + 2 * i, 3, "%02x", row[i]);
         Log("her wand: %s row: %s", k ? "the Scorcher impact's" : "the blast's (the Epoch's)", hex);
     }
+    BlastLook();
 }
 static void WandReady(HfMod* mod, HfEvent event, void* user)
 {
