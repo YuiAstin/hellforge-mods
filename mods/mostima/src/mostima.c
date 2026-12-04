@@ -77,7 +77,7 @@
  *   blocks and their multipliers at 0), so nothing but its own animation moves it on screen.
  *
  * 0.3.0: Z toggles her wand in her hands (only from Z now: her sidearm goes back after), with ATK Up each time it comes
- *   out; the wand fires the PLAS-1 Scorcher's plasma bolt (834 damage, armour penetration 10) at 40 rounds a minute and
+ *   out; the wand fires the PLAS-1 Scorcher's plasma bolt (armour penetration 10) at 40 rounds a minute and
  *   never runs dry. The 0.2.8 hand-point test (IK_left's idle rise) is still in. 0.3.1: 0.3.0 did not compile
  *   (kb_wield.h and kb_world.h both define ResOf). 0.3.2 (0.3.1 played: the game crashed as she drew the wand
  *   in a mission she had another sidearm, and the bolt had no look): the wand's data is a package of the mod's own,
@@ -88,6 +88,7 @@
  *   small): the bolt's blast is the plasma overcharge blast's look with the Scorcher impact's damage, twice its radii.
  *   0.3.5: the wand fires with the Scorcher's sound. 0.3.6 (Yui: the overcharge blast is not blue): the Epoch's blue
  *   plasma blast instead, its package loaded on Z with the Scorcher's. 0.3.7 logs the two blast rows whole.
+ *   0.3.8 (Yui: the blast barely hurts): the 834 is on the blast, the bolt keeps the Scorcher's; both pierce at 10.
  *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
@@ -119,7 +120,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.7"
+#define VERSION "0.3.8"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1239,18 +1240,30 @@ static void WandGrip(void)
 #define WAND_DAMAGE 834
 #define WAND_AP 10u
 #define WAND_RPM 40.0f       /* a bolt every 1.5 s */
-static uint32_t g_boltDamage, g_boltType, g_blast, g_blastRef;
+static uint32_t g_boltDamage, g_boltType, g_blast, g_blastRef, g_blastDamage;
 #define WAND_BLAST 2.0f      /* the blast's radii against the Scorcher impact's */
 static void BoltReady(HfMod* mod, HfEvent event, void* user)
 {
+    /* the bolt keeps the Scorcher's direct damage; its blast deals WAND_DAMAGE (0.3.7 had it on the bolt, and the blast
+     * barely hurt: Yui); both pierce at WAND_AP */
     HfDamageInfo* d = g_boltDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_boltDamage) : NULL;
-    if (!d) { Log("her wand: its bolt's damage row was not found: it deals the Scorcher's damage"); return; }
-    int standard = d->standard_damage;
-    /* durable damage kept in the Scorcher's proportion to standard */
-    d->durable_damage = standard > 0 ? (int32_t)((int64_t)WAND_DAMAGE * d->durable_damage / standard) : WAND_DAMAGE;
-    d->standard_damage = WAND_DAMAGE;
-    for (int i = 0; i < 4; i++) d->armor_penetration[i] = WAND_AP;
-    Log("her wand: its bolt deals %d (durable %d), armour penetration %u", d->standard_damage, d->durable_damage, WAND_AP);
+    if (d)
+    {
+        for (int i = 0; i < 4; i++) d->armor_penetration[i] = WAND_AP;
+        Log("her wand: its bolt deals %d (durable %d), armour penetration %u", d->standard_damage, d->durable_damage, WAND_AP);
+    }
+    else Log("her wand: its bolt's damage row was not found: it deals the Scorcher's damage");
+    HfDamageInfo* bd = g_blastDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_blastDamage) : NULL;
+    if (bd)
+    {
+        int standard = bd->standard_damage;
+        /* durable damage kept in the Scorcher impact's proportion to standard */
+        bd->durable_damage = standard > 0 ? (int32_t)((int64_t)WAND_DAMAGE * bd->durable_damage / standard) : WAND_DAMAGE;
+        bd->standard_damage = WAND_DAMAGE;
+        for (int i = 0; i < 4; i++) bd->armor_penetration[i] = WAND_AP;
+        Log("her wand: its blast deals %d (durable %d), armour penetration %u", bd->standard_damage, bd->durable_damage, WAND_AP);
+    }
+    else Log("her wand: its blast's damage row was not found: it deals the Scorcher impact's damage");
     HfExplosionSettings* b = g_blast && hf->explosion_row ? (HfExplosionSettings*)hf->explosion_row(g_blast) : NULL;
     HfExplosionSettings* r = g_blastRef && hf->explosion_row ? (HfExplosionSettings*)hf->explosion_row(g_blastRef) : NULL;
     if (b && r)
@@ -1308,7 +1321,7 @@ static void WandReady(HfMod* mod, HfEvent event, void* user)
 /* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
 static const KbOpSkill kSkills[] = {
     {0, "FALLEN MESSENGER'S WAND", "Press to take her wand in hand, press again to put it away. The wand fires a plasma bolt every "
-        "1.5 s for 834 damage that pierces any armour, and never runs dry. Each time it comes out, ATK Up: her hits deal "
+        "1.5 s that bursts for 834 damage, piercing any armour, and never runs dry. Each time it comes out, ATK Up: her hits deal "
         "{z_mult%} more damage for {z_seconds} s (cooldown {z_cooldown} s)."},
     {1, "LOCK OF SHATTERED TIME", "Press to open a {x_size} m square in front of her, press again to close it. Enemies inside are slowed by "
         "{x_slow%} (movement, animation and abilities) and take {x_dps} damage a second. Every shot and grenade inside, "
@@ -1392,7 +1405,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     HfExplosion blast = {sizeof blast};
     blast.base = HF_EXPLOSION_PLAS45_EPOCH_IMPACT;
     blast.name = "yui/mostima/wand_blast";
-    blast.damage = api->add_damage(mod, &blastDamage);
+    blast.damage = g_blastDamage = api->add_damage(mod, &blastDamage);
     HfExplosion scorcherBlast = {sizeof scorcherBlast};
     scorcherBlast.base = HF_EXPLOSION_PLAS1_SCORCHER_IMPACT;
     scorcherBlast.name = "yui/mostima/scorcher_blast_reference";
