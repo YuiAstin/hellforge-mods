@@ -9,12 +9,13 @@
  * ((x, y) - origin(+0x120)) * scale(+0x148) + offset(+0x130) * scale on the map object UpdateMapScreen (0x18A7C60)
  * takes, and keeps the items it drew at +0x18CE0 (0x38 each: summed map position, count at +0x30). An overlay screen
  * (SDK 17) draws, with a guessed transform:
- * - a cross where it thinks you are (the minimap's centre),
+ * - a cross at the minimap circle's centre, and a white dot where it thinks you are,
  * - a cyan ring on every item the minimap itself drew (a dropped weapon, a resupply box): when the transform is right,
  *   each ring sits on the game's icon,
  * - a yellow dot on each spot marked with Ctrl+J.
- * Keys (Ctrl held): arrows move the centre (Shift: 5x), Page Up / Page Down zoom, R the rotation (north up, your aim up,
- * the camera up, and each mirrored), B logs the numbers. They are logged on every change, to fix in Portals. */
+ * Keys (Ctrl held): arrows move the centre (Shift: 5x), Page Up / Page Down zoom, R which way the axes point, B logs
+ * the numbers. They are logged on every change, to fix in Portals.
+ * 0.2.0 played: the minimap is north up, and zoomed out (or at the map's edge) you are not at its centre. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,7 +24,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -43,54 +44,36 @@ static uint64_t MapDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     return s_update(a, b, c, d, e, f);
 }
 
-/* the transform being lined up: centre in screen units (1080 high), screen units per map unit, rotation mode */
-static volatile float g_cx = 180, g_cy = 900, g_k = 1.0f;
-static volatile int g_mode;   /* 0 north up, 1 aim up, 2 camera up; +3 mirrored */
-static const char* const kModes[6] = {"north up", "aim up", "camera up", "north up, mirrored", "aim up, mirrored", "camera up, mirrored"};
+/* the transform being lined up: the minimap circle's centre in screen units (1080 high), screen units per map unit, and
+ * which way the map's axes point (the minimap is north up: 0.2.0 played) */
+static volatile float g_cx = 1700, g_cy = 870, g_k = 1.0f;
+static volatile int g_mode;
+static const char* const kModes[4] = {"x right, y up", "x right, y down", "x left, y up", "x left, y down"};
 static float g_mark[MARKS][2];
 static volatile int g_nmark;
 
-/* the camera's forward (Hina's view read: the avatar unit's world object, its camera matrix) */
-static int CameraForward(float fwd[2])
-{
-    uint8_t d[24];
-    if (!Descriptor(atomic_load(&g_avatar), d)) return 0;
-    uint32_t unit = Word(d + 12), slot = unit & 0x3FFFFF, id = 0;
-    uintptr_t registry = Pointer(exe + 0x1A100F0), objects, object, w;
-    float m[16];
-    if (!registry || !(objects = Pointer(registry + 0x88)) || !(object = Pointer(objects + 8u * slot)) || !ReadAt(object + 8, &id, 4) ||
-        id != unit || !(w = Pointer(object + 0x18)) || !ReadAt(w + 0x230920, m, 64)) return 0;
-    float n = sqrtf(m[4] * m[4] + m[5] * m[5]);
-    if (!(n > 0.1f)) return 0;
-    fwd[0] = m[4] / n; fwd[1] = m[5] / n;
-    return 1;
-}
-
-typedef struct View { int ok; float you[2], s, origin[2], offset[2], up[2]; } View;
+typedef struct View { int ok; float you[2], s, origin[2], offset[2]; } View;
 static void ReadView(View* v)
 {
     memset(v, 0, sizeof *v);
-    float pos[3], aim[3], f[12];
+    float pos[3], f[12];
     uintptr_t m = g_map;
-    if (!m || !PlayerPose(pos, aim) || !ReadAt(m + 0x120, f, sizeof f)) return;
+    if (!m || !PlayerPose(pos, NULL) || !ReadAt(m + 0x120, f, sizeof f)) return;
     v->origin[0] = f[0]; v->origin[1] = f[1]; v->offset[0] = f[4]; v->offset[1] = f[5]; v->s = f[10];
     if (!(v->s > 0) || !isfinite(v->s)) return;
     v->you[0] = ((pos[0] - v->origin[0]) + v->offset[0]) * v->s;
     v->you[1] = ((pos[1] - v->origin[1]) + v->offset[1]) * v->s;
-    int mode = g_mode % 3;
-    v->up[0] = 0; v->up[1] = 1;
-    if (mode == 1) { float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]); if (n > 0.1f) { v->up[0] = aim[0] / n; v->up[1] = aim[1] / n; } }
-    if (mode == 2) { float c[2]; if (CameraForward(c)) { v->up[0] = c[0]; v->up[1] = c[1]; } }
     v->ok = 1;
 }
-/* a point in map units to the screen */
+/* a point in map units to the screen. 0.2.0 drew it against your own map point, as if you were always the centre; the
+ * map units are already the minimap's (zoomed out it is centred on the world's origin, zoomed in on you), so they are
+ * drawn from the circle's centre */
 static void ToScreen(const View* v, const float mp[2], float out[2])
 {
-    float dx = mp[0] - v->you[0], dy = mp[1] - v->you[1];
-    float right = dx * v->up[1] - dy * v->up[0], ahead = dx * v->up[0] + dy * v->up[1];
-    if (g_mode >= 3) right = -right;
-    out[0] = g_cx + right * g_k;
-    out[1] = g_cy - ahead * g_k;
+    (void)v;
+    float x = (g_mode & 2) ? -mp[0] : mp[0], y = (g_mode & 1) ? mp[1] : -mp[1];
+    out[0] = g_cx + x * g_k;
+    out[1] = g_cy + y * g_k;
 }
 static void WorldToMap(const View* v, const float w[2], float out[2])
 {
@@ -143,6 +126,11 @@ static int Draw(void* user, const HfDraw* d, const HfInput* in, float dt)
     d->lines(h, 2, white, 2, 0);
     d->lines(vt, 2, white, 2, 0);
     if (!v.ok) return 1;
+    {
+        float sp[2];
+        ToScreen(&v, v.you, sp);
+        d->circle(sp[0], sp[1], 4, HF_RGBA(255, 255, 255, 255), HF_RGBA(0, 0, 0, 200), 1);
+    }
     for (int j = 0; j < nitems; j++)
     {
         float sp[2];
@@ -207,7 +195,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         case 3: g_cy += step; changed = 1; break;
         case 4: g_k *= shift ? 1.25f : 1.03f; changed = 1; break;
         case 5: g_k /= shift ? 1.25f : 1.03f; changed = 1; break;
-        case 6: if (fresh) { g_mode = (g_mode + 1) % 6; changed = 1; } break;
+        case 6: if (fresh) { g_mode = (g_mode + 1) % 4; changed = 1; } break;
         case 7: if (fresh) LogTransform("Ctrl+B"); break;
         case 8: if (fresh) MarkHere(); break;
         }
@@ -232,8 +220,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     int id = hf->add_screen(self, &screen);
     if (!id) { Log("off: the overlay screen was refused"); return; }
     hf->screen_show(self, id, 1);
-    Log("ready: line the cyan rings up with the minimap's own item icons. Ctrl+arrows move the centre (Shift: 5x), "
-        "Ctrl+Page Up/Down zoom, Ctrl+R the rotation, Ctrl+J marks your spot, Ctrl+B logs the numbers");
+    Log("ready: put the cross on the minimap circle's centre, then line the cyan rings up with the minimap's own item icons. Ctrl+arrows move the centre (Shift: 5x), "
+        "Ctrl+Page Up/Down zoom, Ctrl+R which way the axes point, Ctrl+J marks your spot, Ctrl+B logs the numbers");
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
