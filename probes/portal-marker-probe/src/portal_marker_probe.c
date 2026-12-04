@@ -15,7 +15,10 @@
  * - a yellow dot on each spot marked with Ctrl+J.
  * Keys (Ctrl held): arrows move the centre (Shift: 5x), Page Up / Page Down zoom, R which way the axes point, B logs
  * the numbers. They are logged on every change, to fix in Portals.
- * 0.2.0 played: the minimap is north up, and zoomed out (or at the map's edge) you are not at its centre. */
+ * 0.2.0 played: the minimap is north up, and zoomed out (or at the map's edge) you are not at its centre.
+ * 0.2.1 played: centre (1674, 820), 1.0 screen unit per map unit put the dot on her arrow and a ring on the dropped EAT;
+ * another ring sat on nothing until the EAT was picked up (an item drawn in an earlier frame). 0.2.2 starts there and
+ * reads only the items drawn this frame. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -24,7 +27,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -46,7 +49,7 @@ static uint64_t MapDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
 
 /* the transform being lined up: the minimap circle's centre in screen units (1080 high), screen units per map unit, and
  * which way the map's axes point (the minimap is north up: 0.2.0 played) */
-static volatile float g_cx = 1700, g_cy = 870, g_k = 1.0f;
+static volatile float g_cx = 1674, g_cy = 820, g_k = 1.0f;
 static volatile int g_mode;
 static const char* const kModes[4] = {"x right, y up", "x right, y down", "x left, y up", "x left, y down"};
 static float g_mark[MARKS][2];
@@ -93,7 +96,11 @@ static void Gather(void)
     float items[32][2];
     int n = 0;
     uintptr_t m = g_map;
-    for (int j = 0; j < 32 && m && v.ok; j++)
+    /* how many the item layer drew this frame (+0x16058, its last write): 0.2.1 read on to the first empty entry, and
+     * drew rings on items already picked up */
+    uint32_t drawn = 0;
+    if (m && (!ReadAt(m + 0x16058, &drawn, 4) || drawn > 32)) drawn = 0;
+    for (uint32_t j = 0; j < drawn && v.ok; j++)
     {
         uint8_t b[0x38];
         if (!ReadAt(m + 0x18CE0 + 0x38u * j, b, sizeof b)) break;

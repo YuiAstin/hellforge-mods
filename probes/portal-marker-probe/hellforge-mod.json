@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.portal-marker-probe",
   "name": "Portal Marker Probe (research)",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Research for Portals' icons on the minimap: an overlay with a cross at the minimap's centre, cyan rings on the minimap's own item icons and yellow dots on marked spots. Ctrl+arrows move it (Shift: 5x), Ctrl+Page Up/Down zoom, Ctrl+R which way the axes point, Ctrl+J marks your spot, Ctrl+B logs the numbers. Turn off when done.",
   "gameplay": false,
   "code": {
