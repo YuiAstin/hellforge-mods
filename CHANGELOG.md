@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-05: Mostima 0.3.13 (first release, for HellForge 0.5)
+
+- First release: Mostima's kit from Arknights for your Helldiver, the Fallen messenger who bends time. Solo or host; no character model included. It needs HellForge 0.5.
+- Fallen Messenger's Wand (Z): her wand in her hands, Z again to put it away and her sidearm comes back. A plasma bolt every 1.5 s that bursts for 834 damage, piercing any armour, and it never runs dry. Each time it comes out, ATK Up: her hits deal 100% more for 30 s (cooldown 60 s). The wand is not in the armory or the loadout.
+- Lock of Shattered Time (X): a 25 m square in front of her, opened and closed on X. Enemies in it are slowed to 2% speed (movement, animation and abilities) and take 500 damage a second. Every shot and grenade in it, hers, other Helldivers' and the enemies', is held in the air and flies on when it closes. It runs on a battery: 7 s of charge, draining while open and recharging while closed.
+- Key of Chronology (C): for 27 s, a wave of blasts ripples out from her every 1.5 s in a half circle in front of her, 30 m out, slowing each enemy it reaches by 70%. Her blasts never hurt or knock down Helldivers. Cooldown 120 s.
+- Subjective Time Dilation (passive): enemies within 15 m of her slowed by 15%. Skill Aura (passive): her cooldowns run 50% faster.
+- HUD: her skills beside the stratagem list with icons, keys and cooldowns. Her numbers, her keys, a SKILLS view and the character picker are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
+
 ## 2026-12-02: Alva 0.2.12, Ascalon 0.7.7, Destroyer 0.2.17, Executor 0.3.8, Exusiai 0.3.8, Hina 0.1.5, Koleda 0.4.24, Lemuen 0.1.18, Lenna 0.3.8, Leva 0.6.7, Vector 0.2.10, Voymastina 0.4.10, W 0.9.2
 
 - New: a SKILLS button on each kit's page of the options screen (F9), as on Faelynn. It shows her portrait and a short line on each skill and passive, with your own numbers filled in, and her keys as you set them.

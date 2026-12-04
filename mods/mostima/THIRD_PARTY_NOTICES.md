@@ -11,5 +11,7 @@ The settings rows use **Mod Options Menu** by CowboyBingus (0BSD) through its pu
 public overlay API, and its skill panel follows the stratagem list through **HD2Runtime**'s slot overlay (internal
 modules).
 
+Her skill icons and the mod icon are Arknights art.
+
 Mostima is a character of Arknights (Hypergryph / Yostar). This is an unofficial fan mod; no
 character model is included.
