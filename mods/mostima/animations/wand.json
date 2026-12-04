@@ -1,41 +1,22 @@
-// TEST (not for release): while idle, IK_left rises 60 cm over 1 s, holds, and comes back, every 3 s (does the game
-// follow the grip point's animation?); IK_right's rest sits 25 cm higher in the model (does it read the rest pose?).
-// Game axes: x right, y forward (the wand's tip), z up.
+// Her wand's moving parts: the swing (the whole wand) and the ring. Idle holds them at rest; fire swings the wand and
+// spins the ring. Game axes: x right, y forward (the wand's tip), z up.
 {
   "bones": [
     "swing",
-    "ring",
-    "IK_left"
+    "ring"
   ],
   "clips": {
     "idle": {
-      "length": 3,
+      "length": 1,
       "keys": {
-        "IK_left": {
-          "position": [
+        "swing": {
+          "rotation": [
             [
               1.0,
-              -0.03,
-              -0.04,
-              0.57
-            ],
-            [
-              1.5,
-              -0.03,
-              -0.04,
-              0.57
-            ],
-            [
-              2.5,
-              -0.03,
-              -0.04,
-              -0.03
-            ],
-            [
-              3.0,
-              -0.03,
-              -0.04,
-              -0.03
+              0,
+              0,
+              0,
+              1.0
             ]
           ]
         }

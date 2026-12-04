@@ -78,7 +78,7 @@
  *
  * 0.3.0: Z toggles her wand in her hands (only from Z now: her sidearm goes back after), with ATK Up each time it comes
  *   out; the wand fires the PLAS-1 Scorcher's plasma bolt (armour penetration 10) at 40 rounds a minute and
- *   never runs dry. The 0.2.8 hand-point test (IK_left's idle rise) is still in. 0.3.1: 0.3.0 did not compile
+ *   never runs dry. 0.3.1: 0.3.0 did not compile
  *   (kb_wield.h and kb_world.h both define ResOf). 0.3.2 (0.3.1 played: the game crashed as she drew the wand
  *   in a mission she had another sidearm, and the bolt had no look): the wand's data is a package of the mod's own,
  *   loaded all session (the Senator's archive held it, which HellForge cannot load on request), with the Senator's three
@@ -89,6 +89,8 @@
  *   0.3.5: the wand fires with the Scorcher's sound. 0.3.6 (Yui: the overcharge blast is not blue): the Epoch's blue
  *   plasma blast instead, its package loaded on Z with the Scorcher's. 0.3.7 logs the two blast rows whole.
  *   0.3.8 (Yui: the blast barely hurts): the 834 is on the blast, the bolt keeps the Scorcher's; both pierce at 10.
+ *   0.3.11: the blast's look is the Scorcher impact at the Epoch's size. 0.3.12: the hand-point test (IK_left's idle
+ *   rise) is gone; her skills' icons and her mod icon.
  *
  * 0.2.5 (0.2.4 played: the tip joint moves 0.3-0.4 m against her hand each cast, the wand on screen does not, and her
  *   arm still kicks): the wand's meshes are skinned to its joints (models/src/mostima_wand_skin.py; HellForge draws a
@@ -120,7 +122,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.11"
+#define VERSION "0.3.12"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
