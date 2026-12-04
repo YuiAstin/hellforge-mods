@@ -272,6 +272,7 @@ end
 local RED, WARN_AT, WARN = {255, 48, 40}, 0.25, {t = 0}
 local SOS_BEACON = 145   -- StratagemType of the SOS Beacon
 local ORANGE, GREY = {255, 138, 36}, {120, 124, 128}
+local ICON_RED = {216, 59, 51}   -- her skill icons' own red (the tile draws the icon's red in this colour)
 local ICONS = {}
 for i, id in ipairs({'mostima_s1', 'mostima_s2', 'mostima_s3'}) do
     local okI, handle = pcall(hd2.resources.image, id)
@@ -379,7 +380,7 @@ local function ability(d, i, x, y, size, alpha)
     if ICONS[i] then
         local pad = size * 0.08
         d:image(ICONS[i], x + pad, y + pad, size - 2 * pad, size - 2 * pad, {z = 3,
-            colours = ready and {r = rgba(ORANGE, 1), g = {255, 255, 255, 255}} or {r = rgba(GREY, 1), g = {150, 154, 158, 255}},
+            colours = ready and {r = rgba(ICON_RED, 1), g = {255, 255, 255, 255}} or {r = rgba(GREY, 1), g = {150, 154, 158, 255}},
             colour = {255, 255, 255, math.floor(255 * a + 0.5)}})
     end
     if not ICONS[i] then

@@ -13,10 +13,5 @@
       "api": 1,
       "module": "mods/skyeshade/hd2runtime"
     }
-  },
-  "images": {
-    "mostima_s1": "raw",
-    "mostima_s2": "raw",
-    "mostima_s3": "raw"
   }
 }
