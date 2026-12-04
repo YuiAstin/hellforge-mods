@@ -120,7 +120,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.10"
+#define VERSION "0.3.11"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1242,6 +1242,10 @@ static void WandGrip(void)
 #define WAND_RPM 40.0f       /* a bolt every 1.5 s */
 static uint32_t g_boltDamage, g_boltType, g_blast, g_blastRef, g_blastDamage;
 #define WAND_BLAST 2.0f      /* the blast's radii against the Scorcher impact's */
+/* The blast's look (row +0x38, a particles resource): the Scorcher impact's own effect at the Epoch blast's size and
+ * spread (a copy in hellforge-data.json; its 0x28 channel is the size, 0x30 the speed), so it reads like the Epoch's
+ * without the Epoch's own effect. */
+#define WAND_BLAST_FX UINT64_C(0xDA42577A1EA9ECC5)   /* yui/mostima/wand_blast_epoch_spread */
 static void BoltReady(HfMod* mod, HfEvent event, void* user)
 {
     /* the bolt keeps the Scorcher's direct damage; its blast deals WAND_DAMAGE (0.3.7 had it on the bolt, and the blast
@@ -1283,6 +1287,12 @@ static void BoltReady(HfMod* mod, HfEvent event, void* user)
         char hex[2 * 152 + 1];
         for (int i = 0; i < 152; i++) snprintf(hex + 2 * i, 3, "%02x", row[i]);
         Log("her wand: %s row: %s", k ? "the Scorcher impact's" : "the blast's (the Epoch's)", hex);
+    }
+    if (b)
+    {
+        uint64_t fx = WAND_BLAST_FX;
+        memcpy((uint8_t*)b + 0x38, &fx, 8);
+        Log("her wand: its blast looks like the Scorcher's at the Epoch blast's size and spread");
     }
 }
 static void WandReady(HfMod* mod, HfEvent event, void* user)
