@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.anim-log-probe",
   "name": "Anim Log Probe (research)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Research only, changes nothing: logs the animation events the game sends your Helldiver and its animation variables, for the Helldiver state machine research. Ctrl+M writes a marker and a full snapshot to the log. Solo. Turn off when done.",
   "gameplay": false,
   "code": {

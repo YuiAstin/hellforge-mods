@@ -16,7 +16,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "anim_names.h"
@@ -211,8 +211,13 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     uintptr_t g = hf->module_base("game.dll", &gs), x = hf->module_base("helldivers2.exe", &xs);
     if (!g || !x || gs != 74727424u || xs != 60719104u) { Log("REFUSED: not build " BUILD); return; }
     exe = x;
+    /* not mapped by every HellForge: else found by their code (this build's, from HellForge's mappings) */
     s_find = hf_fn_UnitAnimationFindVariable(self);
     s_get = hf_fn_UnitAnimationGetVariable(self);
+    if (!s_find && hf->code_matches(x + 0x201C20, "48 89 5C 24 08 57 48 83 EC 20 8B DA E8 8F BC E9 FF 48 8B C8 48 8B F8 4C 8B 00 41 FF 90 B0 01 00 00"))
+        s_find = (HfFn_UnitAnimationFindVariable)(x + 0x201C20);
+    if (!s_get && hf->code_matches(x + 0x201D50, "48 89 5C 24 08 57 48 83 EC 20 8B FA E8 5F BB E9 FF 48 8B C8 48 8B D8 4C 8B 00 41 FF 90 B0 01 00 00"))
+        s_get = (HfFn_UnitAnimationGetVariable)(x + 0x201D50);
     if (!s_find || !s_get) { Log("off: the animation variable functions are not mapped"); return; }
     game = g;
     Log("ready: logging your Helldiver's animation events and variables; Ctrl+M writes a marker and a full snapshot");
