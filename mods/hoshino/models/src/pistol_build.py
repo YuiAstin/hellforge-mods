@@ -156,6 +156,10 @@ save(OUT + '/models/pistol.glb', JOINTS)
 # with the joint further back, chosen by the pistol's unit when it carries the laser
 LASER_BACK = 0.07   # (played: 4 cm still left it ahead of the slide)
 save(OUT + '/models/pistol_laser.glb', dict(JOINTS, attach_underbarrel=(0.0, JOINTS['attach_underbarrel'][1] - LASER_BACK, JOINTS['attach_underbarrel'][2])))
+# the Stoker's flamethrower hangs from its joint well above where the others do (played: it covered the slide): a unit
+# of its own with the joint lower
+FLAMER_DOWN = 0.08
+save(OUT + '/models/pistol_flamer.glb', dict(JOINTS, attach_underbarrel=(0.0, JOINTS['attach_underbarrel'][1], JOINTS['attach_underbarrel'][2] - FLAMER_DOWN)))
 
 
 # Her magazine: the game spawns a magazine unit at attach_mag (the weapon's own magazine attachment is the P-2's, in a

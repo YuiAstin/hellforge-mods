@@ -115,6 +115,18 @@
           "unit": "yui/hoshino/pistol_laser"
         },
         {
+          "model": "models/pistol_flamer.glb",
+          "name": "yui/hoshino/pistol_flamer",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "physics": "0x05E4E5C2DB6E44A2"
+        },
+        {
+          "animations": "animations/pistol.json",
+          "unit": "yui/hoshino/pistol_flamer"
+        },
+        {
           "type": "texture",
           "include": [
             "0xC63313CFB9807732",

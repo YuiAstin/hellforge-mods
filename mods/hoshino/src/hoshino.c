@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.14"
+#define VERSION "0.4.15"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1166,6 +1166,7 @@ static uint32_t g_pistolBase[20];   /* her pistol's kept defaults (ammunition, i
 static uint32_t g_arsenalWeapon, g_arsenalMag, g_arsenalLaser;   /* the arsenal pistol (loadout id) and its magazine of hers (item id) */
 #define PISTOL_UNIT UINT64_C(0xC9CFD24ACF8258B8)        /* "yui/hoshino/pistol" */
 #define PISTOL_LASER_UNIT UINT64_C(0x5EE6DE1605353410)  /* "yui/hoshino/pistol_laser": attach_underbarrel further back */
+#define PISTOL_FLAMER_UNIT UINT64_C(0x7B3E4D3B7EF870A7) /* "yui/hoshino/pistol_flamer": attach_underbarrel lower */
 #define PISTOL_SILENCER UINT64_C(0x1BF78908F3EE9B91)          /* "yui/hoshino/pistol_silencer" */
 static const struct { uint64_t donor, package; const char* name; } kUnder[5] = {
     {0, 0, "none"},
@@ -1317,7 +1318,7 @@ static void PistolKit(void)
     {
         uint32_t us = 0;
         uint64_t* unit = (uint64_t*)hf->component_record("UnitComponentData", g_pistolRes, &us);
-        if (unit && us >= 8) *unit = u == 1 ? PISTOL_LASER_UNIT : PISTOL_UNIT;
+        if (unit && us >= 8) *unit = u == 1 ? PISTOL_LASER_UNIT : u == 4 ? PISTOL_FLAMER_UNIT : PISTOL_UNIT;
     }
     PistolHandling(c);
     if (u == 1 && g_laserItem && n < 10) { d[2 * n] = 1; d[2 * n + 1] = g_laserItem; n++; }
