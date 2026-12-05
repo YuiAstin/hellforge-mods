@@ -25,14 +25,14 @@ end
 
 local ffi = require('ffi')
 pcall(ffi.cdef, [[
-typedef struct hoshhud1_state { uint32_t version, in_mission; float cd[3], cd_max[3]; uint32_t z_on, x_on, c_on, defense; float z_shield, z_shield_max, x_in; uint32_t x_hits, x_hits_max, z_rounds; uint32_t keys[3]; char key_label[3][24]; } hoshhud1_state;
+typedef struct hoshhud1_state { uint32_t version, in_mission; float cd[3], cd_max[3]; uint32_t z_on, x_on, c_on, defense; float z_shield, z_shield_max, x_in; uint32_t x_hits, x_hits_max, z_rounds; uint32_t keys[3]; char key_label[3][24]; uint32_t charges, plate_hits; } hoshhud1_state;
 void *hoshhud1_GetModuleHandleA(const char *name) __asm__("GetModuleHandleA");
 void *hoshhud1_GetProcAddress(void *module, const char *name) __asm__("GetProcAddress");
 ]])
 local k32 = ffi.load('kernel32')
 
 local ELECTRIC, YELLOW, INK, PANEL, TEXT, MUTED = {244, 127, 176}, {255, 214, 90}, {8, 9, 10}, {12, 14, 16}, {240, 243, 245}, {150, 156, 160}
-local NAMES = {'TACTICAL RELOAD', 'IRON HORUS: GUARD', 'IRON HORUS: ASSAULT'}
+local NAMES = {'TACTICAL RELOAD', 'STRENGTHENED DEFENSIVE STANCE', 'CONCENTRATED BREAKTHROUGH'}
 
 -- the kit, for the shared parts below
 local KIT = {name = 'Hoshino', id = 'hoshino', module = k32.hoshhud1_GetModuleHandleA, proc = k32.hoshhud1_GetProcAddress}
@@ -369,7 +369,7 @@ local function ability(d, i, x, y, size, alpha)
     local left, full = tonumber(state.cd[i - 1]), math.max(0.01, tonumber(state.cd_max[i - 1]))
     local ready = left <= 0.05
     local on = (i == 1 and state.z_on ~= 0) or (i == 2 and state.x_on ~= 0) or (i == 3 and state.c_on ~= 0)
-    local later = i == 3
+    local later = false
     local a = alpha
     -- the icon's tile, framed like a stratagem's
     local t = math.max(1, 2 * s)
@@ -444,6 +444,8 @@ local function status_bar(d)
     end
     if state.z_on ~= 0 then bits[#bits + 1] = ('HE ROUNDS %d'):format(tonumber(state.z_rounds)) end
     if tonumber(state.z_shield) > 0 then bits[#bits + 1] = ('SHIELD %.0f'):format(tonumber(state.z_shield)) end
+    if tonumber(state.plate_hits) > 0 then bits[#bits + 1] = ('PLATE %d'):format(tonumber(state.plate_hits)) end
+    if tonumber(state.charges) > 0 then bits[#bits + 1] = ('GRENADES %d'):format(tonumber(state.charges)) end
     heavy(d, table.concat(bits, '   '), cx, y - 6 * s, 20 * s, 'title', rgba(YELLOW, 1), 'center')
 end
 
@@ -457,9 +459,19 @@ local OPTIONS = {
     {'z_ap', 'slider', 'Tactical Reload: Armour Penetration', 0, 10, 1, 'Armour her rounds and their blasts pierce (5: anti-tank).'},
     {'z_shield', 'slider', 'Tactical Reload: Shield', 0, 1000, 10, 'Damage her shield takes before it breaks.'},
     {'z_shield_seconds', 'slider', 'Tactical Reload: Shield Time', 1, 120, 1, 'Seconds her shield lasts at most.'},
-    {'x_cooldown', 'slider', 'Iron Horus: Guard: Cooldown', 0, 180, 1, 'Seconds from the barrier until it can be raised again.', true},
-    {'bubble_hits', 'slider', 'Iron Horus: Guard: Hits', 1, 100, 1, 'Hits the barrier takes before it breaks.'},
-    {'bubble_seconds', 'slider', 'Iron Horus: Guard: Time', 1, 60, 1, 'Seconds the barrier lasts at most.'},
+    {'x_cooldown', 'slider', 'Defensive Stance: Cooldown', 0, 180, 1, 'Seconds from the barrier until it can be raised again.', true},
+    {'bubble_hits', 'slider', 'Defensive Stance: Hits', 1, 100, 1, 'Hits the barrier takes before it breaks.'},
+    {'bubble_seconds', 'slider', 'Defensive Stance: Time', 1, 60, 1, 'Seconds the barrier lasts at most.'},
+    {'c_cooldown', 'slider', 'Concentrated Breakthrough: Cooldown', 0, 180, 1, 'Seconds from the grenades until they can be fired again.', true},
+    {'c_damage', 'slider', 'Concentrated Breakthrough: Damage', 0, 2000, 10, 'Damage of each grenade\'s blast.'},
+    {'c_fuse', 'slider', 'Concentrated Breakthrough: Fuse', 1, 120, 1, 'Seconds a grenade waits before it goes off by itself.'},
+    {'plate_cut', 'slider', 'Guard: Plate', 0, 0.9, 0.01, 'How much less damage she takes with a plate on (0.24: 24%).', true},
+    {'close_combat', 'slider', 'Guard: Close-Ranged Combat', 0, 1, 0.01, 'More damage dealt and less taken while the shield is up (0.16: 16%).'},
+    {'tactics_more', 'slider', 'Guard: Effective Tactics', 0, 1, 0.01, 'More damage from her on a marked enemy (0.19: 19%).'},
+    {'rapid_fire_damage', 'slider', 'Assault: Handgun Rapid Fire', 0, 2000, 10, 'Damage of the blast on her last target when her magazine runs empty.', true},
+    {'vision_more', 'slider', 'Assault: Tactical Vision', 0, 1, 0.01, 'More damage on hits beyond its range (0.21: 21%).'},
+    {'suppress_more', 'slider', 'Assault: Suppression', 0, 1, 0.01, 'More damage on her hits (0.14: 14%).'},
+    {'one_handed', 'toggle', 'Every Weapon One-Handed', nil, nil, nil, 'Every weapon held in one hand, so the shield comes up with any of them (from the next mission).', true},
 }
 
 pcall(ffi.cdef, [[

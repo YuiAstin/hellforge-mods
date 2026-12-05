@@ -5,7 +5,8 @@
  * barrier that takes every hit on her (no damage, stagger or flinch) until it has taken bubble_hits or bubble_seconds
  * pass. It shows as the FX-12 relay's bubble, then shrinks away; it shows again and bursts when it breaks.
  * Z: her magazine refilled, its rounds high explosive (hits and misses) until she reloads, and a barrier of 300 on her.
- * C (the pistol and its grenades) comes in a later build. */
+ * C: her pistol (a P-2 copy held two-handed, so the shield stays stowed: assault), then three grenades that wait where
+ * they land and go off when she shoots them, or when the enemy they stuck to dies. Passives by mode, from her game. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -19,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.2.1"
+#define VERSION "0.3.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -44,12 +45,27 @@ static float s_xCd = 40, s_bubbleSeconds = 15, s_bubbleRadius = 6.5f, s_bubbleSh
 static int s_bubbleHits = 25;
 static float s_zCd = 30, s_zShield = 300, s_zSeconds = 30, s_zDamage = 150, s_zRadius = 1.5f;
 static int s_zAp = 5;
+static float s_cCd = 40, s_cDamage = 300, s_cRadius = 3, s_cFuse = 30;
+static int s_cAp = 4;
+/* passives (Blue Archive's numbers at their top level): Guard's plate, Close-Ranged Combat System, Effective Tactics;
+ * Assault's Handgun Rapid Fire, Expanded Tactical Vision, Suppression Attacks */
+static float s_plateEvery = 40, s_plateCut = 0.24f, s_crcs = 0.16f, s_etChance = 0.2f, s_etMore = 0.19f, s_etSeconds = 20, s_etEvery = 5;
+static float s_hrfDamage = 400, s_tvRange = 25, s_tvMore = 0.21f, s_supMore = 0.14f;
+static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("x_cooldown", s_xCd, 0, 600), KB_I("bubble_hits", s_bubbleHits, 1, 1000), KB_F("bubble_seconds", s_bubbleSeconds, 1, 120),
     KB_F("bubble_radius", s_bubbleRadius, 1, 10), KB_F("bubble_show", s_bubbleShow, 0, 5), KB_F("bubble_fade", s_bubbleFade, 0.05f, 5),
     KB_F("z_cooldown", s_zCd, 0, 600), KB_F("z_shield", s_zShield, 0, 100000), KB_F("z_shield_seconds", s_zSeconds, 1, 600),
     KB_F("z_damage", s_zDamage, 0, 100000), KB_F("z_radius", s_zRadius, 0.5f, 10), KB_I("z_ap", s_zAp, 0, 10),
+    KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_damage", s_cDamage, 0, 100000), KB_F("c_radius", s_cRadius, 0.5f, 15), KB_F("c_fuse", s_cFuse, 1, 300),
+    KB_I("c_ap", s_cAp, 0, 10),
+    KB_F("plate_every", s_plateEvery, 1, 600), KB_I("plate_hits", s_plateHits, 1, 1000), KB_F("plate_cut", s_plateCut, 0, 0.95f),
+    KB_F("close_combat", s_crcs, 0, 3), KB_F("tactics_chance", s_etChance, 0, 1), KB_F("tactics_more", s_etMore, 0, 3),
+    KB_F("tactics_seconds", s_etSeconds, 1, 120), KB_F("tactics_every", s_etEvery, 0, 60),
+    KB_F("rapid_fire_damage", s_hrfDamage, 0, 100000), KB_F("vision_range", s_tvRange, 0, 200), KB_F("vision_more", s_tvMore, 0, 3),
+    KB_F("suppress_more", s_supMore, 0, 3), KB_I("suppress_ap", s_supAp, 0, 10),
+    KB_I("one_handed", s_oneHand, 0, 1), KB_I("one_hand_grip", s_oneHandGrip, 0, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
 
@@ -69,10 +85,30 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; of z_damage damage, z_radius m, and her hits pierce armour z_ap. With it, a shield of z_shield damage on\n"
                "; her for z_shield_seconds s at most. Cooldown z_cooldown s.\n"
                "z_cooldown = %g\nz_shield = %g\nz_shield_seconds = %g\nz_damage = %g\nz_radius = %g\nz_ap = %d\n"
+               "; C: her pistol in hand (her sidearm drops), then three grenades: each waits where it lands, stuck to an enemy\n"
+               "; it lands on, and goes off (c_damage damage, armour penetration c_ap, c_radius m) when she shoots it or that\n"
+               "; enemy dies, or after c_fuse s. Cooldown c_cooldown s.\n"
+               "c_cooldown = %g\nc_damage = %g\nc_radius = %g\nc_fuse = %g\nc_ap = %d\n"
+               "; Guard (the Iron Horus held up): Plate Replacement, every plate_every s a plate that cuts the damage she takes by\n"
+               "; plate_cut for plate_hits hits; Close-Ranged Combat System, close_combat more damage dealt and less taken;\n"
+               "; Effective Tactics, a hit has tactics_chance to mark an enemy (once every tactics_every s) for tactics_seconds s:\n"
+               "; it takes tactics_more more damage from her.\n"
+               "plate_every = %g\nplate_hits = %d\nplate_cut = %g\nclose_combat = %g\ntactics_chance = %g\ntactics_more = %g\n"
+               "tactics_seconds = %g\ntactics_every = %g\n"
+               "; Assault (the shield stowed or not carried): Handgun Rapid Fire, emptying her magazine sets off a blast of\n"
+               "; rapid_fire_damage on her last target; Expanded Tactical Vision, vision_more more damage beyond vision_range m;\n"
+               "; Suppression Attacks, suppress_more more damage and suppress_ap more armour penetration, and C reloads her at once.\n"
+               "rapid_fire_damage = %g\nvision_range = %g\nvision_more = %g\nsuppress_more = %g\nsuppress_ap = %d\n"
+               "; one_handed 1: every weapon held in one hand while she is the kit acting (so the shield comes up with any of them),\n"
+               "; in grip one_hand_grip (70: the one-handed SMGs'; 0: each weapon's own).\n"
+               "one_handed = %d\none_hand_grip = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_xCd, s_bubbleHits, (double)s_bubbleSeconds,
         (double)s_bubbleRadius, (double)s_bubbleShow, (double)s_bubbleFade, (double)s_zCd, (double)s_zShield, (double)s_zSeconds,
-        (double)s_zDamage, (double)s_zRadius, s_zAp, s_optionsKey);
+        (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp,
+        (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
+        (double)s_etEvery, (double)s_hrfDamage, (double)s_tvRange, (double)s_tvMore, (double)s_supMore, s_supAp, s_oneHand, s_oneHandGrip,
+        s_optionsKey);
 }
 
 /* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
@@ -154,9 +190,10 @@ static int OneHanded(uint64_t res)
     return -1;
 }
 
-static uint64_t g_heldRes;
+static uint64_t g_heldRes, g_pistol;   /* g_pistol: her pistol's entity resource */
 static uint32_t g_heldEntity;
-static int Defense(void) { return HorusOnBack() && OneHanded(g_heldRes) == 1; }
+static atomic_uint g_held;            /* what she holds, for the hit hooks */
+static int Defense(void) { return HorusOnBack() && g_heldRes != g_pistol && OneHanded(g_heldRes) == 1; }
 
 static atomic_uint g_shield;   /* her Iron Horus's entity, for the hit hooks */
 static atomic_uint g_zeroHer, g_zeroShield;
@@ -343,6 +380,8 @@ static void CarriedTaken(const uint8_t* h, void* result, unsigned long long now)
     atomic_fetch_add(&g_zeroShield, 1);
 }
 static void ZShieldTakes(HfDamagePreEvent* e, HfDamageEvent* d);
+static void GuardTakes(HfDamageEvent* d);
+static void HerHit(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me);
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
     (void)me;
@@ -355,12 +394,13 @@ static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
         return;
     }
     ZShieldTakes(e, d);
+    if (e->cancel || d->amount <= 0) return;
+    GuardTakes(d);
 }
 static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
-    (void)me;
     uint32_t shield = atomic_load(&g_shield);
-    if (!atomic_load(&g_up) || !shield || d->target != shield) return;
+    if (!atomic_load(&g_up) || !shield || d->target != shield) { HerHit(e, d, me); return; }
     e->cancel = 1;
     d->amount = 0;
     atomic_fetch_add(&g_soaked, 1);
@@ -400,6 +440,7 @@ static void StatusInstall(void)
  * whose round is not found sets off the blast at her hits instead. Her hits with it pierce armour z_ap (the hit's
  * +0x9C, as Faelynn's Shred). */
 static uint32_t g_heBlast;               /* the blast: a copy of the Orbital Gatling Barrage shell's, its own damage */
+static uint32_t g_grenType;              /* C's grenade (its row is set with Z's rows) */
 static atomic_uint g_zWeapon;            /* the weapon Z filled (0: off) */
 static uint32_t g_zRound;                /* the round whose row carries the blast (0: blasts at her hits) */
 static atomic_uint g_zImpacts;          /* her blasts, from the explosion event */
@@ -430,20 +471,36 @@ static void ZShieldTakes(HfDamagePreEvent* e, HfDamageEvent* d)
     Log("Z: her barrier broke");
 }
 
+/* her shots' hits (the weapon she holds or the one Z filled), for the grenades she sets off by shooting them */
+#define HITQ 64
+static uint32_t g_hitT[HITQ];
+static float g_hitP[HITQ][3];
+static atomic_uint g_hitIn;
+static unsigned g_hitOut;
+static atomic_int g_charged, g_assault;
 static void HitBefore(KbHitCall* c)
 {
-    uint32_t w = atomic_load(&g_zWeapon), me = atomic_load(&g_avatar);
+    uint32_t z = atomic_load(&g_zWeapon), held = atomic_load(&g_held), me = atomic_load(&g_avatar);
     uint8_t h[0xA8];
-    if (!w || c->kind != KB_HIT_CALC || !ReadAt((uintptr_t)c->hit, h, sizeof h) || Word(h) == 4) return;   /* (4: a blast, her own too) */
-    uint32_t target = Word(h + 0x20);
-    if (!target || target == me || Word(h + 0x80) != w) return;
+    if ((!z && !held) || c->kind != KB_HIT_CALC || !ReadAt((uintptr_t)c->hit, h, sizeof h) || Word(h) == 4) return;   /* (4: a blast, her own too) */
+    uint32_t target = Word(h + 0x20), dealer = Word(h + 0x80);
+    if (!target || target == me || !dealer || (dealer != z && dealer != held)) return;
+    if (atomic_load(&g_charged))
+    {
+        unsigned i = atomic_load(&g_hitIn);
+        g_hitT[i % HITQ] = target;
+        memcpy(g_hitP[i % HITQ], h + 0x34, 12);
+        atomic_store(&g_hitIn, i + 1);
+    }
+    float floor = dealer == z ? (float)s_zAp : 0, add = atomic_load(&g_assault) ? (float)s_supAp : 0;
+    if (floor <= 0 && add <= 0) return;
     memcpy(c->saved, h + 0x9C, 12);
     for (int k = 0; k < 3; k++) if (!(c->saved[k] >= 0 && c->saved[k] <= 12)) return;   /* not the reviewed layout */
     float up[3];
-    for (int k = 0; k < 3; k++) up[k] = c->saved[k] > (float)s_zAp ? c->saved[k] : (float)s_zAp;
+    for (int k = 0; k < 3; k++) up[k] = fminf(10, (c->saved[k] > floor ? c->saved[k] : floor) + add);
     memcpy((uint8_t*)c->hit + 0x9C, up, 12);
     c->restore = 1;
-    if (g_zRound) return;   /* the round's own impact sets the blast off */
+    if (dealer != z || g_zRound) return;   /* the round's own impact sets the blast off */
     /* one blast a shot: a round's parts are separate hits a moment apart */
     float at[3];
     memcpy(at, h + 0x34, 12);
@@ -556,8 +613,35 @@ static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
 
 /* the blast's damage: z_damage (standard and durable) at armour penetration z_ap, set once the rows are there */
 static uint32_t g_heDamage;
+static uint32_t g_chargeDamage, g_hrfDamage;
+static int SetDamage(uint32_t id, float amount, int ap)
+{
+    if (!id || !hf->damage_row(id)) return 0;
+    HfField sd = HF_FIELD(DamageInfo, standard_damage), dd = HF_FIELD(DamageInfo, durable_damage);
+    HfValue v = HF_I32((int32_t)amount);
+    int ok = hf->set_live(self, id, &sd, &v, HF_LIVE_SHARED) && hf->set_live(self, id, &dd, &v, HF_LIVE_SHARED);
+    for (int i = 0; i < 4; i++)
+    {
+        HfField f = HF_FIELD_AT(DamageInfo, armor_penetration, i);
+        HfValue a = HF_U32((uint32_t)ap);
+        ok = hf->set_live(self, id, &f, &a, HF_LIVE_SHARED) && ok;
+    }
+    return ok;
+}
 static void RowsReady(HfMod* mod, HfEvent event, void* user)
 {
+    /* C: her grenade lands quietly and stops where it lands (no blast of its own, no bounce); its blast and Handgun
+     * Rapid Fire's deal their own numbers */
+    if (g_grenType)
+    {
+        HfField f = ImpactField(), a = ArmingField(), r = RicochetField(), x = HF_FIELD(ProjectileSettings, expiry_explosion);
+        HfValue zu = HF_U32(0), zf = HF_F32(0);
+        int ok = hf->set_live(self, g_grenType, &f, &zu, 0) && hf->set_live(self, g_grenType, &x, &zu, 0) && hf->set_live(self, g_grenType, &a, &zf, 0) &&
+                 hf->set_live(self, g_grenType, &r, &zu, 0);
+        Log(ok ? "C: her grenade %u lands without a blast" : "C: her grenade %u could not all be set (it may blow up or bounce on landing)", g_grenType);
+    }
+    Log(SetDamage(g_chargeDamage, s_cDamage, s_cAp) ? "C: her grenades deal %.0f at armour penetration %d" : "C: her grenades' damage could not all be set (%.0f, AP %d)", (double)s_cDamage, s_cAp);
+    Log(SetDamage(g_hrfDamage, s_hrfDamage, 4) ? "Handgun Rapid Fire: its blast deals %.0f" : "Handgun Rapid Fire: its damage could not all be set (%.0f)", (double)s_hrfDamage);
     if (!g_heDamage || !hf->damage_row(g_heDamage)) { Log("Z: the blast's damage row is not there: its blasts deal the gatling shell's damage"); return; }
     HfField sd = HF_FIELD(DamageInfo, standard_damage), dd = HF_FIELD(DamageInfo, durable_damage);
     HfValue v = HF_I32((int32_t)s_zDamage);
@@ -651,21 +735,453 @@ static void XFrame(void)
     }
 }
 
+/* ---- the passives: Guard's while the Iron Horus is up, Assault's otherwise ------------------------------------------ */
+static int g_defense;
+static double g_plateNext, g_plateUp;   /* the next plate; g_plateUp: a plate is on */
+static int g_plateLeft;
+static void GuardTakes(HfDamageEvent* d)
+{
+    if (!g_defense) return;
+    double m = 1 / (1 + (double)s_crcs);   /* Close-Ranged Combat System: her health up, as damage taken down */
+    if (g_plateUp > 0 && g_plateLeft > 0) { m *= 1 - s_plateCut; if (--g_plateLeft <= 0) { g_plateUp = 0; Log("Plate Replacement: the plate is off (%d hits)", s_plateHits); } }
+    d->amount = (int32_t)fmax(1, floor(d->amount * m + 0.5));
+}
+static void PlateFrame(void)
+{
+    if (!g_defense || g_plateUp > 0 || g_now < g_plateNext) return;
+    g_plateUp = g_now;
+    g_plateLeft = s_plateHits;
+    g_plateNext = g_now + s_plateEvery;
+}
+/* Effective Tactics' marks: enemy, until */
+#define MARKS 32
+static struct { uint32_t e; double until; } g_mark[MARKS];
+static double g_markNext;
+static int Marked(uint32_t e) { for (int i = 0; i < MARKS; i++) if (g_mark[i].e == e && g_mark[i].until > g_now) return 1; return 0; }
+static void Mark(uint32_t e)
+{
+    int k = 0;
+    for (int i = 0; i < MARKS; i++) if (g_mark[i].until < g_mark[k].until) k = i;
+    g_mark[k].e = e;
+    g_mark[k].until = g_now + s_etSeconds;
+}
+static int g_firstShotBlast;   /* Suppression Attacks: the first hit after C sets off a blast */
+static uint32_t g_hrfBlast;
+static void HerHit(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
+{
+    if (e->cancel || d->amount <= 0 || d->target == me) return;
+    if (!(IsShot(d) || (MineHit(d) && d->kind != 0))) return;
+    NoteTarget(d);
+    double m = 1;
+    if (g_defense)
+    {
+        m *= 1 + s_crcs;
+        if (Marked(d->target)) m *= 1 + s_etMore;
+        else if (g_now >= g_markNext && (double)rand() / RAND_MAX < s_etChance) { Mark(d->target); g_markNext = g_now + s_etEvery; }
+    }
+    else
+    {
+        m *= 1 + s_supMore;
+        float me3[3];
+        if (s_tvRange > 0 && PlayerPose(me3, NULL) && Dist2(me3, d->position) >= s_tvRange * s_tvRange) m *= 1 + s_tvMore;
+    }
+    if (m != 1) ScaleDamage(d, m);
+}
+
+/* ---- C: her pistol, then three grenades she sets off with her shots ---------------------------------------------
+ * The grenades are a copy of the One-Two's grenade with no blast of its own, followed in the game's shot pool (Mostima's
+ * held shots); where one ends its flight it becomes a charge, stuck to an enemy within 2 m of it. Her hits on that enemy,
+ * or within 2 m, or one of her rounds passing within 0.6 m of a charge on the ground, set it off; so does its enemy's
+ * death, or c_fuse s. */
+static uint32_t g_chargeBlast;
+enum { C_IDLE, C_PACKAGE, C_SPAWNED, C_DRAW, C_FIRE };
+static int g_c, g_cFired;
+static double g_grenScanUntil;   /* her grenades may reach the pool a frame or two after they are asked for */
+static uint32_t g_cNew;
+static double g_cAt, g_cLeft;
+static uint64_t g_cPkg;
+static unsigned g_cCasts, g_cBlasts;
+#define CHARGES 12
+typedef struct Charge { int on; uint32_t foe; float at[3], off[3]; double until; } Charge;
+static Charge g_charge[CHARGES];
+static void ChargeCount(void)
+{
+    int n = 0;
+    for (int i = 0; i < CHARGES; i++) n += g_charge[i].on;
+    atomic_store(&g_charged, n);
+}
+static void Detonate(Charge* ch, const char* why)
+{
+    if (!ch->on) return;
+    ch->on = 0;
+    if (g_chargeBlast)
+    {
+        KbOwn(ch->at);
+        if (Act("her grenade", hf->spawn_explosion(self, g_chargeBlast, ch->at))) g_cBlasts++;
+    }
+    static unsigned told;
+    if (told++ < 20) Log("C: a grenade goes off (%s)", why);
+    ChargeCount();
+}
+static void Plant(const float at[3])
+{
+    Charge* ch = NULL;
+    for (int i = 0; i < CHARGES && !ch; i++) if (!g_charge[i].on) ch = &g_charge[i];
+    if (!ch) return;
+    memset(ch, 0, sizeof *ch);
+    memcpy(ch->at, at, 12);
+    float best = 4.0f, p[3];
+    for (int i = 0; i < FOES; i++)
+        if (g_foe[i] && TargetPos(g_foe[i], g_foeRes[i], p))
+        {
+            float q[3] = {p[0], p[1], p[2] + 1.0f}, d2 = fminf(Dist2(at, p), Dist2(at, q));
+            if (d2 < best) { best = d2; ch->foe = g_foe[i]; memcpy(ch->off, (float[3]){at[0] - p[0], at[1] - p[1], at[2] - p[2]}, 12); }
+        }
+    ch->until = g_now + s_cFuse;
+    ch->on = 1;
+    static unsigned told;
+    if (told++ < 20) { if (ch->foe) Log("C: a grenade stuck to enemy %u", ch->foe); else Log("C: a grenade waits on the ground"); }
+    ChargeCount();
+}
+
+/* the shot pool (docs/research/shot-freeze.md): her grenades' flights, and her rounds near a charge */
+#define SLOTS 2048
+#define PFLAGS 0x203C
+#define PFLIGHT 0x3040
+#define PTYPES 0xE5040
+static uintptr_t ShotPool(void)
+{
+    uintptr_t p = Pointer(game + 0x347CEA8);
+    uint8_t running = 0;
+    return p && ReadAt(p + 0x28, &running, 1) && running == 1 ? p : 0;
+}
+typedef struct Flight { float pos[3], vel[3], carry, gravity, f20, f24, drag, start, flown, life; } Flight;
+static struct { int slot; float pos[3], vel[3]; float flown, life; } g_gren[8];
+static int g_ngren;
+static uint32_t g_herRound;     /* the round of what she holds, read when she changes weapons */
+static uint64_t g_herRoundOf;
+static float g_prev[SLOTS][3];
+static uint8_t g_prevOk[SLOTS];
+static float SegDist2(const float a[3], const float b[3], const float p[3])
+{
+    float ab[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, ap[3] = {p[0] - a[0], p[1] - a[1], p[2] - a[2]};
+    float l = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2], t = l > 0 ? (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / l : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    float q[3] = {a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t};
+    return Dist2(q, p);
+}
+static void PoolFrame(float dt)
+{
+    uintptr_t pool = ShotPool();
+    if (!pool) { g_ngren = 0; memset(g_prevOk, 0, sizeof g_prevOk); return; }
+    static uint16_t flags[SLOTS];
+    static uint32_t types[SLOTS];
+    int ground = 0;
+    for (int i = 0; i < CHARGES; i++) ground |= g_charge[i].on && !g_charge[i].foe;
+    if (!g_ngren && !ground && g_c != C_FIRE && g_now > g_grenScanUntil) { memset(g_prevOk, 0, sizeof g_prevOk); return; }
+    if (!ReadAt(pool + PFLAGS, flags, sizeof flags) || !ReadAt(pool + PTYPES, types, sizeof types)) return;
+    /* her grenades: followed until their flight ends */
+    for (int k = 0; k < g_ngren; k++)
+    {
+        int s = g_gren[k].slot;
+        Flight f;
+        if ((flags[s] & 2) && !(flags[s] & 1) && types[s] == g_grenType && ReadAt(pool + PFLIGHT + 0x70u * s, &f, sizeof f))
+        {
+            memcpy(g_gren[k].pos, f.pos, 12); memcpy(g_gren[k].vel, f.vel, 12);
+            g_gren[k].flown = f.flown; g_gren[k].life = f.life;
+            continue;
+        }
+        if (!(g_gren[k].life > 0 && g_gren[k].flown >= g_gren[k].life - 0.05f)) Plant(g_gren[k].pos);   /* (one that flew its life out is gone) */
+        g_gren[k--] = g_gren[--g_ngren];
+    }
+    for (int s = 0; s < SLOTS && g_ngren < 8; s++)
+    {
+        if (!(flags[s] & 2) || (flags[s] & 1) || types[s] != g_grenType) continue;
+        int known = 0;
+        for (int k = 0; k < g_ngren && !known; k++) known = g_gren[k].slot == s;
+        if (known) continue;
+        g_gren[g_ngren].slot = s;
+        g_gren[g_ngren].life = 0;
+        ReadAt(pool + PFLIGHT + 0x70u * s, g_gren[g_ngren].pos, 12);
+        g_ngren++;
+    }
+    /* her rounds near a charge on the ground: their way this frame, or the last stretch of one that just ended */
+    if (!ground || !g_herRound) { memset(g_prevOk, 0, sizeof g_prevOk); return; }
+    for (int s = 0; s < SLOTS; s++)
+    {
+        int live = (flags[s] & 2) && !(flags[s] & 1) && types[s] == g_herRound;
+        Flight f;
+        if (!live)
+        {
+            g_prevOk[s] = 0;
+            continue;
+        }
+        if (!ReadAt(pool + PFLIGHT + 0x70u * s, &f, 24)) continue;
+        if (g_prevOk[s])
+            for (int i = 0; i < CHARGES; i++)
+                if (g_charge[i].on && !g_charge[i].foe && SegDist2(g_prev[s], f.pos, g_charge[i].at) < 0.6f * 0.6f) Detonate(&g_charge[i], "she shot it");
+        float ahead[3] = {f.pos[0] + f.vel[0] * dt * 1.5f, f.pos[1] + f.vel[1] * dt * 1.5f, f.pos[2] + f.vel[2] * dt * 1.5f};
+        for (int i = 0; i < CHARGES; i++)
+            if (g_charge[i].on && !g_charge[i].foe && SegDist2(f.pos, ahead, g_charge[i].at) < 0.6f * 0.6f && Dist2(f.pos, g_charge[i].at) < 9) Detonate(&g_charge[i], "she shot it");
+        memcpy(g_prev[s], f.pos, 12);
+        g_prevOk[s] = 1;
+    }
+}
+static void ChargesFrame(void)
+{
+    /* her hits: on a charge's enemy, or within 2 m of a charge */
+    unsigned in = atomic_load(&g_hitIn);
+    for (; g_hitOut != in; g_hitOut++)
+    {
+        uint32_t t = g_hitT[g_hitOut % HITQ];
+        float* at = g_hitP[g_hitOut % HITQ];
+        if (g_firstShotBlast && g_heBlast) { g_firstShotBlast = 0; KbOwn(at); Act("Suppression Attacks' blast", hf->spawn_explosion(self, g_heBlast, at)); }
+        for (int i = 0; i < CHARGES; i++)
+            if (g_charge[i].on && ((g_charge[i].foe && g_charge[i].foe == t) || Dist2(at, g_charge[i].at) < 4)) Detonate(&g_charge[i], "she shot it");
+    }
+    for (int i = 0; i < CHARGES; i++)
+    {
+        Charge* ch = &g_charge[i];
+        if (!ch->on) continue;
+        if (ch->foe)
+        {
+            float p[3];
+            if (TargetPos(ch->foe, 0, p)) for (int k = 0; k < 3; k++) ch->at[k] = p[k] + ch->off[k];
+            if (!Alive(ch->foe)) { Detonate(ch, "its enemy died"); continue; }
+        }
+        if (g_now >= ch->until) Detonate(ch, "its fuse ran out");
+    }
+}
+static void ChargeFoeDied(uint32_t e)
+{
+    for (int i = 0; i < CHARGES; i++) if (g_charge[i].on && g_charge[i].foe == e) Detonate(&g_charge[i], "its enemy died");
+}
+
+static void CAbort(const char* why)
+{
+    if (g_c == C_IDLE) return;
+    Log("C: stopped (%s)", why);
+    g_c = C_IDLE;
+    g_cNew = 0;
+}
+static void CPress(void)
+{
+    if (g_c != C_IDLE) return;
+    if (g_cLeft > 0) { Log("C: %.0f s of cooldown left", g_cLeft); return; }
+    if (!g_pistol || !WieldReady()) { Log("C: her pistol is off (not added, or the game's code is not the reviewed one)"); return; }
+    uint32_t slots[8] = {0};
+    uintptr_t rec = InventoryRecord(atomic_load(&g_avatar));
+    if (g_heldRes == g_pistol) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now; return; }
+    if (rec && ReadAt(rec, slots, sizeof slots) && ResOfWield(slots[1]) == g_pistol)
+    {
+        WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
+        g_c = C_DRAW;
+        g_cAt = g_now + 3;
+        return;
+    }
+    if (!LoadoutPackage(HF_ENTITY_P2_PEACEMAKER, &g_cPkg)) g_cPkg = 0;
+    g_c = C_PACKAGE;
+    g_cAt = g_now + 8;
+}
+static void Throw(int k)
+{
+    float pos[3], aim[3];
+    if (!g_grenType || !PlayerPose(pos, aim)) return;
+    float yaw = (k - 1) * 0.07f, c = cosf(yaw), sn = sinf(yaw);
+    float dir[3] = {aim[0] * c - aim[1] * sn, aim[0] * sn + aim[1] * c, aim[2] + 0.06f};
+    float at[3] = {pos[0] + aim[0] * 0.8f, pos[1] + aim[1] * 0.8f, pos[2] + 1.45f};
+    Act("her grenade", hf->spawn_projectile(self, g_grenType, at, dir));
+}
+static void CFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    if (g_c == C_IDLE) return;
+    if (!g_alive || !InventoryRecord(me)) { CAbort("she is down or gone"); return; }
+    switch (g_c)
+    {
+    case C_PACKAGE:
+    {
+        int st = g_cPkg ? hf->load_package(self, g_cPkg) : HF_PACKAGE_RESIDENT;
+        if (st == HF_PACKAGE_LOADING) { if (g_now > g_cAt) CAbort("the P-2's package did not load"); break; }
+        if (!(g_cNew = SpawnNear(g_pistol, "her pistol"))) { CAbort("no pistol came"); break; }
+        g_c = C_SPAWNED;
+        g_cAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+        break;
+    }
+    case C_SPAWNED:
+        if (g_now < g_cAt) break;
+        if (ResOfWield(g_cNew) != g_pistol) { CAbort("the pistol does not read as one"); break; }
+        WieldTake(me, g_cNew, KB_SLOT_SECONDARY);   /* drops her sidearm, where she can pick it up again */
+        FillUp(g_cNew);
+        WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
+        Log("C: her pistol in hand (%u)", g_cNew);
+        g_c = C_DRAW;
+        g_cAt = g_now + 3;
+        break;
+    case C_DRAW:
+        if (g_heldRes == g_pistol) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now + 0.3; break; }
+        if (g_now > g_cAt) CAbort("her pistol did not come to hand");
+        break;
+    case C_FIRE:
+        if (g_now < g_cAt) break;
+        if (!g_cFired)
+        {
+            /* Suppression Attacks: C reloads her at once, and her next hit sets off a blast */
+            int cap = MagCapacity(g_heldEntity), have = MagRounds(g_heldEntity);
+            if (cap > have && have >= 0) MagAdd(g_heldEntity, cap - have);
+            g_firstShotBlast = 1;
+            g_cLeft = s_cCd;
+            g_cCasts++;
+            Log("C: three grenades");
+        }
+        Throw(g_cFired++);
+        g_grenScanUntil = g_now + 1.5;
+        g_cAt = g_now + 0.15;
+        if (g_cFired >= 3) g_c = C_IDLE;
+        break;
+    default: g_c = C_IDLE;
+    }
+}
+
+/* Handgun Rapid Fire (Assault): her magazine emptied sets off a blast on her last target (hit in the last 3 s) */
+static int g_lastMag = -1;
+static uint32_t g_lastMagOf;
+static void RapidFireFrame(void)
+{
+    uint32_t w = g_heldEntity;
+    int n = w ? MagRounds(w) : -1;
+    if (w != g_lastMagOf) { g_lastMagOf = w; g_lastMag = n; return; }
+    if (!g_defense && g_lastMag > 0 && n == 0 && g_hrfBlast && g_lastTarget && g_now - g_lastAt <= 3)
+    {
+        float p[3];
+        if (!TargetPos(g_lastTarget, 0, p)) memcpy(p, g_lastPos, 12);
+        else p[2] += 1.0f;
+        KbOwn(p);
+        Act("Handgun Rapid Fire", hf->spawn_explosion(self, g_hrfBlast, p));
+        static unsigned told;
+        if (told++ < 10) Log("Handgun Rapid Fire: her magazine is empty: a blast on enemy %u", g_lastTarget);
+    }
+    g_lastMag = n;
+}
+
+/* the round of what she holds (her charges on the ground go off as one passes them) */
+static void HerRound(void)
+{
+    if (g_heldRes == g_herRoundOf) return;
+    g_herRoundOf = g_heldRes;
+    g_herRound = 0;
+    HfField pf = HF_FIELD(ProjectileWeapon, projectile), rf = HF_FIELD(WeaponRounds, primary_projectile);
+    HfLiveValue lv;
+    if (!g_heldRes) return;
+    if (hf->get_live(self, g_heldRes, &rf, &lv) && lv.now.number > 0) g_herRound = (uint32_t)lv.now.number;
+    else if (hf->get_live(self, g_heldRes, &pf, &lv) && lv.now.number > 0) g_herRound = (uint32_t)lv.now.number;
+}
+
+/* every weapon in one hand while she acts (Destroyer's way, docs/research/one-handed.md): the Equipment table's
+ * two-handed records (+0xC4 0x00010000) become one-handed for the mission, and go back at its end. Her pistol keeps
+ * its own record, two-handed. */
+#define ONE_ROWS 688u
+#define ONE_RECORDS 1024u
+static struct { uint32_t record, grip; } g_oneChanged[ONE_RECORDS];
+static int g_oneChangedN;
+static int IsWeapon(uint64_t res)
+{
+    uint32_t stride = 0;
+    return hf->component_record("ProjectileWeaponComponentData", res, &stride) || hf->component_record("BeamWeaponComponentData", res, &stride) ||
+           hf->component_record("ArcWeaponComponentData", res, &stride) || hf->component_record("SprayWeaponComponentData", res, &stride);
+}
+static void AllOneHanded(int on)
+{
+    uintptr_t root = game ? Pointer(game + 0x346BF98) : 0, table = root ? Pointer(root + 0xF12478 + 8u * 233u) : 0;
+    if (!table) { if (on) Log("one-handed: the Equipment table is not there"); return; }
+    if (!on)
+    {
+        int back = 0;
+        for (int i = 0; i < g_oneChangedN; i++)
+        {
+            uintptr_t at = table + 11008u + (uintptr_t)g_oneChanged[i].record * 232u;
+            uint32_t flags = 0x00010000u, grip = g_oneChanged[i].grip;
+            back += !hf->write(at + 0xC4, &flags, 4) && !hf->write(at + 0xC0, &grip, 4);
+        }
+        if (g_oneChangedN) Log("one-handed: %d weapon record(s) back to two-handed", back);
+        g_oneChangedN = 0;
+        return;
+    }
+    static uint8_t seen[ONE_RECORDS];
+    int weapons = 0, known = 0, gl = 0;
+    memset(seen, 0, sizeof seen);
+    for (uint32_t i = 0; i < ONE_ROWS; i++)
+    {
+        struct { uint64_t res; uint32_t record, zero; } row;
+        uint32_t flags = 0, grip = 0;
+        if (!ReadAt(table + 16u * i, &row, sizeof row)) break;
+        if (!row.res || row.record >= ONE_RECORDS || seen[row.record] || !IsWeapon(row.res)) continue;
+        seen[row.record] = 1;
+        weapons++;
+        uintptr_t at = table + 11008u + (uintptr_t)row.record * 232u;
+        int ok = ReadAt(at + 0xC4, &flags, 4) && ReadAt(at + 0xC0, &grip, 4) && (flags == 0x00010000u || flags == 0x00010001u) && grip < 4096;
+        known += ok;
+        if (row.res == HF_ENTITY_GL21_GRENADE_LAUNCHER) gl = ok;
+    }
+    if (weapons < 50 || known * 10 < weapons * 7 || !gl)
+    {
+        Log("one-handed: the Equipment table does not read as the one reviewed (%d weapon rows, %d known): nothing changed", weapons, known);
+        return;
+    }
+    memset(seen, 0, sizeof seen);
+    g_oneChangedN = 0;
+    for (uint32_t i = 0; i < ONE_ROWS && g_oneChangedN < (int)ONE_RECORDS; i++)
+    {
+        struct { uint64_t res; uint32_t record, zero; } row;
+        if (!ReadAt(table + 16u * i, &row, sizeof row)) break;
+        if (!row.res || row.res == g_pistol || row.record >= ONE_RECORDS || seen[row.record] || !IsWeapon(row.res)) continue;
+        seen[row.record] = 1;
+        uintptr_t at = table + 11008u + (uintptr_t)row.record * 232u;
+        uint32_t flags = 0, grip = 0, one = 0x00010001u, pose = (uint32_t)s_oneHandGrip;
+        if (!ReadAt(at + 0xC4, &flags, 4) || flags != 0x00010000u || !ReadAt(at + 0xC0, &grip, 4)) continue;
+        if (!pose) pose = grip;
+        if (hf->write(at + 0xC4, &one, 4) || hf->write(at + 0xC0, &pose, 4)) continue;
+        g_oneChanged[g_oneChangedN].record = row.record;
+        g_oneChanged[g_oneChangedN++].grip = grip;
+    }
+    Log("one-handed: %d two-handed weapon record(s) made one-handed (grip %d)", g_oneChangedN, s_oneHandGrip);
+}
+/* her pistol two-handed (its own Equipment record), so the shield stays stowed while she holds it */
+static void PistolReady(HfMod* mod, HfEvent event, void* user)
+{
+    uint32_t stride = 0, flags = 0;
+    uintptr_t r = g_pistol ? hf->component_record("EquipmentComponentData", g_pistol, &stride) : 0;
+    if (!r || stride < 0xC8 || !ReadAt(r + 0xC4, &flags, 4)) { Log("C: her pistol has no Equipment record of its own: it may raise the shield"); return; }
+    flags &= ~1u;
+    hf->write(r + 0xC4, &flags, 4);
+    Log("C: her pistol is held two-handed (flags %08X)", flags);
+}
+
 /* ---- events ---------------------------------------------------------------------------------------------------- */
 static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
 {
     g_heldRes = ((const HfWeaponEvent*)info)->resource;
     g_heldEntity = ((const HfWeaponEvent*)info)->entity;
+    atomic_store(&g_held, g_heldEntity);
     OnWeapon(mod, info, user);
 }
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
-    if (s->resource != AVATAR || !s->authority) return;
+    if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
+    if (!s->authority) return;
     g_spawnEntity[g_spawnNext % 8] = s->entity;
     g_spawnNet[g_spawnNext % 8] = s->network;
     g_spawnNext++;
     LearnNet();
+}
+static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfKillEvent* k = (const HfKillEvent*)info;
+    if (!g_inMission || !kb_kit_on) return;
+    ChargeFoeDied(k->victim);
+    DropFoe(k->victim);
+    if (k->victim == g_lastTarget) g_lastTarget = 0;
 }
 static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -677,14 +1193,34 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
         g_alive = 1;
         LearnNet();
     }
-    else { g_alive = 0; XAbort("she is down"); Drop(0, "she is down"); }
+    else { g_alive = 0; XAbort("she is down"); CAbort("she is down"); Drop(0, "she is down"); }
 }
 
 static void Reset(const char* why)
 {
-    if (!strcmp(why, "mission start")) KitDecide();
-    if (g_raises || g_zCasts) Log("%s: barrier raised %u times, broken %u; Z %u times", why, g_raises, g_broken, g_zCasts);
+    int start = !strcmp(why, "mission start");
+    if (start) KitDecide();
+    if (g_raises || g_zCasts || g_cCasts)
+        Log("%s: barrier raised %u times, broken %u; Z %u times; C %u times, %u grenades went off", why, g_raises, g_broken, g_zCasts, g_cCasts, g_cBlasts);
+    AllOneHanded(0);
+    if (start && kb_kit_on && s_oneHand) AllOneHanded(1);
     XAbort(why);
+    CAbort(why);
+    memset(g_charge, 0, sizeof g_charge);
+    ChargeCount();
+    g_ngren = 0;
+    memset(g_prevOk, 0, sizeof g_prevOk);
+    g_herRoundOf = 0;
+    g_cLeft = 0;
+    g_cCasts = g_cBlasts = 0;
+    g_plateUp = 0;
+    g_plateNext = 0;
+    memset(g_mark, 0, sizeof g_mark);
+    g_firstShotBlast = 0;
+    g_lastMagOf = 0;
+    g_lastTarget = 0;
+    memset(g_foe, 0, sizeof g_foe);
+    memset(g_foeRes, 0, sizeof g_foeRes);
     Drop(0, why);
     /* a mission's units go with it */
     g_bubble = g_bandOf = g_rig = 0;
@@ -731,9 +1267,9 @@ typedef struct HoshinoHud
     uint32_t x_hits, x_hits_max, z_rounds;
     uint32_t keys[3];
     char key_label[3][24];
+    uint32_t charges, plate_hits;   /* her grenades waiting; the plate's hits left (0: none on) */
 } HoshinoHud;
 static HoshinoHud g_hud = {1};
-static int g_defense;
 HF_MOD_EXPORT HoshinoHud* hoshino_hud_state(void)
 {
     g_hud.in_mission = (uint32_t)(g_inMission && g_alive && kb_kit_on);
@@ -741,8 +1277,8 @@ HF_MOD_EXPORT HoshinoHud* hoshino_hud_state(void)
     g_hud.cd_max[0] = s_zCd > 0 ? s_zCd : 1;
     g_hud.cd[1] = (float)fmax(0, g_xLeft);
     g_hud.cd_max[1] = s_xCd > 0 ? s_xCd : 1;
-    g_hud.cd[2] = 0;
-    g_hud.cd_max[2] = 1;
+    g_hud.cd[2] = (float)fmax(0, g_cLeft);
+    g_hud.cd_max[2] = s_cCd > 0 ? s_cCd : 1;
     uint32_t w = atomic_load(&g_zWeapon);
     g_hud.z_on = w != 0;
     g_hud.z_rounds = w && g_zLast > 0 ? (uint32_t)g_zLast : 0;
@@ -753,7 +1289,9 @@ HF_MOD_EXPORT HoshinoHud* hoshino_hud_state(void)
     int soaked = atomic_load(&g_soaked);
     g_hud.x_hits = g_hud.x_on && soaked < s_bubbleHits ? (uint32_t)(s_bubbleHits - soaked) : 0;
     g_hud.x_hits_max = (uint32_t)s_bubbleHits;
-    g_hud.c_on = 0;
+    g_hud.charges = (uint32_t)atomic_load(&g_charged);
+    g_hud.c_on = g_hud.charges > 0;
+    g_hud.plate_hits = g_defense && g_plateUp > 0 ? (uint32_t)g_plateLeft : 0;
     g_hud.defense = (uint32_t)g_defense;
     for (int i = 0; i < 3; i++)
     {
@@ -785,6 +1323,11 @@ static const KbOption kOptions[] = {
     {"bubble_radius", &s_bubbleRadius, NULL}, {"bubble_show", &s_bubbleShow, NULL}, {"bubble_fade", &s_bubbleFade, NULL},
     {"z_cooldown", &s_zCd, NULL}, {"z_shield", &s_zShield, NULL}, {"z_shield_seconds", &s_zSeconds, NULL},
     {"z_damage", &s_zDamage, NULL}, {"z_radius", &s_zRadius, NULL}, {"z_ap", NULL, &s_zAp},
+    {"c_cooldown", &s_cCd, NULL}, {"c_damage", &s_cDamage, NULL}, {"c_radius", &s_cRadius, NULL}, {"c_fuse", &s_cFuse, NULL}, {"c_ap", NULL, &s_cAp},
+    {"plate_every", &s_plateEvery, NULL}, {"plate_hits", NULL, &s_plateHits}, {"plate_cut", &s_plateCut, NULL}, {"close_combat", &s_crcs, NULL},
+    {"tactics_chance", &s_etChance, NULL}, {"tactics_more", &s_etMore, NULL}, {"tactics_seconds", &s_etSeconds, NULL}, {"tactics_every", &s_etEvery, NULL},
+    {"rapid_fire_damage", &s_hrfDamage, NULL}, {"vision_range", &s_tvRange, NULL}, {"vision_more", &s_tvMore, NULL}, {"suppress_more", &s_supMore, NULL},
+    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand},
 };
 HF_MOD_EXPORT int hoshino_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int hoshino_option_set(const char* name, double value) { return OptionSet(name, value); }
@@ -799,7 +1342,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
     MyItems();
     g_defense = s_ready && Defense();
+    atomic_store(&g_assault, !g_defense);
     g_xLeft = fmax(0, g_xLeft - dt);
+    g_cLeft = fmax(0, g_cLeft - dt);
     g_zLeft = fmax(0, g_zLeft - dt);
     static int prev[3], armed[3];
     static double downAt[3];
@@ -829,12 +1374,18 @@ static void Tick(HfMod* mod, float dt, void* user)
         {
             if (i == 0) ZPress();
             else if (i == 1) XPress();
-            else Log("%s: not in this build yet", s_keys[i].label);
+            else CPress();
         }
         prev[i] = down;
     }
     XFrame();
     ZFrame();
+    CFrame();
+    HerRound();
+    PoolFrame(dt);
+    ChargesFrame();
+    PlateFrame();
+    RapidFireFrame();
     BandsFrame();
     BubbleFrame();
 }
@@ -845,12 +1396,20 @@ static const KbOpSkill kSkills[] = {
     {0, "TACTICAL RELOAD", "Refills the magazine of the weapon in her hands. Until she reloads, every round of it lands as a "
         "high-explosive blast ({z_damage} damage), hit or miss, and her hits pierce armour {z_ap}. With it, a shield on her that "
         "takes {z_shield} damage, for {z_shield_seconds} s at most. Cooldown {z_cooldown} s."},
-    {1, "IRON HORUS: GUARD", "Gives her the Iron Horus on her back if she does not have it, draws her one-handed weapon so the "
+    {1, "STRENGTHENED DEFENSIVE STANCE", "Gives her the Iron Horus on her back if she does not have it and draws a weapon, so the "
         "shield comes up, then raises her barrier: no damage, stagger, flinch, knockdown or harmful status reaches her or "
         "her shield until it has taken {bubble_hits} hits or {bubble_seconds} s pass. Cooldown {x_cooldown} s."},
-    {2, "IRON HORUS: ASSAULT", "Her pistol and three grenades she sets off with her shots. Coming in a later build."},
-    {-1, "GUARD AND ASSAULT", "With the Iron Horus on her back and a one-handed weapon in hand she is in Guard: the shield "
-        "is up. Anything else is Assault. Her passives for each mode come in a later build."},
+    {2, "CONCENTRATED BREAKTHROUGH", "Her pistol in hand, the shield stowed, then three grenades. Each waits where it lands, stuck "
+        "to an enemy it lands on, and goes off ({c_damage} damage) when she shoots it, when that enemy dies, or after "
+        "{c_fuse} s. Cooldown {c_cooldown} s."},
+    {-1, "GUARD: PLATE REPLACEMENT", "Every {plate_every} s a plate cuts the damage she takes by {plate_cut%} for {plate_hits} hits."},
+    {-1, "GUARD: CLOSE-RANGED COMBAT SYSTEM", "She deals {close_combat%} more damage and takes less."},
+    {-1, "GUARD: EFFECTIVE TACTICS", "Her hits have a {tactics_chance%} chance to mark an enemy for {tactics_seconds} s: it takes "
+        "{tactics_more%} more damage from her."},
+    {-1, "ASSAULT: HANDGUN RAPID FIRE", "Emptying her magazine sets off a blast of {rapid_fire_damage} on her last target."},
+    {-1, "ASSAULT: EXPANDED TACTICAL VISION", "Her hits beyond {vision_range} m deal {vision_more%} more damage."},
+    {-1, "ASSAULT: SUPPRESSION ATTACKS", "Her hits deal {suppress_more%} more damage and pierce {suppress_ap} more armour. "
+        "Concentrated Breakthrough reloads her at once, and her next hit sets off a blast."},
 };
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -907,11 +1466,55 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     horus.title = "Iron Horus";
     horus.description = "Hoshino's folding shield. Held up whenever a one-handed weapon is in hand.";
     g_horus = api->add_entity ? api->add_entity(mod, &horus) : 0;
+    /* her pistol: a P-2 of her own, held two-handed (PistolReady) */
+    HfEntity pistol = {sizeof pistol};
+    pistol.base = HF_ENTITY_P2_PEACEMAKER;
+    pistol.name = "yui/hoshino/pistol";
+    pistol.own_all = 1;
+    pistol.designation = "P-2H";
+    pistol.title = "Hoshino's Sidearm";
+    pistol.description = "Hoshino's pistol, for when the Iron Horus is on her back.";
+    g_pistol = api->add_entity ? api->add_entity(mod, &pistol) : 0;
+    if (!g_pistol || api->on(mod, HF_EVENT_ENTITIES_READY, PistolReady, NULL)) api->log(mod, "C: her pistol was not added: C does nothing");
+    /* C's grenades: the One-Two's grenade, harmless in flight, with no blast of its own; their blast and Handgun Rapid
+     * Fire's are set at PROJECTILES_READY */
+    HfDamage soft = {sizeof soft};
+    soft.base = HF_DAMAGE_GP31_GRENADE_PISTOL;
+    soft.name = "yui/hoshino/grenade_flight";
+    soft.scale = 0.0001f;
+    HfProjectile gren = {sizeof gren};
+    gren.base = HF_PROJECTILE_ARGL21_ONETWO;
+    gren.name = "yui/hoshino/grenade";
+    gren.damage = api->add_damage(mod, &soft);
+    g_grenType = gren.damage ? api->add_projectile(mod, &gren) : 0;
+    HfDamage chargeDamage = {sizeof chargeDamage};
+    chargeDamage.base = HF_DAMAGE_GP31_GRENADE_PISTOL;
+    chargeDamage.name = "yui/hoshino/grenade_damage";
+    g_chargeDamage = api->add_damage(mod, &chargeDamage);
+    HfExplosion cb = {sizeof cb};
+    cb.base = HF_EXPLOSION_GL21_GRENADE_LAUNCHER_IMPACT;
+    cb.name = "yui/hoshino/grenade_blast";
+    cb.damage = g_chargeDamage;
+    cb.inner_radius = s_cRadius * 0.5f;
+    cb.outer_radius = s_cRadius;
+    g_chargeBlast = g_chargeDamage ? api->add_explosion(mod, &cb) : 0;
+    HfDamage hrfDamage = {sizeof hrfDamage};
+    hrfDamage.base = HF_DAMAGE_EAGLE_110MM_ROCKET_PODS_AND_1_OTHER_367;
+    hrfDamage.name = "yui/hoshino/rapid_fire_damage";
+    g_hrfDamage = api->add_damage(mod, &hrfDamage);
+    HfExplosion hb = {sizeof hb};
+    hb.base = HF_EXPLOSION_ORBITAL_GATLING_BARRAGE_SHELL_IMPACT;
+    hb.name = "yui/hoshino/rapid_fire_blast";
+    hb.damage = g_hrfDamage;
+    hb.inner_radius = 1.0f;
+    hb.outer_radius = 2.0f;
+    g_hrfBlast = g_hrfDamage ? api->add_explosion(mod, &hb) : 0;
+    if (!g_grenType || !g_chargeBlast) api->log(mod, "C: its grenades or their blast were refused: C gives her pistol only");
     api->log(mod, g_horus ? "her Iron Horus is entity %016llx" : "her Iron Horus was not added: X does nothing", (unsigned long long)g_horus);
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) && api->subscribe(mod, HF_ON_EXPLOSION, OnExplosion, NULL, 0) &&
-             api->subscribe(mod, HF_ON_STAT, OnStat, NULL, 0) &&
+             api->subscribe(mod, HF_ON_STAT, OnStat, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->on_game_thread(mod, Tick, NULL);
     if (!ok) api->log(mod, "events or the game thread are unavailable: Hoshino stays off");
     return 0;

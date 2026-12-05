@@ -36,9 +36,70 @@
    {
     "step": 0.1
    }
+  ],
+  [
+   "c_radius",
+   "Concentrated Breakthrough",
+   "Blast Radius",
+   "Metres each grenade's blast reaches.",
+   {
+    "step": 0.5
+   }
+  ],
+  [
+   "c_ap",
+   "Concentrated Breakthrough",
+   "Armour Penetration",
+   "Armour each grenade's blast pierces."
+  ],
+  [
+   "plate_every",
+   "Guard",
+   "Plate Every",
+   "Seconds between plates."
+  ],
+  [
+   "plate_hits",
+   "Guard",
+   "Plate Hits",
+   "Hits a plate takes before it comes off."
+  ],
+  [
+   "tactics_chance",
+   "Guard",
+   "Mark Chance",
+   "Chance a hit of hers marks an enemy.",
+   {
+    "step": 0.05
+   }
+  ],
+  [
+   "tactics_seconds",
+   "Guard",
+   "Mark Time",
+   "Seconds a mark lasts."
+  ],
+  [
+   "tactics_every",
+   "Guard",
+   "Mark Every",
+   "Seconds at least between marks."
+  ],
+  [
+   "vision_range",
+   "Assault",
+   "Vision Range",
+   "Metres beyond which Expanded Tactical Vision adds damage."
+  ],
+  [
+   "suppress_ap",
+   "Assault",
+   "Suppression Armour Penetration",
+   "Armour her hits pierce on top of their own."
   ]
  ],
  "hidden": [
-  "options_key"
+  "options_key",
+  "one_hand_grip"
  ]
 }
