@@ -1484,6 +1484,18 @@ static void PistolHandling(HfWeaponCustomization* c)
     if (pw && ps >= sizeof *pw)
         for (int k = 0; k < 3; k++) pw->fire_rate[k] = s_pistolRpm > 0 ? s_pistolRpm : g_rpmBase[k];
     Log("her pistol: %s, %.0f rpm", s_pistolSilencer ? "silenced" : "no silencer", (double)(s_pistolRpm > 0 ? s_pistolRpm : g_rpmBase[1]));
+    /* her fire modes: semi-automatic first (her default), then automatic, then the rest the Defender has (its burst).
+     * WeaponData +0x90, the mode slots (HD2Runtime's fire-mode research: 1 automatic, 2 semi-automatic) */
+    if (wd && ws >= 0x9C)
+    {
+        static uint32_t base[3];
+        static int saved;
+        if (!saved++) memcpy(base, wd + 0x90, sizeof base);
+        uint32_t m[3] = {2, 1, 0};
+        for (int k = 0, n = 2; k < 3 && n < 3; k++) if (base[k] != 1 && base[k] != 2 && base[k]) m[n++] = base[k];
+        memcpy(wd + 0x90, m, sizeof m);
+        Log("her pistol: fire modes %u %u %u (the Defender's %u %u %u)", m[0], m[1], m[2], base[0], base[1], base[2]);
+    }
 }
 static void PistolKit(void)
 {
