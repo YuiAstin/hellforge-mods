@@ -63,7 +63,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.19"
+#define VERSION "0.1.20"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -459,7 +459,8 @@ static void MinimapInstall(void)
  * when it is thrown or used (0x66EE10, from the beacon code; the dialogue system picks one of the concept's lines from
  * its table), +0xE8 the line key of the throw and call-in readers (0x6C65F0, 0xA90AE0, 0x6A6FE0). 0.1.12 cleared only
  * +0xE8 and the smoke lines still played (0.1.16's log: queued from the dialogue system about 1 s before activation).
- * Only the Anchor's own row is written; checked once a second, as a live reload rebuilds it from the base. */
+ * 0.1.18 played: the line left is the announcer's; +0xE4 is a third dialogue concept (read at 0x66E924 on to 0x5BDAA0),
+ * cleared from 0.1.20. Only the Anchor's own row is written; checked once a second, as a live reload rebuilds it from the base. */
 static void QuietRow(void)
 {
     static double next;
@@ -483,9 +484,9 @@ static void QuietRow(void)
             Log("%s", line);
         }
     }
-    static const uint16_t fields[3] = {0xDC, 0xE0, 0xE8};
-    static const char* const names[3] = {"its code completed", "its throw", "its throw and call-in key"};
-    for (int i = 0; i < 3; i++)
+    static const uint16_t fields[4] = {0xDC, 0xE0, 0xE4, 0xE8};
+    static const char* const names[4] = {"its code completed", "its throw", "a third dialogue concept (0x66E924)", "its throw and call-in key"};
+    for (int i = 0; i < 4; i++)
     {
         uint32_t v = 0, zero = 0;
         if (!ReadAt(row + fields[i], &v, 4) || !v) continue;
