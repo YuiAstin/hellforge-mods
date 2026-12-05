@@ -15,6 +15,13 @@
 | [research/arc-freeze.md](research/arc-freeze.md) | Holding Arc Thrower bolts for a time stop: the arc system's update and post pass skipped while frozen (played). |
 | [research/homing.md](research/homing.md) | Homing shots: what works (a game-guided seeking missile handed a target) and what didn't (HellForge's `homing` rule on ordinary shots), notes for the Destroyer. |
 | [research/lock-on.md](research/lock-on.md) | The game's lock-on and seeking missiles (static analysis plus the in-game recipe): where a missile's target lives and how to hand one to a sentry's or launcher's missiles. |
+| [research/minimap.md](research/minimap.md) | HUD markers and icons on the minimap: what a marker reaches, the minimap's transform, its circle on screen at any resolution and HUD scale, and when it draws (Portals 0.1.11). |
+| [research/stratagem-voice.md](research/stratagem-voice.md) | The four voice fields of a stratagem's row (Helldiver and announcer lines) and silencing them for one mod stratagem (Portals 0.1.21). |
+| [research/particles-format.md](research/particles-format.md) | The particle effect format (version 0x73): systems, initializers, the size, speed and lifetime channels used to enlarge an effect. |
+| [research/helldiver-state-machine.md](research/helldiver-state-machine.md) | The Helldiver's animation state machine: layers, events, variables, IK chain table, and how Gunslinger Protocol adds states. |
+| [research/left-arm-ik.md](research/left-arm-ik.md) | Freeing the left arm from the weapon's IK at runtime (Hoshino's pistol): works in third person, first person unsolved. |
+| [research/photomode.md](research/photomode.md) | How War Journalist (DBF_PhotoMode) poses the Helldiver (methods only; its code has no licence). |
+| [research/hd2sdk-animation.md](research/hd2sdk-animation.md) | HD2SDK's animation import and export, and a pipeline from a Blender clip to a Helldiver pose. |
 
 The research notes were written while working, so their file paths point at a scratch folder (`<scratch>`, or `S` / `HF` / `RT` abbreviations defined at the top of each); the findings and addresses are what matter.
 

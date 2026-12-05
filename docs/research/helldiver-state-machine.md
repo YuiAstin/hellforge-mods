@@ -1,0 +1,327 @@
+# The Helldiver's animation state machine, and how Gunslinger Protocol adds states
+
+Tags: [file] seen consistently in the data; [code] from game.dll (build 25480438); [guess] inferred, needs a test.
+
+## Summary
+
+- Gunslinger does not use a new mechanism. It appends states to a layer, appends links and **selectors** to existing
+  states, and routes existing events to them. No new events or variables. [file]
+- An event entry's second word is a **link index**, or, with bit 31 set, a **selector index**. A selector picks a
+  link from a range table on an expression's value. [file]
+- Gunslinger's file was built on a **newer game build** than the offline install. Some differences are game updates,
+  not the mod: 35 clip ids it references do not exist offline. Never load its file on this build. [file]
+- The game sends animation events through a unit interface the game reads from one global. A HellForge mod can call
+  the same slot to send its own event, for example for a Mostima cast. [code]
+
+## 1. What is the mod and what is the game update
+
+| Change | Layers | Whose | Evidence |
+|---|---|---|---|
+| Pistol stance states, aim/dodge rerouting | 2, 3 | Gunslinger [file] | uses its own clips; keyed on `weapon_selected` 1 to 9 |
+| A full copy of each layer's states, entered on vehicle-enter events | 2, 3, 5 | Gunslinger [guess, strong] | copies keep vanilla routing, vanilla poses (byte copies of the 4 replaced clips) and vanilla IK weights |
+| Mask 70 right arm raised to 1.0, new mask 80 | masks | Gunslinger [file] | mask 80 is used only by the new aim state |
+| `Warbond_Pose_Sniper`, assisted reloads, two-hand stratagem pickup, 30 states gone from layer 8 | 7, 8, 9, 10, 18, 19 | game update [file] | their clips are absent offline; the 6 new events are used only there |
+| Jog and sprint exit events at 0.333 s instead of 0.417 s | 0 | unknown | 8 states |
+
+The "22 events each original state gained" are the vehicle-enter events of the vehicle bank. They are existing
+events.
+
+## 2. File layout
+
+### Header (0x50 bytes, u32 words)
+
+| Offset | Field |
+|---|---|
+| 0x00 | MaxClips: the most clips any state has (22). Unchanged by the mod. |
+| 0x04 / 0x08 | layer count (31) / layer list offset (0x50) |
+| 0x0C / 0x10 | event count / offset: thin hashes, sorted ascending, unique |
+| 0x14 / 0x18 | variable count (54) / offset: names, then default values |
+| 0x1C / 0x20 | mask count / offset |
+| 0x24 / 0x28 | 3 entries: three name hashes, then three (0, 2, k) parameter triples [file] |
+| 0x2C / 0x30 | byte size / offset of 16 records of 0xB8 bytes: bone indices, floats and unused words that differ between files (runtime slots) [guess] |
+| 0x34 / 0x38 | byte size / offset of 8 **IK chains** (see l90) [file] |
+| 0x3C / 0x40 | 2 bone lists: `Ragdoll` and `flesh` [file] |
+| 0x44 / 0x48 | 6 records of 56 bytes: spring/gravity parameters and bone hash pairs [guess] |
+| 0x4C | 0 |
+
+All header offsets are absolute. The five tail tables use only offsets relative to themselves, so they move as a
+block. [file] HellForge's `AnimationStateMachine.Read` rejects this file because 0x24..0x48 are non-zero. It names
+them "dynamic bones", but they are the tables above.
+
+### Layer list and layer
+
+- Layer list at 0x50: count, then one offset per layer, relative to 0x50. Layers start 8-aligned. [file]
+- Layer: magic 300, default state index, state count, then one offset per state, relative to the layer start.
+  States start 8-aligned. [file]
+
+### State record (0xA8 bytes, then its blocks; every block offset is relative to the state start)
+
+| Offset | Field |
+|---|---|
+| 0x00 | name: full 64-bit MurmurHash64A of a path such as `Aim/Stand/Aim_High` |
+| 0x08 | type: 0 clips with fixed weights, 1 empty, 2 blend (weights from functions), 3 one clip driven by the variable at 0x78 [guess], 5 ragdoll/physics [guess] |
+| 0x0C / 0x10 | clips: u64 ids |
+| 0x14 / 0x18 | fixed weights (type 0) |
+| 0x1C | 1 (rarely 0 or 2) |
+| 0x20 / 0x24 | loop / additive |
+| 0x28 / 0x2C | events: 8 bytes each, (event thin hash, target word) |
+| 0x30 / 0x34 | links: 16 bytes each, (target state index, blend seconds, type, beat hash) |
+| 0x38 / 0x3C | count / offset of the **selector** blob |
+| 0x40 / 0x44 | timed events: (seconds, event, flag); the flag is 1 when the event is in the table |
+| 0x48 / 0x4C | event sent at the end / end time |
+| 0x50 / 0x54 | function words (postfix code, see section 3) |
+| 0x58 / 0x5C | function starts: word index of each clip's weight expression |
+| 0x60, 0x64, 0x68 | 0, 0, 3 in every state |
+| 0x6C | blend mask index, -1 for none (full body) |
+| 0x70 / 0x74 | list of small u32s, 0 to 14; meaning unknown (maybe layer indices) |
+| 0x78 | a variable **index** (type 3 states) |
+| 0x7C | flags, meaning unknown; copy them from a similar state |
+| 0x80 | -1 |
+| 0x84 | ragdoll profile name hash: `ragdoll`, `falling`, `frozen`, `legs_disabled`, `powered_downed`, `death_powered`, `default`, `land_knockdown` |
+| 0x88 / 0x8C | list of u32s: `[1]` or `[0,5,3,2,4]`; unknown |
+| 0x90 / 0x94 | **IK weights**: 8 bytes each, (IK chain index, weight) |
+| 0x98..0xA4 | 0 |
+
+The game packs blocks in this order without gaps: clips, weights, 0x70 list, events, links, selectors, timed,
+functions, starts, 0x88 list, IK weights. Gunslinger's states use other orders and leave dead gaps. So the engine
+follows the offsets only. [file]
+
+### The event's target word and selectors
+
+| Target word | Meaning |
+|---|---|
+| bit 31 clear | index into this state's links [file] |
+| bit 31 set | low 31 bits: index of a selector in this state [file] |
+
+A selector blob: count, one offset per selector (from the blob start), then each selector:
+
+| Field | Meaning |
+|---|---|
+| u32 | word index in the state's function words where the selector's expression starts |
+| u32 | item count |
+| items, 16 bytes | (link index, low, high, 0): take that link when low <= value <= high |
+
+- No item matching means no transition. Gunslinger's aim state relies on it: its handlers list only the
+  "not a sidearm" range. [file]
+- The game has one selector per event entry. Gunslinger points many events at one selector. [file]
+- Every link is used by an event or a selector in the game's file. [file]
+
+### Links
+
+| Type | Count | Meaning |
+|---|---|---|
+| 0 | most | plain crossfade over the blend time [file] |
+| 2 | 368 | foot-synced: the 4th word is a beat name, `beat_l_foot`, `beat_r_foot` or one unnamed [file] |
+| 4 | 12k | unknown; for example `stand` into a stance switch [guess: waits or syncs time] |
+| 1, 5, 6 | 42, 12, 16 | unknown; 5 on stand/crouch "from_" states, 6 on bridge additive states |
+
+The same event can appear twice in a state, with type-2 links to different beats. The engine then picks by the
+foot that comes next. [guess, strong] Gunslinger's running state handles `idle` twice: a left-foot stop and a
+right-foot stop. Clips carry the beats in their header: a count at +0x14, then (beat hash, time) pairs. Gunslinger's
+run cycle has `beat_r_foot` at 0, `beat_l_foot` at 0.5 and `beat_r_foot` at 1.0. [file]
+
+### IK weights (0x90 list) and the IK chain table
+
+| Chain | Bones |
+|---|---|
+| 0, 1, 5 | left leg (thigh, knee, foot) |
+| 2, 3, 6 | right leg |
+| 4 | **left arm**: shoulder, elbow, hand |
+| 7 | right arm |
+
+Gunslinger removed (chain 4, weight 1.0) from 44 aim-layer states. That stops the left hand from holding the weapon
+for one-handed pistol aim. [file for the change, guess for the meaning]
+
+### Masks
+
+A list of offsets, then per mask a bone count (90) and one weight per bone of the bones resource. [file] Gunslinger
+appended mask 80, so no existing index moved. Mask 80 covers the right shoulder, elbow, hand, fingers and twist
+bones, plus `weapon_aim`, `head_aim` and `head`.
+
+## 3. The function language
+
+Each state's function words hold postfix expressions, each ended by the end word. Expression 0 is the playback
+speed. The function starts list gives one weight expression per clip. Selectors point at further expressions.
+[file]
+
+| Word | Meaning | Tag |
+|---|---|---|
+| any ordinary float | push that constant | [file] |
+| 0x7F9 prefix, low 20 bits n | push variable n (index into the header's variable list) | [file] |
+| 0x7FA00000 | end of expression | [file] |
+| op 0x00 | add (2 args) | [file] |
+| op 0x01 | subtract (2) | [file] |
+| op 0x03 | divide (2); for example `move_speed / 1.42` as a speed | [file] |
+| op 0x0B | tent(v, a, b, c): 1 at b, falling to 0 at a and c (4 args) | [guess, strong] |
+| op 0x0C | tent(v1, a1, b1, c1) x tent(v2, a2, b2, c2): 2D blend (8 args) | [guess, strong] |
+| op 0x0D | random(low, high) (2); used only as "on `timer`, 3% chance" | [guess, strong] |
+| op 0x12 | clamp(x, low, high) (3) | [guess] |
+
+Ops are words with the 0x7F8 prefix and the op number in the low bits. No other ops occur in either file. [file]
+
+Gunslinger's expressions in words:
+
+| Expression | Meaning |
+|---|---|
+| tent(`weapon_selected`; 0, 5, 10) | "a sidearm": above 0.05 for `weapon_selected` 1 to 9 |
+| tent(ws; 0,5,10) x tent(`move_speed`; -1, 0, 0.05) / 0.05 + tent(ws; 0,5,10) x tent(`move_speed`; 0.04, 0.05, huge) | about 20 standing with a sidearm, about 1 moving with one, 0 otherwise. Ranges: 1.05 to 25 is a standing state, 0.05 to 1.04 a moving state, anything else the vanilla fallback. |
+| tent(`move_speed`; 0.25, 0.3, huge) | "moving": picks the landing state |
+| tent(`move_angle`; 8 directions 45 degrees apart) x tent(`move_speed`; 0, 0.5, huge) | 8-way run blend; the 180 degree clip adds the +180 and -180 tents together |
+
+## 4. Names recovered
+
+Thin hashes of every string in the game.dll dump and the known hash lists, tested against every hash in the file.
+
+| What | Named |
+|---|---|
+| events | 805 of 1301 |
+| variables | 38 of 54 |
+| state names (64-bit) | 629 of 2627 |
+
+Key names:
+
+| Hash | Name |
+|---|---|
+| variable 14 (0xc617794e) | `weapon_selected` (default 10) |
+| variable 42 | `move_speed` |
+| variable 30 | `move_angle` |
+| variable 35 / 21 | `aim_horizontal` / `aim_vertical` |
+| variable 1 | unknown; used in dodge direction blends (-200 to 90 range) |
+| Gunslinger's trigger events | `aim_high`, `exit_aim_high`, `aim_hip`, `exit_aim_hip`, `dodge`, `crouch`, `stand`, `prone`, `idle`, `walk`, `walk_back`, `jog`, `jog_return`, `sprint`, `equipment_switched`, `stance_switch_done`, `timer` |
+| events it reroutes in the aim layer | `weapon_end`, `draw`, `draw_sidearm`, `draw_revolver`, `fire_pistol`, `fire_revolver`, `fire_autopistol`, `fire_laserpistol`, `generic_fire`, `actions_shell`, `land*`, `jump_done` |
+| vehicle bank events | 22 enter events such as `vehicle_enter`, `frv_enter_front_left`, `lav_enter_driver`, `combat_walker_enter`, `manned_turret_enter`; 25 exit events such as `vehicle_exit`, `vehicle_exit_done` |
+| the 6 events new in its file | `warbond_pose_sniper`, `reload_sniper_rifle_duo_fast`, 4 unnamed; all from the game update |
+| link beats | `beat_l_foot`, `beat_r_foot` |
+
+The full table (with private hashes) is `~/scan/smdecode/names_found.tsv` on the PC.
+
+The weapon buckets of `weapon_selected` that the game's selectors use: 0, 1 to 9, 10 to 29, 30 to 39, 40 to 49 and
+50 to 100, with single values 5, 20, 21, 50, 51, 52 and 60. Gunslinger treats 1 to 9 as sidearms. [file]
+
+## 5. How Gunslinger wires its states
+
+States are numbered as in its file. S = a game state, N = a new state, copy = the vehicle bank.
+
+### Layer 3 (aim layer, default `Aim/Stand/Empty_State`)
+
+- **N78 one-handed aim**: a copy of `Aim/Stand/Aim_High` with 21 clips weighted by `weapon_selected`. The sidearm
+  clips are Gunslinger's poses. It uses mask 80 (right arm and head) and the flags of S59.
+- In: `aim_high` from S59 to S75 with a sidearm (17 states); about 30 events in S59 with a sidearm (draw, fire,
+  idle, jog, land, timer); `stand` from `Aim/Crouch/Aim_High`; `stance_switch_done` from S70.
+- Out: the same events back to S59 when not a sidearm; `aim_hip` to the hip states; `exit_aim_high`,
+  `exit_aim_hip` and `sprint` to `Aim/Stand/Empty_State`; `crouch`, `prone`, `dodge`, `dead`, `bridge` as S59 does.
+- S60 and S61 (hip aim) swap between each other on sidearm and rifle ranges.
+
+### Layer 2 (stance layer, 75 states)
+
+| New state | Is | Entered from | Leaves to |
+|---|---|---|---|
+| N75 | standing pistol idle (Gunslinger clip, 8 clips by weapon) | `aim_high` in S66, S67, S70 when standing with a sidearm; `idle`/`walk` from N92 to N94; landing when slow | N76 on jog/walk; N77/N78 on crouch; N95 on fall/jump; N86/N87 on dodge; game states on `exit_aim_*`, `aim_hip`, other weapons |
+| N76 | 8-way pistol run (`move_angle` x `move_speed`, Gunslinger clips) | `aim_high` in S65 to S70 when moving; `jog` from most new states; landing when moving | N79 or N80 on `idle` (foot-synced); N75 on landing; as N75 otherwise |
+| N77 / N78 | crouched pistol idle / crouched move (the 2 replaced clips) | `crouch` from N75, N76, N79, N80, N95; `aim_high` in S3 to S7 | `stand` to N75/N76; as above |
+| N79 / N80 | 8-way stop on the left / right foot (non-looping, Gunslinger clips) | `idle` in N76 with beat links | N75 on `equipment_switched`; N76 on walk or jog; otherwise as N75 |
+| N95 | airborne pistol pose | `fall`, `hover`, `jump_*`, `vault_fall`, `climb_fall` from N75 to N80 | N75 or N76 on landing |
+| N81 to N94, N96 to N101 | copies of game states (stance switches, prone, crawl, dodges, rifle idles) under new names | `aim_high` in the matching game state, plus moves among themselves | to Gunslinger states for sidearms and to the game states otherwise |
+| N86 / N87 | the game's dodge states for buckets 0 to 9 and 30 to 39 / bucket 5 | `dodge` rerouted in 74 game states | as the game's dodges, but back into the pistol states |
+| N102 / N103 | unreachable leftovers | only from each other | none |
+
+Exits back to the game's states are `exit_aim_high`, `exit_aim_hip`, `aim_hip`, `sprint` and any event with
+`weapon_selected` outside 1 to 9.
+
+### Vehicle bank (layers 2, 3, 5) [guess, strong]
+
+Every on-foot state routes the 22 vehicle-enter events to its own copy, chosen by a selector on `weapon_selected`.
+The copies have the 25 exit events back. The copies keep the game's routing, poses and IK, so the pistol stance
+stays out of vehicles.
+
+### Clips
+
+| Clips | What |
+|---|---|
+| 4 replaced game clips | aim-high poses for low `weapon_selected`; game: 0.167 s quantized, few keys; mod: 0.167 s, every channel float, every bone keyed, left arm freed (90 to 120 degrees), right arm and legs changed |
+| 7 new ids | byte-identical copies of the 4 game clips, used where the game's look must stay (prone dodge, vehicle bank) |
+| 3 new poses | 0.167 s |
+| 8 run clips | 1.0 s, with foot beats |
+| 16 stop clips | 1.983 s, two sets of 8 directions |
+
+So "replace a game clip id" changes every state that uses it. Gunslinger keeps the old look by re-pointing those
+states to copies. [file] Gunslinger's clips use float channels and float keys (u16 kind 4/5/6 = position, rotation,
+scale; u16 bone; u16 0; f32 time; 3 or 4 floats). HellForge's clip reader handles neither these nor beats.
+
+## 6. Recipe: add one state to the game's machine
+
+Append, do not insert, so that no existing index moves:
+
+1. **Clip**: a new clip id, its resource in a patch. Do not replace a game clip id.
+2. **State record**: append it to the layer's state list. Fill the name (64-bit hash of a unique path), type, clips,
+   loop, mask, links, events, end event, speed expression (`1`, end) and an empty or copied 0x70/0x88/0x90 list.
+   0x60 = 0, 0x64 = 0, 0x68 = 3, 0x80 = -1.
+3. **Ways in**: in each state that should lead to it (at least the layer's default and idle states), add a link
+   targeting the new index and an event entry pointing at that link. To condition it on a variable, add a selector,
+   append its expression words after the existing function words, and point the event at bit 31 plus the selector index.
+   Append to the existing lists, so existing link and selector indices stay valid.
+4. **Way out**: an end event (0x48) with a link back to the default state, plus `dead` and the layer's other
+   interrupts copied from a neighbour state.
+5. **Event table**: a new event name goes into the sorted table. Emitted end events must also be in it. Timed
+   events have flag 1 only when they are in it.
+6. **Mask**: append a new mask at the end and raise the mask count; never insert.
+7. **Rewrite offsets**: the layer's state table grows by 4 bytes per state, so recompute every state offset in that
+   layer and keep states 8-aligned. Recompute later layers' list entries and the header offsets at 0x10, 0x18, 0x20,
+   0x28, 0x30, 0x38, 0x40 and 0x48. The tail tables move as they are.
+8. **MaxClips**: raise 0x00 if the new state has more than 22 clips.
+
+Things that need no change: variables (only append, since expressions name them by index), the tail tables and other layers'
+contents. The engine reads blocks wherever their offsets point, so a tool may rewrite a grown state at the end of
+the layer. [file] The game itself inserted its new warbond pose state mid-layer and renumbered every link target
+after it. That is the same edit plus renumbering. [file]
+
+A writer must round-trip the game's file byte for byte first. HellForge's current reader drops selectors, the
+0x70, 0x88 and 0x90 lists and the tail tables.
+
+### For a Mostima wand-cast probe
+
+- Host layer: one whose default is an empty state and whose mask is the upper body. Layer 9
+  (`Group_State/standing/Empty_State`, mask 40: chest, arms, neck, head) or layer 18 (`Override/Standing/Idle`,
+  mask 41: left arm) both fit. [guess]
+- The state: type 0, one clip, no loop, an end event such as `mostima_cast_done` with a link back to the empty state.
+- Entry: a new event such as `mostima_cast`, inserted in the event table. It is handled in the layer's empty
+  state(s). The game's warbond poses do the same: one new event handled by every state of their layer.
+- Sending it: the game sends events through the unit interface (section 7). The mod calls its trigger slot with the
+  Helldiver's unit and the event's thin hash. [code]
+
+## 7. What only the game can settle, and what a logging probe should capture
+
+The engine's state machine is in helldivers2.exe (Themida), so its event rules cannot be read offline.
+
+### Where the game sends events [code]
+
+| Hook point | Use |
+|---|---|
+| game.dll+0x3326308 | pointer to the engine interface G |
+| `[G+0x18]` slot +0x720 (unit) | unit valid check |
+| `[G+0x18]` slot +0x350 (unit, event) | "does the machine handle this event" (non-zero yes) [guess, strong] |
+| `[G+0x18]` slot +0x370 (unit, event) | trigger an animation event [guess, strong] |
+| `[G+0x08]` slot +0x5D0 (context, unit, event, pointer) | the path aim events take (`aim_high`, `exit_aim_high`, `aim_hip`, `exit_aim_hip`) |
+
+### Log
+
+1. Every call to slots +0x370 and +0x5D0 for the local Helldiver: frame, event name. Also +0x350's result.
+2. Each frame: all 54 variables, read with `UnitAnimationFindVariable` and `UnitAnimationGetVariable`. Watch
+   `weapon_selected` (per weapon, especially every sidearm), `move_speed`, `move_angle`, `aim_*` and the 16 unnamed
+   variables (1, 8, 11, 15, 17, 18, 24, 25, 29, 32, 33, 38, 43, 45, 46, 47).
+3. Actions to perform while logging: draw and holster each sidearm and a rifle; aim down sights versus hip aim;
+   walk, jog, sprint, stop; crouch, prone, dodge; jump and land; enter and leave a vehicle; idle for 30 s (`timer`).
+
+### Then test, with small edits to the game's own machine
+
+| Question | Test |
+|---|---|
+| `aim_high` vs `aim_hip`: which is aiming down sights | log 1 |
+| `weapon_selected` value per weapon | log 2 |
+| a selector with no matching item stays in the state | a selector with an empty range on a test event |
+| duplicate event entries: first match, or chosen by beat for type 2 | two type-0 entries for one event to two states |
+| link types 1, 4, 5, 6 | swap a link's type on a test state |
+| IK chain 4 = left hand on the weapon | remove (4, 1.0) from `Aim/Stand/Aim_High` |
+| state type 3 and its variable (0x78) | change the variable on `Base/Stand/Idle/Idle` |
+| the 0x70 list, 0x88 list and flags | copy unchanged until a test shows their use |
+| unnamed events with a role in the wiring (an end event of rifle states in layer 2, one sent after `land_dodge`, three in the aim layer) | log 1 |

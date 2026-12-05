@@ -162,3 +162,8 @@ Read statically (game.dll RVAs), then used by Hina 0.1.4 and seen working in pla
   pickup spawn (`0x9A6630`) hands its spawn record (+0x50) the attachments' list `0x74B010(NULL, resource)` builds, and
   so must a mod's spawn (kitbase `SpawnAt`).
 - **The warp setter (`0x5A2BB0`) crashes on a weapon.**
+- **An entity copy is no armory weapon** (Mostima 0.3.13, played): `add_entity` of a weapon base gives a weapon with
+  no armory or loadout entry, which a kit can still spawn and wield (HellForge's own self-check log still names the
+  base's armory list; the armory showed no entry). Its rounds and firing sounds are set in its own records at
+  ENTITIES_READY, since `sound_from` belongs to `add_weapon` only: the members HellForge copies (ProjectileWeapon +237,
+  +240..+283, +528..+539, +556) come from the donor's record.
