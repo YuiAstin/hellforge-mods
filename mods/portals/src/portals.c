@@ -35,11 +35,10 @@
  * 0.1.11 (0.1.10 played: icons hide with the minimap): the circle's place and size read from the map object instead
  *   of Yui's line-up, so they fit any resolution and HUD scale (Portal Marker Probe 0.3.0's snapshots at 1920 x 1080,
  *   1280 x 768 and 1280 x 720 at three HUD scales).
- * 0.1.12 (0.1.11 played: icons fit at every resolution and HUD scale): no voice line when it is called (played: the
- *   Helldiver said the smoke strike's "deploying smoke screen"). The line is the row's voice key (+0xE8, 0 none), read
- *   by the throw (game.dll 0xA90AE0, 0x6C65F0) and the call-in without a throw (0x6A6FE0) before PlayVoiceLine
- *   (0x139F930); the row is a copy of the smoke strike's, so it had its key. Only the Anchor's own row is cleared,
- *   checked once a second as a live reload rebuilds it from the base.
+ * 0.1.12 to 0.1.21 (0.1.11 played: icons fit at every resolution and HUD scale): no voice line when it is called
+ *   (played: the Helldiver and the announcer said the smoke strike's smoke-screen lines). The row's four voice fields,
+ *   copied from the smoke strike's, are cleared in the Anchor's own row (QuietRow); 0.1.20 played: silent. 0.1.14 to
+ *   0.1.19 hooked the game's voice functions to find them; 0.1.21 drops those hooks.
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -63,7 +62,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.20"
+#define VERSION "0.1.21"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -454,13 +453,12 @@ static void MinimapInstall(void)
     hf->screen_show(self, id, 1);
     Log("portal icons on the minimap");
 }
-/* the Anchor's own row: no voice lines. The row is a copy of the smoke strike's, so it carried its three voice fields
- * (0 none, each): +0xDC the concept said when the code is completed (input matcher 0x66D8C0), +0xE0 the concept said
- * when it is thrown or used (0x66EE10, from the beacon code; the dialogue system picks one of the concept's lines from
- * its table), +0xE8 the line key of the throw and call-in readers (0x6C65F0, 0xA90AE0, 0x6A6FE0). 0.1.12 cleared only
- * +0xE8 and the smoke lines still played (0.1.16's log: queued from the dialogue system about 1 s before activation).
- * 0.1.18 played: the line left is the announcer's; +0xE4 is a third dialogue concept (read at 0x66E924 on to 0x5BDAA0),
- * cleared from 0.1.20. Only the Anchor's own row is written; checked once a second, as a live reload rebuilds it from the base. */
+/* the Anchor's own row: no voice lines. The row is a copy of the smoke strike's, so it carried its voice fields (0 is
+ * none for each): +0xDC the Helldiver's concept when the code is completed (input matcher 0x66D8C0), +0xE0 the
+ * Helldiver's when it is thrown (0x66EE10), +0xE4 the announcer's when it lands (0x66E924; the smoke strike's 7273CE54),
+ * +0xE8 the line key of the throw and call-in readers (0x6C65F0, 0xA90AE0, 0x6A6FE0). Found with the voice hooks of
+ * 0.1.14 to 0.1.19 and the stratagem voice research; 0.1.20 played: silent. Only the Anchor's own row is written,
+ * checked once a second as a live reload rebuilds it from the base. */
 static void QuietRow(void)
 {
     static double next;
@@ -469,23 +467,8 @@ static void QuietRow(void)
     uintptr_t row = hf->stratagem_row(g_type);
     uint32_t type = 0;
     if (!row || !ReadAt(row, &type, 4) || type != g_type) return;
-    /* 0.1.18 played: the line left is the announcer's, not the Helldiver's: the row's words +0xC0..+0x10F, once, before
-     * any is cleared, to find its field */
-    static int dumped;
-    if (!dumped)
-    {
-        uint32_t w[20];
-        if (ReadAt(row + 0xC0, w, sizeof w))
-        {
-            dumped = 1;
-            char line[400];
-            int n = snprintf(line, sizeof line, "the Portal Anchor's row +0xC0..:");
-            for (int i = 0; i < 20; i++) n += snprintf(line + n, sizeof line - n, " %08x", w[i]);
-            Log("%s", line);
-        }
-    }
     static const uint16_t fields[4] = {0xDC, 0xE0, 0xE4, 0xE8};
-    static const char* const names[4] = {"its code completed", "its throw", "a third dialogue concept (0x66E924)", "its throw and call-in key"};
+    static const char* const names[4] = {"its code completed", "its throw", "the announcer's line", "its throw and call-in key"};
     for (int i = 0; i < 4; i++)
     {
         uint32_t v = 0, zero = 0;
@@ -493,69 +476,6 @@ static void QuietRow(void)
         if (hf->write(row + fields[i], &zero, 4)) { Log("the Portal Anchor's voice line (+0x%X, %08x) could not be cleared", fields[i], v); continue; }
         Log("the Portal Anchor's voice line for %s cleared (+0x%X was %08x, the smoke strike's)", names[i], fields[i], v);
     }
-}
-/* 0.1.13 played: the row's key was 0 (the game's table is HellForge's moved copy, the same row) and the line still
- * played, so it comes another way. 0.1.15 played: every Anchor call and the smoke strike said a line, yet none came
- * through the three row readers, and the smoke strike's key showed once (the stratagem has several lines). 0.1.16 logs
- * every voice line around each Anchor call (25 s before to 4 s after; 0.1.17 played: 8 s before showed none, yet a line was heard): PlayVoiceLine 0x139F930 (edx the key, r8d the
- * speaker) and QueueVoiceLine 0x13A0090 (edx, r8d, r9d), each with its caller. */
-#define PLAY_VOICE 0x139F930u
-#define QUEUE_VOICE 0x13A0090u
-typedef uint64_t (*VoiceFn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
-static VoiceFn s_voice, s_queue;
-typedef struct VoiceSeen { uint64_t ms, from; uint32_t key, unit, extra, which; } VoiceSeen;
-#define VQ 512
-static VoiceSeen g_voiceQ[VQ];
-static volatile LONG g_voiceHead;
-static volatile uint64_t g_nowMs;   /* set each game frame: the detours call nothing, so xmm3 stays the caller's */
-static void VoicePush(uint32_t which, uint64_t b, uint64_t c, uint64_t d, uint64_t from)
-{
-    LONG n = InterlockedIncrement(&g_voiceHead) - 1;
-    VoiceSeen* v = &g_voiceQ[n % VQ];
-    v->ms = g_nowMs; v->key = (uint32_t)b; v->unit = (uint32_t)c; v->extra = (uint32_t)d; v->which = which; v->from = from;
-}
-static uint64_t VoiceDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i, uint64_t j)
-{
-    /* integer work only before the call: xmm3 (the delay) passes through untouched */
-    VoicePush(1, b, c, 0, (uint64_t)__builtin_return_address(0));
-    return s_voice(a, b, c, d, e, f, g, h, i, j);
-}
-static uint64_t QueueDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i, uint64_t j)
-{
-    VoicePush(2, b, c, d, (uint64_t)__builtin_return_address(0));
-    return s_queue(a, b, c, d, e, f, g, h, i, j);
-}
-static uint64_t g_anchorMs[8];
-static int g_anchorCalls;
-static void VoiceLog(void)
-{
-    static LONG done;
-    static int dumped;
-    uint64_t now = g_nowMs;
-    /* dump a call's window once it has closed (4 s after it) */
-    while (dumped < g_anchorCalls && dumped < 8 && now >= g_anchorMs[dumped] + 4000)
-    {
-        uint64_t t = g_anchorMs[dumped];
-        Log("---- voice lines around Portal Anchor call %d ----", dumped + 1);
-        LONG head = g_voiceHead;
-        for (LONG n = head > VQ ? head - VQ : 0; n < head; n++)
-        {
-            VoiceSeen v = g_voiceQ[n % VQ];
-            if (v.ms + 25000 < t || v.ms > t + 4000) continue;
-            Log("%+6.2f s %s %08x unit %08x %08x from game.dll+0x%llx", ((double)v.ms - (double)t) / 1000.0, v.which == 1 ? "play " : "queue",
-                v.key, v.unit, v.extra, (unsigned long long)(v.from - game));
-        }
-        dumped++;
-    }
-    (void)done;
-}
-static void VoiceHook(void)
-{
-    if (!hf->code_matches(game + PLAY_VOICE, "48 89 5C 24 18 48 89 6C 24 20 57 48 83 EC 70 44 3B 05")) Log("PlayVoiceLine is not the reviewed code");
-    else if (hf->hook(self, game + PLAY_VOICE, (void*)VoiceDetour, (void**)&s_voice)) Log("PlayVoiceLine could not be hooked");
-    if (!hf->code_matches(game + QUEUE_VOICE, "40 55 53 56 57 41 54 41 55 41 57 48 8D 6C 24 A0 48 81 EC 60 01 00 00")) Log("QueueVoiceLine is not the reviewed code");
-    else if (hf->hook(self, game + QUEUE_VOICE, (void*)QueueDetour, (void**)&s_queue)) Log("QueueVoiceLine could not be hooked");
-    Log("logging voice lines around each Portal Anchor call");
 }
 static void HudCopy(void)
 {
@@ -580,8 +500,6 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
     if (!(len > 0.01f)) { dx = 1; dy = 0; len = 1; }
     n[0] = dx / len;
     n[1] = dy / len;
-    Log("the Portal Anchor was called (its beacon at %.1f %.1f)", (double)e->position[0], (double)e->position[1]);
-    if (g_anchorCalls < 8) g_anchorMs[g_anchorCalls++] = g_nowMs;
     memcpy(g_pendAt, e->position, 12);
     memcpy(g_pendN, n, 8);
     g_pendT0 = g_now;
@@ -612,9 +530,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 {
     g_now += dt;
     if (!game) return;
-    g_nowMs = (uint64_t)(g_now * 1000.0);
     QuietRow();
-    VoiceLog();
     uintptr_t pool = Pointer(game + 0x347CEA8);
     uint8_t running = 0;
     int was = g_inMission;
@@ -658,7 +574,6 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!g_destroyOk) Log("the game's unit removal is not the reviewed code: a portal's mine stays when the portal closes");
     g_ready = 1;
     MinimapInstall();
-    VoiceHook();
     Log("ready%s", g_setPosition ? "" : " (but the warp setters are off: portals stand, nobody goes through)");
 }
 
