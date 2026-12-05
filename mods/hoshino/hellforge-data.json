@@ -155,7 +155,7 @@
           }
         },
         {
-          "model": "models/pistol.glb",
+          "model": "models/pistol_laser.glb",
           "name": "yui/hoshino/pistol_arsenal",
           "materials": {
             "iron_horus": "yui/hoshino/pistol/m_pistol"

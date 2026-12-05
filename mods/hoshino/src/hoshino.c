@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.10"
+#define VERSION "0.4.11"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1109,6 +1109,7 @@ static void CAbort(const char* why)
  * models are in their donors' packages, loaded before the spawn. */
 static uint32_t g_pistolBase[20];   /* her pistol's kept defaults (ammunition, internals, triggers) */
 #define PISTOL_MAG UINT64_C(0x91361164866752CE)   /* "yui/hoshino/pistol_mag" */
+static uint32_t g_arsenalWeapon, g_arsenalMag;   /* the arsenal pistol (loadout id) and its magazine of hers (item id) */
 #define PISTOL_UNIT UINT64_C(0xC9CFD24ACF8258B8)        /* "yui/hoshino/pistol" */
 #define PISTOL_LASER_UNIT UINT64_C(0x5EE6DE1605353410)  /* "yui/hoshino/pistol_laser": attach_underbarrel further back */
 #define PISTOL_SILENCER UINT64_C(0x1BF78908F3EE9B91)          /* "yui/hoshino/pistol_silencer" */
@@ -1633,6 +1634,11 @@ static void PistolReady(HfMod* mod, HfEvent event, void* user)
     else Log("C: her pistol's WeaponCustomization record was not found: the P-2's attachments stay (they may not be loaded)");
     r = hf->component_record("EquipmentComponentData", g_pistolRes, &stride);
     if (r && stride >= 0xC8 && ReadAt(r + 0xC4, &flags, 4)) { flags &= ~1u; hf->write(r + 0xC4, &flags, 4); Log("C: her pistol is held two-handed"); }
+    /* the arsenal pistol's default magazine: hers, seated in her grip (the P-2's sits ahead of it and leans) */
+    uint64_t arsenal = g_arsenalWeapon && hf->weapon_entity ? hf->weapon_entity(g_arsenalWeapon) : 0;
+    HfWeaponCustomization* ac = arsenal ? (HfWeaponCustomization*)hf->component_record("WeaponCustomizationComponentData", arsenal, &stride) : NULL;
+    for (int i = 0; ac && g_arsenalMag && stride >= sizeof *ac && i < 10; i++)
+        if (ac->defaults[2 * i] == 5) { ac->defaults[2 * i + 1] = g_arsenalMag; Log("arsenal: her pistol's default magazine is hers (%08x)", g_arsenalMag); }
     /* the underbarrel weapons' items, for the arsenal pistol's attachments (add_attachment needs them at load) */
     for (int u = 2; u < 5; u++)
     {
@@ -1918,8 +1924,9 @@ static const KbOpSkill kSkills[] = {
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
 /* Her pistol in the arsenal, to look at with its attachments in the armory: a P-2 copy on its own unit (her pistol's
  * model; the unit's name is the weapon's identity, so not the one C's pistol entity has). Its options are the game's
- * items her F9 options use, copied onto it (add_attachment), and her silencer as a muzzle. Item ids are the game's
- * (found by FindItems in play); the underbarrel weapons' are logged by PistolReady until they are known. */
+ * items her F9 options use, copied onto it (add_attachment), her silencer as a muzzle and her magazine. Item ids are the
+ * game's (found by FindItems and PistolReady in play). Its unit is the laser's (its underbarrel joint 7 cm back), as the
+ * P-2's own laser is its default there. */
 static void ArsenalPistol(const HfApi* api, HfMod* mod)
 {
     static uint32_t weapon[1];
@@ -1934,12 +1941,16 @@ static void ArsenalPistol(const HfApi* api, HfMod* mod)
     { api->log(mod, "arsenal: her pistol %08x added without attachments (HellForge too old for them)", weapon[0]); return; }
     static const struct { uint32_t base; const char* name; const char* text; int ours; } kItems[] = {
         {0xCD55C088u, "yui/hoshino/a_laser", "Laser Sight", 0},
+        {0xA051BF6Bu, "yui/hoshino/a_grenadier", "Grenade Launcher (the One-Two's)", 0},
+        {0xFC0659C0u, "yui/hoshino/a_shotgun", "Shotgun (the Arbitrator's)", 0},
+        {0x3E186F1Fu, "yui/hoshino/a_flamer", "Flamethrower (the Stoker's)", 0},
         {0xDF4F1322u, "yui/hoshino/a_drum", "Drum (the Liberator's)", 0},
         {0x469F34D9u, "yui/hoshino/a_pistol_reflex", "Pistol Reflex Sight", 0},
         {0xB7303DA1u, "yui/hoshino/a_reflex", "Reflex Sight", 0},
         {0x4672A011u, "yui/hoshino/a_holo", "Holographic Sight", 0},
         {0x322A9233u, "yui/hoshino/a_reddot", "2x Tube Red Dot", 0},
-        {0x0A702474u, "yui/hoshino/a_silencer", "Silencer", 1}};
+        {0x0A702474u, "yui/hoshino/a_silencer", "Silencer", 1},
+        {0x116E8A0Fu, "yui/hoshino/a_magazine", "Her Magazine", 2}};   /* a copy of the P-2s magazine with her own model, seated in her grip */
     int added = 0;
     for (unsigned i = 0; i < sizeof kItems / sizeof kItems[0]; i++)
     {
@@ -1947,12 +1958,15 @@ static void ArsenalPistol(const HfApi* api, HfMod* mod)
         a.base = kItems[i].base;
         a.name = kItems[i].name;
         a.name_text = kItems[i].text;
-        a.unit = kItems[i].ours ? PISTOL_SILENCER : 0;
+        a.unit = kItems[i].ours == 1 ? PISTOL_SILENCER : kItems[i].ours == 2 ? PISTOL_MAG : 0;
         a.weapons = weapon;
         a.weapon_count = 1;
-        if (api->add_attachment(mod, &a)) added++;
+        uint32_t id = api->add_attachment(mod, &a);
+        if (id) added++;
+        if (id && kItems[i].ours == 2) g_arsenalMag = id;
         else api->log(mod, "arsenal: %s was not added to her pistol", kItems[i].text);
     }
+    g_arsenalWeapon = weapon[0];
     api->log(mod, "arsenal: her pistol is loadout item %08x, with %d of %u attachments", weapon[0], added, (unsigned)(sizeof kItems / sizeof kItems[0]));
 }
 

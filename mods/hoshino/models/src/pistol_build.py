@@ -154,7 +154,7 @@ def save(path, joints):
 save(OUT + '/models/pistol.glb', JOINTS)
 # the laser sight (the P-69 Veto's) is drawn ahead of where the game's own underbarrels sit (played): a unit of its own
 # with the joint further back, chosen by the pistol's unit when it carries the laser
-LASER_BACK = 0.04
+LASER_BACK = 0.07   # (played: 4 cm still left it ahead of the slide)
 save(OUT + '/models/pistol_laser.glb', dict(JOINTS, attach_underbarrel=(0.0, JOINTS['attach_underbarrel'][1] - LASER_BACK, JOINTS['attach_underbarrel'][2])))
 
 
