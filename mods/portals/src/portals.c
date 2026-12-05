@@ -63,7 +63,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.13"
+#define VERSION "0.1.14"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -479,6 +479,43 @@ static void QuietRow(void)
         Log("the Portal Anchor says no line when called (%s: its voice key %08x, the smoke strike's, cleared)", i ? "the game's table" : "its row", key);
     }
 }
+/* 0.1.13 played: the row's key was 0 (the game's table is HellForge's moved copy, the same row) and the line still
+ * played, so it comes another way. Logged: every voice line the game plays (PlayVoiceLine 0x139F930: rcx the voice
+ * system, edx the key, r8d the speaker) with its caller, the first 40 of a mission's. */
+#define PLAY_VOICE 0x139F930u
+typedef uint64_t (*VoiceFn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+static VoiceFn s_voice;
+typedef struct VoiceSeen { uint32_t key, unit; uint64_t from; } VoiceSeen;
+static VoiceSeen g_voiceQ[64];
+static volatile LONG g_voiceHead;
+static LONG g_voiceTail;
+static uint64_t VoiceDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i, uint64_t j)
+{
+    /* integer work only before the call: xmm3 (the delay) passes through untouched */
+    LONG n = InterlockedIncrement(&g_voiceHead) - 1;
+    if (n - g_voiceTail < 64)
+    {
+        VoiceSeen* v = &g_voiceQ[n % 64];
+        v->key = (uint32_t)b; v->unit = (uint32_t)c; v->from = (uint64_t)__builtin_return_address(0);
+    }
+    return s_voice(a, b, c, d, e, f, g, h, i, j);
+}
+static void VoiceLog(void)
+{
+    static int told;
+    while (g_voiceTail < g_voiceHead)
+    {
+        VoiceSeen v = g_voiceQ[g_voiceTail % 64];
+        g_voiceTail++;
+        if (told++ < 40) Log("voice line %08x by unit %08x, from game.dll+0x%llx", v.key, v.unit, (unsigned long long)(v.from - game));
+    }
+}
+static void VoiceHook(void)
+{
+    if (!hf->code_matches(game + PLAY_VOICE, "48 89 5C 24 18 48 89 6C 24 20 57 48 83 EC 70 44 3B 05")) { Log("PlayVoiceLine is not the reviewed code: voice lines not logged"); return; }
+    if (hf->hook(self, game + PLAY_VOICE, (void*)VoiceDetour, (void**)&s_voice)) Log("PlayVoiceLine could not be hooked");
+    else Log("logging voice lines (the first 40)");
+}
 static void HudCopy(void)
 {
     int n = g_count;
@@ -533,6 +570,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_now += dt;
     if (!game) return;
     QuietRow();
+    VoiceLog();
     uintptr_t pool = Pointer(game + 0x347CEA8);
     uint8_t running = 0;
     int was = g_inMission;
@@ -576,6 +614,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!g_destroyOk) Log("the game's unit removal is not the reviewed code: a portal's mine stays when the portal closes");
     g_ready = 1;
     MinimapInstall();
+    VoiceHook();
     Log("ready%s", g_setPosition ? "" : " (but the warp setters are off: portals stand, nobody goes through)");
 }
 
