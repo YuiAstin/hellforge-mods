@@ -63,7 +63,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.14"
+#define VERSION "0.1.15"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -481,7 +481,9 @@ static void QuietRow(void)
 }
 /* 0.1.13 played: the row's key was 0 (the game's table is HellForge's moved copy, the same row) and the line still
  * played, so it comes another way. Logged: every voice line the game plays (PlayVoiceLine 0x139F930: rcx the voice
- * system, edx the key, r8d the speaker) with its caller, the first 40 of a mission's. */
+ * system, edx the key, r8d the speaker) with its caller. 0.1.14 logged the first 40, all spent before the Anchor was
+ * thrown; 0.1.15 logs only the stratagem lines (from the throw 0x6C7486, the call 0xA915B1, the call-in 0x6A7999) and
+ * the smoke strike's key wherever it comes from, the first 200, and each portal call (OnStratagem) beside them. */
 #define PLAY_VOICE 0x139F930u
 typedef uint64_t (*VoiceFn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
 static VoiceFn s_voice;
@@ -507,14 +509,16 @@ static void VoiceLog(void)
     {
         VoiceSeen v = g_voiceQ[g_voiceTail % 64];
         g_voiceTail++;
-        if (told++ < 40) Log("voice line %08x by unit %08x, from game.dll+0x%llx", v.key, v.unit, (unsigned long long)(v.from - game));
+        uint64_t at = v.from - game;
+        int stratagem = at == 0x6C7486u || at == 0xA915B1u || at == 0x6A7999u || v.key == 0x34F94DD8u;
+        if (stratagem && told++ < 200) Log("voice line %08x by unit %08x, from game.dll+0x%llx", v.key, v.unit, (unsigned long long)(v.from - game));
     }
 }
 static void VoiceHook(void)
 {
     if (!hf->code_matches(game + PLAY_VOICE, "48 89 5C 24 18 48 89 6C 24 20 57 48 83 EC 70 44 3B 05")) { Log("PlayVoiceLine is not the reviewed code: voice lines not logged"); return; }
     if (hf->hook(self, game + PLAY_VOICE, (void*)VoiceDetour, (void**)&s_voice)) Log("PlayVoiceLine could not be hooked");
-    else Log("logging voice lines (the first 40)");
+    else Log("logging stratagem voice lines");
 }
 static void HudCopy(void)
 {
@@ -539,6 +543,7 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
     if (!(len > 0.01f)) { dx = 1; dy = 0; len = 1; }
     n[0] = dx / len;
     n[1] = dy / len;
+    Log("the Portal Anchor was called (its beacon at %.1f %.1f)", (double)e->position[0], (double)e->position[1]);
     memcpy(g_pendAt, e->position, 12);
     memcpy(g_pendN, n, 8);
     g_pendT0 = g_now;
