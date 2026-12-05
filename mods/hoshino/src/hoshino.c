@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.3.6"
+#define VERSION "0.3.7"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1191,19 +1191,34 @@ static void SidearmFrame(void)
     SidearmTwoHanded(res);
 }
 
-/* her pistol: no attachments (its model has none of their joints, and the P-2's attachment units are in its package),
- * and held two-handed when its Equipment record is its own */
+/* her pistol: none of the P-2's drawn attachments (their units are in its package), her own magazine, and held
+ * two-handed when its Equipment record is its own */
 static void PistolReady(HfMod* mod, HfEvent event, void* user)
 {
     uint32_t stride = 0, flags = 0;
     uintptr_t r = hf->component_record("WeaponCustomizationComponentData", g_pistolRes, &stride);
     if (r && stride >= sizeof(HfWeaponCustomization))
     {
+        /* the parts that make it a gun stay: its ammunition (the P-2 fires what its ammunition attachment names),
+         * internals and triggers; the ones drawn on it go (underbarrel, optics, paint, muzzle, magazine). Its magazine
+         * is a unit of hers, spawned at attach_mag: the reload took the P-2's out and stopped without one (played) */
         HfWeaponCustomization* c = (HfWeaponCustomization*)r;
-        memset(c->defaults, 0, sizeof c->defaults);
+        uint32_t kept[20] = {0};
+        int n = 0;
+        char seen[160] = "";
+        for (int i = 0; i < 10; i++)
+        {
+            uint32_t slot = c->defaults[2 * i], item = c->defaults[2 * i + 1];
+            if (!slot && !item) continue;
+            snprintf(seen + strlen(seen), sizeof seen - strlen(seen), " %u:%08x", slot, item);
+            if (slot == 6 || slot == 8 || slot == 9) { kept[2 * n] = slot; kept[2 * n + 1] = item; n++; }
+        }
+        memcpy(c->defaults, kept, sizeof kept);
         memset(c->slots, 0, sizeof c->slots);
-        c->optics_unit = c->magazine_unit = c->magazine_secondary_unit = c->muzzle_unit = c->underbarrel_entity = 0;
-        Log("C: her pistol has no attachments");
+        c->optics_unit = c->magazine_secondary_unit = c->muzzle_unit = c->underbarrel_entity = 0;
+        c->magazine_unit = UINT64_C(0x91361164866752CE);   /* "yui/hoshino/pistol_mag" */
+        memset(c->magazine_adjusting_nodes, 0, sizeof c->magazine_adjusting_nodes);
+        Log("C: her pistol's attachments (slot:item):%s; kept %d (ammunition, internals, triggers), her own magazine", seen, n);
     }
     else Log("C: her pistol's WeaponCustomization record was not found: the P-2's attachments stay (they may not be loaded)");
     r = hf->component_record("EquipmentComponentData", g_pistolRes, &stride);

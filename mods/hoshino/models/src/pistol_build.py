@@ -132,3 +132,47 @@ out.buffers = [pygltflib.Buffer(byteLength=len(data))]
 out.set_binary_blob(data)
 out.save(OUT + '/models/pistol.glb')
 print('wrote', OUT + '/models/pistol.glb')
+
+# Her magazine: the game spawns a magazine unit at attach_mag (the weapon's own magazine attachment is the P-2's, in a
+# package HellForge cannot load), so the reload has a magazine to take out. The grip's base plate and the magazine body
+# under it, in attach_mag's frame.
+mag_at = np.array(JOINTS['attach_mag'])
+plate = tris[np.all(G[tris][:, :, 2] < lo[2] + 0.012, axis=1)]
+mpos = (G[plate].reshape(-1, 3) - mag_at)
+mnrm = Gn[plate].reshape(-1, 3)
+muv = UV[plate].reshape(-1, 2)
+# the body: a box up into the grip, 0.11 m, coloured as the plate's first corner
+w, d = 0.011, 0.016
+box = np.array([[-w, -d, 0], [w, -d, 0], [w, d, 0], [-w, d, 0], [-w, -d, 0.11], [w, -d, 0.11], [w, d, 0.11], [-w, d, 0.11]])
+faces = [(0, 1, 5, 4, (0, -1, 0)), (1, 2, 6, 5, (1, 0, 0)), (2, 3, 7, 6, (0, 1, 0)), (3, 0, 4, 7, (-1, 0, 0)), (4, 5, 6, 7, (0, 0, 1)), (0, 3, 2, 1, (0, 0, -1))]
+bpos, bnrm = [], []
+for a_, b_, c_, d_, n in faces:
+    for t in ((a_, b_, c_), (a_, c_, d_)):
+        bpos += [box[k] for k in t]
+        bnrm += [n] * 3
+bpos, bnrm = np.array(bpos), np.array(bnrm, float)
+buv = np.repeat(muv[:1], len(bpos), axis=0) if len(muv) else np.zeros((len(bpos), 2))
+mpos = to_gltf(np.r_[mpos, bpos]).astype(np.float32)
+mnrm = to_gltf(np.r_[mnrm, bnrm]).astype(np.float32)
+mnrm /= np.linalg.norm(mnrm, axis=1, keepdims=True) + 1e-12
+muv = np.r_[muv, buv].astype(np.float32)
+midx = np.arange(len(mpos), dtype=np.uint32)
+mdata = b''.join(a.tobytes() for a in (mpos, mnrm, muv, midx))
+mag = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0, scenes=[pygltflib.Scene(nodes=[0])])
+mag.nodes = [pygltflib.Node(name='body', mesh=0)]
+mag.materials = [pygltflib.Material(name='iron_horus')]
+off, bvs = 0, []
+for a, tgt in ((mpos, 34962), (mnrm, 34962), (muv, 34962), (midx, 34963)):
+    bvs.append(pygltflib.BufferView(buffer=0, byteOffset=off, byteLength=a.nbytes, target=tgt))
+    off += a.nbytes
+mag.bufferViews = bvs
+mag.accessors = [
+    pygltflib.Accessor(bufferView=0, componentType=5126, count=len(mpos), type='VEC3', min=mpos.min(0).tolist(), max=mpos.max(0).tolist()),
+    pygltflib.Accessor(bufferView=1, componentType=5126, count=len(mpos), type='VEC3'),
+    pygltflib.Accessor(bufferView=2, componentType=5126, count=len(mpos), type='VEC2'),
+    pygltflib.Accessor(bufferView=3, componentType=5125, count=midx.size, type='SCALAR')]
+mag.meshes = [pygltflib.Mesh(primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=0, NORMAL=1, TEXCOORD_0=2), indices=3, material=0)])]
+mag.buffers = [pygltflib.Buffer(byteLength=len(mdata))]
+mag.set_binary_blob(mdata)
+mag.save(OUT + '/models/pistol_mag.glb')
+print('wrote', OUT + '/models/pistol_mag.glb', len(plate), 'plate triangles')
