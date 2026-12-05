@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.15"
+#define VERSION "0.5.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -55,7 +55,8 @@ static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
 static int s_pistolUnder = 0, s_pistolDrum = 0, s_pistolSight = 0, s_pistolSilencer = 0, s_swapKey = 0x42;
 static int s_fpShield = 1;   /* fp_shield: 0 never hidden, 1 its window while she aims in first person, 2 all of it in first person */
 static float s_stowDrop = 0.15f;
-static int s_shieldTilt = 2;   /* shield_tilt: 0 upright, 1 35 degrees, 2 55 degrees, while she aims */
+static int s_shieldTilt = 1;   /* shield_tilt: 1 the Iron Horus on the slant while she aims */
+static float s_tiltDeg = 55;   /* shield_tilt_degrees: how far, top towards her right (negative: her left) */
 static int s_tiltFp = 0;       /* shield_tilt_fp: 1 slants in first person too (the window then sits off her sights) */   /* stow_drop: metres lower on her back when stowed */
 static float s_pistolRpm = 1100;   /* the Beretta 93R's burst rate; 0: the P-2's own */   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
@@ -72,7 +73,7 @@ static const KbSetting kSettings[] = {
     KB_F("rapid_fire_damage", s_hrfDamage, 0, 100000), KB_F("vision_range", s_tvRange, 0, 200), KB_F("vision_more", s_tvMore, 0, 3),
     KB_F("suppress_more", s_supMore, 0, 3), KB_I("suppress_ap", s_supAp, 0, 10),
     KB_I("one_handed", s_oneHand, 0, 1), KB_I("one_hand_grip", s_oneHandGrip, 0, 255),
-    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("pistol_silencer", s_pistolSilencer, 0, 1), KB_F("pistol_rpm", s_pistolRpm, 0, 3000), KB_I("fp_shield", s_fpShield, 0, 2), KB_F("stow_drop", s_stowDrop, -0.5f, 0.5f), KB_I("shield_tilt", s_shieldTilt, 0, 2), KB_I("shield_tilt_fp", s_tiltFp, 0, 1), KB_I("swap_key", s_swapKey, 0, 255),
+    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("pistol_silencer", s_pistolSilencer, 0, 1), KB_F("pistol_rpm", s_pistolRpm, 0, 3000), KB_I("fp_shield", s_fpShield, 0, 2), KB_F("stow_drop", s_stowDrop, -0.5f, 0.5f), KB_I("shield_tilt", s_shieldTilt, 0, 1), KB_F("shield_tilt_degrees", s_tiltDeg, -180, 180), KB_I("shield_tilt_fp", s_tiltFp, 0, 1), KB_I("swap_key", s_swapKey, 0, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
 
@@ -117,10 +118,11 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; pistol_rpm: her pistol's rounds a minute, as fast as she can pull the trigger (0: the P-2's own).\n"
                "; fp_shield: in first person, 0 the Iron Horus always shows, 1 its window hides while she aims, 2 all of it hides.\n"
                "; stow_drop: metres the Iron Horus sits lower on her back when stowed (0: the SH-20's place).\n"
-               "; shield_tilt: while she aims, the Iron Horus on the slant: 0 upright, 1 35 degrees, 2 55 degrees. shield_tilt_fp 1:\n"
+               "; shield_tilt 1: while she aims, the Iron Horus on the slant, shield_tilt_degrees (top to her right; negative: her\n"
+               "; left). shield_tilt_fp 1:\n"
                "; in first person too (else upright there, for the window).\n"
                "; Both take effect when C next gives her a new pistol.\n"
-               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\npistol_silencer = %d\npistol_rpm = %g\nfp_shield = %d\nstow_drop = %g\nshield_tilt = %d\nshield_tilt_fp = %d\n"
+               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\npistol_silencer = %d\npistol_rpm = %g\nfp_shield = %d\nstow_drop = %g\nshield_tilt = %d\nshield_tilt_degrees = %g\nshield_tilt_fp = %d\n"
                "; swap_key: the key (a Windows key code; 66: B, 0: none) that puts the Iron Horus and her pistol away and gives\n"
                "; her own sidearm and backpack back.\nswap_key = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
@@ -129,7 +131,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp,
         (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
         (double)s_etEvery, (double)s_hrfDamage, (double)s_tvRange, (double)s_tvMore, (double)s_supMore, s_supAp, s_oneHand, s_oneHandGrip,
-        s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_fpShield, (double)s_stowDrop, s_shieldTilt, s_tiltFp, s_swapKey, s_optionsKey);
+        s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_fpShield, (double)s_stowDrop, s_shieldTilt, (double)s_tiltDeg, s_tiltFp, s_swapKey, s_optionsKey);
 }
 
 /* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
@@ -218,7 +220,10 @@ static uint64_t g_heldRes, g_secRes, g_pistolRes;
 static uint32_t g_heldEntity;
 static atomic_uint g_held;            /* what she holds, for the hit hooks */
 static int IsPistol(uint64_t res) { return res && (res == g_pistolRes || (!g_pistolRes && res == g_secRes)); }
-static int Defense(void) { return HorusOnBack() && !IsPistol(g_heldRes) && OneHanded(g_heldRes) == 1; }
+/* her pistol one-handed with the Iron Horus up (Defense), or two-handed with it stowed (Assault): the game's backpack
+ * function key switches while she holds it with the Iron Horus on her back */
+static int g_pistolOne;
+static int Defense(void) { return HorusOnBack() && OneHanded(g_heldRes) == 1 && (!IsPistol(g_heldRes) || g_pistolOne); }
 
 static atomic_uint g_shield;   /* her Iron Horus's entity, for the hit hooks */
 static atomic_uint g_zeroHer, g_zeroShield;
@@ -627,14 +632,116 @@ static void ZOff(const char* why)
         atomic_exchange(&g_zImpacts, 0));
 }
 
+/* Z (Yui, after the Sweeper's refill and miscounts): a fresh copy of the gun she holds, a full magazine and no reload
+ * (its reload is refused, CanReload), all of it high explosive. Her own gun lies hidden at her feet and comes back
+ * into the same slot when the copy's magazine runs dry, the copy leaves her, or she goes down (then it shows again). */
+enum { ZS_IDLE, ZS_SPAWNED, ZS_TAKEN, ZS_HELD };
+static int g_zs;
+static uint32_t g_zOrig, g_zSlot;
+static atomic_uint g_zCopy;
+static uint64_t g_zRes;
+static double g_zAt;
+static void ZOrigShown(int on)
+{
+    uint32_t u = g_zOrig && ResOfWield(g_zOrig) == g_zRes ? UnitOf(g_zOrig) : 0;
+    if (u && s_vis) s_vis(u, (uint8_t)on, 1);
+}
+static void ZOff(const char* why);
+static void Gone(uint32_t e);
+/* her own gun back (when it is still there), the copy gone */
+static void ZEnd(const char* why)
+{
+    uint32_t me = atomic_load(&g_avatar), copy = atomic_load(&g_zCopy), slots[3] = {0};
+    uintptr_t rec = me ? InventoryRecord(me) : 0;
+    int read = rec && ReadAt(rec, slots, sizeof slots);
+    ZOff(why);
+    if (g_zs == ZS_IDLE) return;
+    ZOrigShown(1);
+    int origThere = g_zOrig && ResOfWield(g_zOrig) == g_zRes, inHand = g_heldEntity == copy;
+    if (g_alive && read && origThere && g_zSlot >= 1 && g_zSlot <= 3 && slots[g_zSlot - 1] != g_zOrig)
+    {
+        WieldTake(me, g_zOrig, g_zSlot);   /* drops the copy */
+        if (inHand) WieldAsk(g_zSlot, "her own gun back");
+    }
+    if (copy) Gone(copy);
+    Log("Z: her own gun back (%s)%s", why, origThere ? "" : "; it was gone, so nothing to give back");
+    atomic_store(&g_zCopy, 0);
+    g_zOrig = 0;
+    g_zs = ZS_IDLE;
+}
+/* the copy can't reload: when its magazine runs dry her own gun comes back */
+static HfFn_CanReload original_canReload;
+static uint8_t CanReloadDetour(void* reloads, uint32_t weapon, uint8_t r8, uint8_t r9)
+{
+    uint32_t copy = atomic_load(&g_zCopy);
+    if (copy && weapon == copy) return 0;
+    return original_canReload(reloads, weapon, r8, r9);
+}
+/* her copy's rounds made high explosive: its round's impact, arming and ricochet (see ZOff) */
+static void ZRounds(uint32_t w);
 static void ZPress(void)
 {
     if (g_zLeft > 0) { Log("Z: %.0f s of cooldown left", g_zLeft); return; }
-    /* what she holds: the weapon event's (her inventory's selection read 0 in play) */
-    uint32_t w = g_heldEntity;
-    int cap = w ? MagCapacity(w) : -1, have = w ? MagRounds(w) : -1;
-    if (have < 0) { Log("Z: what she holds (%u, %016llx) has no magazine (capacity %d, rounds %d)", w, (unsigned long long)g_heldRes, cap, have); return; }
-    if (cap > have) MagAdd(w, cap - have);
+    if (g_zs != ZS_IDLE) { Log("Z: her copy is still out"); return; }
+    if (!WieldReady() || !original_canReload) { Log("Z: off (the game's code is not the reviewed one)"); return; }
+    /* what she holds: the weapon event's (her inventory's selection read 0 in play), and its slot */
+    uint32_t w = g_heldEntity, me = atomic_load(&g_avatar), slots[3] = {0};
+    uintptr_t rec = me ? InventoryRecord(me) : 0;
+    int have = w ? MagRounds(w) : -1, k = -1;
+    if (have < 0) { Log("Z: what she holds (%u, %016llx) has no magazine", w, (unsigned long long)g_heldRes); return; }
+    if (rec && ReadAt(rec, slots, sizeof slots)) for (int i = 0; i < 3; i++) if (slots[i] == w) k = i;
+    if (k < 0) { Log("Z: what she holds is not in her primary, secondary or support slot"); return; }
+    uint64_t res = ResOfWield(w);
+    int st = EntityReady(res);
+    if (st != HF_PACKAGE_RESIDENT) { Log("Z: her gun's package is not loaded (%d)", st); return; }
+    uint32_t copy = SpawnNear(res, "Z: her gun's copy");
+    if (!copy) return;
+    g_zOrig = w; g_zSlot = (uint32_t)k + 1; g_zRes = res;
+    atomic_store(&g_zCopy, copy);
+    g_zs = ZS_SPAWNED;
+    g_zAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+    g_zPool = s_zShield;
+    g_zShieldUntil = g_now + s_zSeconds;
+    g_zLeft = s_zCd;
+    g_zCasts++;
+    Log("Z: a copy (%u) of her gun %016llx in slot %u, a barrier of %.0f", copy, (unsigned long long)res, g_zSlot, (double)s_zShield);
+}
+static void ZCopyFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar), copy = atomic_load(&g_zCopy), slots[3] = {0};
+    if (g_zs == ZS_IDLE) return;
+    if (!g_alive) { ZEnd("she is down"); return; }
+    uintptr_t rec = me ? InventoryRecord(me) : 0;
+    if (!rec || !ReadAt(rec, slots, sizeof slots)) return;
+    switch (g_zs)
+    {
+    case ZS_SPAWNED:
+        if (g_now < g_zAt) return;
+        if (ResOfWield(copy) != g_zRes) { ZEnd("the copy did not come"); return; }
+        WieldTake(me, copy, g_zSlot);   /* drops her own: hidden at her feet until it comes back */
+        ZOrigShown(0);
+        if (g_heldEntity == g_zOrig) WieldAsk(g_zSlot, "her gun's copy in hand");
+        g_zs = ZS_TAKEN;
+        g_zAt = g_now + 3;
+        return;
+    case ZS_TAKEN:
+    {
+        if (slots[g_zSlot - 1] != copy) { if (g_now > g_zAt) ZEnd("the copy was not taken"); return; }
+        int cap = MagCapacity(copy), have = MagRounds(copy);
+        if (cap <= 0 || have < 0) { if (g_now > g_zAt) ZEnd("the copy's magazine could not be read"); return; }
+        if (cap > have) MagAdd(copy, cap - have);
+        ZRounds(copy);
+        g_zs = ZS_HELD;
+        return;
+    }
+    case ZS_HELD:
+        if (slots[g_zSlot - 1] != copy) { ZEnd("the copy left her"); return; }
+        if (MagRounds(copy) == 0) ZEnd("its magazine ran dry");
+        return;
+    }
+}
+static void ZRounds(uint32_t w)
+{
     g_zLast = MagRounds(w);
     g_zHits = g_zBlasts = 0;
     atomic_store(&g_heIn, 0);
@@ -661,11 +768,7 @@ static void ZPress(void)
     }
     atomic_store(&g_zShots, 0);
     atomic_store(&g_zWeapon, w);
-    g_zPool = s_zShield;
-    g_zShieldUntil = g_now + s_zSeconds;
-    g_zLeft = s_zCd;
-    g_zCasts++;
-    Log("Z: %d rounds of high explosive (weapon %u, round %u), a barrier of %.0f", g_zLast, w, g_zRound, (double)s_zShield);
+    Log("Z: %d rounds of high explosive in the copy (weapon %u, round %u)", g_zLast, w, g_zRound);
 }
 
 static void ZFrame(void)
@@ -683,9 +786,7 @@ static void ZFrame(void)
     if (g_zPool > 0 && g_now > g_zShieldUntil) { g_zPool = 0; Log("Z: her barrier ran out"); }
     if (!w) return;
     int n = MagRounds(w);
-    if (n < 0) { ZOff("the weapon is gone"); return; }
-    if (n > g_zLast) { ZOff("she reloaded"); return; }
-    g_zLast = n;
+    if (n >= 0) g_zLast = n;
 }
 
 /* her shots while Z lasts, for the log (pellets a shot x shots against the blasts) */
@@ -842,9 +943,7 @@ static void FirstPersonFrame(void)
     g_fpHide = on && s_fpShield == 2 && View(pos, fwd, &fp) && fp;
     int fpAim = AimingFirstPerson();
     g_windowOff = on && s_fpShield == 1 && fpAim;
-    static const float kTilt[3] = {0, 35, 55};   /* (played: 40 wanted about 15 more) */
-    int t = s_shieldTilt < 0 || s_shieldTilt > 2 ? 0 : s_shieldTilt;
-    g_tiltWant = on && t && (s_tiltFp || !fpAim) && Aiming() == 1 ? kTilt[t] : 0;
+    g_tiltWant = on && s_shieldTilt && (s_tiltFp || !fpAim) && Aiming() == 1 ? s_tiltDeg : 0;
 }
 
 /* ---- X: the Iron Horus, defense mode, the EX ------------------------------------------------------------------- */
@@ -1653,7 +1752,37 @@ static void SidearmFrame(void)
     if (!res || res == g_secRes) return;
     g_secRes = res;
     if (g_pistolRes && res != g_pistolRes) { SidearmBack(); return; }   /* her own sidearm stays one-handed: the shield comes up */
+    if (g_pistolOne) { SidearmBack(); Log("C: her pistol one-handed, the Iron Horus up"); return; }
     SidearmTwoHanded(res);
+}
+/* The game's backpack function key, as the game reads it (whatever the player bound): its input actions are evaluated
+ * every frame into [game+0x347CF18] + 0x328 + (group x 97 + action) x 32, byte 0 set when triggered (HD2Runtime's input
+ * research). The Avatar group is 2 and BackpackFunction its action 37 (game.dll 0xAED057: the binding table's
+ * {2, 0x25}). Pressed with her pistol in hand and the Iron Horus on her back: one-handed and two-handed switch, and she
+ * draws it again so the game takes the change. */
+#define INPUT_AVATAR 2u
+#define INPUT_BACKPACK_FUNCTION 37u
+static int BackpackFunctionPressed(void)
+{
+    uintptr_t base = game ? Pointer(game + 0x347CF18) : 0;
+    uint8_t b = 0;
+    return base && ReadAt(base + 0x328 + (INPUT_AVATAR * 97u + INPUT_BACKPACK_FUNCTION) * 32u, &b, 1) && b;
+}
+static double g_redrawAt;
+static void PistolModeFrame(void)
+{
+    static int was;
+    int down = BackpackFunctionPressed();
+    if (down && !was && g_alive && g_pistolRes && g_heldRes == g_pistolRes && HorusOnBack() && g_redrawAt == 0)
+    {
+        g_pistolOne = !g_pistolOne;
+        g_secRes = 0;   /* SidearmFrame sets the hand again */
+        Log("her pistol: %s", g_pistolOne ? "one-handed with the Iron Horus up (Defense)" : "two-handed, the Iron Horus stowed (Assault)");
+        WieldAsk(KB_SLOT_PRIMARY, "her pistol drawn again (away)");
+        g_redrawAt = g_now + 0.35;
+    }
+    was = down;
+    if (g_redrawAt > 0 && g_now >= g_redrawAt) { g_redrawAt = 0; WieldAsk(KB_SLOT_SECONDARY, "her pistol drawn again"); }
 }
 
 /* her pistol: none of the P-2's drawn attachments (their units are in its package), her own magazine, and held
@@ -1796,6 +1925,7 @@ static void Reset(const char* why)
     g_shown = 0;
     g_popAt = 0;
     g_xLeft = g_zLeft = 0;
+    ZEnd(why);
     ZOff(why);
     g_zPool = 0;
     g_zCasts = 0;
@@ -1813,6 +1943,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HitsInstall("her barrier");
     StatusInstall();
     WieldPins();
+    if (hf_hook_CanReload(self, CanReloadDetour, &original_canReload, 0)) { original_canReload = NULL; Log("Z: off (the reload gate could not be hooked)"); }
     s_spawn = (HfFn_WorldSpawnUnit)Fn("WorldSpawnUnit", 0x1A7E50, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 83 EC 60 65 48 8B 04 25 58 00 00 00 49 8B E9");
     s_world = (HfFn_MainWorld)Fn("MainWorld", 0x317DE0, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9 0F 57 C0 8B D1 8B D9 44 8B 98 90 05 00 00");
     s_vis = (HfFn_UnitSetUnitVisibility)Fn("UnitSetUnitVisibility", 0x205680, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 41 0F B6 F0 8B FA 8B D9 E8");
@@ -1895,7 +2026,7 @@ static const KbOption kOptions[] = {
     {"plate_every", &s_plateEvery, NULL}, {"plate_hits", NULL, &s_plateHits}, {"plate_cut", &s_plateCut, NULL}, {"close_combat", &s_crcs, NULL},
     {"tactics_chance", &s_etChance, NULL}, {"tactics_more", &s_etMore, NULL}, {"tactics_seconds", &s_etSeconds, NULL}, {"tactics_every", &s_etEvery, NULL},
     {"rapid_fire_damage", &s_hrfDamage, NULL}, {"vision_range", &s_tvRange, NULL}, {"vision_more", &s_tvMore, NULL}, {"suppress_more", &s_supMore, NULL},
-    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"pistol_silencer", NULL, &s_pistolSilencer}, {"pistol_rpm", &s_pistolRpm, NULL}, {"fp_shield", NULL, &s_fpShield}, {"stow_drop", &s_stowDrop, NULL}, {"shield_tilt", NULL, &s_shieldTilt}, {"shield_tilt_fp", NULL, &s_tiltFp}, {"swap_key", NULL, &s_swapKey},
+    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"pistol_silencer", NULL, &s_pistolSilencer}, {"pistol_rpm", &s_pistolRpm, NULL}, {"fp_shield", NULL, &s_fpShield}, {"stow_drop", &s_stowDrop, NULL}, {"shield_tilt", NULL, &s_shieldTilt}, {"shield_tilt_degrees", &s_tiltDeg, NULL}, {"shield_tilt_fp", NULL, &s_tiltFp}, {"swap_key", NULL, &s_swapKey},
 };
 HF_MOD_EXPORT int hoshino_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int hoshino_option_set(const char* name, double value) { return OptionSet(name, value); }
@@ -1948,7 +2079,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     XFrame();
     ZFrame();
+    ZCopyFrame();
     SidearmFrame();
+    PistolModeFrame();
     OwnFrame();
     GoneFrame();
     FirstPersonFrame();
