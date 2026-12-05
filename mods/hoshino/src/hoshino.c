@@ -18,7 +18,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -210,6 +210,7 @@ static void BandsFrame(void)
 {
     uint32_t horus = s_ready ? HorusOnBack() : 0;
     atomic_store(&g_shield, horus);
+    if (horus) KbHers(horus);
     if (!horus) { ShowBands(0); return; }
     if (horus != g_bandOf)
     {
@@ -295,7 +296,7 @@ static void BubbleFrame(void)
 }
 
 /* Every hit on her or on her Iron Horus while it is up: nothing reaches her. The shield is a target of its own, and
- * a hit on it staggers and pushes her through its result, so its results are emptied too (as Koleda empties her car's).
+ * a hit on it staggers and pushes her through its result, so its results are emptied too.
  * The damage event is cancelled and counted, once per hit (the hit code sees a hit more than once). */
 static void Empty(void* result, const char* on)
 {
@@ -316,11 +317,13 @@ static int HitTaken(const uint8_t* h, void* result, unsigned long long now)
     atomic_fetch_add(&g_zeroHer, 1);
     return 1;
 }
-static void HitAfter(KbHitCall* c)
+/* a hit on her Iron Horus (KbHers), at all three hooks: the game sets its knockdown and reaction again at emission */
+static void CarriedTaken(const uint8_t* h, void* result, unsigned long long now)
 {
-    uint32_t shield = atomic_load(&g_shield), target = 0;
-    if (!atomic_load(&g_up) || !shield || !c->hit || !c->out || !ReadAt((uintptr_t)c->hit + 0x20, &target, 4) || target != shield) return;
-    Empty(c->out, "her Iron Horus");
+    (void)now;
+    uint32_t shield = atomic_load(&g_shield);
+    if (!atomic_load(&g_up) || !shield || Word(h + 0x20) != shield) return;
+    Empty(result, "her Iron Horus");
     atomic_fetch_add(&g_zeroShield, 1);
 }
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
@@ -572,7 +575,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     KB_SETTINGS(kSettings);
     kb_damage_taken = DamageTaken;
     kb_hit_taken = HitTaken;
-    kb_hit_after = HitAfter;
+    kb_carried_taken = CarriedTaken;
     kb_damage_dealt = DamageDealt;
     LoadSettings();
     api->log(mod, "Hoshino %s: %s gives her the Iron Horus and raises her barrier", VERSION, s_keys[1].label);

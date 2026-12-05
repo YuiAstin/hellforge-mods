@@ -17,6 +17,7 @@
  *     her own blasts      a blast from within 14 m of one she set off in the last 1.2 s does nothing to her, nor to
  *                         what she carries that takes hits of its own (g_hers: a shield in her hand)
  *     kb_hit_taken        kit: its own handling; nonzero stops here (Voymastina: Predation armour, her Hellbomb)
+ *     kb_carried_taken    kit: a hit on what she carries (KbHers) that is not her own blast (Hoshino's barrier)
  *     knockdown guard     while s_steady, or inside the knockdown window (g_shieldUntilMs): no knockdown;
  *                         with s_unshaken no stagger, push or flinch either
  *
@@ -80,6 +81,7 @@ typedef struct KbHitCall
 KB_VAR void (*kb_hit_before)(KbHitCall* c);
 KB_VAR void (*kb_hit_after)(KbHitCall* c);
 KB_VAR int (*kb_hit_taken)(const uint8_t* h, void* result, unsigned long long now);
+KB_VAR void (*kb_carried_taken)(const uint8_t* h, void* result, unsigned long long now);
 
 /* Her armour penetration put back after the game's calculation */
 KB_FN void Unshred(const void* hit, const float saved[3]) { memcpy((uint8_t*)hit + 0x9C, saved, 12); }
@@ -129,7 +131,7 @@ KB_FN void Steady(const void* hit, void* result)
         atomic_fetch_add(&g_ownStopped, 1);
         return;
     }
-    if (carried) return;
+    if (carried) { if (kb_carried_taken) kb_carried_taken(h, result, now); return; }
     if (kb_hit_taken && kb_hit_taken(h, result, now)) return;
     if (!s_steady && now > atomic_load(&g_shieldUntilMs)) return;
     if (!ReadAt((uintptr_t)result, r, sizeof r)) return;
