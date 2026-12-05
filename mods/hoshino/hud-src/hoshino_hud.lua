@@ -472,6 +472,8 @@ local OPTIONS = {
     {'vision_more', 'slider', 'Assault: Tactical Vision', 0, 1, 0.01, 'More damage on hits beyond its range (0.21: 21%).'},
     {'suppress_more', 'slider', 'Assault: Suppression', 0, 1, 0.01, 'More damage on her hits (0.14: 14%).'},
     {'one_handed', 'toggle', 'Every Weapon One-Handed', nil, nil, nil, 'Every weapon held in one hand, so the shield comes up with any of them (from the next mission).', true},
+    {'pistol_underbarrel', 'choice', 'Her Pistol: Underbarrel', {'None', 'Laser Sight', 'Grenade Launcher', 'Shotgun', 'Flamethrower'}, nil, nil, 'Under her pistol\'s barrel, from the next pistol Concentrated Breakthrough gives her.', true},
+    {'pistol_drum', 'choice', 'Her Pistol: Magazine', {'Standard', 'Drum (the Liberator\'s)'}, nil, nil, 'Her pistol\'s magazine, from the next pistol Concentrated Breakthrough gives her.'},
 }
 
 pcall(ffi.cdef, [[

@@ -97,6 +97,7 @@ JOINTS = {
     'attach_mag': (0.0, 0.0, lo[2]),
     'attach_optic': (0.0, (lo[1] + hi[1]) * 0.5, hi[2]),
     'attach_paintjob': (0.0, 0.0, 0.02),
+    'attach_underbarrel': (0.0, hi[1] - 0.045, 0.012),   # under the barrel, ahead of the trigger guard
 }
 
 
