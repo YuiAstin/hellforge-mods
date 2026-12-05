@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.3"
+#define VERSION "0.5.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -914,10 +914,26 @@ static void Gone(uint32_t e)
         if (!g_gone[i].e) { g_gone[i].e = e; g_gone[i].res = res; g_gone[i].at = g_now + 0.5; return; }
     GoneNow(e, res);
 }
+/* never what she holds: a removed gun still in her hands crashed the game half a second later (played: B with no
+ * sidearm of hers to give back, her pistol dropped from her hands and removed); she is asked to draw her primary and the
+ * removal waits, up to 5 s */
 static void GoneFrame(void)
 {
     for (int i = 0; i < 6; i++)
-        if (g_gone[i].e && g_now >= g_gone[i].at) { GoneNow(g_gone[i].e, g_gone[i].res); g_gone[i].e = 0; }
+    {
+        if (!g_gone[i].e || g_now < g_gone[i].at) continue;
+        uint32_t me = atomic_load(&g_avatar), held = 0;
+        uintptr_t rec = me ? InventoryRecord(me) : 0;
+        if (!rec || !ReadAt(rec + 0x10, &held, 4)) held = 0;
+        if ((g_gone[i].e == g_heldEntity || g_gone[i].e == held) && g_now < g_gone[i].at + 5)
+        {
+            static double asked;
+            if (g_now > asked + 1) { asked = g_now; WieldAsk(KB_SLOT_PRIMARY, "a gun of hers to be removed is in her hands"); }
+            continue;
+        }
+        GoneNow(g_gone[i].e, g_gone[i].res);
+        g_gone[i].e = 0;
+    }
 }
 
 /* Her Iron Horus and pistol are granted: once one leaves her (dropped, swapped for, or left when she goes down) it is
@@ -1647,7 +1663,7 @@ static void BFrame(void)
     if (pistol)
     {
         if (g_bSide && ResOfWield(g_bSide) == g_oldSideRes) { WieldTake(me, g_bSide, KB_SLOT_SECONDARY); FillUp(g_bSide); }
-        else WieldDrop(me, pistol, 0x4);
+        else { WieldDrop(me, pistol, 0x4); if (g_heldEntity == pistol) WieldAsk(KB_SLOT_PRIMARY, "her primary, her pistol gone"); }
         Gone(pistol);
         g_ownE[0] = 0;
         if (IsPistol(g_heldRes)) WieldAsk(KB_SLOT_SECONDARY, "her own sidearm in hand");
