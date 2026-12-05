@@ -18,6 +18,7 @@
  * (SkyeShade), as Stratagem Probe and Commando Plus use them. */
 #include <math.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,7 +27,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -56,14 +57,36 @@ static int Lookup(uintptr_t at, uint32_t key, uint32_t limit, uint32_t* index)
     }
     return 0;
 }
+/* An entity's 24-byte record: at the game's own offsets first; where HellForge has moved the records (HellForge 0.5's
+ * larger entity table), through the game's own lookup (SDK 16: hf->function "EntityDescriptor"), as Commando Plus 0.7.1. */
+static uint8_t* (*g_recordFn)(uint32_t entity);
+static unsigned g_recordAsks;
+static int g_recordSeen;
+static int EntityRecord(uint32_t entity, uint8_t out[24])
+{
+    if (!entity || entity == UINT32_MAX || entity == 0x7FFF) return 0;
+    if (!g_recordFn)
+    {
+        uintptr_t root = Pointer(game + 0x346BF98);
+        uint32_t index;
+        if (root && Lookup(root + 0xF1AEB0, entity, 1048576, &index) && index < 262144 &&
+            ReadAt(root + 0xF32F18 + 24u * index, out, 24) && Word(out + 8) == entity) { g_recordSeen = 1; return 1; }
+        if (g_recordSeen) return 0;
+        if (g_recordAsks < 6 && hf->size >= offsetof(HfApi, function) + sizeof hf->function)
+        {
+            g_recordAsks++;
+            g_recordFn = (uint8_t* (*)(uint32_t))hf->function(self, "EntityDescriptor");
+            if (g_recordFn) Log("entities: their records are not at the game's own offsets (HellForge moved them): read through the game's lookup from now on");
+        }
+        if (!g_recordFn) return 0;
+    }
+    uint8_t* d = g_recordFn(entity);
+    return d && ReadAt((uintptr_t)d, out, 24) && Word(out + 8) == entity;
+}
 static uint32_t UnitOf(uint32_t entity)
 {
-    uintptr_t root = Pointer(game + 0x346BF98);
-    uint32_t index;
     uint8_t d[24];
-    if (!root || !entity || entity == 0x7FFF || entity == UINT32_MAX || !Lookup(root + 0xF1AEB0, entity, 1048576, &index) ||
-        index >= 262144 || !ReadAt(root + 0xF32F18 + 24u * index, d, 24) || Word(d + 8) != entity) return 0;
-    return Word(d + 12);
+    return EntityRecord(entity, d) ? Word(d + 12) : 0;
 }
 static uintptr_t NodeOf(uint32_t entity)
 {
@@ -201,7 +224,7 @@ static void NewSpawns(void)
         uint32_t e = g_ringEnt[i];
         uint64_t res = g_ringRes[i];
         float p[3];
-        if (res == BALL) { g_balls[g_nballs++ % 16] = e; continue; }
+        if (res == BALL) { g_balls[g_nballs++ % 16] = e; Log("a stratagem ball thrown: entity %u%s", e, Position(e, p) ? "" : " (its position unreadable)"); continue; }
         if (!g_nwatch || !Position(e, p)) continue;
         int w = -1;
         float wd = 1e9f;
@@ -312,7 +335,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
     self = mod;
-    if (!api || api->version < 15) return 1;
+    if (!api || api->version < 16) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     Log("Fire Solution Probe " VERSION " (research: can every stratagem be sent somewhere else?)");
     {
