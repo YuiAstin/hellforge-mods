@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.hoshino",
   "name": "Hoshino",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Takanashi Hoshino's kit from Blue Archive for your Helldiver (test build: defense mode). X gives her the Iron Horus, a folding shield on her back that she holds up whenever a one-handed weapon is in hand, draws her one-handed weapon, then raises her barrier: no damage, stagger or flinch until it has taken 25 hits or 15 s pass (cooldown 40 s). Solo or host. Pick Hoshino on another kit's options screen (F9).",
   "gameplay": true,
   "code": {

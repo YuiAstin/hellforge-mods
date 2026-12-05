@@ -4,7 +4,7 @@
  * X: the Iron Horus onto her back (skipped when it is there), her one-handed weapon drawn, then her defense EX: a
  * barrier that takes every hit on her (no damage, stagger or flinch) until it has taken bubble_hits or bubble_seconds
  * pass. It shows as the FX-12 relay's bubble, then shrinks away; it shows again and bursts when it breaks.
- * Z: her magazine refilled, its rounds high explosive until she reloads, and a barrier of 300 on her.
+ * Z: her magazine refilled, its rounds high explosive (hits and misses) until she reloads, and a barrier of 300 on her.
  * C (the pistol and its grenades) comes in a later build. */
 #include <math.h>
 #include <stdarg.h>
@@ -19,7 +19,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -389,11 +389,14 @@ static void StatusInstall(void)
 }
 
 /* ---- Z: high-explosive rounds and her barrier (Alva's Brumal Barrier, on her alone) ----------------------------------
- * Her rounds stay the weapon's own; each hit she lands with the weapon Z filled pierces armour z_ap (the hit's +0x9C,
- * as Faelynn's Shred) and sets off a blast of her own there. Shots that hit no target (the ground, a wall) set off
- * nothing: the hit code only sees hits on things that take damage. */
+ * The round her weapon fires gets the blast as its impact explosion, so a miss explodes too: a live edit of its
+ * ProjectileSettings row (read at each impact), shared by every gun firing that round until she reloads. A weapon
+ * whose round is not found sets off the blast at her hits instead. Her hits with it pierce armour z_ap (the hit's
+ * +0x9C, as Faelynn's Shred). */
 static uint32_t g_heBlast;               /* the blast: a copy of the Orbital Gatling Barrage shell's, its own damage */
 static atomic_uint g_zWeapon;            /* the weapon Z filled (0: off) */
+static uint32_t g_zRound;                /* the round whose row carries the blast (0: blasts at her hits) */
+static atomic_uint g_zImpacts;          /* her blasts, from the explosion event */
 static int g_zLast;                      /* its magazine a frame ago: more rounds than this is a reload */
 static double g_zLeft, g_zShieldUntil, g_zPool;
 static unsigned g_zCasts, g_zBlasts, g_zHits;
@@ -434,6 +437,7 @@ static void HitBefore(KbHitCall* c)
     for (int k = 0; k < 3; k++) up[k] = c->saved[k] > (float)s_zAp ? c->saved[k] : (float)s_zAp;
     memcpy((uint8_t*)c->hit + 0x9C, up, 12);
     c->restore = 1;
+    if (g_zRound) return;   /* the round's own impact sets the blast off */
     /* one blast a shot: a round's parts are separate hits a moment apart */
     float at[3];
     memcpy(at, h + 0x34, 12);
@@ -446,10 +450,17 @@ static void HitBefore(KbHitCall* c)
     atomic_store(&g_heIn, i + 1);
 }
 
+static HfField ImpactField(void) { HfField f = HF_FIELD(ProjectileSettings, impact_explosion); return f; }
 static void ZOff(const char* why)
 {
     if (!atomic_exchange(&g_zWeapon, 0)) return;
-    Log("Z: her rounds are her own again (%s): %u hits, %u blasts", why, g_zHits, g_zBlasts);
+    if (g_zRound)
+    {
+        HfField f = ImpactField();
+        if (!hf->set_live(self, g_zRound, &f, NULL, HF_LIVE_SHARED)) Log("Z: round %u's own impact could not be put back", g_zRound);
+        g_zRound = 0;
+    }
+    Log("Z: her rounds are her own again (%s): %u hits, %u blasts set off at hits, %u blasts in all", why, g_zHits, g_zBlasts, atomic_exchange(&g_zImpacts, 0));
 }
 
 static void ZPress(void)
@@ -466,12 +477,22 @@ static void ZPress(void)
     g_zHits = g_zBlasts = 0;
     atomic_store(&g_heIn, 0);
     g_heOut = 0;
+    /* its round: the weapon's ProjectileWeapon, a revolver's WeaponRounds */
+    uint64_t res = ResOfWield(w);
+    HfField pf = HF_FIELD(ProjectileWeapon, projectile), rf = HF_FIELD(WeaponRounds, primary_projectile), f = ImpactField();
+    HfLiveValue lv;
+    uint32_t round = 0;
+    if (hf->get_live(self, res, &rf, &lv) && lv.now.number > 0) round = (uint32_t)lv.now.number;
+    else if (hf->get_live(self, res, &pf, &lv) && lv.now.number > 0) round = (uint32_t)lv.now.number;
+    HfValue v = HF_U32(g_heBlast);
+    g_zRound = round && g_heBlast && hf->set_live(self, round, &f, &v, HF_LIVE_SHARED) ? round : 0;
+    if (!g_zRound) Log("Z: its round (%u) could not carry the blast: blasts at her hits only", round);
     atomic_store(&g_zWeapon, w);
     g_zPool = s_zShield;
     g_zShieldUntil = g_now + s_zSeconds;
     g_zLeft = s_zCd;
     g_zCasts++;
-    Log("Z: %d rounds of high explosive (weapon %u), a barrier of %.0f", g_zLast, w, (double)s_zShield);
+    Log("Z: %d rounds of high explosive (weapon %u, round %u), a barrier of %.0f", g_zLast, w, g_zRound, (double)s_zShield);
 }
 
 static void ZFrame(void)
@@ -492,6 +513,15 @@ static void ZFrame(void)
     if (n < 0) { ZOff("the weapon is gone"); return; }
     if (n > g_zLast) { ZOff("she reloaded"); return; }
     g_zLast = n;
+}
+
+/* her round's blasts: the kit base spares her, and they are counted */
+static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfExplosionEvent* x = (const HfExplosionEvent*)info;
+    if (!g_heBlast || x->type != g_heBlast || !g_inMission) return;
+    KbOwn(x->position);
+    atomic_fetch_add(&g_zImpacts, 1);
 }
 
 /* the blast's damage: z_damage (standard and durable) at armour penetration z_ap, set once the rows are there */
@@ -756,7 +786,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     api->log(mod, g_horus ? "her Iron Horus is entity %016llx" : "her Iron Horus was not added: X does nothing", (unsigned long long)g_horus);
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) &&
-             api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
+             api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) && api->subscribe(mod, HF_ON_EXPLOSION, OnExplosion, NULL, 0) &&
+             api->on_game_thread(mod, Tick, NULL);
     if (!ok) api->log(mod, "events or the game thread are unavailable: Hoshino stays off");
     return 0;
 }
