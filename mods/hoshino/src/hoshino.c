@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.4"
+#define VERSION "0.5.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -91,9 +91,10 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "bubble_radius = %g\nbubble_show = %g\nbubble_fade = %g\n"
                "; Z: her magazine refilled, and every round of it high explosive until she reloads: each lands as a blast\n"
                "; of z_damage damage, z_radius m, and her hits pierce armour z_ap. With it, a shield of z_shield damage on\n"
-               "; her for z_shield_seconds s at most. Cooldown z_cooldown s.\n"
+               "; her for z_shield_seconds s at most. Cooldown z_cooldown s. Not on sidearms.\n"
                "z_cooldown = %g\nz_shield = %g\nz_shield_seconds = %g\nz_damage = %g\nz_radius = %g\nz_ap = %d\n"
-               "; C: her pistol in hand (held two-handed, the shield stowed; her sidearm drops), then three grenades: each waits where\n"
+               "; C: her pistol in hand, in her support slot (held two-handed, the shield stowed; her support weapon drops), then\n"
+               "; three grenades: each waits where\n"
                "; it lands, stuck to an enemy\n"
                "; it lands on, and goes off (c_damage damage, armour penetration c_ap, c_radius m) when she shoots it or that\n"
                "; enemy dies, or after c_fuse s. Cooldown c_cooldown s.\n"
@@ -124,7 +125,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; Both take effect when C next gives her a new pistol.\n"
                "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\npistol_silencer = %d\npistol_rpm = %g\nfp_shield = %d\nstow_drop = %g\nshield_tilt = %d\nshield_tilt_degrees = %g\nshield_tilt_fp = %d\n"
                "; swap_key: the key (a Windows key code; 66: B, 0: none) that puts the Iron Horus and her pistol away and gives\n"
-               "; her own sidearm and backpack back.\nswap_key = %d\n"
+               "; her own support weapon and backpack back.\nswap_key = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_xCd, s_bubbleHits, (double)s_bubbleSeconds,
         (double)s_bubbleRadius, (double)s_bubbleShow, (double)s_bubbleFade, (double)s_zCd, (double)s_zShield, (double)s_zSeconds,
@@ -224,6 +225,13 @@ static int IsPistol(uint64_t res) { return res && (res == g_pistolRes || (!g_pis
  * function key switches while she holds it with the Iron Horus on her back */
 static int g_pistolOne;
 static int Defense(void) { return HorusOnBack() && OneHanded(g_heldRes) == 1 && (!IsPistol(g_heldRes) || g_pistolOne); }
+/* her pistol in her support slot (the record's +0x08): its entity, or 0 */
+static uint32_t PistolOnHer(void)
+{
+    uint32_t e = 0;
+    uintptr_t rec = InventoryRecord(atomic_load(&g_avatar));
+    return g_pistolRes && rec && ReadAt(rec + 8, &e, 4) && e && ResOfWield(e) == g_pistolRes ? e : 0;
+}
 
 static atomic_uint g_shield;   /* her Iron Horus's entity, for the hit hooks */
 static atomic_uint g_zeroHer, g_zeroShield;
@@ -729,7 +737,8 @@ static void ZPress(void)
     int have = w ? MagRounds(w) : -1, k = -1;
     if (have < 0) { Log("Z: what she holds (%u, %016llx) has no magazine", w, (unsigned long long)g_heldRes); return; }
     if (rec && ReadAt(rec, slots, sizeof slots)) for (int i = 0; i < 3; i++) if (slots[i] == w) k = i;
-    if (k < 0) { Log("Z: what she holds is not in her primary, secondary or support slot"); return; }
+    if (k < 0) { Log("Z: what she holds is not in her primary or support slot"); return; }
+    if (k == 1) { Log("Z: not on sidearms (a dropped sidearm is gone for good)"); return; }
     uint64_t res = ResOfWield(w);
     int st = EntityReady(res);
     if (st != HF_PACKAGE_RESIDENT) { Log("Z: her gun's package is not loaded (%d)", st); return; }
@@ -898,7 +907,8 @@ static void RowsReady(HfMod* mod, HfEvent event, void* user)
 /* ---- what X and C replaced, and taking it back (the swap key) ------------------------------------------------------
  * The take drops what she held there; it is removed 0.5 s later (Mostima's wand: removed in the take's frame, the game
  * crashed later). The swap key gives her a new one of each kind back and removes the Iron Horus and her pistol. */
-static uint64_t g_oldSideRes, g_oldPackRes;   /* what C and X replaced (0: nothing there) */
+static uint64_t g_oldSupRes, g_oldPackRes;   /* what C and X replaced (0: nothing there) */
+static uint32_t g_oldSupE;                    /* the support weapon C dropped, taken back by the swap key while it is there */
 static struct { uint32_t e; uint64_t res; double at; } g_gone[6];
 static void GoneNow(uint32_t e, uint64_t res)
 {
@@ -950,7 +960,7 @@ static void OwnFrame(void)
     {
         uint32_t e = g_ownE[k];
         if (!e || g_now < g_ownAt[k]) continue;
-        if (read && (slots[0] == e || slots[1] == e || slots[3] == e)) continue;
+        if (read && (slots[0] == e || slots[1] == e || slots[2] == e || slots[3] == e)) continue;
         Log("%s left her: removed", k ? "her Iron Horus" : "her pistol");
         Gone(e);
         g_ownE[k] = 0;
@@ -1540,7 +1550,14 @@ static void CPress(void)
     if (!told++) Log("C: the game has the P-2 %d, her pistol %d, her sidearm (%016llx) %d (1 yes, 0 no, -1 unknown: the kit base's spawn check)",
                      EntityLoaded(HF_ENTITY_P2_PEACEMAKER), EntityLoaded(g_pistolRes), (unsigned long long)g_secRes, EntityLoaded(g_secRes));
     if (IsPistol(g_heldRes)) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now; return; }
-    if (IsPistol(g_secRes) || !g_pistolRes)
+    if (PistolOnHer())
+    {
+        WieldAsk(KB_SLOT_SUPPORT, "her pistol in hand");
+        g_c = C_DRAW;
+        g_cAt = g_now + 3;
+        return;
+    }
+    if (!g_pistolRes)
     {
         if (!g_secRes) { Log("C: she has no sidearm"); return; }
         WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
@@ -1582,15 +1599,16 @@ static void CFrame(void)
         if (g_now < g_cAt) break;
         if (ResOfWield(g_cNew) != g_pistolRes) { CAbort("the pistol does not read as one"); break; }
         {
-            uint32_t slots[2] = {0};
+            uint32_t slots[3] = {0};
             uintptr_t rec = InventoryRecord(me);
-            uint32_t old = rec && ReadAt(rec, slots, sizeof slots) ? slots[1] : 0;
-            g_oldSideRes = old ? ResOfWield(old) : 0;
-            WieldTake(me, g_cNew, KB_SLOT_SECONDARY);   /* drops her sidearm: removed, the swap key brings one back */
+            uint32_t old = rec && ReadAt(rec, slots, sizeof slots) ? slots[2] : 0;
+            g_oldSupE = old;
+            g_oldSupRes = old ? ResOfWield(old) : 0;
+            WieldTake(me, g_cNew, KB_SLOT_SUPPORT);   /* drops her support weapon where she stands: it can be picked up */
             Own(0, g_cNew);
-            Gone(old);
+            if (old) Log("C: her support weapon %016llx (%u) dropped", (unsigned long long)g_oldSupRes, old);
         }
-        WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
+        WieldAsk(KB_SLOT_SUPPORT, "her pistol in hand");
         Log("C: her pistol in hand (%u)", g_cNew);
         g_c = C_DRAW;
         g_cAt = g_now + 3;
@@ -1622,22 +1640,22 @@ static void CFrame(void)
     }
 }
 
-/* the swap key: her own sidearm and backpack back, the pistol and the Iron Horus gone */
+/* the swap key: her own support weapon and backpack back, the pistol and the Iron Horus gone. The support weapon C
+ * dropped is taken back while it is still there; otherwise a new one comes */
 enum { B_IDLE, B_PACKAGE, B_SPAWNED };
 static int g_b;
 static uint32_t g_bSide, g_bPack;
-static double g_bAt;
+static int g_bSideNew;
+static double g_bAt, g_bUntil;
 static void BPress(void)
 {
     if (g_b != B_IDLE || g_c != C_IDLE || (g_x != X_IDLE && g_x != X_MODE)) return;
     if (g_x == X_MODE) XAbort("put away");
-    uint32_t slots[4] = {0};
-    uintptr_t rec = InventoryRecord(atomic_load(&g_avatar));
-    if (!rec || !ReadAt(rec, slots, sizeof slots)) return;
-    int side = g_pistolRes && ResOfWield(slots[1]) == g_pistolRes, pack = HorusOnBack() != 0;
+    int side = PistolOnHer() != 0, pack = HorusOnBack() != 0;
     if (!side && !pack) { Log("swap: neither her pistol nor the Iron Horus is on her"); return; }
     if (pack) Drop(0, "the Iron Horus is put away");
     g_bSide = g_bPack = 0;
+    g_bSideNew = 0;
     g_b = B_PACKAGE;
     g_bAt = g_now + 8;
 }
@@ -1647,36 +1665,45 @@ static void BFrame(void)
     uintptr_t rec = InventoryRecord(me);
     if (g_b == B_IDLE) return;
     if (!g_alive || !rec || !ReadAt(rec, slots, sizeof slots)) { g_b = B_IDLE; Log("swap: stopped (she is down or gone)"); return; }
-    uint32_t pistol = g_pistolRes && ResOfWield(slots[1]) == g_pistolRes ? slots[1] : 0, horus = HorusOnBack();
+    uint32_t pistol = PistolOnHer(), horus = HorusOnBack();
     if (g_b == B_PACKAGE)
     {
-        int a = pistol && g_oldSideRes ? EntityReady(g_oldSideRes) : HF_PACKAGE_RESIDENT;
+        int there = pistol && g_oldSupE && g_oldSupRes && ResOfWield(g_oldSupE) == g_oldSupRes;
+        int a = pistol && g_oldSupRes && !there ? EntityReady(g_oldSupRes) : HF_PACKAGE_RESIDENT;
         int b = horus && g_oldPackRes ? EntityReady(g_oldPackRes) : HF_PACKAGE_RESIDENT;
         if (a == HF_PACKAGE_LOADING || b == HF_PACKAGE_LOADING) { if (g_now > g_bAt) { g_b = B_IDLE; Log("swap: stopped (a package did not load)"); } return; }
-        if (pistol && g_oldSideRes && a == HF_PACKAGE_RESIDENT) g_bSide = SpawnNear(g_oldSideRes, "her sidearm");
+        if (there) g_bSide = g_oldSupE;
+        else if (pistol && g_oldSupRes && a == HF_PACKAGE_RESIDENT) { g_bSide = SpawnNear(g_oldSupRes, "her support weapon"); g_bSideNew = 1; }
+        else if (pistol && g_oldSupRes) Log("swap: her support weapon %016llx cannot be had (%d)", (unsigned long long)g_oldSupRes, a);
         if (horus && g_oldPackRes && b == HF_PACKAGE_RESIDENT) g_bPack = SpawnNear(g_oldPackRes, "her backpack");
         g_b = B_SPAWNED;
         g_bAt = g_now + 0.75;   /* their spawns have to finish before they are taken */
+        g_bUntil = g_now + 3;   /* and are waited for this long at most */
         return;
     }
     if (g_now < g_bAt) return;
+    int sideOk = g_bSide && ResOfWield(g_bSide) == g_oldSupRes, packOk = g_bPack && ResOfWield(g_bPack) == g_oldPackRes;
+    if (g_now < g_bUntil && ((pistol && g_bSide && !sideOk) || (horus && g_bPack && !packOk))) return;
     if (pistol)
     {
-        if (g_bSide && ResOfWield(g_bSide) == g_oldSideRes) { WieldTake(me, g_bSide, KB_SLOT_SECONDARY); FillUp(g_bSide); }
-        else { WieldDrop(me, pistol, 0x4); if (g_heldEntity == pistol) WieldAsk(KB_SLOT_PRIMARY, "her primary, her pistol gone"); }
+        if (sideOk) { WieldTake(me, g_bSide, KB_SLOT_SUPPORT); if (g_bSideNew) FillUp(g_bSide); }
+        else { WieldDrop(me, pistol, 0x8); if (g_heldEntity == pistol) WieldAsk(KB_SLOT_PRIMARY, "her primary, her pistol gone"); }
         Gone(pistol);
         g_ownE[0] = 0;
-        if (IsPistol(g_heldRes)) WieldAsk(KB_SLOT_SECONDARY, "her own sidearm in hand");
+        g_oldSupE = 0;
+        if (sideOk && IsPistol(g_heldRes)) WieldAsk(KB_SLOT_SUPPORT, "her own support weapon in hand");
+        if (g_bSide && !sideOk) Log("swap: her support weapon (%u) did not read as one in 3 s", g_bSide);
     }
     if (horus)
     {
-        if (g_bPack && ResOfWield(g_bPack) == g_oldPackRes) WieldTake(me, g_bPack, KB_SLOT_BACKPACK);
+        if (packOk) WieldTake(me, g_bPack, KB_SLOT_BACKPACK);
         else WieldDrop(me, horus, 0x0C);
         Gone(horus);
         g_ownE[1] = 0;
     }
-    Log("swap: her %s back%s", pistol && horus ? "sidearm and backpack" : pistol ? "sidearm" : "backpack",
-        (pistol && !g_bSide) || (horus && !g_bPack) ? " (one she had none of, or that could not be had, is just gone)" : "");
+    Log("swap: her %s back%s%s", pistol && horus ? "support weapon and backpack" : pistol ? "support weapon" : "backpack",
+        pistol && sideOk && !g_bSideNew ? " (the one she dropped)" : "",
+        (pistol && !sideOk) || (horus && !packOk) ? " (one she had none of, or that could not be had, is just gone)" : "");
     g_b = B_IDLE;
 }
 
@@ -1813,9 +1840,10 @@ static void SidearmTwoHanded(uint64_t res)
 }
 static void SidearmFrame(void)
 {
+    /* her pistol (in her support slot) while she has it, else her own sidearm */
     uint32_t slots[2] = {0};
     uintptr_t rec = InventoryRecord(atomic_load(&g_avatar));
-    uint64_t res = rec && ReadAt(rec, slots, sizeof slots) && slots[1] ? ResOfWield(slots[1]) : 0;
+    uint64_t res = PistolOnHer() ? g_pistolRes : rec && ReadAt(rec, slots, sizeof slots) && slots[1] ? ResOfWield(slots[1]) : 0;
     if (!res || res == g_secRes) return;
     g_secRes = res;
     if (g_pistolRes && res != g_pistolRes) { SidearmBack(); return; }   /* her own sidearm stays one-handed: the shield comes up */
@@ -1849,7 +1877,7 @@ static void PistolModeFrame(void)
         g_redrawAt = g_now + 0.35;
     }
     was = down;
-    if (g_redrawAt > 0 && g_now >= g_redrawAt) { g_redrawAt = 0; WieldAsk(KB_SLOT_SECONDARY, "her pistol drawn again"); }
+    if (g_redrawAt > 0 && g_now >= g_redrawAt) { g_redrawAt = 0; WieldAsk(KB_SLOT_SUPPORT, "her pistol drawn again"); }
 }
 
 /* her pistol: none of the P-2's drawn attachments (their units are in its package), her own magazine, and held
@@ -1884,6 +1912,21 @@ static void PistolReady(HfMod* mod, HfEvent event, void* user)
     }
     else Log("C: her pistol's WeaponCustomization record was not found: the P-2's attachments stay (they may not be loaded)");
     r = hf->component_record("EquipmentComponentData", g_pistolRes, &stride);
+    {
+        /* the Stalwart's Equipment record, held in the P-2's grip pose (+0xC0); the words that differ logged, to tell
+         * what else the record decides */
+        uint32_t ps = 0, a[58], b[58];
+        uintptr_t p2 = hf->component_record("EquipmentComponentData", HF_ENTITY_P2_PEACEMAKER, &ps);
+        if (r && p2 && stride >= 0xC8 && ps >= 0xC8 && ReadAt(r, a, sizeof a) && ReadAt(p2, b, sizeof b))
+        {
+            char diff[400] = "";
+            for (int i = 0; i < 58; i++)
+                if (a[i] != b[i] && strlen(diff) < sizeof diff - 32) snprintf(diff + strlen(diff), sizeof diff - strlen(diff), " +%02X %08x/%08x", i * 4, a[i], b[i]);
+            hf->write(r + 0xC0, &b[0xC0 / 4], 4);
+            Log("C: her pistol's Equipment record (Stalwart/P-2):%s; the P-2's grip pose taken", diff[0] ? diff : " the same");
+        }
+        else Log("C: her pistol's Equipment record or the P-2's was not found: the Stalwart's grip pose stays");
+    }
     if (r && stride >= 0xC8 && ReadAt(r + 0xC4, &flags, 4)) { flags &= ~1u; hf->write(r + 0xC4, &flags, 4); Log("C: her pistol is held two-handed"); }
     /* the arsenal pistol's defaults as hers: her magazine and laser, iron sights, no muzzle; the Defender's ammunition,
      * internals and triggers stay (it fires as the Defender) */
@@ -1973,7 +2016,8 @@ static void Reset(const char* why)
     g_herRoundOf = 0;
     g_cLeft = 0;
     g_cCasts = g_cBlasts = 0;
-    g_oldSideRes = g_oldPackRes = 0;
+    g_oldSupRes = g_oldPackRes = 0;
+    g_oldSupE = 0;
     g_b = B_IDLE;
     memset(g_gone, 0, sizeof g_gone);
     g_plateUp = 0;
@@ -2334,14 +2378,21 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hb.outer_radius = 2.0f;
     g_hrfBlast = g_hrfDamage ? api->add_explosion(mod, &hb) : 0;
     if (!g_grenType || !g_chargeBlast) api->log(mod, "C: its grenades or their blast were refused: C gives her pistol only");
+    /* a support weapon (the Stalwart's records: its package loads, and a dropped one can be picked up again; a dropped
+     * sidearm cannot) that fires, reloads and is customized as the P-2 */
+    static const HfEntityPart pistolParts[] = {
+        {"WeaponDataComponentData", HF_ENTITY_P2_PEACEMAKER},     {"WeaponMagazineComponentData", HF_ENTITY_P2_PEACEMAKER},
+        {"WeaponReloadComponentData", HF_ENTITY_P2_PEACEMAKER},   {"ProjectileWeaponComponentData", HF_ENTITY_P2_PEACEMAKER},
+        {"WeaponCustomizationComponentData", HF_ENTITY_P2_PEACEMAKER}, {NULL, 0}};
     HfEntity pistol = {sizeof pistol};
-    pistol.base = HF_ENTITY_P2_PEACEMAKER;
+    pistol.base = HF_ENTITY_M105_STALWART;
+    pistol.parts = pistolParts;
     pistol.name = "yui/hoshino/pistol";
     pistol.unit = "yui/hoshino/pistol";
     pistol.own_all = 1;
     pistol.designation = "P-2H";
     pistol.title = "Hoshino's Pistol";
-    pistol.description = "Hoshino's sidearm, for when the Iron Horus is on her back.";
+    pistol.description = "Hoshino's pistol, for when the Iron Horus is on her back.";
     g_pistolRes = api->add_entity ? api->add_entity(mod, &pistol) : 0;
     if (!g_pistolRes || api->on(mod, HF_EVENT_ENTITIES_READY, PistolReady, NULL)) api->log(mod, "C: her pistol was not added: C draws her own sidearm");
     ArsenalPistol(api, mod);
