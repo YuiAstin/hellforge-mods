@@ -805,6 +805,15 @@ static void ZRounds(uint32_t w)
     uint32_t round = 0;
     if (hf->get_live(self, res, &rf, &lv) && lv.now.number > 0) round = (uint32_t)lv.now.number;
     else if (hf->get_live(self, res, &pf, &lv) && lv.now.number > 0) round = (uint32_t)lv.now.number;
+    if (!round)
+    {
+        /* its record's round; her pistol's names none (its round comes with its ammunition attachment, played): the
+         * Defender's, whose parts it fires with */
+        uint32_t ps = 0;
+        const HfProjectileWeapon* pw = (const HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", res, &ps);
+        if (pw && ps >= sizeof *pw && pw->projectile) round = pw->projectile;
+        else if (res == g_pistolRes) round = HF_PROJECTILE_SMG37_DEFENDER;
+    }
     HfValue v = HF_U32(g_heBlast);
     g_zRound = round && g_heBlast && hf->set_live(self, round, &f, &v, HF_LIVE_SHARED) ? round : 0;
     if (!g_zRound) Log("Z: its round (%u) could not carry the blast: blasts at her hits only", round);
