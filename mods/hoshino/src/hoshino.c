@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.2"
+#define VERSION "0.5.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -660,15 +660,64 @@ static double g_zAt;
 static void ZOff(const char* why);
 static void Gone(uint32_t e);
 static void Own(int k, uint32_t e);
+static void ZSpareBack(void);
 static uint32_t g_ownE[2];
 /* a copy not yet in her hands is removed; one in her hands is hers */
 static void ZEnd(const char* why)
 {
+    ZSpareBack();
     if (g_zs == ZS_SPAWNED && g_zCopy) { Gone(g_zCopy); Log("Z: the copy was not given (%s)", why); }
     g_zs = ZS_IDLE;
     g_zCopy = g_zOrig = 0;
 }
 static void ZRounds(uint32_t w);
+/* A weapon loaded round by round (the Sweeper) keeps its loaded rounds in the WeaponRounds manager
+ * (game.dll+0x3326CF0: buckets +0x28, size +0x30, empty key +0x34, multiplier +0x38), not in WeaponMagazines: filled by
+ * 0x77A6F0 (unused, weapon, rounds), which reads index -1 for a weapon not in the map (Hina's, played) */
+static int RoundsIn(uint32_t w)
+{
+    uintptr_t m = Pointer(game + 0x3326CF0u), buckets;
+    uint32_t size = 0, empty = 0, mult = 0;
+    if (!w || !m || !ReadAt(m + 0x30, &size, 4) || !ReadAt(m + 0x34, &empty, 4) || !ReadAt(m + 0x38, &mult, 4) || !size || (size & (size - 1)) ||
+        size > (1u << 22) || !(buckets = Pointer(m + 0x28)))
+        return 0;
+    for (uint32_t k = 0; k < size; k++)
+    {
+        uint32_t e[2];
+        if (!ReadAt(buckets + 8ull * ((k + mult * w) & (size - 1)), e, 8)) return 0;
+        if (e[0] == w) return e[1] != UINT32_MAX;
+        if (e[0] == empty) return 0;
+    }
+    return 0;
+}
+static int RoundsCapacity(uint32_t w)
+{
+    HfFn_MagazineCapacity capacity = hf_fn_MagazineCapacity(self);
+    int32_t c = capacity && RoundsIn(w) ? capacity(NULL, w) : 0;
+    return c > 0 ? c : -1;
+}
+static int RoundsFill(uint32_t w, int32_t rounds)
+{
+    typedef void (*SetRounds)(void* unused, uint32_t weapon, int32_t rounds);
+    if (!RoundsIn(w) || rounds <= 0) return 0;
+    ((SetRounds)(game + 0x77A6F0u))(NULL, w, rounds);
+    return 1;
+}
+/* the copy's spares: the old gun's (OwnSpareAmmo: spare magazines, or spare rounds for a round-fed gun), through the
+ * record its spawn reads (starting_magazines / starting_rounds, Hina's), set for the spawn and put back once it is in */
+static int g_zSpareSet;
+static HfField ZSpareField(int rounds)
+{
+    HfField m = HF_FIELD(WeaponMagazine, starting_magazines), r = HF_FIELD(WeaponRounds, starting_rounds);
+    return rounds ? r : m;
+}
+static void ZSpareBack(void)
+{
+    if (!g_zSpareSet) return;
+    HfField f = ZSpareField(g_zSpareSet == 2);
+    hf->set_live(self, g_zRes, &f, NULL, HF_LIVE_SHARED);
+    g_zSpareSet = 0;
+}
 static void ZPress(void)
 {
     if (g_zLeft > 0) { Log("Z: %.0f s of cooldown left", g_zLeft); return; }
@@ -684,8 +733,17 @@ static void ZPress(void)
     uint64_t res = ResOfWield(w);
     int st = EntityReady(res);
     if (st != HF_PACKAGE_RESIDENT) { Log("Z: her gun's package is not loaded (%d)", st); return; }
+    HfFn_OwnSpareAmmo spare = hf_fn_OwnSpareAmmo(self);
+    void* wm = hf_global_WeaponManager(self);
+    int rounds = RoundsIn(w);
+    uint32_t spares = spare && wm ? spare(wm, w) : 0;
+    HfField sf = ZSpareField(rounds);
+    HfValue sv = HF_U32(spares);
+    g_zRes = res;
+    g_zSpareSet = spare && wm && hf->set_live(self, res, &sf, &sv, HF_LIVE_SHARED) ? 1 + rounds : 0;
     uint32_t copy = SpawnNear(res, "Z: her gun's copy");
-    if (!copy) return;
+    if (!copy) { ZSpareBack(); return; }
+    Log("Z: the copy starts with her %u spare %s%s", spares, rounds ? "rounds" : "magazines", g_zSpareSet ? "" : " (not set: the game's own count)");
     ZOff("Z again");
     g_zOrig = w; g_zSlot = (uint32_t)k + 1; g_zRes = res; g_zCopy = copy;
     g_zs = ZS_SPAWNED;
@@ -706,6 +764,7 @@ static void ZCopyFrame(void)
     if (g_zs == ZS_SPAWNED)
     {
         if (g_now < g_zAt) return;
+        ZSpareBack();
         if (ResOfWield(copy) != g_zRes) { ZEnd("the copy did not come"); return; }
         int inHand = g_heldEntity == g_zOrig;
         WieldTake(me, copy, g_zSlot);   /* drops the old one, removed below */
@@ -718,9 +777,9 @@ static void ZCopyFrame(void)
     }
     /* ZS_TAKEN: its magazine filled once the game has it, and its rounds made high explosive */
     if (slots[g_zSlot - 1] != copy) { if (g_now > g_zAt) ZEnd("the copy was not taken"); return; }
-    int cap = MagCapacity(copy), have = MagRounds(copy);
+    int byRounds = !MagIn(copy) && RoundsIn(copy), cap = byRounds ? RoundsCapacity(copy) : MagCapacity(copy), have = MagRounds(copy);
     if (cap <= 0 || have < 0) { if (g_now > g_zAt) ZEnd("the copy's magazine could not be read"); return; }
-    if (cap > have) MagAdd(copy, cap - have);
+    if (cap > have) { if (byRounds) RoundsFill(copy, cap); else MagAdd(copy, cap - have); }
     ZRounds(copy);
     g_zs = ZS_IDLE;
     g_zCopy = g_zOrig = 0;
