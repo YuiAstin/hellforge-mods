@@ -27,7 +27,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -173,6 +173,15 @@ typedef struct { uint32_t ball, type; float to[3]; double at, hold, next; } Move
 static Move g_move[MAXMOVE];
 static unsigned g_nmove;
 
+/* 0.1.2: an eagle's approach. For 20 s after an eagle's beacon, anything spawning in the air (20 m+ above the beacon)
+ * within 1.5 km is followed for 8 s and its path logged every 0.5 s, with its heading, against your throw's. */
+static int IsEagle(uint32_t t) { return t == 3 || t == 18 || t == 30 || t == 35 || t == 38 || t == 65 || t == 126 || t == 133 || t == 140 || t == 146; }
+static struct { double until; float beacon[3], to[3]; float throwDeg; uint32_t type; } g_eagle;
+#define MAXFLY 8
+typedef struct { uint32_t entity; uint64_t res; float last[3]; double t0, next; int samples; } Fly;
+static Fly g_fly[MAXFLY];
+static unsigned g_nfly;
+static float Heading(float dx, float dy) { float d = atan2f(dy, dx) * 57.29578f; return d < 0 ? d + 360 : d; }
 typedef uint64_t (*ActivateFn)(void*, int32_t, uint32_t, const float*, void*, uint32_t, uint64_t, uint64_t, uint64_t, uint64_t);
 static ActivateFn g_orig;
 static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const float* position, void* record, uint32_t type,
@@ -183,7 +192,7 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     if (position) memcpy(p, position, 12);
     Log("beacon: type %u by player entity %u at %.1f %.1f %.1f (element %d)", type, thrower, p[0], p[1], p[2], element);
     AddWatch(p, "the beacon");
-    if (!position || s_shiftMode == 0 || type == EXTRACTION) { Log("  not moved (%s)", type == EXTRACTION ? "Extraction" : "shift off"); return r; }
+    if (!position || (s_shiftMode == 0 && !IsEagle(type)) || type == EXTRACTION) { Log("  not moved (%s)", type == EXTRACTION ? "Extraction" : "shift off"); return r; }
     /* the throw's direction: from you to the beacon, flat */
     float me[3], dir[2] = {1, 0};
     uint32_t av = atomic_load(&g_avatar);
@@ -193,9 +202,17 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
         if (l > 0.5f) { dir[0] = dx / l; dir[1] = dy / l; }
     }
     else Log("  your position is unknown: the shift goes along +x");
+    if (IsEagle(type))
+    {
+        g_eagle.until = g_now + 20; g_eagle.type = type; memcpy(g_eagle.beacon, p, 12); memcpy(g_eagle.to, p, 12);
+        g_eagle.throwDeg = Heading(dir[0], dir[1]);
+        memset(g_fly, 0, sizeof g_fly); g_nfly = 0;
+        Log("  an eagle (type %u): your throw heads %.0f deg (x east = 0, counter-clockwise); its flight is followed for 20 s", type, g_eagle.throwDeg);
+    }
     float to[3] = {p[0], p[1], p[2]};
     if (s_shiftMode == 1) { to[0] += dir[0] * s_shift; to[1] += dir[1] * s_shift; }
-    else { to[0] += dir[1] * s_shift; to[1] -= dir[0] * s_shift; }   /* z up: right of (x, y) is (y, -x) */
+    else if (s_shiftMode == 2) { to[0] += dir[1] * s_shift; to[1] -= dir[0] * s_shift; }   /* z up: right of (x, y) is (y, -x) */
+    else { Log("  not moved (shift off): the eagle's flight is the control"); return r; }
     uint32_t ball = 0;
     float bp[3] = {0, 0, 0}, bd = 3;
     for (unsigned k = 0; k < 16; k++)
@@ -209,6 +226,7 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     Log("  moved: the ball (entity %u) at %.1f %.1f %.1f, held at %.1f %.1f %.1f for %.1f s (%.0f m %s)", ball, bp[0], bp[1], bp[2],
         to[0], to[1], to[2], m->hold, s_shift, kShift[s_shiftMode]);
     AddWatch(to, "the new place");
+    if (IsEagle(type) && g_eagle.until > g_now) memcpy(g_eagle.to, to, 12);
     return r;
 }
 
@@ -225,7 +243,15 @@ static void NewSpawns(void)
         uint64_t res = g_ringRes[i];
         float p[3];
         if (res == BALL) { g_balls[g_nballs++ % 16] = e; Log("a stratagem ball thrown: entity %u%s", e, Position(e, p) ? "" : " (its position unreadable)"); continue; }
-        if (!g_nwatch || !Position(e, p)) continue;
+        if (!Position(e, p)) continue;
+        if (g_now < g_eagle.until && p[2] > g_eagle.beacon[2] + 20 && Flat(p, g_eagle.beacon) < 1500 && g_nfly < MAXFLY)
+        {
+            Fly* f = &g_fly[g_nfly++];
+            f->entity = e; f->res = res; memcpy(f->last, p, 12); f->t0 = g_now; f->next = g_now + 0.5;
+            Log("eagle flight: entity %u (%016llx) appears at %.0f %.0f %.0f: %.0f m from the beacon, %.0f m from the new place", e, (unsigned long long)res,
+                p[0], p[1], p[2], Flat(p, g_eagle.beacon), Flat(p, g_eagle.to));
+        }
+        if (!g_nwatch) continue;
         int w = -1;
         float wd = 1e9f;
         for (unsigned k = 0; k < MAXWATCH && k < g_nwatch; k++)
@@ -290,6 +316,24 @@ static void Moves(void)
         if (age > 20) m->ball = 0;
     }
 }
+static void Flights(void)
+{
+    for (unsigned k = 0; k < g_nfly; k++)
+    {
+        Fly* f = &g_fly[k];
+        if (!f->entity || g_now < f->next) continue;
+        f->next = g_now + 0.5;
+        float q[3];
+        if (!Position(f->entity, q) || g_now - f->t0 > 8) { Log("  flight %u: %s after %.1f s", f->entity, g_now - f->t0 > 8 ? "no longer followed" : "gone", g_now - f->t0); f->entity = 0; continue; }
+        float dx = q[0] - f->last[0], dy = q[1] - f->last[1], v = sqrtf(dx * dx + dy * dy) / 0.5f;
+        float h = Heading(dx, dy), rel = h - g_eagle.throwDeg;
+        while (rel > 180) rel -= 360;
+        while (rel < -180) rel += 360;
+        Log("  flight %u at %.1f s: %.0f %.0f %.0f, %.0f m/s heading %.0f deg (%+.0f from your throw); %.0f m from the beacon, %.0f m from the new place",
+            f->entity, g_now - f->t0, q[0], q[1], q[2], v, h, rel, Flat(q, g_eagle.beacon), Flat(q, g_eagle.to));
+        memcpy(f->last, q, 12);
+    }
+}
 static void Tick(HfMod* mod, float dt, void* user)
 {
     static int prev[2];
@@ -299,7 +343,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (m != g_inMission)
     {
         g_inMission = m;
-        g_nwatch = 0; g_ntrack = 0; g_nmove = 0; g_nballs = 0;
+        g_nwatch = 0; g_ntrack = 0; g_nmove = 0; g_nballs = 0; g_nfly = 0; memset(&g_eagle, 0, sizeof g_eagle);
         memset(g_watch, 0, sizeof g_watch);
         memset(g_track, 0, sizeof g_track);
         memset(g_move, 0, sizeof g_move);
@@ -317,6 +361,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     NewSpawns();
     Follow();
     Moves();
+    Flights();
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
