@@ -102,9 +102,9 @@ JOINTS = {
     'attach_muzzle': (0.0, hi[1], hi[2] - 0.02),
     'ejector': (0.008, (lo[1] + hi[1]) * 0.35, hi[2] - 0.01),
     'attach_mag': mag_well,
-    # over the hand at the slide's top, below the front sight's bump (played: the middle of the top drew it ahead and
-    # above the slide)
-    'attach_optic': (0.0, hi[1] - 0.165, hi[2] - 0.027),
+    # at the slide's rear above the trigger hand, where a Beretta's optic plate sits, below the front sight's bump (played:
+    # the slide's middle drew it ahead of and above the slide)
+    'attach_optic': (0.0, -0.035, hi[2] - 0.027),
     'attach_paintjob': (0.0, 0.0, 0.02),
     'attach_underbarrel': (0.0, hi[1] - 0.045, 0.012),   # under the barrel, ahead of the trigger guard
 }
@@ -202,3 +202,42 @@ mag.buffers = [pygltflib.Buffer(byteLength=len(mdata))]
 mag.set_binary_blob(mdata)
 mag.save(OUT + '/models/pistol_mag.glb')
 print('wrote', OUT + '/models/pistol_mag.glb', len(plate), 'plate triangles')
+
+# Her silencer: the game has none among its muzzle attachments, so a plain tube of hers, drawn as the muzzle unit at
+# attach_muzzle, forward along the barrel, coloured as the muzzle's own end
+SIL_LEN, SIL_R, SIDES = 0.11, 0.0135, 16
+tip = used[np.argmax(G[used, 1])]
+suv = UV[tip].astype(np.float32)
+ring = [(SIL_R * np.cos(2 * np.pi * k / SIDES), SIL_R * np.sin(2 * np.pi * k / SIDES)) for k in range(SIDES)]
+spos, snrm = [], []
+for k in range(SIDES):
+    (x0, z0), (x1, z1) = ring[k], ring[(k + 1) % SIDES]
+    n0, n1 = (x0 / SIL_R, 0, z0 / SIL_R), (x1 / SIL_R, 0, z1 / SIL_R)
+    a, b, c, d = (x0, 0, z0), (x1, 0, z1), (x1, SIL_LEN, z1), (x0, SIL_LEN, z0)
+    spos += [a, c, b, a, d, c]
+    snrm += [n0, n1, n1, n0, n0, n1]
+    spos += [(0, SIL_LEN, 0), (x0, SIL_LEN, z0), (x1, SIL_LEN, z1)]   # the front cap
+    snrm += [(0, 1, 0)] * 3
+spos = to_gltf(np.array(spos, float)).astype(np.float32)
+snrm = to_gltf(np.array(snrm, float)).astype(np.float32)
+suvs = np.repeat(suv[None], len(spos), axis=0)
+sidx = np.arange(len(spos), dtype=np.uint32)
+sdata = b''.join(a_.tobytes() for a_ in (spos, snrm, suvs, sidx))
+sil = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0, scenes=[pygltflib.Scene(nodes=[0])])
+sil.nodes = [pygltflib.Node(name='body', mesh=0)]
+sil.materials = [pygltflib.Material(name='iron_horus')]
+off, bvs = 0, []
+for a_, tgt in ((spos, 34962), (snrm, 34962), (suvs, 34962), (sidx, 34963)):
+    bvs.append(pygltflib.BufferView(buffer=0, byteOffset=off, byteLength=a_.nbytes, target=tgt))
+    off += a_.nbytes
+sil.bufferViews = bvs
+sil.accessors = [
+    pygltflib.Accessor(bufferView=0, componentType=5126, count=len(spos), type='VEC3', min=spos.min(0).tolist(), max=spos.max(0).tolist()),
+    pygltflib.Accessor(bufferView=1, componentType=5126, count=len(spos), type='VEC3'),
+    pygltflib.Accessor(bufferView=2, componentType=5126, count=len(spos), type='VEC2'),
+    pygltflib.Accessor(bufferView=3, componentType=5125, count=sidx.size, type='SCALAR')]
+sil.meshes = [pygltflib.Mesh(primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=0, NORMAL=1, TEXCOORD_0=2), indices=3, material=0)])]
+sil.buffers = [pygltflib.Buffer(byteLength=len(sdata))]
+sil.set_binary_blob(sdata)
+sil.save(OUT + '/models/pistol_silencer.glb')
+print('wrote', OUT + '/models/pistol_silencer.glb')

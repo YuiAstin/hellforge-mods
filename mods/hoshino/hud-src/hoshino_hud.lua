@@ -475,6 +475,8 @@ local OPTIONS = {
     {'pistol_underbarrel', 'choice', 'Her Pistol: Underbarrel', {'None', 'Laser Sight', 'Grenade Launcher', 'Shotgun', 'Flamethrower'}, nil, nil, 'Under her pistol\'s barrel, from the next pistol Concentrated Breakthrough gives her.', true},
     {'pistol_drum', 'choice', 'Her Pistol: Magazine', {'Standard', 'Drum (the Liberator\'s)'}, nil, nil, 'Her pistol\'s magazine, from the next pistol Concentrated Breakthrough gives her.'},
     {'pistol_sight', 'choice', 'Her Pistol: Sight', {'Iron Sights', 'Pistol Reflex Sight', 'Reflex Sight', 'Holographic Sight', '2x Tube Red Dot'}, nil, nil, 'Her pistol\'s sight, from the next pistol Concentrated Breakthrough gives her.'},
+    {'pistol_silencer', 'toggle', 'Her Pistol: Silencer', nil, nil, nil, 'A silencer on her pistol, from the next pistol Concentrated Breakthrough gives her.'},
+    {'pistol_rpm', 'slider', 'Her Pistol: Fire Rate', 0, 3000, 50, 'Rounds a minute, as fast as she can pull the trigger (0: the P-2\'s own).'},
 }
 
 pcall(ffi.cdef, [[

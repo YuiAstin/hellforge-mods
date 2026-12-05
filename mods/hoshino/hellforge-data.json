@@ -75,6 +75,13 @@
           "physics": "0x05E4E5C2DB6E44A2"
         },
         {
+          "model": "models/pistol_silencer.glb",
+          "name": "yui/hoshino/pistol_silencer",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          }
+        },
+        {
           "model": "models/pistol_mag.glb",
           "name": "yui/hoshino/pistol_mag",
           "materials": {

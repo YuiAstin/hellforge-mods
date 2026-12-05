@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.4"
+#define VERSION "0.4.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -52,7 +52,8 @@ static int s_cAp = 4;
 static float s_plateEvery = 40, s_plateCut = 0.24f, s_crcs = 0.16f, s_etChance = 0.2f, s_etMore = 0.19f, s_etSeconds = 20, s_etEvery = 5;
 static float s_hrfDamage = 400, s_tvRange = 25, s_tvMore = 0.21f, s_supMore = 0.14f;
 static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
-static int s_pistolUnder = 0, s_pistolDrum = 0, s_pistolSight = 0, s_swapKey = 0x42;   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
+static int s_pistolUnder = 0, s_pistolDrum = 0, s_pistolSight = 0, s_pistolSilencer = 0, s_swapKey = 0x42;
+static float s_pistolRpm = 1100;   /* the Beretta 93R's burst rate; 0: the P-2's own */   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("x_cooldown", s_xCd, 0, 600), KB_I("bubble_hits", s_bubbleHits, 1, 1000), KB_F("bubble_seconds", s_bubbleSeconds, 1, 120),
@@ -67,7 +68,7 @@ static const KbSetting kSettings[] = {
     KB_F("rapid_fire_damage", s_hrfDamage, 0, 100000), KB_F("vision_range", s_tvRange, 0, 200), KB_F("vision_more", s_tvMore, 0, 3),
     KB_F("suppress_more", s_supMore, 0, 3), KB_I("suppress_ap", s_supAp, 0, 10),
     KB_I("one_handed", s_oneHand, 0, 1), KB_I("one_hand_grip", s_oneHandGrip, 0, 255),
-    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("swap_key", s_swapKey, 0, 255),
+    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("pistol_silencer", s_pistolSilencer, 0, 1), KB_F("pistol_rpm", s_pistolRpm, 0, 3000), KB_I("swap_key", s_swapKey, 0, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
 
@@ -108,9 +109,10 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; Her pistol's underbarrel: pistol_underbarrel 0 none, 1 laser sight, 2 the One-Two's grenade launcher,\n"
                "; 3 the Arbitrator's shotgun, 4 the Stoker's flamethrower. pistol_drum 1: the Liberator's drum magazine.\n"
                "; pistol_sight 0 her iron sights, 1 the pistol reflex sight, 2 the reflex sight, 3 the holographic sight,\n"
-               "; 4 the 2x tube red dot.\n"
+               "; 4 the 2x tube red dot. pistol_silencer 1: a silencer on her pistol's muzzle, and it fires suppressed.\n"
+               "; pistol_rpm: her pistol's rounds a minute, as fast as she can pull the trigger (0: the P-2's own).\n"
                "; Both take effect when C next gives her a new pistol.\n"
-               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\n"
+               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\npistol_silencer = %d\npistol_rpm = %g\n"
                "; swap_key: the key (a Windows key code; 66: B, 0: none) that puts the Iron Horus and her pistol away and gives\n"
                "; her own sidearm and backpack back.\nswap_key = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
@@ -119,7 +121,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp,
         (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
         (double)s_etEvery, (double)s_hrfDamage, (double)s_tvRange, (double)s_tvMore, (double)s_supMore, s_supAp, s_oneHand, s_oneHandGrip,
-        s_pistolUnder, s_pistolDrum, s_pistolSight, s_swapKey, s_optionsKey);
+        s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_swapKey, s_optionsKey);
 }
 
 /* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
@@ -728,6 +730,37 @@ static void GoneFrame(void)
         if (g_gone[i].e && g_now >= g_gone[i].at) { GoneNow(g_gone[i].e, g_gone[i].res); g_gone[i].e = 0; }
 }
 
+/* Her Iron Horus and pistol are granted: once one leaves her (dropped, swapped for, or left when she goes down) it is
+ * removed, as the game's granted weapons go. Checked from a second after the take (the take needs a frame to show). */
+static uint32_t g_ownE[2];   /* 0 her pistol, 1 her Iron Horus */
+static double g_ownAt[2];
+static void Own(int k, uint32_t e) { g_ownE[k] = e; g_ownAt[k] = g_now + 1; }
+static void OwnFrame(void)
+{
+    uint32_t slots[4] = {0}, me = atomic_load(&g_avatar);
+    uintptr_t rec = me ? InventoryRecord(me) : 0;
+    int read = rec && ReadAt(rec, slots, sizeof slots);
+    for (int k = 0; k < 2; k++)
+    {
+        uint32_t e = g_ownE[k];
+        if (!e || g_now < g_ownAt[k]) continue;
+        if (read && (slots[0] == e || slots[1] == e || slots[3] == e)) continue;
+        Log("%s left her: removed", k ? "her Iron Horus" : "her pistol");
+        Gone(e);
+        g_ownE[k] = 0;
+    }
+}
+/* the Iron Horus hidden while her camera is in first person (it can cover the view) */
+static void FirstPersonFrame(void)
+{
+    static uint32_t hidden;
+    uint32_t h = HorusOnBack(), u = h ? UnitOf(h) : 0;
+    float pos[3], fwd[3];
+    int fp = 0, want = u && kb_kit_on && View(pos, fwd, &fp) && fp;
+    if (hidden && (!want || hidden != u)) { s_vis(hidden, 1, 1); hidden = 0; }
+    if (want) { s_vis(u, 0, 1); hidden = u; }
+}
+
 /* ---- X: the Iron Horus, defense mode, the EX ------------------------------------------------------------------- */
 enum { X_IDLE, X_PACKAGE, X_SPAWNED, X_MODE };
 static int g_x, g_asked;
@@ -778,7 +811,8 @@ static void XFrame(void)
         uintptr_t rec = InventoryRecord(me);
         if (rec) ReadAt(rec + 0x0C, &old, 4);
         g_oldPackRes = old ? ResOfWield(old) : 0;
-        WieldTake(me, g_xNew, KB_SLOT_BACKPACK);   /* drops what was on her back: removed, the swap key brings one back */
+        WieldTake(me, g_xNew, KB_SLOT_BACKPACK);
+        Own(1, g_xNew);   /* drops what was on her back: removed, the swap key brings one back */
         Gone(old);
         Log("X: the Iron Horus on her back (%u); her backpack %016llx kept for the swap key", g_xNew, (unsigned long long)g_oldPackRes);
         g_x = X_MODE;
@@ -1045,6 +1079,7 @@ static uint32_t g_pistolBase[20];   /* her pistol's kept defaults (ammunition, i
 #define PISTOL_MAG UINT64_C(0x91361164866752CE)   /* "yui/hoshino/pistol_mag" */
 #define PISTOL_UNIT UINT64_C(0xC9CFD24ACF8258B8)        /* "yui/hoshino/pistol" */
 #define PISTOL_LASER_UNIT UINT64_C(0x5EE6DE1605353410)  /* "yui/hoshino/pistol_laser": attach_underbarrel further back */
+#define PISTOL_SILENCER UINT64_C(0x1BF78908F3EE9B91)          /* "yui/hoshino/pistol_silencer" */
 static const struct { uint64_t donor, package; const char* name; } kUnder[5] = {
     {0, 0, "none"},
     {HF_ENTITY_AR23_LIBERATOR, UINT64_C(0xDBD9381F9EA9788F), "laser sight"},
@@ -1152,6 +1187,32 @@ static void PistolFunctions(int u)
     Log("her pistol: %s's switch: +156..+187 %08x %08x %08x %08x %08x %08x %08x %08x (her bindings were %u %u), +4852 %08x",
         kUnder[u].name, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], fn[0], fn[1], *(const uint32_t*)(dwc + 4852));
 }
+/* The game has no silencer among its muzzle attachments (HD2Runtime's catalogue: brakes, flash hiders, compensators
+ * and chokes), so hers is a unit of this mod drawn as the muzzle unit (spawned at attach_muzzle without a muzzle
+ * attachment), with WeaponData's suppressed flag. Her rate in all three rate slots: a single-shot weapon fires as fast
+ * as its rate lets the trigger come back. Her own values back when off. */
+static uint64_t g_muzzleBase;
+static uint8_t g_suppressedBase;
+static float g_rpmBase[3];
+static int g_handlingSaved;
+static void PistolHandling(HfWeaponCustomization* c)
+{
+    uint32_t ws = 0, ps = 0;
+    uint8_t* wd = (uint8_t*)hf->component_record("WeaponDataComponentData", g_pistolRes, &ws);
+    HfProjectileWeapon* pw = (HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", g_pistolRes, &ps);
+    if (!g_handlingSaved++)
+    {
+        g_muzzleBase = c->muzzle_unit;
+        if (wd && ws > 0x70) g_suppressedBase = wd[0x70];
+        if (pw && ps >= sizeof *pw) memcpy(g_rpmBase, pw->fire_rate, sizeof g_rpmBase);
+        Log("her pistol: the P-2's rate %.0f / %.0f / %.0f rpm, suppressed %u", (double)g_rpmBase[0], (double)g_rpmBase[1], (double)g_rpmBase[2], g_suppressedBase);
+    }
+    c->muzzle_unit = s_pistolSilencer ? PISTOL_SILENCER : g_muzzleBase;
+    if (wd && ws > 0x70) wd[0x70] = s_pistolSilencer ? 1 : g_suppressedBase;
+    if (pw && ps >= sizeof *pw)
+        for (int k = 0; k < 3; k++) pw->fire_rate[k] = s_pistolRpm > 0 ? s_pistolRpm : g_rpmBase[k];
+    Log("her pistol: %s, %.0f rpm", s_pistolSilencer ? "silenced" : "no silencer", (double)(s_pistolRpm > 0 ? s_pistolRpm : g_rpmBase[1]));
+}
 static void PistolKit(void)
 {
     uint32_t stride = 0;
@@ -1171,6 +1232,7 @@ static void PistolKit(void)
         uint64_t* unit = (uint64_t*)hf->component_record("UnitComponentData", g_pistolRes, &us);
         if (unit && us >= 8) *unit = u == 1 ? PISTOL_LASER_UNIT : PISTOL_UNIT;
     }
+    PistolHandling(c);
     if (u == 1 && g_laserItem && n < 10) { d[2 * n] = 1; d[2 * n + 1] = g_laserItem; n++; }
     else if (u >= 2)
     {
@@ -1271,6 +1333,7 @@ static void CFrame(void)
             uint32_t old = rec && ReadAt(rec, slots, sizeof slots) ? slots[1] : 0;
             g_oldSideRes = old ? ResOfWield(old) : 0;
             WieldTake(me, g_cNew, KB_SLOT_SECONDARY);   /* drops her sidearm: removed, the swap key brings one back */
+            Own(0, g_cNew);
             Gone(old);
         }
         WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
@@ -1348,6 +1411,7 @@ static void BFrame(void)
         if (g_bSide && ResOfWield(g_bSide) == g_oldSideRes) { WieldTake(me, g_bSide, KB_SLOT_SECONDARY); FillUp(g_bSide); }
         else WieldDrop(me, pistol, 0x4);
         Gone(pistol);
+        g_ownE[0] = 0;
         if (IsPistol(g_heldRes)) WieldAsk(KB_SLOT_SECONDARY, "her own sidearm in hand");
     }
     if (horus)
@@ -1355,6 +1419,7 @@ static void BFrame(void)
         if (g_bPack && ResOfWield(g_bPack) == g_oldPackRes) WieldTake(me, g_bPack, KB_SLOT_BACKPACK);
         else WieldDrop(me, horus, 0x0C);
         Gone(horus);
+        g_ownE[1] = 0;
     }
     Log("swap: her %s back%s", pistol && horus ? "sidearm and backpack" : pistol ? "sidearm" : "backpack",
         (pistol && !g_bSide) || (horus && !g_bPack) ? " (one she had none of, or that could not be had, is just gone)" : "");
@@ -1713,7 +1778,7 @@ static const KbOption kOptions[] = {
     {"plate_every", &s_plateEvery, NULL}, {"plate_hits", NULL, &s_plateHits}, {"plate_cut", &s_plateCut, NULL}, {"close_combat", &s_crcs, NULL},
     {"tactics_chance", &s_etChance, NULL}, {"tactics_more", &s_etMore, NULL}, {"tactics_seconds", &s_etSeconds, NULL}, {"tactics_every", &s_etEvery, NULL},
     {"rapid_fire_damage", &s_hrfDamage, NULL}, {"vision_range", &s_tvRange, NULL}, {"vision_more", &s_tvMore, NULL}, {"suppress_more", &s_supMore, NULL},
-    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"swap_key", NULL, &s_swapKey},
+    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"pistol_silencer", NULL, &s_pistolSilencer}, {"pistol_rpm", &s_pistolRpm, NULL}, {"swap_key", NULL, &s_swapKey},
 };
 HF_MOD_EXPORT int hoshino_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int hoshino_option_set(const char* name, double value) { return OptionSet(name, value); }
@@ -1767,7 +1832,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     XFrame();
     ZFrame();
     SidearmFrame();
+    OwnFrame();
     GoneFrame();
+    FirstPersonFrame();
     {
         static int was;
         int down = s_swapKey && Focused() && (GetAsyncKeyState(s_swapKey) & 0x8000) && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
