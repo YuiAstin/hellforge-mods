@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.3"
+#define VERSION "0.4.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -441,12 +441,45 @@ static void AddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float build
     }
     original_add(m, e, st, r9, buildup, from, z);
 }
+/* A status already on her when the barrier rises keeps burning: its ticks reach her health outside the hit pipeline
+ * (played: fire and gas hurt her through the barrier, no hit or refused status in the log). So the barrier also clears
+ * them while it is up, with the game's status has / remove (Koleda's cleanse, pinned the same way). Game thread only. */
+typedef uint8_t (*HasStatusFn)(void*, uint32_t, uint32_t, uint32_t);
+typedef void (*RemoveStatusFn)(void*, uint32_t, uint32_t);
+static HasStatusFn g_hasStatus;
+static RemoveStatusFn g_removeStatus;
+static int g_cleansed;   /* statuses cleared since the barrier rose */
+static void CleanseFrame(void)
+{
+    static int was;
+    int up = atomic_load(&g_up) && kb_kit_on;
+    uint32_t me = atomic_load(&g_avatar);
+    void* manager = (void*)Pointer(game + 0x3326620);
+    if (up && !was) g_cleansed = 0;
+    if (!up && was && g_cleansed) Log("barrier: %d statuses cleared off her while it was up", g_cleansed);
+    was = up;
+    if (!up || !me || !g_hasStatus || !g_removeStatus || !manager) return;
+    for (unsigned i = 0; i < sizeof kDebuffs / sizeof kDebuffs[0]; i++)
+        if (g_hasStatus(manager, me, kDebuffs[i], 0))
+        {
+            g_removeStatus(manager, me, kDebuffs[i]);
+            if (g_cleansed++ < 8) Log("barrier: status %u cleared off her", kDebuffs[i]);
+        }
+}
 static void StatusInstall(void)
 {
     if (!hf->code_matches(game + 0x699E40, "40 55 53 57 41 55 41 57 48 8d 6c 24 d0 48 81 ec 30 01 00 00"))
     { Log("barrier: statuses still land (game.dll+0x699E40 is not the reviewed code)"); return; }
     if (hf->hook(self, game + 0x699E40, (void*)AddStatus, (void**)&original_add)) { Log("barrier: statuses still land (the hook could not be placed)"); return; }
     Log("barrier: refuses fire, gas, EMS stuns and the other harmful statuses on her");
+    if (hf->code_matches(game + 0x69B1F0, "48 89 5c 24 10 48 89 6c 24 20 56 57 41 54 41 56 41 57 48 83") &&
+        hf->code_matches(game + 0x69AEC0, "48 89 5c 24 08 48 89 6c 24 18 48 89 74 24 20 57 41 56 41 57"))
+    {
+        g_hasStatus = (HasStatusFn)(game + 0x69B1F0);
+        g_removeStatus = (RemoveStatusFn)(game + 0x69AEC0);
+        Log("barrier: clears the harmful statuses already on her while it is up");
+    }
+    else Log("barrier: a status already on her keeps going (the game's status has / remove are not the reviewed code)");
 }
 
 /* ---- Z: high-explosive rounds and her barrier (Alva's Brumal Barrier, on her alone) ----------------------------------
@@ -1751,6 +1784,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     RapidFireFrame();
     BandsFrame();
     BubbleFrame();
+    CleanseFrame();
 }
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
