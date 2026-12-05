@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.8"
+#define VERSION "0.5.9"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -55,6 +55,9 @@ static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
 static int s_pistolUnder = 0, s_pistolDrum = 0, s_pistolSight = 0, s_pistolSilencer = 0, s_swapKey = 0x42;
 static int s_fpShield = 1;   /* fp_shield: 0 never hidden, 1 its window while she aims in first person, 2 all of it in first person */
 static float s_stowDrop = 0.15f;
+/* fp_sight_up, fp_sight_back: metres her pistol's sight joint (where the first-person camera sits) moves while she holds
+ * it one-handed with the Iron Horus up, to the game's weapons' place behind its window */
+static float s_fpSightUp = 0.10f, s_fpSightBack = 0;
 static int s_shieldTilt = 1;   /* shield_tilt: 1 the Iron Horus on the slant while she aims */
 static float s_tiltDeg = 55;   /* shield_tilt_degrees: how far, top towards her right (negative: her left) */
 static int s_tiltFp = 0;       /* shield_tilt_fp: 1 slants in first person too (the window then sits off her sights) */   /* stow_drop: metres lower on her back when stowed */
@@ -73,7 +76,7 @@ static const KbSetting kSettings[] = {
     KB_F("rapid_fire_damage", s_hrfDamage, 0, 100000), KB_F("vision_range", s_tvRange, 0, 200), KB_F("vision_more", s_tvMore, 0, 3),
     KB_F("suppress_more", s_supMore, 0, 3), KB_I("suppress_ap", s_supAp, 0, 10),
     KB_I("one_handed", s_oneHand, 0, 1), KB_I("one_hand_grip", s_oneHandGrip, 0, 255),
-    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("pistol_silencer", s_pistolSilencer, 0, 1), KB_F("pistol_rpm", s_pistolRpm, 0, 3000), KB_I("fp_shield", s_fpShield, 0, 2), KB_F("stow_drop", s_stowDrop, -0.5f, 0.5f), KB_I("shield_tilt", s_shieldTilt, 0, 1), KB_F("shield_tilt_degrees", s_tiltDeg, -180, 180), KB_I("shield_tilt_fp", s_tiltFp, 0, 1), KB_I("swap_key", s_swapKey, 0, 255),
+    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("pistol_silencer", s_pistolSilencer, 0, 1), KB_F("pistol_rpm", s_pistolRpm, 0, 3000), KB_I("fp_shield", s_fpShield, 0, 2), KB_F("stow_drop", s_stowDrop, -0.5f, 0.5f), KB_F("fp_sight_up", s_fpSightUp, -0.5f, 0.5f), KB_F("fp_sight_back", s_fpSightBack, -0.5f, 0.5f), KB_I("shield_tilt", s_shieldTilt, 0, 1), KB_F("shield_tilt_degrees", s_tiltDeg, -180, 180), KB_I("shield_tilt_fp", s_tiltFp, 0, 1), KB_I("swap_key", s_swapKey, 0, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
 
@@ -119,11 +122,13 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; pistol_rpm: her pistol's rounds a minute, as fast as she can pull the trigger (0: the Defender's own).\n"
                "; fp_shield: in first person, 0 the Iron Horus always shows, 1 its window hides while she aims, 2 all of it hides.\n"
                "; stow_drop: metres the Iron Horus sits lower on her back when stowed (0: the SH-20's place).\n"
+               "; fp_sight_up, fp_sight_back: in first person, with her pistol one-handed and the Iron Horus up, her view moves\n"
+               "; this many metres up and back (negative: down, forward), to sit behind its window as with other guns.\n"
                "; shield_tilt 1: while she aims, the Iron Horus on the slant, shield_tilt_degrees (top to her right; negative: her\n"
                "; left). shield_tilt_fp 1:\n"
                "; in first person too (else upright there, for the window).\n"
                "; Both take effect when C next gives her a new pistol.\n"
-               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\npistol_silencer = %d\npistol_rpm = %g\nfp_shield = %d\nstow_drop = %g\nshield_tilt = %d\nshield_tilt_degrees = %g\nshield_tilt_fp = %d\n"
+               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\npistol_silencer = %d\npistol_rpm = %g\nfp_shield = %d\nstow_drop = %g\nfp_sight_up = %g\nfp_sight_back = %g\nshield_tilt = %d\nshield_tilt_degrees = %g\nshield_tilt_fp = %d\n"
                "; swap_key: the key (a Windows key code; 66: B, 0: none) that puts the Iron Horus and her pistol away and gives\n"
                "; her own support weapon and backpack back.\nswap_key = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
@@ -132,7 +137,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp,
         (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
         (double)s_etEvery, (double)s_hrfDamage, (double)s_tvRange, (double)s_tvMore, (double)s_supMore, s_supAp, s_oneHand, s_oneHandGrip,
-        s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_fpShield, (double)s_stowDrop, s_shieldTilt, (double)s_tiltDeg, s_tiltFp, s_swapKey, s_optionsKey);
+        s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_fpShield, (double)s_stowDrop, (double)s_fpSightUp, (double)s_fpSightBack, s_shieldTilt, (double)s_tiltDeg, s_tiltFp, s_swapKey, s_optionsKey);
 }
 
 /* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
@@ -1016,6 +1021,42 @@ static int Aiming(void)
     }
     return -1;
 }
+/* Her pistol's sight joint (the first-person camera's place when she aims) moved up and back while she holds it
+ * one-handed with the Iron Horus up, in first person: the game brings its own weapons up behind the shield's window
+ * there, and hers stayed low, the camera right behind it (played). Its joint's own pose otherwise. */
+#define SIGHT_NODE 0x527C9C73u   /* "sight" */
+static void SightFrame(int firstPerson)
+{
+    static uint32_t unit;
+    static int32_t node = -1;
+    static float base[15];
+    static int moved;
+    HfFn_UnitHasNode has = hf_fn_UnitHasNode(self);
+    HfFn_UnitNode find = hf_fn_UnitNode(self);
+    HfFn_UnitLocalPose local = hf_fn_UnitLocalPose(self);
+    uint32_t e = g_pistolRes && g_heldRes == g_pistolRes ? g_heldEntity : 0, u = e ? UnitOf(e) : 0;
+    if (!u || !has || !find || !local || !s_setPose) return;
+    if (u != unit)
+    {
+        const float* l;
+        unit = u;
+        moved = 0;
+        node = has(u, SIGHT_NODE) ? (int32_t)find(u, SIGHT_NODE) : -1;
+        if (node >= 0 && (l = local(u, node))) memcpy(base, l, sizeof base);
+        else node = -1;
+        Log("her pistol: its sight joint %d", node);
+    }
+    if (node < 0) return;
+    int want = firstPerson && Defense();
+    if (!want && !moved) return;
+    float pose[16];
+    memcpy(pose, base, sizeof base);
+    pose[15] = 0;
+    if (want)
+        for (int j = 0; j < 3; j++) pose[9 + j] += s_fpSightUp * base[6 + j] - s_fpSightBack * base[3 + j];
+    s_setPose(u, node, pose);
+    moved = want;
+}
 static void FirstPersonFrame(void)
 {
     int on = HorusOnBack() && kb_kit_on;
@@ -1029,6 +1070,7 @@ static void FirstPersonFrame(void)
     int fpAim = AimingFirstPerson();
     g_windowOff = on && s_fpShield == 1 && fpAim;
     g_tiltWant = on && s_shieldTilt && (s_tiltFp || !fpAim) && Aiming() == 1 ? s_tiltDeg : 0;
+    SightFrame(view && fp);
 }
 
 /* ---- X: the Iron Horus, defense mode, the EX ------------------------------------------------------------------- */

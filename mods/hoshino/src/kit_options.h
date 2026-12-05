@@ -82,5 +82,9 @@ static const OpRow kOpRows[] = {
      "Metres beyond which Expanded Tactical Vision adds damage.", NULL, 1, OP_LIVE},
     {"suppress_ap", "Assault", "Suppression Armour Penetration", OP_SLIDER, 0, 10, 1,
      "Armour her hits pierce on top of their own.", NULL, 1, OP_LIVE},
+    {"fp_sight_up", "Her Pistol", "First Person Sight Up", OP_SLIDER, -0.5f, 0.5f, 0.01f,
+     "Metres her first-person view moves up while she holds her pistol one-handed with the Iron Horus up.", NULL, 1, OP_LIVE},
+    {"fp_sight_back", "Her Pistol", "First Person Sight Back", OP_SLIDER, -0.5f, 0.5f, 0.01f,
+     "Metres her first-person view moves back (negative: forward) in the same hold.", NULL, 1, OP_LIVE},
 };
 static const char* const kOpKeyLabels[3] = {"Tactical Reload", "Strengthened Defensive Stance", "Concentrated Breakthrough"};
