@@ -92,13 +92,14 @@ bands = {
     'mid': clip(clip(corners, TOP, False), BOT, True),
     'bot': clip(corners, BOT, False),
 }
-# The window: the middle band's centre, hidden while she aims in first person so she sees past the shield (the Iron Horus
-# mod's way, from HAL9000/FAL9000's Immersive First Person View); the rest of the middle band is its frame
-WX, WZ0, WZ1 = 0.22, -0.17, 0.21
-mid = bands['mid']
-inner = clip(clip(mid, -WX, True, 0), WX, False, 0)
+# The window: a slot in the top band, where the SH-20's own viewport is (Yui: the windows are up top), hidden while she
+# aims in first person so she sees past the shield (the Iron Horus mod's way, from HAL9000/FAL9000's Immersive First
+# Person View); the rest of the top band stays
+WX, WZ0, WZ1 = 0.20, 0.44, 0.64
+top = bands['top']
+inner = clip(clip(top, -WX, True, 0), WX, False, 0)
 bands['window'] = clip(clip(inner, WZ0, True), WZ1, False)
-bands['mid'] = clip(mid, -WX, False, 0) + clip(mid, WX, True, 0) + clip(inner, WZ0, False) + clip(inner, WZ1, True)
+bands['top'] = clip(top, -WX, False, 0) + clip(top, WX, True, 0) + clip(inner, WZ0, False) + clip(inner, WZ1, True)
 print({k: len(v) for k, v in bands.items()})
 
 
@@ -123,7 +124,7 @@ JOINTS = [
 world = {}
 for name, parent, pos, _ in JOINTS:
     world[name] = np.array(pos, float) + (world[parent] if parent else 0)
-MESHES = [('panel_top', 'shield_top', 'top'), ('panel_mid', 'boss', 'mid'), ('panel_bot', 'shield_bot', 'bot'), ('panel_window', 'boss', 'window')]
+MESHES = [('panel_top', 'shield_top', 'top'), ('panel_mid', 'boss', 'mid'), ('panel_bot', 'shield_bot', 'bot'), ('panel_window', 'shield_top', 'window')]
 
 # The bands as units of their own (band_top, band_mid, band_bot), each in its joint's frame: the probe places them on
 # the SH-20's animated joints every frame, as HellForge 0.5.0-beta's model units draw every mesh at rest.

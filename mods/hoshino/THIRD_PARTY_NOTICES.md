@@ -10,7 +10,7 @@ The Iron Horus shield and Hoshino's pistol are made from **"[Blue Archive Weapon
 (Sketchfab), licensed under Creative Commons Attribution (CC BY): cut into the shield's bands and the pistol, scaled and
 rigged for the game (`models/src/iron_horus_build.py`, `models/src/pistol_build.py`).
 
-The Iron Horus fold and the window that hides while she aims in first person are made after the **Iron Horus** mod by
+The Iron Horus fold and the window (a slot in the top band) that hides while she aims in first person are made after the **Iron Horus** mod by
 Loveablemint (Nexus Mods 17132), used with its author's permission. That window follows **Immersive First Person View**
 by HAL9000 / FAL9000 (Nexus Mods 16816), which the Iron Horus mod credits.
 
