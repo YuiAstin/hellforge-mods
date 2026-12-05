@@ -1,0 +1,29 @@
+// Her pistol's state machine: the P-2's events (fire, reload, reload_fast) with states of its own, so the game's reload
+// has the gun's reload state to play. Its model is one rigid mesh, so nothing shows moving yet; attach_mag (no geometry)
+// carries the reload clips. Game axes: x right, y forward, z up; attach_mag rests at (0, 0, -0.0727).
+{
+  "bones": ["attach_mag"],
+  "clips": {
+    "idle": { "length": 1 },
+    "fire": { "length": 0.12 },
+    "reload": {
+      "length": 2.0,
+      "keys": { "attach_mag": { "position": [[0.3, 0, 0, -0.0727], [0.5, 0, 0, -0.3], [1.3, 0, 0, -0.3], [1.5, 0, 0, -0.0727]] } },
+      "events": [[0.5, "mag_out"]]
+    },
+    "reload_fast": {
+      "length": 1.5,
+      "keys": { "attach_mag": { "position": [[0.2, 0, 0, -0.0727], [0.35, 0, 0, -0.3], [0.95, 0, 0, -0.3], [1.1, 0, 0, -0.0727]] } },
+      "events": [[0.35, "mag_out"]]
+    }
+  },
+  "layers": [
+    { "default": "idle", "states": {
+        "idle": { "clip": "idle", "loop": true, "on": { "fire": "fire" } },
+        "fire": { "clip": "fire", "end": "fire_done", "on": { "fire": "fire", "fire_done": "idle" } } } },
+    { "default": "Empty_State", "states": {
+        "Empty_State": { "empty": true, "on": { "reload": ["reload", 0.2], "reload_fast": ["reload_fast", 0.2] } },
+        "reload": { "clip": "reload", "end": "reload_done", "on": { "reload_done": "Empty_State" } },
+        "reload_fast": { "clip": "reload_fast", "end": "reload_done", "on": { "reload_done": "Empty_State" } } } }
+  ]
+}
