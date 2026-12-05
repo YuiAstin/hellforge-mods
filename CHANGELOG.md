@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-05: Portals 0.1.21
+
+- Every portal now shows on the minimap: the Portal Anchor's icon and the portal's number, on its spot at every zoom. A portal beyond the minimap's edge waits on its rim, dimmed. The icons hide with the minimap (big map, menus, death) and fit any resolution and HUD scale.
+- The Portal Anchor is silent when called: no more "deploying smoke screen" from your Helldiver or the announcer.
+
 ## 2026-12-05: Mostima 0.3.13 (first release, for HellForge 0.5)
 
 - First release: Mostima's kit from Arknights for your Helldiver, the Fallen messenger who bends time. Solo or host; no character model included. It needs HellForge 0.5.
