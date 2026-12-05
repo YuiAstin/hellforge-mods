@@ -63,7 +63,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.18"
+#define VERSION "0.1.19"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -468,6 +468,21 @@ static void QuietRow(void)
     uintptr_t row = hf->stratagem_row(g_type);
     uint32_t type = 0;
     if (!row || !ReadAt(row, &type, 4) || type != g_type) return;
+    /* 0.1.18 played: the line left is the announcer's, not the Helldiver's: the row's words +0xC0..+0x10F, once, before
+     * any is cleared, to find its field */
+    static int dumped;
+    if (!dumped)
+    {
+        uint32_t w[20];
+        if (ReadAt(row + 0xC0, w, sizeof w))
+        {
+            dumped = 1;
+            char line[400];
+            int n = snprintf(line, sizeof line, "the Portal Anchor's row +0xC0..:");
+            for (int i = 0; i < 20; i++) n += snprintf(line + n, sizeof line - n, " %08x", w[i]);
+            Log("%s", line);
+        }
+    }
     static const uint16_t fields[3] = {0xDC, 0xE0, 0xE8};
     static const char* const names[3] = {"its code completed", "its throw", "its throw and call-in key"};
     for (int i = 0; i < 3; i++)
