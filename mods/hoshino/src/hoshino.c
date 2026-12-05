@@ -4,7 +4,8 @@
  * X: the Iron Horus onto her back (skipped when it is there), her one-handed weapon drawn, then her defense EX: a
  * barrier that takes every hit on her (no damage, stagger or flinch) until it has taken bubble_hits or bubble_seconds
  * pass. It shows as the FX-12 relay's bubble, then shrinks away; it shows again and bursts when it breaks.
- * Z (enhanced rounds) and C (the pistol and its grenades) come in later builds. */
+ * Z: her magazine refilled, its rounds high explosive until she reloads, and a barrier of 300 on her.
+ * C (the pistol and its grenades) comes in a later build. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -18,7 +19,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -39,9 +40,13 @@ KB_ROSTER_EXPORTS(hoshino)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_xCd = 40, s_bubbleSeconds = 15, s_bubbleRadius = 6.5f, s_bubbleShow = 0.8f, s_bubbleFade = 0.5f;
 static int s_bubbleHits = 25;
+static float s_zCd = 30, s_zShield = 300, s_zSeconds = 30, s_zDamage = 150, s_zRadius = 1.5f;
+static int s_zAp = 5;
 static const KbSetting kSettings[] = {
     KB_F("x_cooldown", s_xCd, 0, 600), KB_I("bubble_hits", s_bubbleHits, 1, 1000), KB_F("bubble_seconds", s_bubbleSeconds, 1, 120),
     KB_F("bubble_radius", s_bubbleRadius, 1, 10), KB_F("bubble_show", s_bubbleShow, 0, 5), KB_F("bubble_fade", s_bubbleFade, 0.05f, 5),
+    KB_F("z_cooldown", s_zCd, 0, 600), KB_F("z_shield", s_zShield, 0, 100000), KB_F("z_shield_seconds", s_zSeconds, 1, 600),
+    KB_F("z_damage", s_zDamage, 0, 100000), KB_F("z_radius", s_zRadius, 0.5f, 10), KB_I("z_ap", s_zAp, 0, 10),
 };
 
 /* The default hoshino.ini: tools/inigen.py writes the file from this text (the mod never writes it) */
@@ -55,9 +60,14 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "x_cooldown = %g\nbubble_hits = %d\nbubble_seconds = %g\n"
                "; How the barrier shows: a bubble of radius bubble_radius m round her, shown bubble_show s, then shrinking away over\n"
                "; bubble_fade s.\n"
-               "bubble_radius = %g\nbubble_show = %g\nbubble_fade = %g\n",
+               "bubble_radius = %g\nbubble_show = %g\nbubble_fade = %g\n"
+               "; Z: her magazine refilled, and every round of it high explosive until she reloads: each hit she lands\n"
+               "; pierces armour z_ap and sets off a blast of z_damage damage, z_radius m. With it, a barrier of z_shield\n"
+               "; damage on her for z_shield_seconds s at most. Cooldown z_cooldown s.\n"
+               "z_cooldown = %g\nz_shield = %g\nz_shield_seconds = %g\nz_damage = %g\nz_radius = %g\nz_ap = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_xCd, s_bubbleHits, (double)s_bubbleSeconds,
-        (double)s_bubbleRadius, (double)s_bubbleShow, (double)s_bubbleFade);
+        (double)s_bubbleRadius, (double)s_bubbleShow, (double)s_bubbleFade, (double)s_zCd, (double)s_zShield, (double)s_zSeconds,
+        (double)s_zDamage, (double)s_zRadius, s_zAp);
 }
 
 /* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
@@ -326,13 +336,19 @@ static void CarriedTaken(const uint8_t* h, void* result, unsigned long long now)
     Empty(result, "her Iron Horus");
     atomic_fetch_add(&g_zeroShield, 1);
 }
+static void ZShieldTakes(HfDamagePreEvent* e, HfDamageEvent* d);
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
     (void)me;
-    if (!atomic_load(&g_up) || d->kind == 8 || d->kind == 9) return;   /* drowning and bleeding out are not hits */
-    e->cancel = 1;
-    d->amount = 0;   /* both: the bubble probe found a cancel alone let hits through */
-    atomic_fetch_add(&g_soaked, 1);
+    if (d->kind == 8 || d->kind == 9) return;   /* drowning and bleeding out are not hits */
+    if (atomic_load(&g_up))
+    {
+        e->cancel = 1;
+        d->amount = 0;   /* both: the bubble probe found a cancel alone let hits through */
+        atomic_fetch_add(&g_soaked, 1);
+        return;
+    }
+    ZShieldTakes(e, d);
 }
 static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
@@ -370,6 +386,129 @@ static void StatusInstall(void)
     { Log("barrier: statuses still land (game.dll+0x699E40 is not the reviewed code)"); return; }
     if (hf->hook(self, game + 0x699E40, (void*)AddStatus, (void**)&original_add)) { Log("barrier: statuses still land (the hook could not be placed)"); return; }
     Log("barrier: refuses fire, gas, EMS stuns and the other harmful statuses on her");
+}
+
+/* ---- Z: high-explosive rounds and her barrier (Alva's Brumal Barrier, on her alone) ----------------------------------
+ * Her rounds stay the weapon's own; each hit she lands with the weapon Z filled pierces armour z_ap (the hit's +0x9C,
+ * as Faelynn's Shred) and sets off a blast of her own there. Shots that hit no target (the ground, a wall) set off
+ * nothing: the hit code only sees hits on things that take damage. */
+static uint32_t g_heBlast;               /* the blast: a copy of the Frag's, its own damage */
+static atomic_uint g_zWeapon;            /* the weapon Z filled (0: off) */
+static int g_zLast;                      /* its magazine a frame ago: more rounds than this is a reload */
+static double g_zLeft, g_zShieldUntil, g_zPool;
+static unsigned g_zCasts, g_zBlasts, g_zHits;
+#define HEQ 32
+static float g_heAt[HEQ][3];
+static atomic_uint g_heIn;
+static unsigned g_heOut;
+static _Atomic unsigned long long g_heLastMs;
+static float g_heLast[3];
+
+/* a blast of hers, for the kit base's hit hooks: it does nothing to her */
+static void KbOwn(const float at[3])
+{
+    unsigned k = g_ownNext++ % KB_OWN_SLOTS;
+    memcpy(g_ownPos[k], at, 12);
+    atomic_store(&g_ownEmp[k], 0);
+    atomic_store(&g_ownMs[k], GetTickCount64());
+}
+static void ZShieldTakes(HfDamagePreEvent* e, HfDamageEvent* d)
+{
+    if (g_zPool <= 0 || g_now > g_zShieldUntil || d->amount <= 0) return;
+    if (d->amount <= g_zPool) { g_zPool -= d->amount; e->cancel = 1; return; }
+    d->amount -= (int32_t)g_zPool;
+    g_zPool = 0;
+    Log("Z: her barrier broke");
+}
+
+static void HitBefore(KbHitCall* c)
+{
+    uint32_t w = atomic_load(&g_zWeapon), me = atomic_load(&g_avatar);
+    uint8_t h[0xA8];
+    if (!w || c->kind != KB_HIT_CALC || !ReadAt((uintptr_t)c->hit, h, sizeof h) || Word(h) == 4) return;   /* (4: a blast, her own too) */
+    uint32_t target = Word(h + 0x20);
+    if (!target || target == me || Word(h + 0x80) != w) return;
+    memcpy(c->saved, h + 0x9C, 12);
+    for (int k = 0; k < 3; k++) if (!(c->saved[k] >= 0 && c->saved[k] <= 12)) return;   /* not the reviewed layout */
+    float up[3];
+    for (int k = 0; k < 3; k++) up[k] = c->saved[k] > (float)s_zAp ? c->saved[k] : (float)s_zAp;
+    memcpy((uint8_t*)c->hit + 0x9C, up, 12);
+    c->restore = 1;
+    /* one blast a shot: a round's parts are separate hits a moment apart */
+    float at[3];
+    memcpy(at, h + 0x34, 12);
+    unsigned long long now = GetTickCount64();
+    if (now - atomic_load(&g_heLastMs) < 40 && Dist2(at, g_heLast) < 1.0f) return;
+    memcpy(g_heLast, at, 12);
+    atomic_store(&g_heLastMs, now);
+    unsigned i = atomic_load(&g_heIn);
+    memcpy(g_heAt[i % HEQ], at, 12);
+    atomic_store(&g_heIn, i + 1);
+}
+
+static void ZOff(const char* why)
+{
+    if (!atomic_exchange(&g_zWeapon, 0)) return;
+    Log("Z: her rounds are her own again (%s): %u hits, %u blasts", why, g_zHits, g_zBlasts);
+}
+
+static void ZPress(void)
+{
+    if (g_zLeft > 0) { Log("Z: %.0f s of cooldown left", g_zLeft); return; }
+    uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
+    uintptr_t rec = InventoryRecord(me);
+    if (!rec || !ReadAt(rec, slots, sizeof slots)) { Log("Z: her inventory was not found"); return; }
+    uint32_t sel = slots[7], w = sel >= 1 && sel <= 3 ? slots[sel - 1] : 0;
+    int cap = w ? MagCapacity(w) : -1, have = w ? MagRounds(w) : -1;
+    if (cap <= 0 || have < 0) { Log("Z: what she holds has no magazine"); return; }
+    if (cap > have) MagAdd(w, cap - have);
+    g_zLast = MagRounds(w);
+    g_zHits = g_zBlasts = 0;
+    atomic_store(&g_heIn, 0);
+    g_heOut = 0;
+    atomic_store(&g_zWeapon, w);
+    g_zPool = s_zShield;
+    g_zShieldUntil = g_now + s_zSeconds;
+    g_zLeft = s_zCd;
+    g_zCasts++;
+    Log("Z: %d rounds of high explosive (weapon %u), a barrier of %.0f", g_zLast, w, (double)s_zShield);
+}
+
+static void ZFrame(void)
+{
+    uint32_t w = atomic_load(&g_zWeapon);
+    unsigned in = atomic_load(&g_heIn);
+    for (; g_heOut != in; g_heOut++)
+    {
+        float* at = g_heAt[g_heOut % HEQ];
+        g_zHits++;
+        if (!g_heBlast) continue;
+        KbOwn(at);   /* her own blasts do nothing to her (the kit base) */
+        if (Act("her high-explosive blast", hf->spawn_explosion(self, g_heBlast, at))) g_zBlasts++;
+    }
+    if (g_zPool > 0 && g_now > g_zShieldUntil) { g_zPool = 0; Log("Z: her barrier ran out"); }
+    if (!w) return;
+    int n = MagRounds(w);
+    if (n < 0) { ZOff("the weapon is gone"); return; }
+    if (n > g_zLast) { ZOff("she reloaded"); return; }
+    g_zLast = n;
+}
+
+/* the blast's damage: z_damage (standard and durable) at armour penetration z_ap, set once the rows are there */
+static uint32_t g_heDamage;
+static void RowsReady(HfMod* mod, HfEvent event, void* user)
+{
+    if (!g_heDamage || !hf->damage_row(g_heDamage)) { Log("Z: the blast's damage row is not there: its blasts deal the Frag's damage"); return; }
+    HfField sd = HF_FIELD(DamageInfo, standard_damage), dd = HF_FIELD(DamageInfo, durable_damage);
+    HfValue v = HF_I32((int32_t)s_zDamage);
+    int ok = hf->set_live(self, g_heDamage, &sd, &v, HF_LIVE_SHARED) && hf->set_live(self, g_heDamage, &dd, &v, HF_LIVE_SHARED);
+    for (int i = 0; i < 4; i++)
+    {
+        HfField f = HF_FIELD_AT(DamageInfo, armor_penetration, i);
+        HfValue a = HF_U32((uint32_t)s_zAp);
+        ok = hf->set_live(self, g_heDamage, &f, &a, HF_LIVE_SHARED) && ok;
+    }
+    Log(ok ? "Z: its blast deals %.0f at armour penetration %d" : "Z: its blast's damage could not all be set (%.0f, AP %d)", (double)s_zDamage, s_zAp);
 }
 
 /* ---- X: the Iron Horus, defense mode, the EX ------------------------------------------------------------------- */
@@ -482,8 +621,13 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 
 static void Reset(const char* why)
 {
-    if (!strcmp(why, "mission start")) KitDecide();
-    if (g_raises) Log("%s: barrier raised %u times, broken %u", why, g_raises, g_broken);
+    if (!strcmp(why, "mission start"))
+    {
+        KitDecide();
+        /* the Frag's package: Z's blasts play its look and sound only once it is in */
+        if (kb_kit_on && !hf->load_package(self, UINT64_C(0x7580E5AE368440AE))) Log("the Frag's package could not be loaded ahead: Z's first blasts may wait for it");
+    }
+    if (g_raises || g_zCasts) Log("%s: barrier raised %u times, broken %u; Z %u times", why, g_raises, g_broken, g_zCasts);
     XAbort(why);
     Drop(0, why);
     /* a mission's units go with it */
@@ -491,7 +635,10 @@ static void Reset(const char* why)
     memset(g_band, 0, sizeof g_band);
     g_shown = 0;
     g_popAt = 0;
-    g_xLeft = 0;
+    g_xLeft = g_zLeft = 0;
+    ZOff(why);
+    g_zPool = 0;
+    g_zCasts = 0;
     g_raises = g_broken = 0;
     g_avatarNet = 0;
 }
@@ -526,6 +673,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
     MyItems();
     g_xLeft = fmax(0, g_xLeft - dt);
+    g_zLeft = fmax(0, g_zLeft - dt);
     static int prev[3], armed[3];
     static double downAt[3];
     static unsigned long long fired[3];
@@ -551,12 +699,14 @@ static void Tick(HfMod* mod, float dt, void* user)
         }
         if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && s_ready && (fired[i] = GetTickCount64(), 1))
         {
-            if (i == 1) XPress();
+            if (i == 0) ZPress();
+            else if (i == 1) XPress();
             else Log("%s: not in this build yet", s_keys[i].label);
         }
         prev[i] = down;
     }
     XFrame();
+    ZFrame();
     BandsFrame();
     BubbleFrame();
 }
@@ -576,11 +726,26 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_damage_taken = DamageTaken;
     kb_hit_taken = HitTaken;
     kb_carried_taken = CarriedTaken;
+    kb_hit_before = HitBefore;
     kb_damage_dealt = DamageDealt;
     LoadSettings();
     api->log(mod, "Hoshino %s: %s gives her the Iron Horus and raises her barrier", VERSION, s_keys[1].label);
     if (s_badKey) api->log(mod, "hoshino.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    /* Z's blast: the Frag's, smaller, dealing a copy of its damage set to z_damage at PROJECTILES_READY */
+    HfDamage heDamage = {sizeof heDamage};
+    heDamage.base = HF_DAMAGE_G6_FRAG_AND_3_OTHERS;
+    heDamage.name = "yui/hoshino/he_damage";
+    g_heDamage = api->add_damage(mod, &heDamage);
+    HfExplosion he = {sizeof he};
+    he.base = HF_EXPLOSION_G6_FRAG_DETONATION;
+    he.name = "yui/hoshino/he_blast";
+    he.damage = g_heDamage;
+    he.inner_radius = s_zRadius * 0.5f;
+    he.outer_radius = s_zRadius;
+    he.shockwave_radius = s_zRadius;
+    g_heBlast = g_heDamage ? api->add_explosion(mod, &he) : 0;
+    if (!g_heBlast || api->on(mod, HF_EVENT_PROJECTILES_READY, RowsReady, NULL)) api->log(mod, "Z: its blast was refused: her rounds pierce armour but set nothing off");
     /* her Iron Horus: an SH-20 of her own wearing this mod's rig (the SH-20's joints, collision and animations, nothing
      * to see); the bands are placed on it every frame */
     HfEntity horus = {sizeof horus};
