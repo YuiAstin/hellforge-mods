@@ -27,7 +27,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -184,15 +184,21 @@ static unsigned g_nfly;
 static float Heading(float dx, float dy) { float d = atan2f(dy, dx) * 57.29578f; return d < 0 ? d + 360 : d; }
 typedef uint64_t (*ActivateFn)(void*, int32_t, uint32_t, const float*, void*, uint32_t, uint64_t, uint64_t, uint64_t, uint64_t);
 static ActivateFn g_orig;
+/* 0.1.3: Yui: the orbitals and eagles still hit where the ball first landed (only the ball moved): they take their
+ * target from the position passed here, once. So the shifted position is now passed to the game's own call (0.2.2 of
+ * Stratagem Probe showed the Resupply ignores it and follows the ball), and the ball is moved as well. */
 static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const float* position, void* record, uint32_t type,
                        uint64_t s7, uint64_t s8, uint64_t s9, uint64_t s10)
 {
-    uint64_t r = g_orig(manager, element, thrower, position, record, type, s7, s8, s9, s10);
     float p[3] = {0, 0, 0};
     if (position) memcpy(p, position, 12);
     Log("beacon: type %u by player entity %u at %.1f %.1f %.1f (element %d)", type, thrower, p[0], p[1], p[2], element);
     AddWatch(p, "the beacon");
-    if (!position || (s_shiftMode == 0 && !IsEagle(type)) || type == EXTRACTION) { Log("  not moved (%s)", type == EXTRACTION ? "Extraction" : "shift off"); return r; }
+    if (!position || (s_shiftMode == 0 && !IsEagle(type)) || type == EXTRACTION)
+    {
+        Log("  not moved (%s)", type == EXTRACTION ? "Extraction" : "shift off");
+        return g_orig(manager, element, thrower, position, record, type, s7, s8, s9, s10);
+    }
     /* the throw's direction: from you to the beacon, flat */
     float me[3], dir[2] = {1, 0};
     uint32_t av = atomic_load(&g_avatar);
@@ -209,10 +215,21 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
         memset(g_fly, 0, sizeof g_fly); g_nfly = 0;
         Log("  an eagle (type %u): your throw heads %.0f deg (x east = 0, counter-clockwise); its flight is followed for 20 s", type, g_eagle.throwDeg);
     }
-    float to[3] = {p[0], p[1], p[2]};
+    static float to[3];
+    memcpy(to, p, 12);
     if (s_shiftMode == 1) { to[0] += dir[0] * s_shift; to[1] += dir[1] * s_shift; }
     else if (s_shiftMode == 2) { to[0] += dir[1] * s_shift; to[1] -= dir[0] * s_shift; }   /* z up: right of (x, y) is (y, -x) */
-    else { Log("  not moved (shift off): the eagle's flight is the control"); return r; }
+    else
+    {
+        Log("  not moved (shift off): the eagle's flight is the control");
+        return g_orig(manager, element, thrower, position, record, type, s7, s8, s9, s10);
+    }
+    float sent[3];
+    memcpy(sent, to, 12);
+    uint64_t r = g_orig(manager, element, thrower, sent, record, type, s7, s8, s9, s10);
+    Log("  the game was given %.1f %.1f %.1f (%.0f m %s) -> %llx", sent[0], sent[1], sent[2], s_shift, kShift[s_shiftMode], (unsigned long long)r);
+    AddWatch(to, "the new place");
+    if (IsEagle(type)) memcpy(g_eagle.to, to, 12);
     uint32_t ball = 0;
     float bp[3] = {0, 0, 0}, bd = 3;
     for (unsigned k = 0; k < 16; k++)
@@ -220,13 +237,10 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
         float q[3];
         if (g_balls[k] && Position(g_balls[k], q) && Dist(q, p) < bd) { bd = Dist(q, p); ball = g_balls[k]; memcpy(bp, q, 12); }
     }
-    if (!ball) { Log("  the ball was not found within 3 m of the beacon: nothing moved"); return r; }
+    if (!ball) { Log("  the ball was not found within 3 m of the beacon: only the position given moved"); return r; }
     Move* m = &g_move[g_nmove++ % MAXMOVE];
     m->ball = ball; m->type = type; memcpy(m->to, to, 12); m->at = g_now; m->hold = kHold[s_hold]; m->next = g_now;
-    Log("  moved: the ball (entity %u) at %.1f %.1f %.1f, held at %.1f %.1f %.1f for %.1f s (%.0f m %s)", ball, bp[0], bp[1], bp[2],
-        to[0], to[1], to[2], m->hold, s_shift, kShift[s_shiftMode]);
-    AddWatch(to, "the new place");
-    if (IsEagle(type) && g_eagle.until > g_now) memcpy(g_eagle.to, to, 12);
+    Log("  and the ball (entity %u) at %.1f %.1f %.1f held there for %.1f s", ball, bp[0], bp[1], bp[2], m->hold);
     return r;
 }
 
