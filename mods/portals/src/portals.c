@@ -32,6 +32,9 @@
  *   or in a menu: UpdateMapScreen runs whether or not the minimap shows): shown only when UpdateMapScreen itself goes on
  *   to draw (MapUp: the map object's +0x194 set, and +0x195 set or its widget's flag and size), and each part is logged
  *   when it changes.
+ * 0.1.11 (0.1.10 played: icons hide with the minimap): the circle's place and size read from the map object instead
+ *   of Yui's line-up, so they fit any resolution and HUD scale (Portal Marker Probe 0.3.0's snapshots at 1920 x 1080,
+ *   1280 x 768 and 1280 x 720 at three HUD scales).
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -55,7 +58,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.10"
+#define VERSION "0.1.11"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -334,14 +337,14 @@ static void JumpFrame(void)
 /* ---- the minimap: portal icons over it ----
  * The minimap's item layer (game.dll 0x18B13D0) maps a world x, y to map units as ((x, y) - origin(+0x120) +
  * offset(+0x130)) * scale(+0x148) on the map object UpdateMapScreen (0x18A7C60) takes: zoomed in it is centred on you,
- * zoomed out on the world's origin. The map is north up, a map unit is one screen unit (1080 high) and the circle's centre
- * is MAP_RIGHT units from the screen's right edge and MAP_Y from its top (Yui's line-up). Drawn only while
- * UpdateMapScreen runs (the minimap is up), from the game thread's reading. */
+ * zoomed out on the world's origin. The map is north up. The circle's centre and radius are in the map object in
+ * pixels (+0x1BC x, +0x1C0 y up from the bottom, +0x1C4 the radius: 1674.4, 260, 223 at 1920 x 1080 and the default HUD,
+ * where a map unit was one pixel); a map unit is radius / 223 pixels. Drawn only while the minimap draws, from the game
+ * thread's reading. */
 #include "portal_minimap_icon.h"
 #define UPDATE_MAP 0x18A7C60u
-#define MAP_RIGHT 246.0f
-#define MAP_Y 820.0f
-#define MAP_RADIUS 214.0f   /* past it an icon stays on the rim, dimmed */
+#define MAP_REF_RADIUS 223.0f   /* the circle's radius in pixels where a map unit is one pixel */
+#define MAP_RIM 0.96f           /* past this share of the radius an icon stays on the rim, dimmed */
 #define MAP_ICON 22.0f
 typedef uint64_t (*MapFn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
 static MapFn s_mapUpdate;
@@ -355,7 +358,7 @@ static uint64_t MapDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
     return s_mapUpdate(a, b, c, d, e, f);
 }
 static SRWLOCK g_mapLock = SRWLOCK_INIT;
-static float g_mapPts[PORTALS][2];
+static float g_mapPts[PORTALS][2], g_mapCircle[3];
 static int g_mapCount, g_mapShown;
 /* whether UpdateMapScreen goes on to draw this frame, as its own checks at 0x18A7D6F..0x18A7DA5 decide */
 static int MapUp(void)
@@ -384,8 +387,9 @@ static void MinimapFrame(void)
     static double upAt;
     LONG calls = g_mapCalls;
     if (calls != seen) { seen = calls; upAt = g_now; }
-    float pts[PORTALS][2], f[12];
-    int n = 0, shown = g_inMission && g_now - upAt < 0.25 && MapUp() && ReadAt(g_map + 0x120, f, sizeof f) && f[10] > 0 && isfinite(f[10]);
+    float pts[PORTALS][2], f[12], circle[3];
+    int n = 0, shown = g_inMission && g_now - upAt < 0.25 && MapUp() && ReadAt(g_map + 0x120, f, sizeof f) && f[10] > 0 && isfinite(f[10]) &&
+                       ReadAt(g_map + 0x1BC, circle, sizeof circle) && circle[2] > 10 && circle[2] < 4000 && isfinite(circle[0]) && isfinite(circle[1]);
     for (int i = 0; shown && i < g_count; i++)
     {
         pts[n][0] = (g_portal[i].c[0] - f[0] + f[4]) * f[10];
@@ -394,6 +398,7 @@ static void MinimapFrame(void)
     }
     AcquireSRWLockExclusive(&g_mapLock);
     memcpy(g_mapPts, pts, sizeof pts[0] * (size_t)n);
+    if (shown) memcpy(g_mapCircle, circle, sizeof circle);
     g_mapCount = n;
     g_mapShown = shown;
     ReleaseSRWLockExclusive(&g_mapLock);
@@ -403,29 +408,33 @@ static int MinimapDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
     static HfImage* icon;
     static int tried;
     if (in->closing) return 0;
-    float pts[PORTALS][2];
+    float pts[PORTALS][2], circle[3];
     AcquireSRWLockShared(&g_mapLock);
     int n = g_mapShown ? g_mapCount : 0;
     memcpy(pts, g_mapPts, sizeof pts[0] * (size_t)n);
+    memcpy(circle, g_mapCircle, sizeof circle);
     ReleaseSRWLockShared(&g_mapLock);
-    if (!n) return 1;
+    if (!n || !(d->pixels > 0)) return 1;
     if (!tried) { tried = 1; icon = d->image_create(PORTAL_ICON_SIZE, PORTAL_ICON_SIZE, kPortalIcon); }
-    float cx = d->width - MAP_RIGHT, cy = MAP_Y;
+    /* pixels to screen units; the circle's y counts up from the bottom */
+    float cx = circle[0] / d->pixels, cy = d->height - circle[1] / d->pixels, radius = circle[2] / d->pixels;
+    float k = radius / MAP_REF_RADIUS, rim = radius * MAP_RIM;
     for (int i = 0; i < n; i++)
     {
-        float x = pts[i][0], y = -pts[i][1], r = sqrtf(x * x + y * y), alpha = 1;
-        if (r > MAP_RADIUS) { x *= MAP_RADIUS / r; y *= MAP_RADIUS / r; alpha = 0.55f; }
+        float x = pts[i][0] * k, y = -pts[i][1] * k, r = sqrtf(x * x + y * y), alpha = 1;
+        if (r > rim) { x *= rim / r; y *= rim / r; alpha = 0.55f; }
         x += cx; y += cy;
+        float size = MAP_ICON * k;   /* the icon scales with the minimap */
         uint32_t a = (uint32_t)(alpha * 255);
-        d->circle(x, y, MAP_ICON * 0.62f, HF_RGBA(10, 14, 20, (uint32_t)(alpha * 200)), HF_RGBA(90, 190, 240, a), 1.5f);
+        d->circle(x, y, size * 0.62f, HF_RGBA(10, 14, 20, (uint32_t)(alpha * 200)), HF_RGBA(90, 190, 240, a), 1.5f);
         if (icon)
         {
-            HfRect box = {x - MAP_ICON / 2, y - MAP_ICON / 2, x + MAP_ICON / 2, y + MAP_ICON / 2};
+            HfRect box = {x - size / 2, y - size / 2, x + size / 2, y + size / 2};
             d->image(icon, &box, NULL, HF_RGBA(255, 255, 255, a));
         }
         char num[8];
         snprintf(num, sizeof num, "%d", i + 1);
-        d->text(x + MAP_ICON * 0.55f, y + MAP_ICON * 0.45f, num, 13, HF_FACE_TITLE, HF_ALIGN_LEFT, HF_RGBA(255, 255, 255, a));
+        d->text(x + size * 0.55f, y + size * 0.45f, num, 13 * k, HF_FACE_TITLE, HF_ALIGN_LEFT, HF_RGBA(255, 255, 255, a));
     }
     return 1;
 }
