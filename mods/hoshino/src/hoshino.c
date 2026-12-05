@@ -19,7 +19,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -457,16 +457,25 @@ static void HitBefore(KbHitCall* c)
 }
 
 static HfField ImpactField(void) { HfField f = HF_FIELD(ProjectileSettings, impact_explosion); return f; }
+/* a round that has not flown its arming distance, or that glances off, bounces instead of going off: both are off
+ * while Z lasts, so every pellet that lands explodes (a shotgun's close ones bounced) */
+static HfField ArmingField(void) { HfField f = HF_FIELD(ProjectileSettings, arming_distance); return f; }
+static HfField RicochetField(void) { HfField f = HF_FIELD(ProjectileSettings, ricochets); return f; }
+static atomic_uint g_zShots;
 static void ZOff(const char* why)
 {
     if (!atomic_exchange(&g_zWeapon, 0)) return;
     if (g_zRound)
     {
         HfField f = ImpactField();
+        HfField a = ArmingField(), r = RicochetField();
         if (!hf->set_live(self, g_zRound, &f, NULL, HF_LIVE_SHARED)) Log("Z: round %u's own impact could not be put back", g_zRound);
+        hf->set_live(self, g_zRound, &a, NULL, HF_LIVE_SHARED);
+        hf->set_live(self, g_zRound, &r, NULL, HF_LIVE_SHARED);
         g_zRound = 0;
     }
-    Log("Z: her rounds are her own again (%s): %u hits, %u blasts set off at hits, %u blasts in all", why, g_zHits, g_zBlasts, atomic_exchange(&g_zImpacts, 0));
+    Log("Z: her rounds are her own again (%s): %u shots, %u hits, %u blasts set off at hits, %u blasts in all", why, atomic_exchange(&g_zShots, 0), g_zHits, g_zBlasts,
+        atomic_exchange(&g_zImpacts, 0));
 }
 
 static void ZPress(void)
@@ -491,6 +500,17 @@ static void ZPress(void)
     HfValue v = HF_U32(g_heBlast);
     g_zRound = round && g_heBlast && hf->set_live(self, round, &f, &v, HF_LIVE_SHARED) ? round : 0;
     if (!g_zRound) Log("Z: its round (%u) could not carry the blast: blasts at her hits only", round);
+    else
+    {
+        const HfProjectileSettings* pr = (const HfProjectileSettings*)hf->projectile_row(g_zRound);
+        if (pr) Log("Z: round %u: %u pellets a shot, arming distance %.1f m, ricochets %u, lifetime %.2f s", g_zRound, pr->pellet_count,
+                    (double)pr->arming_distance, pr->ricochets, (double)pr->lifetime);
+        HfField a = ArmingField(), r = RicochetField();
+        HfValue zf = HF_F32(0), zu = HF_U32(0);
+        if (!hf->set_live(self, g_zRound, &a, &zf, HF_LIVE_SHARED) || !hf->set_live(self, g_zRound, &r, &zu, HF_LIVE_SHARED))
+            Log("Z: round %u still bounces (its arming or ricochet could not be set)", g_zRound);
+    }
+    atomic_store(&g_zShots, 0);
     atomic_store(&g_zWeapon, w);
     g_zPool = s_zShield;
     g_zShieldUntil = g_now + s_zSeconds;
@@ -519,6 +539,12 @@ static void ZFrame(void)
     g_zLast = n;
 }
 
+/* her shots while Z lasts, for the log (pellets a shot x shots against the blasts) */
+static void OnStat(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfStatEvent* st = (const HfStatEvent*)info;
+    if (st->stat == HF_STAT_SHOTS && st->added > 0 && atomic_load(&g_zWeapon)) atomic_fetch_add(&g_zShots, (unsigned)st->added);
+}
 /* her round's blasts: the kit base spares her, and they are counted */
 static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -885,6 +911,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) && api->subscribe(mod, HF_ON_EXPLOSION, OnExplosion, NULL, 0) &&
+             api->subscribe(mod, HF_ON_STAT, OnStat, NULL, 0) &&
              api->on_game_thread(mod, Tick, NULL);
     if (!ok) api->log(mod, "events or the game thread are unavailable: Hoshino stays off");
     return 0;
