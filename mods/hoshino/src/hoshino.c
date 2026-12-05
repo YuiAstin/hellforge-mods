@@ -18,7 +18,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -142,6 +142,10 @@ static int OneHanded(uint64_t res)
 static uint64_t g_heldRes;
 static int Defense(void) { return HorusOnBack() && OneHanded(g_heldRes) == 1; }
 
+static atomic_uint g_shield;   /* her Iron Horus's entity, for the hit hooks */
+static atomic_uint g_zeroHer, g_zeroShield;
+static atomic_int g_shieldHits;
+
 /* ---- the bands on her Iron Horus (the shield probe's way: units placed whole every frame move; posed meshes in one
  * unit stay at rest in HellForge 0.5) ----------------------------------------------------------------------------- */
 static uint32_t g_bandOf, g_rig, g_ride[3], g_band[3];
@@ -205,6 +209,7 @@ static void PlaceBands(void)
 static void BandsFrame(void)
 {
     uint32_t horus = s_ready ? HorusOnBack() : 0;
+    atomic_store(&g_shield, horus);
     if (!horus) { ShowBands(0); return; }
     if (horus != g_bandOf)
     {
@@ -230,7 +235,7 @@ static uint32_t g_bubble;
 static atomic_int g_up;           /* read by the hit hooks on other threads */
 static atomic_int g_soaked;
 static double g_raisedAt, g_popAt;   /* g_popAt: when it broke (its burst plays), 0 none */
-static unsigned g_raises, g_broken, g_hooksZeroed;
+static unsigned g_raises, g_broken;
 
 static void BubblePose(uint32_t me, float radius)
 {
@@ -247,6 +252,7 @@ static int Raise(void)
     if (!me) { Log("barrier: her Helldiver's unit was not found"); return 0; }
     if (!g_bubble && !(g_bubble = UnitSpawn(BUBBLE, me, "the barrier's bubble"))) return 0;
     atomic_store(&g_soaked, 0);
+    atomic_store(&g_shieldHits, 0);
     g_raisedAt = g_now;
     g_popAt = 0;
     BubblePose(me, s_bubbleRadius);
@@ -260,7 +266,8 @@ static int Raise(void)
 static void Drop(int broke, const char* why)
 {
     if (!atomic_exchange(&g_up, 0)) return;
-    Log("barrier down (%s): %d hits taken in %.1f s", why, atomic_load(&g_soaked), g_now - g_raisedAt);
+    Log("barrier down (%s): %d hits taken in %.1f s (%d of them on her Iron Horus); results emptied: %u on her, %u on the shield",
+        why, atomic_load(&g_soaked), g_now - g_raisedAt, atomic_load(&g_shieldHits), atomic_exchange(&g_zeroHer, 0), atomic_exchange(&g_zeroShield, 0));
     if (broke) { g_popAt = g_now; g_broken++; }
     else if (g_bubble) s_vis(g_bubble, 0, 1);
 }
@@ -287,15 +294,34 @@ static void BubbleFrame(void)
     else if (t < s_bubbleFade + 0.1) s_vis(g_bubble, 0, 1);
 }
 
-/* every hit on her while it is up: nothing reaches her (no damage, stagger, push, knockdown or flinch). The hooks
- * zero the hit's result; the damage event is cancelled and counted (once per hit, unlike the hooks). */
+/* Every hit on her or on her Iron Horus while it is up: nothing reaches her. The shield is a target of its own, and
+ * a hit on it staggers and pushes her through its result, so its results are emptied too (as Koleda empties her car's).
+ * The damage event is cancelled and counted, once per hit (the hit code sees a hit more than once). */
+static void Empty(void* result, const char* on)
+{
+    uint8_t* r = result;
+    float st, pu;
+    memcpy(&st, r + 0x0C, 4);
+    memcpy(&pu, r + 0x10, 4);
+    static atomic_uint told;
+    if ((st != 0 || pu != 0 || r[0x1E] || r[0x1F]) && atomic_fetch_add(&told, 1) < 12)
+        Log("barrier: a hit on %s emptied (stagger %.1f, push %.1f, knockdown %u, reaction %u)", on, (double)st, (double)pu, r[0x1E], r[0x1F]);
+    memset(result, 0, RESULT_SIZE);
+}
 static int HitTaken(const uint8_t* h, void* result, unsigned long long now)
 {
     (void)h; (void)now;
     if (!atomic_load(&g_up)) return 0;
-    memset(result, 0, RESULT_SIZE);
-    g_hooksZeroed++;
+    Empty(result, "her");
+    atomic_fetch_add(&g_zeroHer, 1);
     return 1;
+}
+static void HitAfter(KbHitCall* c)
+{
+    uint32_t shield = atomic_load(&g_shield), target = 0;
+    if (!atomic_load(&g_up) || !shield || !c->hit || !c->out || !ReadAt((uintptr_t)c->hit + 0x20, &target, 4) || target != shield) return;
+    Empty(c->out, "her Iron Horus");
+    atomic_fetch_add(&g_zeroShield, 1);
 }
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
@@ -304,6 +330,43 @@ static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     e->cancel = 1;
     d->amount = 0;   /* both: the bubble probe found a cancel alone let hits through */
     atomic_fetch_add(&g_soaked, 1);
+}
+static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
+{
+    (void)me;
+    uint32_t shield = atomic_load(&g_shield);
+    if (!atomic_load(&g_up) || !shield || d->target != shield) return;
+    e->cancel = 1;
+    d->amount = 0;
+    atomic_fetch_add(&g_soaked, 1);
+    atomic_fetch_add(&g_shieldHits, 1);
+}
+
+/* No harmful status on her while it is up (fire, gas, EMS stuns, acid, slows: Koleda's cleanse list), refused in the
+ * game's status add as Alva's and Koleda's EMS immunity (docs/research/game-notes.md). */
+typedef void (*AddStatusFn)(void* m, uint32_t e, uint32_t st, uint32_t r9, float buildup, uint32_t from, uint64_t z);
+static AddStatusFn original_add;
+static atomic_uint g_statusRefused;
+static const uint32_t kDebuffs[] = {5, 6, 32, 37, 38, 39, 42, 43, 44, 45, 67};
+static void AddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float buildup, uint32_t from, uint64_t z)
+{
+    if (atomic_load(&g_up) && kb_kit_on && e && e == atomic_load(&g_avatar))
+    {
+        for (unsigned i = 0; i < sizeof kDebuffs / sizeof kDebuffs[0]; i++)
+            if (st == kDebuffs[i])
+            {
+                if (atomic_fetch_add(&g_statusRefused, 1) < 8) Log("barrier: status %u refused on her", st);
+                return;
+            }
+    }
+    original_add(m, e, st, r9, buildup, from, z);
+}
+static void StatusInstall(void)
+{
+    if (!hf->code_matches(game + 0x699E40, "40 55 53 57 41 55 41 57 48 8d 6c 24 d0 48 81 ec 30 01 00 00"))
+    { Log("barrier: statuses still land (game.dll+0x699E40 is not the reviewed code)"); return; }
+    if (hf->hook(self, game + 0x699E40, (void*)AddStatus, (void**)&original_add)) { Log("barrier: statuses still land (the hook could not be placed)"); return; }
+    Log("barrier: refuses fire, gas, EMS stuns and the other harmful statuses on her");
 }
 
 /* ---- X: the Iron Horus, defense mode, the EX ------------------------------------------------------------------- */
@@ -373,7 +436,10 @@ static void XFrame(void)
         {
             g_asked = 1;
             /* a one-handed weapon drawn: the secondary, else the primary */
-            int sel = OneHanded(g_weaponRes[2]) == 1 ? 2 : OneHanded(g_weaponRes[1]) == 1 ? 1 : 0;
+            uint32_t held[2] = {0};
+            uintptr_t rec = InventoryRecord(me);
+            if (rec) ReadAt(rec, held, sizeof held);
+            int sel = OneHanded(ResOfWield(held[1])) == 1 ? 2 : OneHanded(ResOfWield(held[0])) == 1 ? 1 : 0;
             if (!sel) { XAbort("she has no one-handed weapon to hold up the shield with"); break; }
             WieldAsk((uint32_t)sel, "a one-handed weapon in hand");
         }
@@ -414,7 +480,7 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 static void Reset(const char* why)
 {
     if (!strcmp(why, "mission start")) KitDecide();
-    if (g_raises) Log("%s: barrier raised %u times, broken %u; %u hits zeroed in the hit code", why, g_raises, g_broken, g_hooksZeroed);
+    if (g_raises) Log("%s: barrier raised %u times, broken %u", why, g_raises, g_broken);
     XAbort(why);
     Drop(0, why);
     /* a mission's units go with it */
@@ -423,7 +489,7 @@ static void Reset(const char* why)
     g_shown = 0;
     g_popAt = 0;
     g_xLeft = 0;
-    g_raises = g_broken = g_hooksZeroed = 0;
+    g_raises = g_broken = 0;
     g_avatarNet = 0;
 }
 
@@ -435,6 +501,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     HitsInstall("her barrier");
+    StatusInstall();
     WieldPins();
     s_spawn = (HfFn_WorldSpawnUnit)Fn("WorldSpawnUnit", 0x1A7E50, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 83 EC 60 65 48 8B 04 25 58 00 00 00 49 8B E9");
     s_world = (HfFn_MainWorld)Fn("MainWorld", 0x317DE0, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9 0F 57 C0 8B D1 8B D9 44 8B 98 90 05 00 00");
@@ -505,6 +572,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     KB_SETTINGS(kSettings);
     kb_damage_taken = DamageTaken;
     kb_hit_taken = HitTaken;
+    kb_hit_after = HitAfter;
+    kb_damage_dealt = DamageDealt;
     LoadSettings();
     api->log(mod, "Hoshino %s: %s gives her the Iron Horus and raises her barrier", VERSION, s_keys[1].label);
     if (s_badKey) api->log(mod, "hoshino.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
