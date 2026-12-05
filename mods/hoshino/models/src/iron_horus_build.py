@@ -95,7 +95,7 @@ bands = {
 # The window: a slot in the top band, where the SH-20's own viewport is (Yui: the windows are up top), hidden while she
 # aims in first person so she sees past the shield (the Iron Horus mod's way, from HAL9000/FAL9000's Immersive First
 # Person View); the rest of the top band stays
-WX, WZ0, WZ1 = 0.20, 0.39, 0.59   # (played: 5 cm lower than first cut)
+WX, WZ0, WZ1 = 0.20, 0.39, 0.64   # down 5 cm (played), and up to where a two-handed weapon pushes the shield down to
 top = bands['top']
 inner = clip(clip(top, -WX, True, 0), WX, False, 0)
 bands['window'] = clip(clip(inner, WZ0, True), WZ1, False)
