@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.9"
+#define VERSION "0.5.10"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1057,6 +1057,44 @@ static void SightFrame(int firstPerson)
     s_setPose(u, node, pose);
     moved = want;
 }
+/* While she aims in first person with the Iron Horus up, once a second per weapon: the camera, the held weapon's sight
+ * joint and the Iron Horus's look_hole and window, in the camera's frame (right, forward, up; metres), to compare her
+ * pistol with the game's weapons */
+#define LOOK_HOLE_NODE 0x52F1E4A0u   /* "look_hole" */
+static void ViewLog(void)
+{
+    static double next;
+    static uint32_t last;
+    static int lines;
+    float cam[3], fwd[3];
+    int fp = 0;
+    if (g_now < next || !AimingFirstPerson() || !HorusOnBack() || !g_heldEntity || !View(cam, fwd, &fp)) return;
+    if (g_heldEntity != last) { last = g_heldEntity; lines = 0; }
+    if (lines >= 4) return;   /* each weapon: 4 lines, a second apart */
+    HfFn_UnitHasNode has = hf_fn_UnitHasNode(self);
+    HfFn_UnitNodeWorldPosition at = hf_fn_UnitNodeWorldPosition(self);
+    if (!has || !at || !s_node) return;
+    float up[3] = {0, 0, 1}, right[3] = {fwd[1] * up[2] - fwd[2] * up[1], fwd[2] * up[0] - fwd[0] * up[2], fwd[0] * up[1] - fwd[1] * up[0]};
+    float rn = sqrtf(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
+    if (rn < 1e-3f) return;
+    for (int j = 0; j < 3; j++) right[j] /= rn;
+    float u2[3] = {right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]};
+    char line[256] = "";
+    struct { const char* what; uint32_t unit, name; } p[3] = {
+        {"sight", UnitOf(g_heldEntity), SIGHT_NODE}, {"look_hole", g_rig, LOOK_HOLE_NODE}, {"window", g_window, 0}};
+    for (int i = 0; i < 3; i++)
+    {
+        const float* w = !p[i].unit ? NULL : p[i].name ? (has(p[i].unit, p[i].name) ? at(p[i].unit, (int32_t)s_node(p[i].unit, p[i].name)) : NULL) : at(p[i].unit, 0);
+        if (!w) { snprintf(line + strlen(line), sizeof line - strlen(line), " %s -", p[i].what); continue; }
+        float d[3] = {w[0] - cam[0], w[1] - cam[1], w[2] - cam[2]};
+        snprintf(line + strlen(line), sizeof line - strlen(line), " %s %.3f %.3f %.3f", p[i].what, (double)(d[0] * right[0] + d[1] * right[1] + d[2] * right[2]),
+                 (double)(d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2]), (double)(d[0] * u2[0] + d[1] * u2[1] + d[2] * u2[2]));
+    }
+    Log("view: %016llx (%s, %s):%s", (unsigned long long)g_heldRes, IsPistol(g_heldRes) ? "her pistol" : "a game weapon",
+        Defense() ? "one-handed" : "two-handed", line);
+    lines++;
+    next = g_now + 1;
+}
 static void FirstPersonFrame(void)
 {
     int on = HorusOnBack() && kb_kit_on;
@@ -1071,6 +1109,7 @@ static void FirstPersonFrame(void)
     g_windowOff = on && s_fpShield == 1 && fpAim;
     g_tiltWant = on && s_shieldTilt && (s_tiltFp || !fpAim) && Aiming() == 1 ? s_tiltDeg : 0;
     SightFrame(view && fp);
+    ViewLog();
 }
 
 /* ---- X: the Iron Horus, defense mode, the EX ------------------------------------------------------------------- */

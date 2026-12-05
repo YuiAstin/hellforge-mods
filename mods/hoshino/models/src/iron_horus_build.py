@@ -120,6 +120,9 @@ JOINTS = [
     ('boss', 'ballistic_shield_backpack', (0, 0, 0), (0, 0, 0, 1)),
     ('shield_top', 'boss', (0, 0.092, TOP), (0, 0, 0, 1)),
     ('shield_bot', 'boss', (0, 0.092, BOT), (0, 0, 0, 1)),
+    # the SH-20's look_hole (its viewport's joint, named in HD2SDK's bone hash list), which the file's rig lacked: where
+    # the shield's first-person view looks through, in case the game looks for it
+    ('look_hole', 'ballistic_shield_backpack', (0, -0.03, 0.271), (0, 0, 0, 1)),
 ]
 world = {}
 for name, parent, pos, _ in JOINTS:
