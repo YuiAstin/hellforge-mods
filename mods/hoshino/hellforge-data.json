@@ -134,14 +134,19 @@
         {
           "type": "material",
           "include": [
-            "0xBF6C75E150316E2A"
+            "0xBF6C75E150316E2A",
+            "0x125D585889A0CFBA"
           ]
         },
         {
           "type": "texture",
           "include": [
             "0xADE577895418CA9B",
-            "0x2342A389F1904C56"
+            "0x2342A389F1904C56",
+            "0x01E3747D9C4356FE",
+            "0x3AA72086426BFC3C",
+            "0x9C5191FB9EEA4BF7",
+            "0xF37A4E756300AB32"
           ]
         }
       ]
