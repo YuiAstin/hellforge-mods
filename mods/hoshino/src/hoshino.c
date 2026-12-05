@@ -154,6 +154,8 @@ static HfFn_UnitWorldPose s_wpose;
 static HfFn_UnitSetLocalPose s_setPose;
 static HfFn_CanGetResource s_can;
 static HfFn_UnitNode s_node;
+static HfFn_UnitHasNode s_has;
+static HfFn_UnitLocalPose s_lpose;
 static int s_ready;
 
 static void* Fn(const char* name, uintptr_t rva, const char* code)
@@ -1031,9 +1033,9 @@ static void SightFrame(int firstPerson)
     static int32_t node = -1;
     static float base[15];
     static int moved;
-    HfFn_UnitHasNode has = hf_fn_UnitHasNode(self);
-    HfFn_UnitNode find = hf_fn_UnitNode(self);
-    HfFn_UnitLocalPose local = hf_fn_UnitLocalPose(self);
+    HfFn_UnitHasNode has = s_has;
+    HfFn_UnitNode find = s_node;
+    HfFn_UnitLocalPose local = s_lpose;
     uint32_t e = g_pistolRes && g_heldRes == g_pistolRes ? g_heldEntity : 0, u = e ? UnitOf(e) : 0;
     if (!u || !has || !find || !local || !s_setPose) return;
     if (u != unit)
@@ -1071,9 +1073,8 @@ static void ViewLog(void)
     if (g_now < next || !AimingFirstPerson() || !HorusOnBack() || !g_heldEntity || !View(cam, fwd, &fp)) return;
     if (g_heldEntity != last) { last = g_heldEntity; lines = 0; }
     if (lines >= 4) return;   /* each weapon: 4 lines, a second apart */
-    HfFn_UnitHasNode has = hf_fn_UnitHasNode(self);
-    HfFn_UnitNodeWorldPosition at = hf_fn_UnitNodeWorldPosition(self);
-    if (!has || !at || !s_node) return;
+    HfFn_UnitHasNode has = s_has;
+    if (!has || !s_node || !s_wpose) return;
     float up[3] = {0, 0, 1}, right[3] = {fwd[1] * up[2] - fwd[2] * up[1], fwd[2] * up[0] - fwd[0] * up[2], fwd[0] * up[1] - fwd[1] * up[0]};
     float rn = sqrtf(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
     if (rn < 1e-3f) return;
@@ -1084,7 +1085,8 @@ static void ViewLog(void)
         {"sight", UnitOf(g_heldEntity), SIGHT_NODE}, {"look_hole", g_rig, LOOK_HOLE_NODE}, {"window", g_window, 0}};
     for (int i = 0; i < 3; i++)
     {
-        const float* w = !p[i].unit ? NULL : p[i].name ? (has(p[i].unit, p[i].name) ? at(p[i].unit, (int32_t)s_node(p[i].unit, p[i].name)) : NULL) : at(p[i].unit, 0);
+        const float* m = !p[i].unit ? NULL : p[i].name ? (has(p[i].unit, p[i].name) ? s_wpose(p[i].unit, (int32_t)s_node(p[i].unit, p[i].name)) : NULL) : s_wpose(p[i].unit, 0);
+        const float* w = m ? m + 12 : NULL;
         if (!w) { snprintf(line + strlen(line), sizeof line - strlen(line), " %s -", p[i].what); continue; }
         float d[3] = {w[0] - cam[0], w[1] - cam[1], w[2] - cam[2]};
         snprintf(line + strlen(line), sizeof line - strlen(line), " %s %.3f %.3f %.3f", p[i].what, (double)(d[0] * right[0] + d[1] * right[1] + d[2] * right[2]),
@@ -2181,6 +2183,9 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     s_setPose = (HfFn_UnitSetLocalPose)Fn("UnitSetLocalPose", 0x1FCAD0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 49 8B D8 48 63 FA E8");
     s_can = (HfFn_CanGetResource)Fn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
     s_node = (HfFn_UnitNode)Fn("UnitNode", 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44");
+    /* not mapped in every HellForge: found by their code (the pistol probe's) */
+    s_has = (HfFn_UnitHasNode)Fn("UnitHasNode", 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10");
+    s_lpose = (HfFn_UnitLocalPose)Fn("UnitLocalPose", 0x1FC520, "40 53 48 83 EC 20 48 63 DA E8 92 13 EA FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1");
     s_ready = s_spawn && s_world && s_vis && s_wpose && s_setPose && s_can && s_node;
     Log(s_ready ? "ready: her Iron Horus and barrier on %s" : "off: an engine function is missing (see above); %s does nothing", s_keys[1].label);
 }
