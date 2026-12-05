@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.5"
+#define VERSION "0.5.6"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -58,7 +58,7 @@ static float s_stowDrop = 0.15f;
 static int s_shieldTilt = 1;   /* shield_tilt: 1 the Iron Horus on the slant while she aims */
 static float s_tiltDeg = 55;   /* shield_tilt_degrees: how far, top towards her right (negative: her left) */
 static int s_tiltFp = 0;       /* shield_tilt_fp: 1 slants in first person too (the window then sits off her sights) */   /* stow_drop: metres lower on her back when stowed */
-static float s_pistolRpm = 1100;   /* the Beretta 93R's burst rate; 0: the P-2's own */   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
+static float s_pistolRpm = 1100;   /* the Beretta 93R's burst rate; 0: the Defender's own */   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("x_cooldown", s_xCd, 0, 600), KB_I("bubble_hits", s_bubbleHits, 1, 1000), KB_F("bubble_seconds", s_bubbleSeconds, 1, 120),
@@ -116,7 +116,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; 3 the Arbitrator's shotgun, 4 the Stoker's flamethrower. pistol_drum 1: the Liberator's drum magazine.\n"
                "; pistol_sight 0 her iron sights, 1 the pistol reflex sight, 2 the reflex sight, 3 the holographic sight,\n"
                "; 4 the 2x tube red dot. pistol_silencer 1: a silencer on her pistol's muzzle, and it fires suppressed.\n"
-               "; pistol_rpm: her pistol's rounds a minute, as fast as she can pull the trigger (0: the P-2's own).\n"
+               "; pistol_rpm: her pistol's rounds a minute, as fast as she can pull the trigger (0: the Defender's own).\n"
                "; fp_shield: in first person, 0 the Iron Horus always shows, 1 its window hides while she aims, 2 all of it hides.\n"
                "; stow_drop: metres the Iron Horus sits lower on her back when stowed (0: the SH-20's place).\n"
                "; shield_tilt 1: while she aims, the Iron Horus on the slant, shield_tilt_degrees (top to her right; negative: her\n"
@@ -214,9 +214,8 @@ static int OneHanded(uint64_t res)
     return -1;
 }
 
-/* her pistol: a P-2 of hers wearing her own pistol model (the A-Time file's, in this mod's package). The P-2's package
- * is not one HellForge can load, and a P-2 copy with the P-2's own model crashed the game (0.3.0); Mostima's wand is a
- * P-4 the same way. Without it, her own sidearm. */
+/* her pistol: a weapon of hers wearing her own pistol model (the A-Time file's, in this mod's package), as its entity's
+ * comment says. Without it, her own sidearm. */
 static uint64_t g_heldRes, g_secRes, g_pistolRes;
 static uint32_t g_heldEntity;
 static atomic_uint g_held;            /* what she holds, for the hit hooks */
@@ -1469,7 +1468,7 @@ static void PistolHandling(HfWeaponCustomization* c)
         g_muzzleBase = c->muzzle_unit;
         if (wd && ws > 0x70) g_suppressedBase = wd[0x70];
         if (pw && ps >= sizeof *pw) memcpy(g_rpmBase, pw->fire_rate, sizeof g_rpmBase);
-        Log("her pistol: the P-2's rate %.0f / %.0f / %.0f rpm, suppressed %u", (double)g_rpmBase[0], (double)g_rpmBase[1], (double)g_rpmBase[2], g_suppressedBase);
+        Log("her pistol: the Defender's rate %.0f / %.0f / %.0f rpm, suppressed %u", (double)g_rpmBase[0], (double)g_rpmBase[1], (double)g_rpmBase[2], g_suppressedBase);
     }
     c->muzzle_unit = s_pistolSilencer ? PISTOL_SILENCER : g_muzzleBase;
     if (wd && ws > 0x70) wd[0x70] = s_pistolSilencer ? 1 : g_suppressedBase;
@@ -1483,6 +1482,12 @@ static void PistolKit(void)
     HfWeaponCustomization* c = (HfWeaponCustomization*)hf->component_record("WeaponCustomizationComponentData", g_pistolRes, &stride);
     g_kitPkgs = 0;
     if (!c || stride < sizeof *c) { Log("her pistol: its WeaponCustomization record was not found: no options"); return; }
+    {
+        /* the Defender's package: its sounds, and its parts' models */
+        uint64_t pkg = 0;
+        if (LoadoutPackage(HF_ENTITY_SMG37_DEFENDER, &pkg)) g_kitPkg[g_kitPkgs++] = pkg;
+        else Log("her pistol: the Defender's package was not found: her shots may be silent");
+    }
     if (!g_itemsLooked && (s_pistolDrum || s_pistolUnder == 1 || s_pistolSight)) FindItems();
     uint32_t d[20];
     memcpy(d, g_pistolBase, sizeof d);
@@ -1809,6 +1814,18 @@ static void AllOneHanded(int on)
     }
     Log("one-handed: %d two-handed weapon record(s) made one-handed (grip %d)", g_oneChangedN, s_oneHandGrip);
 }
+/* an entity's record in the game's Equipment table (every weapon's, its package loaded or not), or 0 */
+static uintptr_t EquipmentTableRecord(uint64_t res)
+{
+    uintptr_t root = game ? Pointer(game + 0x346BF98) : 0, table = root ? Pointer(root + 0xF12478 + 8u * 233u) : 0;
+    for (uint32_t i = 0; table && res && i < 688u; i++)
+    {
+        struct { uint64_t res; uint32_t record, zero; } row;
+        if (!ReadAt(table + 16u * i, &row, sizeof row)) break;
+        if (row.res == res && row.record < 1024u) return table + 11008u + (uintptr_t)row.record * 232u;
+    }
+    return 0;
+}
 /* her sidearm held two-handed for the mission (its Equipment table record, +0xC4 bit 0 off), so the Iron Horus stays
  * stowed while she holds it: Assault. The record is the pistol's own, shared by every copy of it: put back when she
  * changes sidearms and at the mission's end. */
@@ -1880,7 +1897,7 @@ static void PistolModeFrame(void)
     if (g_redrawAt > 0 && g_now >= g_redrawAt) { g_redrawAt = 0; WieldAsk(KB_SLOT_SUPPORT, "her pistol drawn again"); }
 }
 
-/* her pistol: none of the P-2's drawn attachments (their units are in its package), her own magazine, and held
+/* her pistol: none of the Defender's drawn attachments, her own magazine, and held
  * two-handed when its Equipment record is its own */
 static void PistolReady(HfMod* mod, HfEvent event, void* user)
 {
@@ -1888,9 +1905,9 @@ static void PistolReady(HfMod* mod, HfEvent event, void* user)
     uintptr_t r = hf->component_record("WeaponCustomizationComponentData", g_pistolRes, &stride);
     if (r && stride >= sizeof(HfWeaponCustomization))
     {
-        /* the parts that make it a gun stay: its ammunition (the P-2 fires what its ammunition attachment names),
+        /* the parts that make it a gun stay: its ammunition (a gun fires what its ammunition attachment names),
          * internals and triggers; the ones drawn on it go (underbarrel, optics, paint, muzzle, magazine). Its magazine
-         * is a unit of hers, spawned at attach_mag: the reload took the P-2's out and stopped without one (played) */
+         * is a unit of hers, spawned at attach_mag: the reload took the base's out and stopped without one (played) */
         HfWeaponCustomization* c = (HfWeaponCustomization*)r;
         uint32_t kept[20] = {0};
         int n = 0;
@@ -1915,9 +1932,9 @@ static void PistolReady(HfMod* mod, HfEvent event, void* user)
     {
         /* the Stalwart's Equipment record, held in the P-2's grip pose (+0xC0); the words that differ logged, to tell
          * what else the record decides */
-        uint32_t ps = 0, a[58], b[58];
-        uintptr_t p2 = hf->component_record("EquipmentComponentData", HF_ENTITY_P2_PEACEMAKER, &ps);
-        if (r && p2 && stride >= 0xC8 && ps >= 0xC8 && ReadAt(r, a, sizeof a) && ReadAt(p2, b, sizeof b))
+        uint32_t a[58], b[58];
+        uintptr_t p2 = EquipmentTableRecord(HF_ENTITY_P2_PEACEMAKER);
+        if (r && p2 && stride >= 0xC8 && ReadAt(r, a, sizeof a) && ReadAt(p2, b, sizeof b))
         {
             char diff[400] = "";
             for (int i = 0; i < 58; i++)
@@ -2379,11 +2396,12 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     g_hrfBlast = g_hrfDamage ? api->add_explosion(mod, &hb) : 0;
     if (!g_grenType || !g_chargeBlast) api->log(mod, "C: its grenades or their blast were refused: C gives her pistol only");
     /* a support weapon (the Stalwart's records: its package loads, and a dropped one can be picked up again; a dropped
-     * sidearm cannot) that fires, reloads and is customized as the P-2 */
+     * sidearm cannot) that fires, reloads and is customized as the SMG-37 Defender: the P-2's package, which holds its
+     * sounds, is not one HellForge loads (silent shots, played), the Defender's is */
     static const HfEntityPart pistolParts[] = {
-        {"WeaponDataComponentData", HF_ENTITY_P2_PEACEMAKER},     {"WeaponMagazineComponentData", HF_ENTITY_P2_PEACEMAKER},
-        {"WeaponReloadComponentData", HF_ENTITY_P2_PEACEMAKER},   {"ProjectileWeaponComponentData", HF_ENTITY_P2_PEACEMAKER},
-        {"WeaponCustomizationComponentData", HF_ENTITY_P2_PEACEMAKER}, {NULL, 0}};
+        {"WeaponDataComponentData", HF_ENTITY_SMG37_DEFENDER},     {"WeaponMagazineComponentData", HF_ENTITY_SMG37_DEFENDER},
+        {"WeaponReloadComponentData", HF_ENTITY_SMG37_DEFENDER},   {"ProjectileWeaponComponentData", HF_ENTITY_SMG37_DEFENDER},
+        {"WeaponCustomizationComponentData", HF_ENTITY_SMG37_DEFENDER}, {NULL, 0}};
     HfEntity pistol = {sizeof pistol};
     pistol.base = HF_ENTITY_M105_STALWART;
     pistol.parts = pistolParts;
