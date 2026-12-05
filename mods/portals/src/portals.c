@@ -35,6 +35,11 @@
  * 0.1.11 (0.1.10 played: icons hide with the minimap): the circle's place and size read from the map object instead
  *   of Yui's line-up, so they fit any resolution and HUD scale (Portal Marker Probe 0.3.0's snapshots at 1920 x 1080,
  *   1280 x 768 and 1280 x 720 at three HUD scales).
+ * 0.1.12 (0.1.11 played: icons fit at every resolution and HUD scale): no voice line when it is called (played: the
+ *   Helldiver said the smoke strike's "deploying smoke screen"). The line is the row's voice key (+0xE8, 0 none), read
+ *   by the throw (game.dll 0xA90AE0, 0x6C65F0) and the call-in without a throw (0x6A6FE0) before PlayVoiceLine
+ *   (0x139F930); the row is a copy of the smoke strike's, so it had its key. Only the Anchor's own row is cleared,
+ *   checked once a second as a live reload rebuilds it from the base.
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -58,7 +63,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.11"
+#define VERSION "0.1.12"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -449,6 +454,18 @@ static void MinimapInstall(void)
     hf->screen_show(self, id, 1);
     Log("portal icons on the minimap");
 }
+/* the Anchor's own row: no voice line (+0xE8, the voice key; header 0.1.12) */
+static void QuietRow(void)
+{
+    static double next;
+    if (g_now < next || !g_type || !hf->stratagem_row) return;
+    next = g_now + 1.0;
+    uintptr_t row = hf->stratagem_row(g_type);
+    uint32_t key = 0, zero = 0;
+    if (!row || !ReadAt(row + 0xE8, &key, 4) || !key) return;
+    if (hf->write(row + 0xE8, &zero, 4)) { Log("the Portal Anchor's voice line (key %08x) could not be cleared", key); next = g_now + 60; return; }
+    Log("the Portal Anchor says no line when called (its voice key %08x, the smoke strike's, cleared)", key);
+}
 static void HudCopy(void)
 {
     int n = g_count;
@@ -502,6 +519,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 {
     g_now += dt;
     if (!game) return;
+    QuietRow();
     uintptr_t pool = Pointer(game + 0x347CEA8);
     uint8_t running = 0;
     int was = g_inMission;
