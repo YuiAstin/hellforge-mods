@@ -1,0 +1,28 @@
+/* hoshino: the options screen's rows. Written by tools/optgen.py from hud-src/hoshino_hud.lua (OPTIONS) and options.json: edit those, then run it. */
+static const OpRow kOpRows[] = {
+    {"z_cooldown", "Tactical Reload", "Cooldown", OP_FIELD, 0, 180, 1,
+     "Seconds from Tactical Reload until it can be used again."},
+    {"z_damage", "Tactical Reload", "Blast Damage", OP_FIELD, 0, 1000, 10,
+     "Damage of each round's blast."},
+    {"z_ap", "Tactical Reload", "Armour Penetration", OP_SLIDER, 0, 10, 1,
+     "Armour her rounds and their blasts pierce (5: anti-tank)."},
+    {"z_shield", "Tactical Reload", "Shield", OP_FIELD, 0, 1000, 10,
+     "Damage her shield takes before it breaks."},
+    {"z_shield_seconds", "Tactical Reload", "Shield Time", OP_FIELD, 1, 120, 1,
+     "Seconds her shield lasts at most."},
+    {"x_cooldown", "Iron Horus", "Guard: Cooldown", OP_FIELD, 0, 180, 1,
+     "Seconds from the barrier until it can be raised again."},
+    {"bubble_hits", "Iron Horus", "Guard: Hits", OP_SLIDER, 1, 100, 1,
+     "Hits the barrier takes before it breaks."},
+    {"bubble_seconds", "Iron Horus", "Guard: Time", OP_FIELD, 1, 60, 1,
+     "Seconds the barrier lasts at most."},
+    {"z_radius", "Tactical Reload", "Blast Radius", OP_SLIDER, 0.5f, 10, 0.1f,
+     "Metres each round's blast reaches.", NULL, 1, OP_LIVE},
+    {"bubble_radius", "Iron Horus: Guard", "Bubble Size", OP_SLIDER, 1, 10, 0.5f,
+     "Metres from her to the bubble that shows as the barrier rises.", NULL, 1, OP_LIVE},
+    {"bubble_show", "Iron Horus: Guard", "Bubble Shown", OP_SLIDER, 0, 5, 0.1f,
+     "Seconds the bubble shows at full size.", NULL, 1, OP_LIVE},
+    {"bubble_fade", "Iron Horus: Guard", "Bubble Fade", OP_SLIDER, 0.05f, 5, 0.1f,
+     "Seconds it takes to shrink away.", NULL, 1, OP_LIVE},
+};
+static const char* const kOpKeyLabels[3] = {"Tactical Reload", "Iron Horus: Guard", "Iron Horus: Assault"};

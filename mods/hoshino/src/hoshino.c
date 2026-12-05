@@ -19,7 +19,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -30,23 +30,27 @@
 #include "kitbase/kb_damage.h"
 #include "kitbase/kb_settings.h"
 #include "kitbase/kb_roster.h"
+#include "kitbase/kb_options.h"
 /* kb_wield.h and kb_world.h both define ResOf (the same read); kb_wield's is renamed while it is included */
 #define ResOf ResOfWield
 #include "kitbase/kb_wield.h"
 #undef ResOf
 
 KB_ROSTER_EXPORTS(hoshino)
+KB_OPTIONS_EXPORTS(hoshino)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_xCd = 40, s_bubbleSeconds = 15, s_bubbleRadius = 6.5f, s_bubbleShow = 0.8f, s_bubbleFade = 0.5f;
 static int s_bubbleHits = 25;
 static float s_zCd = 30, s_zShield = 300, s_zSeconds = 30, s_zDamage = 150, s_zRadius = 1.5f;
 static int s_zAp = 5;
+static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("x_cooldown", s_xCd, 0, 600), KB_I("bubble_hits", s_bubbleHits, 1, 1000), KB_F("bubble_seconds", s_bubbleSeconds, 1, 120),
     KB_F("bubble_radius", s_bubbleRadius, 1, 10), KB_F("bubble_show", s_bubbleShow, 0, 5), KB_F("bubble_fade", s_bubbleFade, 0.05f, 5),
     KB_F("z_cooldown", s_zCd, 0, 600), KB_F("z_shield", s_zShield, 0, 100000), KB_F("z_shield_seconds", s_zSeconds, 1, 600),
     KB_F("z_damage", s_zDamage, 0, 100000), KB_F("z_radius", s_zRadius, 0.5f, 10), KB_I("z_ap", s_zAp, 0, 10),
+    KB_I("options_key", s_optionsKey, 0, 255),
 };
 
 /* The default hoshino.ini: tools/inigen.py writes the file from this text (the mod never writes it) */
@@ -61,13 +65,14 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; How the barrier shows: a bubble of radius bubble_radius m round her, shown bubble_show s, then shrinking away over\n"
                "; bubble_fade s.\n"
                "bubble_radius = %g\nbubble_show = %g\nbubble_fade = %g\n"
-               "; Z: her magazine refilled, and every round of it high explosive until she reloads: each hit she lands\n"
-               "; pierces armour z_ap and sets off a blast of z_damage damage, z_radius m. With it, a barrier of z_shield\n"
-               "; damage on her for z_shield_seconds s at most. Cooldown z_cooldown s.\n"
-               "z_cooldown = %g\nz_shield = %g\nz_shield_seconds = %g\nz_damage = %g\nz_radius = %g\nz_ap = %d\n",
+               "; Z: her magazine refilled, and every round of it high explosive until she reloads: each lands as a blast\n"
+               "; of z_damage damage, z_radius m, and her hits pierce armour z_ap. With it, a shield of z_shield damage on\n"
+               "; her for z_shield_seconds s at most. Cooldown z_cooldown s.\n"
+               "z_cooldown = %g\nz_shield = %g\nz_shield_seconds = %g\nz_damage = %g\nz_radius = %g\nz_ap = %d\n"
+               "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_xCd, s_bubbleHits, (double)s_bubbleSeconds,
         (double)s_bubbleRadius, (double)s_bubbleShow, (double)s_bubbleFade, (double)s_zCd, (double)s_zShield, (double)s_zSeconds,
-        (double)s_zDamage, (double)s_zRadius, s_zAp);
+        (double)s_zDamage, (double)s_zRadius, s_zAp, s_optionsKey);
 }
 
 /* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
@@ -150,6 +155,7 @@ static int OneHanded(uint64_t res)
 }
 
 static uint64_t g_heldRes;
+static uint32_t g_heldEntity;
 static int Defense(void) { return HorusOnBack() && OneHanded(g_heldRes) == 1; }
 
 static atomic_uint g_shield;   /* her Iron Horus's entity, for the hit hooks */
@@ -466,12 +472,10 @@ static void ZOff(const char* why)
 static void ZPress(void)
 {
     if (g_zLeft > 0) { Log("Z: %.0f s of cooldown left", g_zLeft); return; }
-    uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
-    uintptr_t rec = InventoryRecord(me);
-    if (!rec || !ReadAt(rec, slots, sizeof slots)) { Log("Z: her inventory was not found"); return; }
-    uint32_t sel = slots[7], w = sel >= 1 && sel <= 3 ? slots[sel - 1] : 0;
+    /* what she holds: the weapon event's (her inventory's selection read 0 in play) */
+    uint32_t w = g_heldEntity;
     int cap = w ? MagCapacity(w) : -1, have = w ? MagRounds(w) : -1;
-    if (cap <= 0 || have < 0) { Log("Z: what she holds has no magazine"); return; }
+    if (have < 0) { Log("Z: what she holds (%u, %016llx) has no magazine (capacity %d, rounds %d)", w, (unsigned long long)g_heldRes, cap, have); return; }
     if (cap > have) MagAdd(w, cap - have);
     g_zLast = MagRounds(w);
     g_zHits = g_zBlasts = 0;
@@ -625,6 +629,7 @@ static void XFrame(void)
 static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
 {
     g_heldRes = ((const HfWeaponEvent*)info)->resource;
+    g_heldEntity = ((const HfWeaponEvent*)info)->entity;
     OnWeapon(mod, info, user);
 }
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
@@ -689,14 +694,85 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     Log(s_ready ? "ready: her Iron Horus and barrier on %s" : "off: an engine function is missing (see above); %s does nothing", s_keys[1].label);
 }
 
+/* ---- for the HUD (read by the Hoshino HUD addon through LuaJIT's ffi; layout version 1, the same struct in
+ * hoshino_hud.lua) ------------------------------------------------------------------------------------------------ */
+typedef struct HoshinoHud
+{
+    uint32_t version, in_mission;
+    float cd[3], cd_max[3];               /* seconds left, full: Z, X, C */
+    uint32_t z_on, x_on, c_on, defense;
+    float z_shield, z_shield_max, x_in;   /* Z's shield left, its most; the barrier's seconds left */
+    uint32_t x_hits, x_hits_max, z_rounds;
+    uint32_t keys[3];
+    char key_label[3][24];
+} HoshinoHud;
+static HoshinoHud g_hud = {1};
+static int g_defense;
+HF_MOD_EXPORT HoshinoHud* hoshino_hud_state(void)
+{
+    g_hud.in_mission = (uint32_t)(g_inMission && g_alive && kb_kit_on);
+    g_hud.cd[0] = (float)fmax(0, g_zLeft);
+    g_hud.cd_max[0] = s_zCd > 0 ? s_zCd : 1;
+    g_hud.cd[1] = (float)fmax(0, g_xLeft);
+    g_hud.cd_max[1] = s_xCd > 0 ? s_xCd : 1;
+    g_hud.cd[2] = 0;
+    g_hud.cd_max[2] = 1;
+    uint32_t w = atomic_load(&g_zWeapon);
+    g_hud.z_on = w != 0;
+    g_hud.z_rounds = w && g_zLast > 0 ? (uint32_t)g_zLast : 0;
+    g_hud.z_shield = g_now <= g_zShieldUntil ? (float)fmax(0, g_zPool) : 0;
+    g_hud.z_shield_max = s_zShield;
+    g_hud.x_on = (uint32_t)atomic_load(&g_up);
+    g_hud.x_in = g_hud.x_on ? (float)fmax(0, s_bubbleSeconds - (g_now - g_raisedAt)) : 0;
+    int soaked = atomic_load(&g_soaked);
+    g_hud.x_hits = g_hud.x_on && soaked < s_bubbleHits ? (uint32_t)(s_bubbleHits - soaked) : 0;
+    g_hud.x_hits_max = (uint32_t)s_bubbleHits;
+    g_hud.c_on = 0;
+    g_hud.defense = (uint32_t)g_defense;
+    for (int i = 0; i < 3; i++)
+    {
+        g_hud.keys[i] = (uint32_t)s_keys[i].vk;
+        memcpy(g_hud.key_label[i], s_keys[i].label, sizeof g_hud.key_label[i]);
+    }
+    return &g_hud;
+}
+
+/* ---- in-game key bindings: the HUD registers her three skills with Mod Bindings Menu and passes each press here ------ */
+static atomic_int g_bindPress;
+HF_MOD_EXPORT int hoshino_input(unsigned version, int skill)
+{
+    if (version != 1) return 0;
+    if (skill >= 1 && skill <= 3) atomic_fetch_or(&g_bindPress, 1 << (skill - 1));
+    return 1;
+}
+HF_MOD_EXPORT int hoshino_key(unsigned version, int skill, int* vk, int* mods)
+{
+    if (version != 1 || skill < 1 || skill > 3 || !vk || !mods) return 0;
+    *vk = s_keys[skill - 1].vk;
+    *mods = s_keys[skill - 1].mods;
+    return 1;
+}
+
+/* ---- settings read and set by name (the options screen, the Mod Options Menu) ------------------------------------- */
+static const KbOption kOptions[] = {
+    {"x_cooldown", &s_xCd, NULL}, {"bubble_hits", NULL, &s_bubbleHits}, {"bubble_seconds", &s_bubbleSeconds, NULL},
+    {"bubble_radius", &s_bubbleRadius, NULL}, {"bubble_show", &s_bubbleShow, NULL}, {"bubble_fade", &s_bubbleFade, NULL},
+    {"z_cooldown", &s_zCd, NULL}, {"z_shield", &s_zShield, NULL}, {"z_shield_seconds", &s_zSeconds, NULL},
+    {"z_damage", &s_zDamage, NULL}, {"z_radius", &s_zRadius, NULL}, {"z_ap", NULL, &s_zAp},
+};
+HF_MOD_EXPORT int hoshino_option_get(const char* name, double* out) { return OptionGet(name, out); }
+HF_MOD_EXPORT int hoshino_option_set(const char* name, double value) { return OptionSet(name, value); }
+
 static void Tick(HfMod* mod, float dt, void* user)
 {
+    KbOptionsTick();   /* the options screen's changes, in a mission or not */
     if (!(dt > 0 && dt < 1)) dt = 0;
     g_now += dt;
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
     if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
     MyItems();
+    g_defense = s_ready && Defense();
     g_xLeft = fmax(0, g_xLeft - dt);
     g_zLeft = fmax(0, g_zLeft - dt);
     static int prev[3], armed[3];
@@ -705,11 +781,12 @@ static void Tick(HfMod* mod, float dt, void* user)
     int focused = Focused();
     int mods = focused ? ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? KM_SHIFT : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? KM_CTRL : 0) |
                          ((GetAsyncKeyState(VK_MENU) & 0x8000) ? KM_ALT : 0) : 0;
+    int presses = atomic_exchange(&g_bindPress, 0);
     for (int i = 0; i < 3; i++)
     {
         int own = s_keys[i].vk == VK_SHIFT ? KM_SHIFT : s_keys[i].vk == VK_CONTROL ? KM_CTRL : s_keys[i].vk == VK_MENU ? KM_ALT : 0;
         int down = focused && (GetAsyncKeyState(s_keys[i].vk) & 0x8000) != 0 && (mods & ~own) == s_keys[i].mods;
-        int press = 0;
+        int press = presses >> i & 1;
         if (own)
         {
             /* a modifier alone (Ctrl): on its release, unless a combo of it went off meanwhile */
@@ -736,6 +813,20 @@ static void Tick(HfMod* mod, float dt, void* user)
     BubbleFrame();
 }
 
+#include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
+/* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
+static const KbOpSkill kSkills[] = {
+    {0, "TACTICAL RELOAD", "Refills the magazine of the weapon in her hands. Until she reloads, every round of it lands as a "
+        "high-explosive blast ({z_damage} damage), hit or miss, and her hits pierce armour {z_ap}. With it, a shield on her that "
+        "takes {z_shield} damage, for {z_shield_seconds} s at most. Cooldown {z_cooldown} s."},
+    {1, "IRON HORUS: GUARD", "Gives her the Iron Horus on her back if she does not have it, draws her one-handed weapon so the "
+        "shield comes up, then raises her barrier: no damage, stagger, flinch, knockdown or harmful status reaches her or "
+        "her shield until it has taken {bubble_hits} hits or {bubble_seconds} s pass. Cooldown {x_cooldown} s."},
+    {2, "IRON HORUS: ASSAULT", "Her pistol and three grenades she sets off with her shots. Coming in a later build."},
+    {-1, "GUARD AND ASSAULT", "With the Iron Horus on her back and a one-handed weapon in hand she is in Guard: the shield "
+        "is up. Anything else is Assault. Her passives for each mode come in a later build."},
+};
+#include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -753,7 +844,14 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_carried_taken = CarriedTaken;
     kb_hit_before = HitBefore;
     kb_damage_dealt = DamageDealt;
+    KB_OPTIONS(kOptions);
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Blue Archive's Abydos Foreclosure Task Force president: holds the line behind her Iron Horus.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
+    KbOptionsStart(api, mod, "hoshino", "Hoshino", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
     api->log(mod, "Hoshino %s: %s gives her the Iron Horus and raises her barrier", VERSION, s_keys[1].label);
     if (s_badKey) api->log(mod, "hoshino.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
