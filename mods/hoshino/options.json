@@ -100,6 +100,7 @@
  ],
  "hidden": [
   "options_key",
+  "swap_key",
   "one_hand_grip"
  ]
 }

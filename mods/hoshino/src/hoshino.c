@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.0"
+#define VERSION "0.4.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -52,7 +52,7 @@ static int s_cAp = 4;
 static float s_plateEvery = 40, s_plateCut = 0.24f, s_crcs = 0.16f, s_etChance = 0.2f, s_etMore = 0.19f, s_etSeconds = 20, s_etEvery = 5;
 static float s_hrfDamage = 400, s_tvRange = 25, s_tvMore = 0.21f, s_supMore = 0.14f;
 static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
-static int s_pistolUnder = 0, s_pistolDrum = 0;   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
+static int s_pistolUnder = 0, s_pistolDrum = 0, s_swapKey = 0x42;   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("x_cooldown", s_xCd, 0, 600), KB_I("bubble_hits", s_bubbleHits, 1, 1000), KB_F("bubble_seconds", s_bubbleSeconds, 1, 120),
@@ -67,7 +67,7 @@ static const KbSetting kSettings[] = {
     KB_F("rapid_fire_damage", s_hrfDamage, 0, 100000), KB_F("vision_range", s_tvRange, 0, 200), KB_F("vision_more", s_tvMore, 0, 3),
     KB_F("suppress_more", s_supMore, 0, 3), KB_I("suppress_ap", s_supAp, 0, 10),
     KB_I("one_handed", s_oneHand, 0, 1), KB_I("one_hand_grip", s_oneHandGrip, 0, 255),
-    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1),
+    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("swap_key", s_swapKey, 0, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
 
@@ -109,13 +109,15 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; 3 the Arbitrator's shotgun, 4 the Stoker's flamethrower. pistol_drum 1: the Liberator's drum magazine.\n"
                "; Both take effect when C next gives her a new pistol.\n"
                "pistol_underbarrel = %d\npistol_drum = %d\n"
+               "; swap_key: the key (a Windows key code; 66: B, 0: none) that puts the Iron Horus and her pistol away and gives\n"
+               "; her own sidearm and backpack back.\nswap_key = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_xCd, s_bubbleHits, (double)s_bubbleSeconds,
         (double)s_bubbleRadius, (double)s_bubbleShow, (double)s_bubbleFade, (double)s_zCd, (double)s_zShield, (double)s_zSeconds,
         (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp,
         (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
         (double)s_etEvery, (double)s_hrfDamage, (double)s_tvRange, (double)s_tvMore, (double)s_supMore, s_supAp, s_oneHand, s_oneHandGrip,
-        s_pistolUnder, s_pistolDrum, s_optionsKey);
+        s_pistolUnder, s_pistolDrum, s_swapKey, s_optionsKey);
 }
 
 /* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
@@ -666,6 +668,31 @@ static void RowsReady(HfMod* mod, HfEvent event, void* user)
     Log(ok ? "Z: its blast deals %.0f at armour penetration %d" : "Z: its blast's damage could not all be set (%.0f, AP %d)", (double)s_zDamage, s_zAp);
 }
 
+/* ---- what X and C replaced, and taking it back (the swap key) ------------------------------------------------------
+ * The take drops what she held there; it is removed 0.5 s later (Mostima's wand: removed in the take's frame, the game
+ * crashed later). The swap key gives her a new one of each kind back and removes the Iron Horus and her pistol. */
+static uint64_t g_oldSideRes, g_oldPackRes;   /* what C and X replaced (0: nothing there) */
+static struct { uint32_t e; uint64_t res; double at; } g_gone[6];
+static void GoneNow(uint32_t e, uint64_t res)
+{
+    HfFn_RemoveEntity remove = hf_fn_RemoveEntity(self);
+    void* em = hf_global_EntityManager(self);
+    if (e && ResOfWield(e) == res && remove && em) remove(em, e);
+}
+static void Gone(uint32_t e)
+{
+    uint64_t res = e ? ResOfWield(e) : 0;
+    if (!res) return;
+    for (int i = 0; i < 6; i++)
+        if (!g_gone[i].e) { g_gone[i].e = e; g_gone[i].res = res; g_gone[i].at = g_now + 0.5; return; }
+    GoneNow(e, res);
+}
+static void GoneFrame(void)
+{
+    for (int i = 0; i < 6; i++)
+        if (g_gone[i].e && g_now >= g_gone[i].at) { GoneNow(g_gone[i].e, g_gone[i].res); g_gone[i].e = 0; }
+}
+
 /* ---- X: the Iron Horus, defense mode, the EX ------------------------------------------------------------------- */
 enum { X_IDLE, X_PACKAGE, X_SPAWNED, X_MODE };
 static int g_x, g_asked;
@@ -715,8 +742,10 @@ static void XFrame(void)
         uint32_t old = 0;
         uintptr_t rec = InventoryRecord(me);
         if (rec) ReadAt(rec + 0x0C, &old, 4);
-        WieldTake(me, g_xNew, KB_SLOT_BACKPACK);   /* drops what was on her back, where she can pick it up again */
-        Log("X: the Iron Horus on her back (%u)%s", g_xNew, old ? "; her backpack is on the ground" : "");
+        g_oldPackRes = old ? ResOfWield(old) : 0;
+        WieldTake(me, g_xNew, KB_SLOT_BACKPACK);   /* drops what was on her back: removed, the swap key brings one back */
+        Gone(old);
+        Log("X: the Iron Horus on her back (%u); her backpack %016llx kept for the swap key", g_xNew, (unsigned long long)g_oldPackRes);
         g_x = X_MODE;
         g_xAt = g_now + 3;
         break;
@@ -1015,6 +1044,31 @@ static void FindItems(void)
     }
     Log("her pistol: laser sight item %08x, drum item %08x (0: not found)", g_laserItem, g_drumItem);
 }
+/* the laser's model: in the package of a weapon whose default underbarrel it is (Hina: a weapon's package holds its
+ * default attachments' models); the first such weapon whose package HellForge can load */
+#define ONE_ROWS 688u   /* the Equipment table's rows */
+static uint64_t g_laserPkg;
+static void LaserDonor(void)
+{
+    uintptr_t root = game ? Pointer(game + 0x346BF98) : 0, table = root ? Pointer(root + 0xF12478 + 8u * 233u) : 0;
+    for (uint32_t i = 0; table && g_laserItem && i < ONE_ROWS && !g_laserPkg; i++)
+    {
+        struct { uint64_t res; uint32_t record, zero; } row;
+        uint32_t stride = 0;
+        uint64_t pkg = 0;
+        if (!ReadAt(table + 16u * i, &row, sizeof row)) break;
+        const HfWeaponCustomization* c = row.res ? (const HfWeaponCustomization*)hf->component_record("WeaponCustomizationComponentData", row.res, &stride) : NULL;
+        if (!c || stride < sizeof *c) continue;
+        for (int k = 0; k < 10; k++)
+            if (c->defaults[2 * k] == 1 && c->defaults[2 * k + 1] == g_laserItem && LoadoutPackage(row.res, &pkg) && hf->load_package(self, pkg))
+            {
+                g_laserPkg = pkg;
+                Log("her pistol: the laser's model from %016llx's package %016llx", (unsigned long long)row.res, (unsigned long long)pkg);
+                break;
+            }
+    }
+    if (!g_laserPkg) { g_laserPkg = LIBERATOR_PACKAGE; Log("her pistol: no loadable weapon has the laser by default: the Liberator's package"); }
+}
 static uint64_t g_kitPkg[2];
 static int g_kitPkgs;
 static void PistolKit(void)
@@ -1042,12 +1096,13 @@ static void PistolKit(void)
         }
         else Log("her pistol: %s's record was not found", kUnder[u].name);
     }
-    if (u) g_kitPkg[g_kitPkgs++] = kUnder[u].package;
+    if (u == 1) { if (!g_laserPkg) LaserDonor(); g_kitPkg[g_kitPkgs++] = g_laserPkg; }
+    else if (u) g_kitPkg[g_kitPkgs++] = kUnder[u].package;
     if (s_pistolDrum && g_drumItem && n < 10)
     {
         d[2 * n] = 5; d[2 * n + 1] = g_drumItem; n++;
         c->magazine_unit = 0;
-        if (u != 1) g_kitPkg[g_kitPkgs++] = LIBERATOR_PACKAGE;
+        if (g_kitPkgs == 0 || g_kitPkg[0] != LIBERATOR_PACKAGE) g_kitPkg[g_kitPkgs++] = LIBERATOR_PACKAGE;
     }
     else c->magazine_unit = PISTOL_MAG;
     memcpy(c->defaults, d, sizeof d);
@@ -1116,7 +1171,14 @@ static void CFrame(void)
     case C_SPAWNED:
         if (g_now < g_cAt) break;
         if (ResOfWield(g_cNew) != g_pistolRes) { CAbort("the pistol does not read as one"); break; }
-        WieldTake(me, g_cNew, KB_SLOT_SECONDARY);   /* drops her sidearm, where she can pick it up again */
+        {
+            uint32_t slots[2] = {0};
+            uintptr_t rec = InventoryRecord(me);
+            uint32_t old = rec && ReadAt(rec, slots, sizeof slots) ? slots[1] : 0;
+            g_oldSideRes = old ? ResOfWield(old) : 0;
+            WieldTake(me, g_cNew, KB_SLOT_SECONDARY);   /* drops her sidearm: removed, the swap key brings one back */
+            Gone(old);
+        }
         WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
         Log("C: her pistol in hand (%u)", g_cNew);
         g_c = C_DRAW;
@@ -1147,6 +1209,62 @@ static void CFrame(void)
         break;
     default: g_c = C_IDLE;
     }
+}
+
+/* the swap key: her own sidearm and backpack back, the pistol and the Iron Horus gone */
+enum { B_IDLE, B_PACKAGE, B_SPAWNED };
+static int g_b;
+static uint32_t g_bSide, g_bPack;
+static double g_bAt;
+static void BPress(void)
+{
+    if (g_b != B_IDLE || g_c != C_IDLE || (g_x != X_IDLE && g_x != X_MODE)) return;
+    if (g_x == X_MODE) XAbort("put away");
+    uint32_t slots[4] = {0};
+    uintptr_t rec = InventoryRecord(atomic_load(&g_avatar));
+    if (!rec || !ReadAt(rec, slots, sizeof slots)) return;
+    int side = g_pistolRes && ResOfWield(slots[1]) == g_pistolRes, pack = HorusOnBack() != 0;
+    if (!side && !pack) { Log("swap: neither her pistol nor the Iron Horus is on her"); return; }
+    if (pack) Drop(0, "the Iron Horus is put away");
+    g_bSide = g_bPack = 0;
+    g_b = B_PACKAGE;
+    g_bAt = g_now + 8;
+}
+static void BFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar), slots[4] = {0};
+    uintptr_t rec = InventoryRecord(me);
+    if (g_b == B_IDLE) return;
+    if (!g_alive || !rec || !ReadAt(rec, slots, sizeof slots)) { g_b = B_IDLE; Log("swap: stopped (she is down or gone)"); return; }
+    uint32_t pistol = g_pistolRes && ResOfWield(slots[1]) == g_pistolRes ? slots[1] : 0, horus = HorusOnBack();
+    if (g_b == B_PACKAGE)
+    {
+        int a = pistol && g_oldSideRes ? EntityReady(g_oldSideRes) : HF_PACKAGE_RESIDENT;
+        int b = horus && g_oldPackRes ? EntityReady(g_oldPackRes) : HF_PACKAGE_RESIDENT;
+        if (a == HF_PACKAGE_LOADING || b == HF_PACKAGE_LOADING) { if (g_now > g_bAt) { g_b = B_IDLE; Log("swap: stopped (a package did not load)"); } return; }
+        if (pistol && g_oldSideRes && a == HF_PACKAGE_RESIDENT) g_bSide = SpawnNear(g_oldSideRes, "her sidearm");
+        if (horus && g_oldPackRes && b == HF_PACKAGE_RESIDENT) g_bPack = SpawnNear(g_oldPackRes, "her backpack");
+        g_b = B_SPAWNED;
+        g_bAt = g_now + 0.75;   /* their spawns have to finish before they are taken */
+        return;
+    }
+    if (g_now < g_bAt) return;
+    if (pistol)
+    {
+        if (g_bSide && ResOfWield(g_bSide) == g_oldSideRes) { WieldTake(me, g_bSide, KB_SLOT_SECONDARY); FillUp(g_bSide); }
+        else WieldDrop(me, pistol, 0x4);
+        Gone(pistol);
+        if (IsPistol(g_heldRes)) WieldAsk(KB_SLOT_SECONDARY, "her own sidearm in hand");
+    }
+    if (horus)
+    {
+        if (g_bPack && ResOfWield(g_bPack) == g_oldPackRes) WieldTake(me, g_bPack, KB_SLOT_BACKPACK);
+        else WieldDrop(me, horus, 0x0C);
+        Gone(horus);
+    }
+    Log("swap: her %s back%s", pistol && horus ? "sidearm and backpack" : pistol ? "sidearm" : "backpack",
+        (pistol && !g_bSide) || (horus && !g_bPack) ? " (one she had none of, or that could not be had, is just gone)" : "");
+    g_b = B_IDLE;
 }
 
 /* Handgun Rapid Fire (Assault): her magazine emptied sets off a blast on her last target (hit in the last 3 s) */
@@ -1186,7 +1304,6 @@ static void HerRound(void)
 /* every weapon in one hand while she acts (Destroyer's way, docs/research/one-handed.md): the Equipment table's
  * two-handed records (+0xC4 0x00010000) become one-handed for the mission, and go back at its end. Her pistol keeps
  * its own record, two-handed. */
-#define ONE_ROWS 688u
 #define ONE_RECORDS 1024u
 static struct { uint32_t record, grip; } g_oneChanged[ONE_RECORDS];
 static int g_oneChangedN;
@@ -1288,6 +1405,7 @@ static void SidearmFrame(void)
     uint64_t res = rec && ReadAt(rec, slots, sizeof slots) && slots[1] ? ResOfWield(slots[1]) : 0;
     if (!res || res == g_secRes) return;
     g_secRes = res;
+    if (g_pistolRes && res != g_pistolRes) { SidearmBack(); return; }   /* her own sidearm stays one-handed: the shield comes up */
     SidearmTwoHanded(res);
 }
 
@@ -1384,6 +1502,9 @@ static void Reset(const char* why)
     g_herRoundOf = 0;
     g_cLeft = 0;
     g_cCasts = g_cBlasts = 0;
+    g_oldSideRes = g_oldPackRes = 0;
+    g_b = B_IDLE;
+    memset(g_gone, 0, sizeof g_gone);
     g_plateUp = 0;
     g_plateNext = 0;
     memset(g_mark, 0, sizeof g_mark);
@@ -1498,7 +1619,7 @@ static const KbOption kOptions[] = {
     {"plate_every", &s_plateEvery, NULL}, {"plate_hits", NULL, &s_plateHits}, {"plate_cut", &s_plateCut, NULL}, {"close_combat", &s_crcs, NULL},
     {"tactics_chance", &s_etChance, NULL}, {"tactics_more", &s_etMore, NULL}, {"tactics_seconds", &s_etSeconds, NULL}, {"tactics_every", &s_etEvery, NULL},
     {"rapid_fire_damage", &s_hrfDamage, NULL}, {"vision_range", &s_tvRange, NULL}, {"vision_more", &s_tvMore, NULL}, {"suppress_more", &s_supMore, NULL},
-    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum},
+    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"swap_key", NULL, &s_swapKey},
 };
 HF_MOD_EXPORT int hoshino_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int hoshino_option_set(const char* name, double value) { return OptionSet(name, value); }
@@ -1552,6 +1673,15 @@ static void Tick(HfMod* mod, float dt, void* user)
     XFrame();
     ZFrame();
     SidearmFrame();
+    GoneFrame();
+    {
+        static int was;
+        int down = s_swapKey && Focused() && (GetAsyncKeyState(s_swapKey) & 0x8000) && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
+                   !(GetAsyncKeyState(VK_SHIFT) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000);
+        if (down && !was && g_alive) BPress();
+        was = down;
+    }
+    BFrame();
     CFrame();
     HerRound();
     PoolFrame(dt);

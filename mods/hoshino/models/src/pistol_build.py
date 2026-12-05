@@ -88,13 +88,20 @@ G -= hand
 lo, hi = G[used].min(0), G[used].max(0)
 print('pistol: x %.3f..%.3f, y %.3f..%.3f, z %.3f..%.3f (m)' % (lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]))
 
+# the magazine well: the grip's middle a little above the grip's bottom, below the trigger guard (the grip alone there);
+# the magazine (hers, or a drum) hangs from it. 0.4.0 had it at the trigger hand's y and the grip's bottom: too far
+# forward and too low (played)
+band = used[(G[used, 2] > lo[2] + 0.005) & (G[used, 2] < lo[2] + 0.03)]   # the grip alone
+mag_well = (0.0, float((G[band, 1].min() + G[band, 1].max()) / 2), float(lo[2] + 0.045))
+print('magazine well at y %.3f, z %.3f' % mag_well[1:])
+
 JOINTS = {
     'IK_right': (0.0, 0.0, 0.0),
     'IK_left': (-0.025, 0.01, -0.035),
     'sight': (0.0, lo[1] + 0.01, hi[2] + 0.005),
     'attach_muzzle': (0.0, hi[1], hi[2] - 0.02),
     'ejector': (0.008, (lo[1] + hi[1]) * 0.35, hi[2] - 0.01),
-    'attach_mag': (0.0, 0.0, lo[2]),
+    'attach_mag': mag_well,
     'attach_optic': (0.0, (lo[1] + hi[1]) * 0.5, hi[2]),
     'attach_paintjob': (0.0, 0.0, 0.02),
     'attach_underbarrel': (0.0, hi[1] - 0.045, 0.012),   # under the barrel, ahead of the trigger guard
@@ -142,9 +149,10 @@ plate = tris[np.all(G[tris][:, :, 2] < lo[2] + 0.012, axis=1)]
 mpos = (G[plate].reshape(-1, 3) - mag_at)
 mnrm = Gn[plate].reshape(-1, 3)
 muv = UV[plate].reshape(-1, 2)
-# the body: a box up into the grip, 0.11 m, coloured as the plate's first corner
+# the body: a box inside the grip, coloured as the plate's first corner
 w, d = 0.011, 0.016
-box = np.array([[-w, -d, 0], [w, -d, 0], [w, d, 0], [-w, d, 0], [-w, -d, 0.11], [w, -d, 0.11], [w, d, 0.11], [-w, d, 0.11]])
+b0, b1 = lo[2] - mag_at[2], 0.03   # from the grip's bottom up past the well
+box = np.array([[-w, -d, b0], [w, -d, b0], [w, d, b0], [-w, d, b0], [-w, -d, b1], [w, -d, b1], [w, d, b1], [-w, d, b1]])
 faces = [(0, 1, 5, 4, (0, -1, 0)), (1, 2, 6, 5, (1, 0, 0)), (2, 3, 7, 6, (0, 1, 0)), (3, 0, 4, 7, (-1, 0, 0)), (4, 5, 6, 7, (0, 0, 1)), (0, 3, 2, 1, (0, 0, -1))]
 bpos, bnrm = [], []
 for a_, b_, c_, d_, n in faces:
