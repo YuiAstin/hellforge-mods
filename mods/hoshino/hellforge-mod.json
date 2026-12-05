@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.hoshino",
   "name": "Hoshino",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Takanashi Hoshino's kit from Blue Archive for your Helldiver (test build). Z: her magazine refilled, every round of it high explosive until she reloads, and a 300 shield. X: the Iron Horus, a folding shield on her back that comes up with any weapon in hand, then her barrier: no damage, stagger or flinch until it has taken 25 hits or 15 s pass. C: her pistol, the shield stowed, then three grenades that go off when she shoots them or their enemy dies. Passives for Guard and Assault from her game. Solo or host. Pick Hoshino on the options screen (F9). Her HUD needs Bingus Shared Loader and HD2Runtime.",
   "gameplay": true,
   "code": {

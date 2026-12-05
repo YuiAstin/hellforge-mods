@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.1"
+#define VERSION "0.4.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -52,7 +52,7 @@ static int s_cAp = 4;
 static float s_plateEvery = 40, s_plateCut = 0.24f, s_crcs = 0.16f, s_etChance = 0.2f, s_etMore = 0.19f, s_etSeconds = 20, s_etEvery = 5;
 static float s_hrfDamage = 400, s_tvRange = 25, s_tvMore = 0.21f, s_supMore = 0.14f;
 static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
-static int s_pistolUnder = 0, s_pistolDrum = 0, s_swapKey = 0x42;   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
+static int s_pistolUnder = 0, s_pistolDrum = 0, s_pistolSight = 0, s_swapKey = 0x42;   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("x_cooldown", s_xCd, 0, 600), KB_I("bubble_hits", s_bubbleHits, 1, 1000), KB_F("bubble_seconds", s_bubbleSeconds, 1, 120),
@@ -67,7 +67,7 @@ static const KbSetting kSettings[] = {
     KB_F("rapid_fire_damage", s_hrfDamage, 0, 100000), KB_F("vision_range", s_tvRange, 0, 200), KB_F("vision_more", s_tvMore, 0, 3),
     KB_F("suppress_more", s_supMore, 0, 3), KB_I("suppress_ap", s_supAp, 0, 10),
     KB_I("one_handed", s_oneHand, 0, 1), KB_I("one_hand_grip", s_oneHandGrip, 0, 255),
-    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("swap_key", s_swapKey, 0, 255),
+    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("swap_key", s_swapKey, 0, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
 
@@ -107,8 +107,10 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "one_handed = %d\none_hand_grip = %d\n"
                "; Her pistol's underbarrel: pistol_underbarrel 0 none, 1 laser sight, 2 the One-Two's grenade launcher,\n"
                "; 3 the Arbitrator's shotgun, 4 the Stoker's flamethrower. pistol_drum 1: the Liberator's drum magazine.\n"
+               "; pistol_sight 0 her iron sights, 1 the pistol reflex sight, 2 the reflex sight, 3 the holographic sight,\n"
+               "; 4 the 2x tube red dot.\n"
                "; Both take effect when C next gives her a new pistol.\n"
-               "pistol_underbarrel = %d\npistol_drum = %d\n"
+               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\n"
                "; swap_key: the key (a Windows key code; 66: B, 0: none) that puts the Iron Horus and her pistol away and gives\n"
                "; her own sidearm and backpack back.\nswap_key = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
@@ -117,7 +119,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp,
         (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
         (double)s_etEvery, (double)s_hrfDamage, (double)s_tvRange, (double)s_tvMore, (double)s_supMore, s_supAp, s_oneHand, s_oneHandGrip,
-        s_pistolUnder, s_pistolDrum, s_swapKey, s_optionsKey);
+        s_pistolUnder, s_pistolDrum, s_pistolSight, s_swapKey, s_optionsKey);
 }
 
 /* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
@@ -1017,6 +1019,15 @@ static const struct { uint64_t donor, package; const char* name; } kUnder[5] = {
 #define LASER_RES UINT64_C(0x7441B048B94491FC)
 #define DRUM_RES UINT64_C(0xE8DE5E95B9635C21)
 #define LIBERATOR_PACKAGE UINT64_C(0xDBD9381F9EA9788F)
+/* her pistol's sights: the optic attachments' units (HD2Runtime's attachment catalogue), found as items the same way */
+static const struct { uint64_t unit; const char* name; } kSights[5] = {
+    {0, "her iron sights"},
+    {UINT64_C(0x5FED2A27977DD783), "the pistol reflex sight"},
+    {UINT64_C(0xFA994CD576B2F912), "the reflex sight"},
+    {UINT64_C(0xE478A2FB566C818A), "the holographic sight"},
+    {UINT64_C(0x3D4D0E14458F4150), "the 2x tube red dot"}};
+static uint32_t g_sightItem[5];
+static uint64_t g_sightPkg[5];
 static uint32_t g_laserItem, g_drumItem;
 static int g_itemsLooked;
 static void FindItems(void)
@@ -1039,19 +1050,21 @@ static void FindItems(void)
                 memcpy(&v, rec + o, 8);
                 if (v == LASER_RES && !g_laserItem) memcpy(&g_laserItem, rec + 8, 4);
                 if (v == DRUM_RES && !g_drumItem) memcpy(&g_drumItem, rec + 8, 4);
+                for (int q = 1; q < 5; q++)
+                    if (v == kSights[q].unit && !g_sightItem[q]) memcpy(&g_sightItem[q], rec + 8, 4);
             }
         }
     }
-    Log("her pistol: laser sight item %08x, drum item %08x (0: not found)", g_laserItem, g_drumItem);
+    Log("her pistol: laser sight item %08x, drum item %08x, sight items %08x %08x %08x %08x (0: not found)", g_laserItem, g_drumItem,
+        g_sightItem[1], g_sightItem[2], g_sightItem[3], g_sightItem[4]);
 }
-/* the laser's model: in the package of a weapon whose default underbarrel it is (Hina: a weapon's package holds its
- * default attachments' models); the first such weapon whose package HellForge can load */
+/* an attachment's model: in the package of a weapon whose default it is (Hina: a weapon's package holds its default
+ * attachments' models); the first such weapon whose package HellForge can load */
 #define ONE_ROWS 688u   /* the Equipment table's rows */
-static uint64_t g_laserPkg;
-static void LaserDonor(void)
+static uint64_t ItemDonor(uint32_t slot, uint32_t item, const char* what)
 {
     uintptr_t root = game ? Pointer(game + 0x346BF98) : 0, table = root ? Pointer(root + 0xF12478 + 8u * 233u) : 0;
-    for (uint32_t i = 0; table && g_laserItem && i < ONE_ROWS && !g_laserPkg; i++)
+    for (uint32_t i = 0; table && item && i < ONE_ROWS; i++)
     {
         struct { uint64_t res; uint32_t record, zero; } row;
         uint32_t stride = 0;
@@ -1060,30 +1073,64 @@ static void LaserDonor(void)
         const HfWeaponCustomization* c = row.res ? (const HfWeaponCustomization*)hf->component_record("WeaponCustomizationComponentData", row.res, &stride) : NULL;
         if (!c || stride < sizeof *c) continue;
         for (int k = 0; k < 10; k++)
-            if (c->defaults[2 * k] == 1 && c->defaults[2 * k + 1] == g_laserItem && LoadoutPackage(row.res, &pkg) && hf->load_package(self, pkg))
+            if (c->defaults[2 * k] == slot && c->defaults[2 * k + 1] == item && LoadoutPackage(row.res, &pkg) && hf->load_package(self, pkg))
             {
-                g_laserPkg = pkg;
-                Log("her pistol: the laser's model from %016llx's package %016llx", (unsigned long long)row.res, (unsigned long long)pkg);
-                break;
+                Log("her pistol: %s's model from %016llx's package %016llx", what, (unsigned long long)row.res, (unsigned long long)pkg);
+                return pkg;
             }
     }
-    if (!g_laserPkg) { g_laserPkg = LIBERATOR_PACKAGE; Log("her pistol: no loadable weapon has the laser by default: the Liberator's package"); }
+    Log("her pistol: no weapon whose package loads has %s by default%s", what, slot == 1 ? ": the Liberator's package" : ": it may show without its model");
+    return slot == 1 ? LIBERATOR_PACKAGE : 0;
 }
-static uint64_t g_kitPkg[2];
+static uint64_t g_laserPkg;
+static uint64_t g_kitPkg[4];
 static int g_kitPkgs;
+/* The switch to an underbarrel weapon: the weapon menu offers it through the weapon's function binding (the One-Two, the
+ * Arbitrator and the Stoker bind function 11 on the left; HD2Runtime's fire-mode research), with a fourth fire-mode slot
+ * (+156) and the fire-control block after it (+160), which their underbarrel items set (its attachment catalogue), and
+ * WeaponCustomization +4852. A default underbarrel does not set them: the weapon's own data has them. So the donor's
+ * WeaponData +156..+187 and +4852 on her pistol's; her own back without one. */
+#define WD_FUNC_AT 156u
+#define WD_FUNC_LEN 32u
+static uint8_t g_wdBase[WD_FUNC_LEN];
+static uint32_t g_wc4852Base;
+static int g_wdSaved;
+static void PistolFunctions(int u)
+{
+    uint32_t stride = 0, dstride = 0;
+    uint8_t* wd = (uint8_t*)hf->component_record("WeaponDataComponentData", g_pistolRes, &stride);
+    uint8_t* wc = (uint8_t*)hf->component_record("WeaponCustomizationComponentData", g_pistolRes, &dstride);
+    if (!wd || stride < WD_FUNC_AT + WD_FUNC_LEN || !wc || dstride < 4856) { Log("her pistol: its WeaponData record was not found: no underbarrel switch"); return; }
+    if (!g_wdSaved++) { memcpy(g_wdBase, wd + WD_FUNC_AT, WD_FUNC_LEN); memcpy(&g_wc4852Base, wc + 4852, 4); }
+    memcpy(wd + WD_FUNC_AT, g_wdBase, WD_FUNC_LEN);
+    memcpy(wc + 4852, &g_wc4852Base, 4);
+    if (u < 2) return;
+    const uint8_t* dwd = (const uint8_t*)hf->component_record("WeaponDataComponentData", kUnder[u].donor, &stride);
+    const uint8_t* dwc = (const uint8_t*)hf->component_record("WeaponCustomizationComponentData", kUnder[u].donor, &dstride);
+    if (!dwd || stride < WD_FUNC_AT + WD_FUNC_LEN || !dwc || dstride < 4856) { Log("her pistol: %s's WeaponData was not found: no underbarrel switch", kUnder[u].name); return; }
+    uint32_t w[8], fn[2];
+    memcpy(w, dwd + WD_FUNC_AT, sizeof w);
+    memcpy(fn, wd + 184, sizeof fn);
+    memcpy(wd + WD_FUNC_AT, dwd + WD_FUNC_AT, 184 - WD_FUNC_AT);   /* the fourth mode and the fire-control block */
+    memcpy(wd + 184, dwd + 184, 4);                                 /* the left binding: the switch */
+    memcpy(wc + 4852, dwc + 4852, 4);
+    Log("her pistol: %s's switch: +156..+187 %08x %08x %08x %08x %08x %08x %08x %08x (her bindings were %u %u), +4852 %08x",
+        kUnder[u].name, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], fn[0], fn[1], *(const uint32_t*)(dwc + 4852));
+}
 static void PistolKit(void)
 {
     uint32_t stride = 0;
     HfWeaponCustomization* c = (HfWeaponCustomization*)hf->component_record("WeaponCustomizationComponentData", g_pistolRes, &stride);
     g_kitPkgs = 0;
     if (!c || stride < sizeof *c) { Log("her pistol: its WeaponCustomization record was not found: no options"); return; }
-    if (!g_itemsLooked && (s_pistolDrum || s_pistolUnder == 1)) FindItems();
+    if (!g_itemsLooked && (s_pistolDrum || s_pistolUnder == 1 || s_pistolSight)) FindItems();
     uint32_t d[20];
     memcpy(d, g_pistolBase, sizeof d);
     int n = 0;
     while (n < 10 && (d[2 * n] || d[2 * n + 1])) n++;
     int u = s_pistolUnder < 0 || s_pistolUnder > 4 ? 0 : s_pistolUnder;
     c->underbarrel_entity = 0;
+    PistolFunctions(u);
     if (u == 1 && g_laserItem && n < 10) { d[2 * n] = 1; d[2 * n + 1] = g_laserItem; n++; }
     else if (u >= 2)
     {
@@ -1096,7 +1143,7 @@ static void PistolKit(void)
         }
         else Log("her pistol: %s's record was not found", kUnder[u].name);
     }
-    if (u == 1) { if (!g_laserPkg) LaserDonor(); g_kitPkg[g_kitPkgs++] = g_laserPkg; }
+    if (u == 1) { if (!g_laserPkg) g_laserPkg = ItemDonor(1, g_laserItem, "the laser sight"); g_kitPkg[g_kitPkgs++] = g_laserPkg; }
     else if (u) g_kitPkg[g_kitPkgs++] = kUnder[u].package;
     if (s_pistolDrum && g_drumItem && n < 10)
     {
@@ -1105,9 +1152,16 @@ static void PistolKit(void)
         if (g_kitPkgs == 0 || g_kitPkg[0] != LIBERATOR_PACKAGE) g_kitPkg[g_kitPkgs++] = LIBERATOR_PACKAGE;
     }
     else c->magazine_unit = PISTOL_MAG;
+    int o = s_pistolSight < 0 || s_pistolSight > 4 ? 0 : s_pistolSight;
+    if (o && g_sightItem[o] && n < 10)
+    {
+        d[2 * n] = 2; d[2 * n + 1] = g_sightItem[o]; n++;
+        if (!g_sightPkg[o]) g_sightPkg[o] = ItemDonor(2, g_sightItem[o], kSights[o].name);
+        if (g_sightPkg[o]) g_kitPkg[g_kitPkgs++] = g_sightPkg[o];
+    }
     memcpy(c->defaults, d, sizeof d);
-    Log("her pistol: underbarrel %s%s, %s magazine", kUnder[u].name, c->underbarrel_entity ? " (its entity named)" : "",
-        s_pistolDrum && g_drumItem ? "the Liberator's drum" : "her own");
+    Log("her pistol: underbarrel %s%s, %s magazine, %s%s", kUnder[u].name, c->underbarrel_entity ? " (its entity named)" : "",
+        s_pistolDrum && g_drumItem ? "the Liberator's drum" : "her own", kSights[o].name, o && !g_sightItem[o] ? " (its item was not found: her iron sights)" : "");
 }
 static int KitPackages(void)
 {
@@ -1619,7 +1673,7 @@ static const KbOption kOptions[] = {
     {"plate_every", &s_plateEvery, NULL}, {"plate_hits", NULL, &s_plateHits}, {"plate_cut", &s_plateCut, NULL}, {"close_combat", &s_crcs, NULL},
     {"tactics_chance", &s_etChance, NULL}, {"tactics_more", &s_etMore, NULL}, {"tactics_seconds", &s_etSeconds, NULL}, {"tactics_every", &s_etEvery, NULL},
     {"rapid_fire_damage", &s_hrfDamage, NULL}, {"vision_range", &s_tvRange, NULL}, {"vision_more", &s_tvMore, NULL}, {"suppress_more", &s_supMore, NULL},
-    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"swap_key", NULL, &s_swapKey},
+    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"swap_key", NULL, &s_swapKey},
 };
 HF_MOD_EXPORT int hoshino_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int hoshino_option_set(const char* name, double value) { return OptionSet(name, value); }

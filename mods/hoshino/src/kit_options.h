@@ -40,6 +40,8 @@ static const OpRow kOpRows[] = {
      "Under her pistol's barrel, from the next pistol Concentrated Breakthrough gives her.", "None|Laser Sight|Grenade Launcher|Shotgun|Flamethrower"},
     {"pistol_drum", "Her Pistol", "Magazine", OP_CHOICE, 0, 1, 1,
      "Her pistol's magazine, from the next pistol Concentrated Breakthrough gives her.", "Standard|Drum (the Liberator's)"},
+    {"pistol_sight", "Her Pistol", "Sight", OP_CHOICE, 0, 4, 1,
+     "Her pistol's sight, from the next pistol Concentrated Breakthrough gives her.", "Iron Sights|Pistol Reflex Sight|Reflex Sight|Holographic Sight|2x Tube Red Dot"},
     {"z_radius", "Tactical Reload", "Blast Radius", OP_SLIDER, 0.5f, 10, 0.1f,
      "Metres each round's blast reaches.", NULL, 1, OP_LIVE},
     {"bubble_radius", "Iron Horus: Guard", "Bubble Size", OP_SLIDER, 1, 10, 0.5f,

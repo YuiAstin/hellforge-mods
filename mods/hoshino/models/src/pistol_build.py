@@ -120,8 +120,12 @@ idx = np.arange(len(pos), dtype=np.uint32)
 data = b''.join(a.tobytes() for a in (pos, nrm, uv, idx))
 out = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0)
 nodes = [pygltflib.Node(name='body', mesh=0)]
+# The game's weapons turn attach_underbarrel half round about the barrel (the P-2's, the Liberator's and the One-Two's:
+# game rotation 0, 1, 0, 0); the underbarrel models are made for that and hang wrong without it. HellForge reads a
+# glTF rotation as the game's (x, -z, y, w), so the game's half round about y is glTF's about z
+TURNED = {'attach_underbarrel': [0.0, 0.0, 1.0, 0.0]}
 for name, at in JOINTS.items():
-    nodes.append(pygltflib.Node(name=name, translation=to_gltf(np.array(at, float)).tolist()))
+    nodes.append(pygltflib.Node(name=name, translation=to_gltf(np.array(at, float)).tolist(), rotation=TURNED.get(name)))
 out.nodes = nodes
 out.scenes = [pygltflib.Scene(nodes=list(range(len(nodes))))]
 out.materials = [pygltflib.Material(name='iron_horus')]
