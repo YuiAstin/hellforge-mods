@@ -121,10 +121,12 @@ KB_FN int LoadoutPackage(uint64_t res, uint64_t* pkg)
 KB_FN int EntityLoaded(uint64_t res)
 {
     HfFn_CanGetResource can = hf_fn_CanGetResource(self);
-    HfField uf = HF_FIELD(Unit, unit);
-    HfLiveValue lv;
-    if (!can || !res || !hf->get_live(self, res, &uf, &lv) || !lv.now.u64) return -1;
-    return can(UINT64_C(0xE0A48D0BE9A7453F), lv.now.u64) & 1;   /* the type: "unit" */
+    uint32_t stride = 0;
+    uint64_t unit = 0;
+    /* its Unit record's +0x00 (get_live of Unit.unit answered nothing for weapons: Hoshino, played) */
+    uintptr_t r = res ? hf->component_record("UnitComponentData", res, &stride) : 0;
+    if (!can || !r || !ReadAt(r, &unit, 8) || !unit) return -1;
+    return can(UINT64_C(0xE0A48D0BE9A7453F), unit) & 1;   /* the type: "unit" */
 }
 /* its LoadoutPackage asked for. A package HellForge cannot load (not in its references, Hoshino's P-2) is ready only
  * while the game has the entity's unit anyway (someone carries one) */

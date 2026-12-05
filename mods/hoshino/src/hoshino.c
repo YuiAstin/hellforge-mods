@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.3.4"
+#define VERSION "0.3.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1016,13 +1016,15 @@ static void CFrame(void)
     case C_SPAWNED:
         if (g_now < g_cAt) break;
         if (ResOfWield(g_cNew) != g_pistolRes) { CAbort("the pistol does not read as one"); break; }
-        WieldTake(me, g_cNew, KB_SLOT_SECONDARY);   /* drops her sidearm, where she can pick it up again (it comes full) */
+        WieldTake(me, g_cNew, KB_SLOT_SECONDARY);   /* drops her sidearm, where she can pick it up again */
         WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
         Log("C: her pistol in hand (%u)", g_cNew);
         g_c = C_DRAW;
         g_cAt = g_now + 3;
         break;
     case C_DRAW:
+        /* a spawned weapon comes with an empty magazine (played): filled once it is in hand, when the magazine map has it */
+        if (IsPistol(g_heldRes) && g_cNew && g_heldEntity == g_cNew) { FillUp(g_cNew); Log("C: her pistol filled (%d rounds)", MagRounds(g_cNew)); g_cNew = 0; }
         if (IsPistol(g_heldRes)) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now + 0.3; break; }
         if (g_now > g_cAt) CAbort("her pistol did not come to hand");
         break;
