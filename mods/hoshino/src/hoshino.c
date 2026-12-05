@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -190,10 +190,11 @@ static int OneHanded(uint64_t res)
     return -1;
 }
 
-static uint64_t g_heldRes, g_pistol;   /* g_pistol: her pistol's entity resource */
+static uint64_t g_heldRes, g_pistol, g_pistolP2, g_pistolP4;   /* her pistol: the P-2 copy, or the P-4 copy when the P-2 cannot be had */
 static uint32_t g_heldEntity;
 static atomic_uint g_held;            /* what she holds, for the hit hooks */
-static int Defense(void) { return HorusOnBack() && g_heldRes != g_pistol && OneHanded(g_heldRes) == 1; }
+static int IsPistol(uint64_t res) { return res && (res == g_pistolP2 || res == g_pistolP4); }
+static int Defense(void) { return HorusOnBack() && !IsPistol(g_heldRes) && OneHanded(g_heldRes) == 1; }
 
 static atomic_uint g_shield;   /* her Iron Horus's entity, for the hit hooks */
 static atomic_uint g_zeroHer, g_zeroShield;
@@ -968,18 +969,27 @@ static void CPress(void)
 {
     if (g_c != C_IDLE) return;
     if (g_cLeft > 0) { Log("C: %.0f s of cooldown left", g_cLeft); return; }
-    if (!g_pistol || !WieldReady()) { Log("C: her pistol is off (not added, or the game's code is not the reviewed one)"); return; }
+    if ((!g_pistolP2 && !g_pistolP4) || !WieldReady()) { Log("C: her pistol is off (not added, or the game's code is not the reviewed one)"); return; }
     uint32_t slots[8] = {0};
     uintptr_t rec = InventoryRecord(atomic_load(&g_avatar));
-    if (g_heldRes == g_pistol) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now; return; }
-    if (rec && ReadAt(rec, slots, sizeof slots) && ResOfWield(slots[1]) == g_pistol)
+    if (IsPistol(g_heldRes)) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now; return; }
+    if (rec && ReadAt(rec, slots, sizeof slots) && IsPistol(ResOfWield(slots[1])))
     {
         WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
         g_c = C_DRAW;
         g_cAt = g_now + 3;
         return;
     }
-    if (!LoadoutPackage(HF_ENTITY_P2_PEACEMAKER, &g_cPkg)) g_cPkg = 0;
+    /* the P-2's package is not one HellForge can load: her P-2 only while the game has its unit (someone carries a P-2),
+     * else a P-4 Senator of hers, whose package loads (spawning a weapon whose resources are not in crashed the game) */
+    HfField uf = HF_FIELD(Unit, unit);
+    HfLiveValue lv;
+    int p2 = g_pistolP2 && hf->get_live(self, HF_ENTITY_P2_PEACEMAKER, &uf, &lv) && lv.now.u64 && (s_can(UNIT_TYPE, lv.now.u64) & 1);
+    g_pistol = p2 ? g_pistolP2 : g_pistolP4;
+    if (!g_pistol) { Log("C: the P-2 is not loaded and there is no P-4 of hers"); return; }
+    g_cPkg = 0;
+    if (!p2 && !LoadoutPackage(HF_ENTITY_P4_SENATOR, &g_cPkg)) { Log("C: the P-4's package is not known: no pistol"); return; }
+    Log(p2 ? "C: her P-2 (the game has it loaded)" : "C: the P-2 is not loaded: her P-4 Senator instead");
     g_c = C_PACKAGE;
     g_cAt = g_now + 8;
 }
@@ -1002,7 +1012,8 @@ static void CFrame(void)
     case C_PACKAGE:
     {
         int st = g_cPkg ? hf->load_package(self, g_cPkg) : HF_PACKAGE_RESIDENT;
-        if (st == HF_PACKAGE_LOADING) { if (g_now > g_cAt) CAbort("the P-2's package did not load"); break; }
+        if (st == HF_PACKAGE_LOADING) { if (g_now > g_cAt) CAbort("the pistol's package did not load"); break; }
+        if (st != HF_PACKAGE_RESIDENT) { CAbort("the pistol's package was refused"); break; }
         if (!(g_cNew = SpawnNear(g_pistol, "her pistol"))) { CAbort("no pistol came"); break; }
         g_c = C_SPAWNED;
         g_cAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
@@ -1011,15 +1022,14 @@ static void CFrame(void)
     case C_SPAWNED:
         if (g_now < g_cAt) break;
         if (ResOfWield(g_cNew) != g_pistol) { CAbort("the pistol does not read as one"); break; }
-        WieldTake(me, g_cNew, KB_SLOT_SECONDARY);   /* drops her sidearm, where she can pick it up again */
-        FillUp(g_cNew);
+        WieldTake(me, g_cNew, KB_SLOT_SECONDARY);   /* drops her sidearm, where she can pick it up again (it comes full) */
         WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
         Log("C: her pistol in hand (%u)", g_cNew);
         g_c = C_DRAW;
         g_cAt = g_now + 3;
         break;
     case C_DRAW:
-        if (g_heldRes == g_pistol) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now + 0.3; break; }
+        if (IsPistol(g_heldRes)) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now + 0.3; break; }
         if (g_now > g_cAt) CAbort("her pistol did not come to hand");
         break;
     case C_FIRE:
@@ -1134,7 +1144,7 @@ static void AllOneHanded(int on)
     {
         struct { uint64_t res; uint32_t record, zero; } row;
         if (!ReadAt(table + 16u * i, &row, sizeof row)) break;
-        if (!row.res || row.res == g_pistol || row.record >= ONE_RECORDS || seen[row.record] || !IsWeapon(row.res)) continue;
+        if (!row.res || IsPistol(row.res) || row.record >= ONE_RECORDS || seen[row.record] || !IsWeapon(row.res)) continue;
         seen[row.record] = 1;
         uintptr_t at = table + 11008u + (uintptr_t)row.record * 232u;
         uint32_t flags = 0, grip = 0, one = 0x00010001u, pose = (uint32_t)s_oneHandGrip;
@@ -1146,15 +1156,38 @@ static void AllOneHanded(int on)
     }
     Log("one-handed: %d two-handed weapon record(s) made one-handed (grip %d)", g_oneChangedN, s_oneHandGrip);
 }
-/* her pistol two-handed (its own Equipment record), so the shield stays stowed while she holds it */
-static void PistolReady(HfMod* mod, HfEvent event, void* user)
+/* her pistols two-handed (their own Equipment records), so the shield stays stowed while she holds one */
+static void TwoHanded(uint64_t res, const char* what)
 {
     uint32_t stride = 0, flags = 0;
-    uintptr_t r = g_pistol ? hf->component_record("EquipmentComponentData", g_pistol, &stride) : 0;
-    if (!r || stride < 0xC8 || !ReadAt(r + 0xC4, &flags, 4)) { Log("C: her pistol has no Equipment record of its own: it may raise the shield"); return; }
+    uintptr_t r = res ? hf->component_record("EquipmentComponentData", res, &stride) : 0;
+    if (!r || stride < 0xC8 || !ReadAt(r + 0xC4, &flags, 4)) { Log("C: %s has no Equipment record of its own: it may raise the shield", what); return; }
     flags &= ~1u;
     hf->write(r + 0xC4, &flags, 4);
-    Log("C: her pistol is held two-handed (flags %08X)", flags);
+}
+/* the same through the Equipment table, where the component lookup finds no record of their own (played: the P-2's) */
+static void PistolsInTable(void)
+{
+    uintptr_t root = game ? Pointer(game + 0x346BF98) : 0, table = root ? Pointer(root + 0xF12478 + 8u * 233u) : 0;
+    int n = 0;
+    for (uint32_t i = 0; table && i < ONE_ROWS; i++)
+    {
+        struct { uint64_t res; uint32_t record, zero; } row;
+        uint32_t flags = 0;
+        if (!ReadAt(table + 16u * i, &row, sizeof row)) break;
+        if (!IsPistol(row.res) || row.record >= ONE_RECORDS) continue;
+        uintptr_t at = table + 11008u + (uintptr_t)row.record * 232u;
+        if (!ReadAt(at + 0xC4, &flags, 4) || (flags & ~1u) != 0x00010000u) continue;
+        flags = 0x00010000u;
+        n += !hf->write(at + 0xC4, &flags, 4);
+    }
+    static int told;
+    if (!told++) Log("C: %d pistol record(s) of hers two-handed in the Equipment table", n);
+}
+static void PistolReady(HfMod* mod, HfEvent event, void* user)
+{
+    TwoHanded(g_pistolP2, "her P-2");
+    TwoHanded(g_pistolP4, "her P-4");
 }
 
 /* ---- events ---------------------------------------------------------------------------------------------------- */
@@ -1204,6 +1237,7 @@ static void Reset(const char* why)
         Log("%s: barrier raised %u times, broken %u; Z %u times; C %u times, %u grenades went off", why, g_raises, g_broken, g_zCasts, g_cCasts, g_cBlasts);
     AllOneHanded(0);
     if (start && kb_kit_on && s_oneHand) AllOneHanded(1);
+    if (start && kb_kit_on) PistolsInTable();
     XAbort(why);
     CAbort(why);
     memset(g_charge, 0, sizeof g_charge);
@@ -1474,8 +1508,12 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     pistol.designation = "P-2H";
     pistol.title = "Hoshino's Sidearm";
     pistol.description = "Hoshino's pistol, for when the Iron Horus is on her back.";
-    g_pistol = api->add_entity ? api->add_entity(mod, &pistol) : 0;
-    if (!g_pistol || api->on(mod, HF_EVENT_ENTITIES_READY, PistolReady, NULL)) api->log(mod, "C: her pistol was not added: C does nothing");
+    g_pistolP2 = api->add_entity ? api->add_entity(mod, &pistol) : 0;
+    pistol.base = HF_ENTITY_P4_SENATOR;
+    pistol.name = "yui/hoshino/pistol_p4";
+    pistol.designation = "P-4H";
+    g_pistolP4 = api->add_entity ? api->add_entity(mod, &pistol) : 0;
+    if ((!g_pistolP2 && !g_pistolP4) || api->on(mod, HF_EVENT_ENTITIES_READY, PistolReady, NULL)) api->log(mod, "C: her pistol was not added: C does nothing");
     /* C's grenades: the One-Two's grenade, harmless in flight, with no blast of its own; their blast and Handgun Rapid
      * Fire's are set at PROJECTILES_READY */
     HfDamage soft = {sizeof soft};
