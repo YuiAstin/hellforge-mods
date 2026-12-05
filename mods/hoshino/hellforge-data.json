@@ -45,6 +45,16 @@
           ]
         },
         {
+          "model": "models/band_window.glb",
+          "name": "yui/hoshino/band_window",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
           "model": "models/band_bot.glb",
           "name": "yui/hoshino/band_bot",
           "materials": {

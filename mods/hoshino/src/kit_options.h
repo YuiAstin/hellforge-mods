@@ -34,6 +34,8 @@ static const OpRow kOpRows[] = {
      "More damage on hits beyond its range (0.21: 21%)."},
     {"suppress_more", "Assault", "Suppression", OP_SLIDER, 0, 1, 0.01f,
      "More damage on her hits (0.14: 14%)."},
+    {"fp_shield", "Assault", "Iron Horus in First Person", OP_CHOICE, 0, 2, 1,
+     "What shows of the Iron Horus while her camera is in first person.", "Always Shown|Window Hidden While Aiming|Hidden"},
     {"one_handed", "Assault", "Every Weapon One-Handed", OP_TOGGLE, 0, 1, 1,
      "Every weapon held in one hand, so the shield comes up with any of them (from the next mission)."},
     {"pistol_underbarrel", "Her Pistol", "Underbarrel", OP_CHOICE, 0, 4, 1,

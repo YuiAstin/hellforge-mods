@@ -471,6 +471,7 @@ local OPTIONS = {
     {'rapid_fire_damage', 'slider', 'Assault: Handgun Rapid Fire', 0, 2000, 10, 'Damage of the blast on her last target when her magazine runs empty.', true},
     {'vision_more', 'slider', 'Assault: Tactical Vision', 0, 1, 0.01, 'More damage on hits beyond its range (0.21: 21%).'},
     {'suppress_more', 'slider', 'Assault: Suppression', 0, 1, 0.01, 'More damage on her hits (0.14: 14%).'},
+    {'fp_shield', 'choice', 'Iron Horus in First Person', {'Always Shown', 'Window Hidden While Aiming', 'Hidden'}, nil, nil, 'What shows of the Iron Horus while her camera is in first person.', true},
     {'one_handed', 'toggle', 'Every Weapon One-Handed', nil, nil, nil, 'Every weapon held in one hand, so the shield comes up with any of them (from the next mission).', true},
     {'pistol_underbarrel', 'choice', 'Her Pistol: Underbarrel', {'None', 'Laser Sight', 'Grenade Launcher', 'Shotgun', 'Flamethrower'}, nil, nil, 'Under her pistol\'s barrel, from the next pistol Concentrated Breakthrough gives her.', true},
     {'pistol_drum', 'choice', 'Her Pistol: Magazine', {'Standard', 'Drum (the Liberator\'s)'}, nil, nil, 'Her pistol\'s magazine, from the next pistol Concentrated Breakthrough gives her.'},

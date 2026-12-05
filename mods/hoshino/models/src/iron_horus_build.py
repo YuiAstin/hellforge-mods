@@ -4,7 +4,7 @@ move them.
 
 Usage: python3 iron_horus_build.py <the downloaded glb> <probe folder>
 
-Writes models/band_{top,mid,bot}.glb, models/rig.glb and textures/iron_horus_albedo.png, textures/flat_normal.png.
+Writes models/band_{top,mid,bot,window}.glb, models/rig.glb and textures/iron_horus_albedo.png, textures/flat_normal.png.
 
 - Scaled 1.5x (the SH-20 is larger than the file's shield) and cut on the SH-20's hinges, 0.265 m above and 0.252 m
   below its centre, where the scaled shield's own seams also fall: the top band rides shield_top, the bottom band
@@ -62,11 +62,11 @@ BACK, FRONT = G[used, 1].min(), G[used, 1].max()
 print('faces at y', round(BACK, 3), round(FRONT, 3))
 
 
-def clip(tris, z, keep_above):
-    """Splits triangles (lists of (pos, nrm, uv) per corner) on the plane at height z, keeping one side."""
+def clip(tris, z, keep_above, axis=2):
+    """Splits triangles (lists of (pos, nrm, uv) per corner) on the plane at z along axis (2: height), keeping one side."""
     out = []
     for tri in tris:
-        side = [(c[0][2] >= z) == keep_above for c in tri]
+        side = [(c[0][axis] >= z) == keep_above for c in tri]
         if all(side):
             out.append(tri)
             continue
@@ -79,7 +79,7 @@ def clip(tris, z, keep_above):
             if ina:
                 poly.append(a)
             if ina != inb:
-                t = (z - a[0][2]) / (b[0][2] - a[0][2])
+                t = (z - a[0][axis]) / (b[0][axis] - a[0][axis])
                 poly.append(tuple(a[j] + t * (b[j] - a[j]) for j in range(3)))
         for k in range(1, len(poly) - 1):
             out.append([poly[0], poly[k], poly[k + 1]])
@@ -92,6 +92,13 @@ bands = {
     'mid': clip(clip(corners, TOP, False), BOT, True),
     'bot': clip(corners, BOT, False),
 }
+# The window: the middle band's centre, hidden while she aims in first person so she sees past the shield (the Iron Horus
+# mod's way, from HAL9000/FAL9000's Immersive First Person View); the rest of the middle band is its frame
+WX, WZ0, WZ1 = 0.22, -0.17, 0.21
+mid = bands['mid']
+inner = clip(clip(mid, -WX, True, 0), WX, False, 0)
+bands['window'] = clip(clip(inner, WZ0, True), WZ1, False)
+bands['mid'] = clip(mid, -WX, False, 0) + clip(mid, WX, True, 0) + clip(inner, WZ0, False) + clip(inner, WZ1, True)
 print({k: len(v) for k, v in bands.items()})
 
 
@@ -116,7 +123,7 @@ JOINTS = [
 world = {}
 for name, parent, pos, _ in JOINTS:
     world[name] = np.array(pos, float) + (world[parent] if parent else 0)
-MESHES = [('panel_top', 'shield_top', 'top'), ('panel_mid', 'boss', 'mid'), ('panel_bot', 'shield_bot', 'bot')]
+MESHES = [('panel_top', 'shield_top', 'top'), ('panel_mid', 'boss', 'mid'), ('panel_bot', 'shield_bot', 'bot'), ('panel_window', 'boss', 'window')]
 
 # The bands as units of their own (band_top, band_mid, band_bot), each in its joint's frame: the probe places them on
 # the SH-20's animated joints every frame, as HellForge 0.5.0-beta's model units draw every mesh at rest.
