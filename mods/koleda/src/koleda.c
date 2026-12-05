@@ -51,7 +51,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.4.23"
+#define VERSION "0.5.22"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 48   /* 0.3.0: Kinetic Release's rings and the Drift's rockets */
@@ -1488,9 +1488,11 @@ typedef struct { uint32_t entity; double at; } Spawned;
 static Spawned g_spawned[64];
 static unsigned g_nspawned;
 static int g_driving, g_driveTried;
+#include "koleda_car.h"   /* 0.5.0: the FRV Sinveiler's own look */
 static void SinnerLost(const char* why)
 {
     if (!g_sinner) return;
+    CarGone();
     Log("the Sinveiler (entity %u) is gone: %s", g_sinner, why);
     if (g_driving) SinnerDriveStop(g_sinner);
     g_sinner = g_sinUnit = 0;
@@ -1573,7 +1575,16 @@ static void ArrivalFrame(void)
         uint8_t d[24];
         if (!g_spawned[i].entity || g_spawned[i].entity == g_sinner || fabs(g_spawned[i].at - g_sinBorn) > 3.0 || !Descriptor(g_spawned[i].entity, d)) continue;
         uint32_t by = 0;
-        if (Friend(g_spawned[i].entity) || (WielderOf(g_spawned[i].entity, &by) && by == g_sinner)) g_parts[g_nparts++] = Word(d + 12);
+        int wielded = WielderOf(g_spawned[i].entity, &by);
+        /* 0.5.13: a friend spawned near its landing is not always its own (Yui's SH-20 shield, drawn then, was hidden
+         * with it): another's gear is left out, and a part is within 6 m of the FRV */
+        if (wielded && by != g_sinner) continue;
+        float pm[16], fm[16];
+        uint32_t pu = Word(d + 12);
+        if (!UnitPose(pu, 0, pm) || !UnitPose(g_sinUnit, 0, fm)) continue;
+        float dx = pm[12] - fm[12], dy = pm[13] - fm[13], dz = pm[14] - fm[14];
+        if (dx * dx + dy * dy + dz * dz > 36) continue;
+        if (Friend(g_spawned[i].entity) || (wielded && by == g_sinner)) g_parts[g_nparts++] = pu;
     }
     int32_t hp = 0;
     uint32_t life = 0;
@@ -2379,6 +2390,9 @@ static void SinnerFrame(void)
         g_piloting = SeatVehicle() == g_sinner;
         if (was != g_piloting) Log(g_frv ? (g_piloting ? "she rides the FRV Sinveiler" : "she left the FRV Sinveiler") :
                                    g_piloting ? "she pilots the Sinveiler: it stops driving itself" : "she left the Sinveiler: it drives itself again");
+        uint8_t me[24];
+        uint32_t av = atomic_load(&g_avatar);
+        CarRider(g_piloting && g_frv && c_frv && Descriptor(av, me) && Quad(me) == AVATAR ? Word(me + 12) : 0);
     }
     float me[3];
     atomic_store(&g_shareOk, g_landed && !g_piloting && g_sinPosOk && PlayerPose(me, NULL) && Flat(me, g_sinPos) <= s_shareRange);
@@ -3597,6 +3611,7 @@ static void Reset(const char* why)
     g_frvParked = 0;
     g_rideWanted = 0;
     g_sinner = g_sinUnit = 0;   /* (no drive stop: its world is gone) */
+    CarReset();
     g_nparts = 0;
     g_sinPosOk = 0;
     g_landed = g_winnerUsed = g_piloting = g_driving = g_driveTried = 0;
@@ -3873,6 +3888,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
     if (!g_inMission || !kb_kit_on) return;
     MyItems();
+    CarFrame(g_sinner && g_frv && g_landed ? g_sinUnit : 0);
     static int prev[3];
     int focused = Focused();
     int mods = focused ? ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? KM_SHIFT : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? KM_CTRL : 0) |
@@ -3941,6 +3957,22 @@ HF_MOD_EXPORT int koleda_option_set(const char* name, double value) { return Opt
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "SNOW WOLF'S EYE / FULL SPEED", "On foot: +1 Upshift, then {s1_rounds} heavy rounds at her target, stronger with each Upshift, and "
+        "Turbo Boost ({turbo_mult} times the damage for {turbo_seconds} s). The Sinveiler goes to S+. In the "
+        "Sinveiler: a burst of speed, firing ahead and ramming harder. Cooldown {s1_cooldown} s.", NULL},
+    {1, "TACTICAL ROUTEBOOK / DRIFT", "On foot: +2 Upshift and Kinetic Recovery ({kr_mult} times the damage for {kr_seconds} s). The "
+        "Sinveiler goes to S. In the Sinveiler: waves of EMS bursts around it. Cooldown {s2_cooldown} s.", NULL},
+    {2, "LET'S GO FOR A SPIN! / THE WINNER", "She gets into the Sinveiler, where nothing can hurt her. In it: The Winner restores it, every "
+        "{winner_cooldown} s.", NULL},
+    {-1, "SPECTRE", "The Supply FRV from her loadout becomes her Sinveiler (without one, a Patriot exosuit). It takes "
+        "{share_pct}% of the damage aimed at her and fights by its gear, D, N, S, S+ or P.", NULL},
+    {-1, "UPSHIFT", "The Sinveiler's actions build Upshift: each stack gives {upshift_damage%} more damage, up to "
+        "{upshift_max}. At {upshift_max} she takes {upshift_guard%} less damage.", NULL},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
+        "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -3962,6 +3994,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Girls' Frontline 2. A Vanguard who fights beside her Sinveiler, the Supply FRV.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "koleda", "Koleda", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     RoundsAdd();
     SinnerAdd(api, mod);

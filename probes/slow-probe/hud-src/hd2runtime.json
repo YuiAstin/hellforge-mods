@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "Slow Probe Lua",
+  "resource": "mods/yui/slow_probe",
+  "guid": "1f61d2d0-a16f-59e1-95b1-4f9e071c6b97",
+  "requires": {
+    "bingus": {
+      "min_release": 15,
+      "api": 1
+    },
+    "hd2runtime": {
+      "min_version": "0.30.0",
+      "api": 1,
+      "module": "mods/skyeshade/hd2runtime"
+    }
+  },
+  "sdk": "../../dl/HD2Runtime/sdk",
+  "ide_library": "../../dl/HD2Runtime/sdk/stubs"
+}

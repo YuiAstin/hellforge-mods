@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "Mostima HUD",
+  "resource": "mods/yui/mostima_hud",
+  "guid": "5d2b7c1e-8f4a-5b3e-9c61-3a7e0f2d4b19",
+  "requires": {
+    "bingus": {
+      "min_release": 15,
+      "api": 1
+    },
+    "hd2runtime": {
+      "min_version": "0.30.0",
+      "api": 1,
+      "module": "mods/skyeshade/hd2runtime"
+    }
+  }
+}

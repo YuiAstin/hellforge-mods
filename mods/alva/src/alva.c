@@ -37,7 +37,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.11"
+#define VERSION "0.2.12"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her chill bursts come often */
@@ -1300,6 +1300,24 @@ HF_MOD_EXPORT int alva_option_set(const char* name, double value) { return Optio
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "SNOW WOLF'S HEART", "For {s1_seconds} s, any enemy that hits an ally within {s1_range} m of her takes an interception "
+        "shot. Cooldown {s1_cooldown} s.", NULL},
+    {1, "FROSTED ECHO", "Where she aims (up to {s2_range} m), one EMS burst for each Confectance point, and a nitrogen field "
+        "of {s2_field_radius} m for {s2_field_seconds} s that slows and freezes enemies standing in it. "
+        "Cooldown {s2_cooldown} s.", NULL},
+    {2, "NIX REQUIEM", "The enemy under her crosshair takes one heavy round for each Confectance point. At {s3_freeze_at} "
+        "points or more it freezes at once. Cooldown {s3_cooldown} s.", NULL},
+    {-1, "BRUMAL BARRIER", "Each skill she uses, and every {shield_every} s, every ally within {shield_range} m (Helldivers, "
+        "sentries, emplacements, dogs, exosuits, SEAF) gets a {shield_amount} shield. Shields stack with no "
+        "cap.", NULL},
+    {-1, "FREEZING TOUCH", "Her hits give Confectance (up to {conf_max}) and chill enemies. A fully chilled enemy freezes for "
+        "{frozen_seconds} s. A frozen enemy only takes damage from explosions, and the first one deals "
+        "{shatter_mult} times.", NULL},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
+        "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -1319,6 +1337,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Girls' Frontline 2. A support who shields every ally around her and freezes what she hits.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "alva", "Alva", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     api->log(mod, "Alva %s: keys %s / %s / %s (Snow Wolf's Heart, Frosted Echo, Nix Requiem); shields %.0f on allies within %.0f m", VERSION,
              s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_shieldAmount, (double)s_shieldRange);

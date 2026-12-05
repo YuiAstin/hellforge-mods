@@ -147,7 +147,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.7.6"
+#define VERSION "0.7.7"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2004,6 +2004,25 @@ HF_MOD_EXPORT int ascalon_option_set(const char* name, double value) { return Op
 
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "DASH", "She dashes {dash_distance} m through the enemies in the way, striking each for {dash_damage}. Once "
+        "every {dash_cooldown} s.", NULL},
+    {1, "ENDOWMENT", "For {e_seconds} s she deals {e_mult} times the damage, enemies around her are slowed, and an enemy "
+        "that dies near her spreads its marks to every enemy within {e_spread} m. Cooldown {e_cooldown} s.", NULL},
+    {2, "DESCENT", "She steps out of hiding for {d_seconds} s: no hit on her lands, she deals {d_mult} times the damage,"
+        " reaches further and swings faster. Each kill adds {d_per_kill} s (at most {d_cap} s). Cooldown "
+        "{d_cooldown} s.", NULL},
+    {-1, "HIDDEN", "While she makes no noise, enemies see her {visual_cut}% less far and forget her, and {dodge%} of the"
+        " hits that still land on her miss. With a backpack on or a support weapon in hand she is not hidden.", NULL},
+    {-1, "AMBUSHER", "Every hit of hers also strikes up to {area_max} enemies within {area_radius} m of her.", NULL},
+    {-1, "MORTAL INTERROGATION", "Her hits mark enemies (up to {mi_stacks} stacks, {mi_seconds} s). A marked enemy bleeds every second"
+        " through its armour, and is slowed.", NULL},
+    {-1, "PURSUIT", "{pursuit_charges} charges, one back every {pursuit_every} s. A hit with a charge deals "
+        "{pursuit_mult%}, lands twice and slows.", NULL},
+    {-1, "PARRY", "With a melee weapon in hand, a right-click within {parry_window} s before a hit nulls it, puts her "
+        "behind the attacker, stuns it and counters for {parry_damage}.", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -2025,6 +2044,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Arknights. Hidden until she makes noise; her hits strike everyone around her.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "ascalon", "Ascalon", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     ParrySoundInit();
     api->log(mod, "Ascalon %s: hidden until she makes noise; her hits strike everyone within %.0f m; Pursuit; Endowment %s, Descent %s", VERSION,

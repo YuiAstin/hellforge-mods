@@ -1,12 +1,81 @@
 # Changelog
 
+## 2026-12-05: Mostima 0.3.13 (first release, for HellForge 0.5)
+
+- First release: Mostima's kit from Arknights for your Helldiver, the Fallen messenger who bends time. Solo or host; no character model included. It needs HellForge 0.5.
+- Fallen Messenger's Wand (Z): her wand in her hands, Z again to put it away and her sidearm comes back. A plasma bolt every 1.5 s that bursts for 834 damage, piercing any armour, and it never runs dry. Each time it comes out, ATK Up: her hits deal 100% more for 30 s (cooldown 60 s). The wand is not in the armory or the loadout.
+- Lock of Shattered Time (X): a 25 m square in front of her, opened and closed on X. Enemies in it are slowed to 2% speed (movement, animation and abilities) and take 500 damage a second. Every shot and grenade in it, hers, other Helldivers' and the enemies', is held in the air and flies on when it closes. It runs on a battery: 7 s of charge, draining while open and recharging while closed.
+- Key of Chronology (C): for 27 s, a wave of blasts ripples out from her every 1.5 s in a half circle in front of her, 30 m out, slowing each enemy it reaches by 70%. Her blasts never hurt or knock down Helldivers. Cooldown 120 s.
+- Subjective Time Dilation (passive): enemies within 15 m of her slowed by 15%. Skill Aura (passive): her cooldowns run 50% faster.
+- HUD: her skills beside the stratagem list with icons, keys and cooldowns. Her numbers, her keys, a SKILLS view and the character picker are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
+
+## 2026-12-02: Alva 0.2.12, Ascalon 0.7.7, Destroyer 0.2.17, Executor 0.3.8, Exusiai 0.3.8, Hina 0.1.5, Koleda 0.4.24, Lemuen 0.1.18, Lenna 0.3.8, Leva 0.6.7, Vector 0.2.10, Voymastina 0.4.10, W 0.9.2
+
+- New: a SKILLS button on each kit's page of the options screen (F9), as on Faelynn. It shows her portrait and a short line on each skill and passive, with your own numbers filled in, and her keys as you set them.
+- The view can play a demo clip under each skill; these kits have none yet.
+
+## 2026-12-02: Veterancy System 0.22.3
+
+- New: the **smoke doctrine**. Smoke armaments are white phosphorus in disguise. Its level comes from your loadout, not from kills: each smoke armament you bring counts one (Eagle Smoke Strike, Orbital Smoke Strike, a G-3 or G-89 smoke grenade, and MD-S8 Smoke Mines from the Smoke Mines mod). Three of them: Veteran. All four: Elite.
+- Veteran: whatever stands in a smoke cloud catches fire, Helldivers included. It is the game's own burning, so you can leave the cloud and dive to put it out.
+- Elite: each smoke blast throws white phosphorus fragments up and out in arcs, landing up to 2.5x the cloud's radius away, and a light rain of them falls inside the cloud. Each lands as a small incendiary blast, and whatever is near it keeps burning until it dies.
+- Something already burning is not set on fire again until its fire should have burnt out, so fires are not restarted.
+- Cloud sizes and lengths, fragment counts and the burn time are in field-promotions.ini (wp_ settings).
+
+## 2026-12-02: Smoke Mines 0.3.1 (first release, for HellForge 0.5)
+
+- First release: a new stratagem, MD-S8 Smoke Mines (Down, Down, Up, Down, Up). The MD-8 Gas Mines' minefield, but each mine an enemy sets off pops a smoke screen (the G-3 Smoke grenade's) instead of gas. No damage, and one mine going off does not set off the rest.
+- Brought with Gas Mines, each field keeps its own: gas fields stay gas.
+- Its own stratagem icon. Solo or host; every player's game must run it.
+
 ## 2026-12-01: Portals 0.1.8 (first release)
 
-- First release: a new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses). A portal stands where its beacon lands, facing you, over a mine that never goes off.
+- First release: a new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses). A portal opens where the beacon lands, facing you.
 - Walk into a portal to come out of the next one placed after it; the last one leads back to the first. Place as many as you like.
-- The call-in shows nothing but the beacon: no hellpod, no shell.
-- The portal frames are drawn on screen by its HUD (Bingus Shared Loader and HD2Runtime), numbered with where each leads.
-- Co-op: everyone needs the mod; the host shares every portal with the lobby, late joiners included. Not tested in co-op yet.
+- Each portal is numbered with where it leads (its HUD draws them: Bingus Shared Loader and HD2Runtime).
+- Co-op: everyone needs the mod; every player sees the same portals in the same order, late joiners included. Not tested in co-op yet.
+
+## 2026-11-28: Hina 0.1.4 (first release, for HellForge 0.5)
+
+- First release: Sorasaki Hina's kit from Blue Archive for your Helldiver, the Gehenna Prefect who puts as many rounds down range as possible. Solo or host; no character model included. It needs HellForge 0.5.
+- The End: Destroyer (Z): her own machine gun in her hands, an MG-43 copy (a copy of the M-1000 Maxigun instead, as an option, if you own it). 1200 rounds at 1200 rounds a minute, armour penetration 5, 53 damage to durable parts. A 250-round box by default, or a 50-round drum that handles better (+30 ergonomics) and reloads on the move. Scope: 1.5x red dot, 4x or 10x. The weapon menu's rates are the MG-43's own 630 and 900 around hers. A 3000 shield while she holds it, refilled every 5 minutes, draining once the gun is gone. It goes when she switches to her primary or secondary, drops it or presses Z again (a stratagem or a grenade doesn't count); her old support weapon is left where her gun fell, and a weapon she picked up stays in her hands. Cooldown 30 s.
+- Reload and Destroy (X): the gun in her hands refilled in full, whatever it is; her own gun also gets +80 ergonomics and no recoil. Cooldown 20 s.
+- Ishbosheth (C): her next shot starts a 10 s barrage that fires while she fires: volleys of tracers across a fan in front of her (her gun's damage), and every half second the 12 nearest enemies in it each take a tracer dealing 636% of her gun's round. The fan is 30 degrees each side, 10 while she aims down her sights. Cooldown 30 s.
+- Lock & Load (passive): an emptied magazine reloads at once (magazine guns, shotguns loaded by shells, her own gun's belt), once a minute for each gun, and her shots deal 21% more for 16 s.
+- Prefect Team Member Judgment (passive): her gun fires 14% faster. Out-and-Out (passive): 2.7% more damage while crouched or prone.
+- HUD: her skills beside the stratagem list with icons, keys and cooldowns. Her numbers, her keys and the character picker are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
+
+## 2026-11-27: Veterancy System 0.20.0 (for HellForge 0.5)
+
+- Needs HellForge 0.5 (it does not load on 0.4).
+- The MD-6 Anti-Personnel Minefield ranks up (Veteran 30 kills, Elite 150). From Veteran, a minefield you call in is run by the mod as it lands: the same mines in the same spots, with the same look and blast.
+- Veteran: a mine that goes off grows back on its spot 10 s later (armed 2 s after it shows), for 3 minutes after the field lands.
+- Elite: launcher mines. An enemy within 10 m makes a mine launch a shot straight up that turns onto it and lands the mine's own blast. A field fires one mine every 0.5 s (all fields together one every 0.2 s), so a field that lands in a horde works through it instead of emptying at once.
+- The mines leave mission objects (things with no faction, such as a black box), dead bodies, SEAF and other allies alone.
+- Fixed: the Rocket Sentry's Last Stand found no enemies on HellForge 0.5, which moves the game's entity records; it now finds them through the game's own lookup.
+
+## 2026-11-27: W 0.9.1
+
+- D12 now destroys Illuminate spawners. A mark's blast reaches 8 m, carries a demolition force of 60 (a spawner needs 50), and on a tall target goes off at half its height instead of at its base.
+- D12 falls back to the Orbital Precision Strike's blast if the TED-63 Dynamite's (a warbond's) is refused or doesn't load.
+- New D12 settings on her options page (F9): Fallback Blast, Demolition Force, and Blast Reach (takes effect when the game starts).
+
+## 2026-11-26: Primed Sure Footed 0.1.1 (works on HellForge 0.5)
+
+- Fixed: on HellForge 0.5 your Helldiver was knocked down and ragdolled as if the mod were off. 0.5 keeps the game's entities in a larger table of its own, so the mod could no longer tell that a hit was landing on you; it now finds your Helldiver through the game's own lookup there. Still works on HellForge 0.4.
+
+## 2026-11-26: W 0.9.0 (first release, for HellForge 0.5)
+
+- First release: W's kit from Arknights for your Helldiver, a mercenary with a grenade launcher, mines and remote bombs whose blasts freeze enemies in their pose. Solo or host; no character model included. It needs HellForge 0.5.
+- The freeze: an enemy caught by one of her skills' blasts is held where it stands, in its pose, like stopped time, whatever its size (a Bile Titan too). A stunned sign shows over each one. One that dies frozen falls as it should.
+- King of Hearts (Z): a GL-21 Grenade Launcher in her hands with 40 rounds. Each round's blast deals 3.5x its damage and freezes what it catches for 3 s. When the rounds are spent, or Z again, her own weapon comes back refilled; a support weapon she carried is replaced by a new one of its kind. Cooldown 16 s.
+- Jack in the Box (X): up to 5 charges, one back every 8 s. Each press lays a mine under the enemy nearest her aim line in a box 15 m wide and 40 m ahead, or at a random spot in it. An enemy within 3 m sets it off after 1.5 s: the MD-6 mine's blast at 2.8x its damage, and a 2.2 s freeze. Up to 30 mines out, 120 s each. Her mines are the game's own mine model, marked on the HUD.
+- D12 (C, and B): C marks the enemy, bug hole or structure nearest her aim line within 80 m, up to 4 marks. B blows them one after another: a dynamite blast at 3.1x its damage and a 5 s freeze. It closes bug holes. Cooldown 20 s from the detonation.
+- Artilleryman: a shot of hers that lands on an enemy sets off a small blast there (not within 8 m of her, not while the launcher is out).
+- Insult to Injury: an enemy her skills hold takes 18% more from her.
+- Ambush: after 10 s without firing, 60% of the hits on her miss and enemies see her from 60% less far, until she fires. A second mode instead turns it on some seconds after she lands.
+- HUD: her skills beside the stratagem list with icons, keys and cooldowns, the launcher's rounds, the mine charges and the marks. Her numbers, her four keys and the character picker are on the character kits' options screen (F9).
+- The HUD, the freeze and the markers need Bingus Shared Loader and HD2Runtime.
 
 ## 2026-11-25: every character kit, for HellForge 0.5 (Alva 0.2.11, Ascalon 0.7.6, Executor 0.3.7, Exusiai 0.3.7, Faelynn 0.4.7, Koleda 0.4.23, Lemuen 0.1.17, Lenna 0.3.7, Leva 0.6.6, Vector 0.2.9, Voymastina 0.4.9)
 
