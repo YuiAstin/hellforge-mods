@@ -63,7 +63,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.16"
+#define VERSION "0.1.17"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -454,29 +454,28 @@ static void MinimapInstall(void)
     hf->screen_show(self, id, 1);
     Log("portal icons on the minimap");
 }
-/* the Anchor's own row: no voice line (+0xE8, the voice key; header 0.1.12). 0.1.12 cleared the row stratagem_row
- * gives, yet a line still played: the game's table slot (game.dll+0x37CB600 + type * 8, what the throw reads) is
- * checked too, and both are logged. */
+/* the Anchor's own row: no voice lines. The row is a copy of the smoke strike's, so it carried its three voice fields
+ * (0 none, each): +0xDC the concept said when the code is completed (input matcher 0x66D8C0), +0xE0 the concept said
+ * when it is thrown or used (0x66EE10, from the beacon code; the dialogue system picks one of the concept's lines from
+ * its table), +0xE8 the line key of the throw and call-in readers (0x6C65F0, 0xA90AE0, 0x6A6FE0). 0.1.12 cleared only
+ * +0xE8 and the smoke lines still played (0.1.16's log: queued from the dialogue system about 1 s before activation).
+ * Only the Anchor's own row is written; checked once a second, as a live reload rebuilds it from the base. */
 static void QuietRow(void)
 {
     static double next;
-    static int told;
-    if (g_now < next || !g_type || !hf->stratagem_row || !game) return;
+    if (g_now < next || !g_type || !hf->stratagem_row) return;
     next = g_now + 1.0;
-    uintptr_t rows[2] = {hf->stratagem_row(g_type), Pointer(game + 0x37CB600 + 8ull * g_type)};
-    for (int i = 0; i < 2; i++)
+    uintptr_t row = hf->stratagem_row(g_type);
+    uint32_t type = 0;
+    if (!row || !ReadAt(row, &type, 4) || type != g_type) return;
+    static const uint16_t fields[3] = {0xDC, 0xE0, 0xE8};
+    static const char* const names[3] = {"its code completed", "its throw", "its throw and call-in key"};
+    for (int i = 0; i < 3; i++)
     {
-        uint32_t key = 0, zero = 0, type = 0;
-        if (!rows[i] || !ReadAt(rows[i], &type, 4)) continue;
-        if (told < 6 && ReadAt(rows[i] + 0xE8, &key, 4))
-        {
-            static uint32_t lastKey[2] = {1, 1};
-            if (key != lastKey[i]) { told++; lastKey[i] = key; Log("the Portal Anchor's row (%s) %llx: type %u, voice key %08x", i ? "the game's table" : "stratagem_row",
-                (unsigned long long)rows[i], type, key); }
-        }
-        if (type != g_type || !ReadAt(rows[i] + 0xE8, &key, 4) || !key) continue;
-        if (hf->write(rows[i] + 0xE8, &zero, 4)) { Log("the Portal Anchor's voice line (key %08x) could not be cleared", key); continue; }
-        Log("the Portal Anchor says no line when called (%s: its voice key %08x, the smoke strike's, cleared)", i ? "the game's table" : "its row", key);
+        uint32_t v = 0, zero = 0;
+        if (!ReadAt(row + fields[i], &v, 4) || !v) continue;
+        if (hf->write(row + fields[i], &zero, 4)) { Log("the Portal Anchor's voice line (+0x%X, %08x) could not be cleared", fields[i], v); continue; }
+        Log("the Portal Anchor's voice line for %s cleared (+0x%X was %08x, the smoke strike's)", names[i], fields[i], v);
     }
 }
 /* 0.1.13 played: the row's key was 0 (the game's table is HellForge's moved copy, the same row) and the line still
