@@ -63,7 +63,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.12"
+#define VERSION "0.1.13"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -454,17 +454,30 @@ static void MinimapInstall(void)
     hf->screen_show(self, id, 1);
     Log("portal icons on the minimap");
 }
-/* the Anchor's own row: no voice line (+0xE8, the voice key; header 0.1.12) */
+/* the Anchor's own row: no voice line (+0xE8, the voice key; header 0.1.12). 0.1.12 cleared the row stratagem_row
+ * gives, yet a line still played: the game's table slot (game.dll+0x37CB600 + type * 8, what the throw reads) is
+ * checked too, and both are logged. */
 static void QuietRow(void)
 {
     static double next;
-    if (g_now < next || !g_type || !hf->stratagem_row) return;
+    static int told;
+    if (g_now < next || !g_type || !hf->stratagem_row || !game) return;
     next = g_now + 1.0;
-    uintptr_t row = hf->stratagem_row(g_type);
-    uint32_t key = 0, zero = 0;
-    if (!row || !ReadAt(row + 0xE8, &key, 4) || !key) return;
-    if (hf->write(row + 0xE8, &zero, 4)) { Log("the Portal Anchor's voice line (key %08x) could not be cleared", key); next = g_now + 60; return; }
-    Log("the Portal Anchor says no line when called (its voice key %08x, the smoke strike's, cleared)", key);
+    uintptr_t rows[2] = {hf->stratagem_row(g_type), Pointer(game + 0x37CB600 + 8ull * g_type)};
+    for (int i = 0; i < 2; i++)
+    {
+        uint32_t key = 0, zero = 0, type = 0;
+        if (!rows[i] || !ReadAt(rows[i], &type, 4)) continue;
+        if (told < 6 && ReadAt(rows[i] + 0xE8, &key, 4))
+        {
+            static uint32_t lastKey[2] = {1, 1};
+            if (key != lastKey[i]) { told++; lastKey[i] = key; Log("the Portal Anchor's row (%s) %llx: type %u, voice key %08x", i ? "the game's table" : "stratagem_row",
+                (unsigned long long)rows[i], type, key); }
+        }
+        if (type != g_type || !ReadAt(rows[i] + 0xE8, &key, 4) || !key) continue;
+        if (hf->write(rows[i] + 0xE8, &zero, 4)) { Log("the Portal Anchor's voice line (key %08x) could not be cleared", key); continue; }
+        Log("the Portal Anchor says no line when called (%s: its voice key %08x, the smoke strike's, cleared)", i ? "the game's table" : "its row", key);
+    }
 }
 static void HudCopy(void)
 {
