@@ -1,0 +1,90 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/hoshino",
+      "load": "session",
+      "resources": [
+        {
+          "texture": "textures/iron_horus_albedo.png",
+          "name": "yui/hoshino/albedo",
+          "format": "bc1"
+        },
+        {
+          "texture": "textures/flat_normal.png",
+          "name": "yui/hoshino/normal",
+          "format": "bc5"
+        },
+        {
+          "type": "material",
+          "copy": "0x7CFCE6C5BD563D9A",
+          "name": "yui/hoshino/m_shield",
+          "textures": {
+            "color_map": "yui/hoshino/albedo",
+            "normal_map": "yui/hoshino/normal"
+          }
+        },
+        {
+          "model": "models/band_top.glb",
+          "name": "yui/hoshino/band_top",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/band_mid.glb",
+          "name": "yui/hoshino/band_mid",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/band_bot.glb",
+          "name": "yui/hoshino/band_bot",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/rig.glb",
+          "name": "yui/hoshino/rig",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "lods": [
+            100
+          ],
+          "physics": "0x967ED15E0BAE363B",
+          "animationsFrom": "0x967ED15E0BAE363B"
+        },
+        {
+          "type": "unit",
+          "copy": "0xC6E942A840EF3E09",
+          "name": "yui/hoshino/bubble"
+        },
+        {
+          "type": "material",
+          "include": [
+            "0xBF6C75E150316E2A"
+          ]
+        },
+        {
+          "type": "texture",
+          "include": [
+            "0xADE577895418CA9B",
+            "0x2342A389F1904C56"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,529 @@
+/* Hoshino (yui.hoshino): Takanashi Hoshino's kit from Blue Archive, for your own Helldiver (solo or host).
+ * Defense mode: her Iron Horus (an SH-20 copy wearing this mod's rig and bands) on her back and a one-handed weapon in
+ * hand, so the game holds the shield up. Assault mode: anything else.
+ * X: the Iron Horus onto her back (skipped when it is there), her one-handed weapon drawn, then her defense EX: a
+ * barrier that takes every hit on her (no damage, stagger or flinch) until it has taken bubble_hits or bubble_seconds
+ * pass. It shows as the FX-12 relay's bubble, then shrinks away; it shows again and bursts when it breaks.
+ * Z (enhanced rounds) and C (the pistol and its grenades) come in later builds. */
+#include <math.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdatomic.h>
+#include <windows.h>
+#include "hellforge_mod.h"
+#include "hellforge_components.h"
+#include "hellforge_content.h"
+#include "hellforge_functions.h"
+
+#define VERSION "0.1.0"
+#define BUILD "25480438"
+
+#include "kitbase/kb_core.h"
+#include "kitbase/kb_player.h"
+#include "kitbase/kb_friends.h"
+#include "kitbase/kb_world.h"
+#include "kitbase/kb_hits.h"
+#include "kitbase/kb_damage.h"
+#include "kitbase/kb_settings.h"
+#include "kitbase/kb_roster.h"
+/* kb_wield.h and kb_world.h both define ResOf (the same read); kb_wield's is renamed while it is included */
+#define ResOf ResOfWield
+#include "kitbase/kb_wield.h"
+#undef ResOf
+
+KB_ROSTER_EXPORTS(hoshino)
+
+/* ---- settings ------------------------------------------------------------------------------------------------- */
+static float s_xCd = 40, s_bubbleSeconds = 15, s_bubbleRadius = 6.5f, s_bubbleShow = 0.8f, s_bubbleFade = 0.5f;
+static int s_bubbleHits = 25;
+static const KbSetting kSettings[] = {
+    KB_F("x_cooldown", s_xCd, 0, 600), KB_I("bubble_hits", s_bubbleHits, 1, 1000), KB_F("bubble_seconds", s_bubbleSeconds, 1, 120),
+    KB_F("bubble_radius", s_bubbleRadius, 1, 10), KB_F("bubble_show", s_bubbleShow, 0, 5), KB_F("bubble_fade", s_bubbleFade, 0.05f, 5),
+};
+
+/* The default hoshino.ini: tools/inigen.py writes the file from this text (the mod never writes it) */
+static __attribute__((unused)) void DefaultIni(FILE* f)
+{
+fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
+               "; combo (Shift+Q), or Shift, Ctrl or Alt alone. The game still sees the keys too, so pick ones it leaves alone.\n"
+               "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
+               "; X: the Iron Horus onto her back, her one-handed weapon drawn, then her barrier: it takes every hit on her\n"
+               "; until it has taken bubble_hits or bubble_seconds s pass. Cooldown x_cooldown s.\n"
+               "x_cooldown = %g\nbubble_hits = %d\nbubble_seconds = %g\n"
+               "; How the barrier shows: a bubble of radius bubble_radius m round her, shown bubble_show s, then shrinking away over\n"
+               "; bubble_fade s.\n"
+               "bubble_radius = %g\nbubble_show = %g\nbubble_fade = %g\n",
+        VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_xCd, s_bubbleHits, (double)s_bubbleSeconds,
+        (double)s_bubbleRadius, (double)s_bubbleShow, (double)s_bubbleFade);
+}
+
+/* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
+#define UNIT_TYPE UINT64_C(0xE0A48D0BE9A7453F)
+#define BUBBLE UINT64_C(0x3901ED0190BC7016)      /* "yui/hoshino/bubble": the FX-12 relay's bubble, radius 1 */
+static const uint64_t kBand[3] = {UINT64_C(0x70A04AB496651AAD), UINT64_C(0xFEE887635E226D99), UINT64_C(0xF67626C96E76793D)};
+static const uint32_t kRide[3] = {0x6D3309E2u, 0x9B115563u, 0x067204DFu};   /* shield_top, boss, shield_bot */
+static const char* const kBandName[3] = {"top", "middle", "bottom"};
+
+static HfFn_WorldSpawnUnit s_spawn;
+static HfFn_MainWorld s_world;
+static HfFn_UnitSetUnitVisibility s_vis;
+static HfFn_UnitWorldPose s_wpose;
+static HfFn_UnitSetLocalPose s_setPose;
+static HfFn_CanGetResource s_can;
+static HfFn_UnitNode s_node;
+static int s_ready;
+
+static void* Fn(const char* name, uintptr_t rva, const char* code)
+{
+    void* f = (void*)hf->function(self, name);
+    if (!f && exe && hf->code_matches(exe + rva, code)) f = (void*)(exe + rva);
+    if (!f) Log("%s is not there (not mapped, and its code is not the reviewed one)", name);
+    return f;
+}
+
+static uint32_t UnitSpawn(uint64_t res, uint32_t at_unit, const char* what)
+{
+    void* world = s_world();
+    const float* at = s_wpose(at_unit, 0);
+    if (!world || !at) return 0;
+    if (!(s_can(UNIT_TYPE, res) & 1)) { Log("%s is not loaded (this mod's package)", what); return 0; }
+    uint64_t r = res, name = 0;
+    float pose[16];
+    memcpy(pose, at, sizeof pose);
+    void* u = s_spawn(world, &r, &name, pose, 0, 0, 1, 0);
+    uint32_t h = 0;
+    if (!u || !ReadAt((uintptr_t)u + 8, &h, 4) || !h) { Log("%s did not spawn", what); return 0; }
+    return h;
+}
+
+static uint32_t AvatarUnit(void)
+{
+    uint8_t d[24];
+    uint32_t av = atomic_load(&g_avatar);
+    return av && Descriptor(av, d) && Quad(d) == AVATAR ? Word(d + 12) : 0;
+}
+
+/* ---- her Iron Horus -------------------------------------------------------------------------------------------- */
+static uint64_t g_horus;   /* the SH-20 copy: entity resource */
+
+static uint32_t HorusOnBack(void)
+{
+    uint32_t me = atomic_load(&g_avatar), bp = 0;
+    uintptr_t rec = InventoryRecord(me);
+    return g_horus && rec && ReadAt(rec + 0x0C, &bp, 4) && bp && ResOfWield(bp) == g_horus ? bp : 0;
+}
+
+/* Held in one hand: the game's Equipment table (Destroyer's research, docs/research/one-handed.md), +0xC4 bit 0.
+ * 1 yes, 0 no, -1 not found. Game build 25480438. */
+static int OneHanded(uint64_t res)
+{
+    static uint64_t cached;
+    static int answer = -1;
+    if (!res || !game) return -1;
+    if (res == cached) return answer;
+    uintptr_t root = Pointer(game + 0x346BF98), table = root ? Pointer(root + 0xF12478 + 8u * 233u) : 0;
+    if (!table) return -1;
+    for (uint32_t i = 0; i < 688u; i++)
+    {
+        struct { uint64_t res; uint32_t record, zero; } row;
+        uint32_t flags = 0;
+        if (!ReadAt(table + 16u * i, &row, sizeof row)) break;
+        if (row.res != res || row.record >= 1024u) continue;
+        if (!ReadAt(table + 11008u + (uintptr_t)row.record * 232u + 0xC4, &flags, 4) || (flags & ~1u) != 0x00010000u) return -1;
+        cached = res;
+        return answer = (int)(flags & 1);
+    }
+    return -1;
+}
+
+static uint64_t g_heldRes;
+static int Defense(void) { return HorusOnBack() && OneHanded(g_heldRes) == 1; }
+
+/* ---- the bands on her Iron Horus (the shield probe's way: units placed whole every frame move; posed meshes in one
+ * unit stay at rest in HellForge 0.5) ----------------------------------------------------------------------------- */
+static uint32_t g_bandOf, g_rig, g_ride[3], g_band[3];
+static int g_shown;
+
+static void ShowBands(int on)
+{
+    if (on == g_shown) return;
+    for (int b = 0; b < 3; b++)
+        if (g_band[b]) s_vis(g_band[b], (uint8_t)on, 1);
+    g_shown = on;
+}
+
+#include "yui_fold.h"
+
+/* how far the Iron Horus clips have folded (shield_top against boss, in degrees) to the time in Yui's fold, 0 to 1:
+ * the clips ease and reach 180 degrees at 0.83 s of their 1 s */
+static float FoldTime(float deg)
+{
+    static const float kDeg[6] = {0, 19.3f, 65.1f, 119.2f, 163.5f, 180};
+    if (deg <= 0) return 0;
+    for (int i = 1; i < 6; i++)
+        if (deg <= kDeg[i]) return ((float)(i - 1) + (deg - kDeg[i - 1]) / (kDeg[i] - kDeg[i - 1])) / 5.0f;
+    return 1;
+}
+static double Rel(const float a[16], const float b[16])
+{
+    double t = 0;
+    for (int r = 0; r < 3; r++) t += a[4 * r] * b[4 * r] + a[4 * r + 1] * b[4 * r + 1] + a[4 * r + 2] * b[4 * r + 2];
+    double c = (t - 1) / 2;
+    return acos(c > 1 ? 1 : c < -1 ? -1 : c) * 57.29578;
+}
+
+static void PlaceBands(void)
+{
+    float m[3][16], root[16];
+    const float* r0 = s_wpose(g_rig, 0);
+    if (!r0) return;
+    memcpy(root, r0, sizeof root);
+    for (int b = 0; b < 3; b++)
+    {
+        const float* w = s_wpose(g_rig, (int32_t)g_ride[b]);
+        if (!w) return;
+        memcpy(m[b], w, sizeof m[b]);
+    }
+    float f = FoldTime((float)Rel(m[1], m[0])) * 24, w = f - floorf(f);
+    int i = (int)f;
+    if (i >= 24) { i = 23; w = 1; }
+    for (int b = 0; b < 3; b++)
+    {
+        float l[12], r[9], p[3];
+        for (int k = 0; k < 12; k++) l[k] = kFold[b][i][k] * (1 - w) + kFold[b][i + 1][k] * w;
+        for (int a = 0; a < 3; a++)
+            for (int j = 0; j < 3; j++) r[3 * a + j] = l[3 * a] * root[j] + l[3 * a + 1] * root[4 + j] + l[3 * a + 2] * root[8 + j];
+        for (int j = 0; j < 3; j++) p[j] = root[12 + j] + l[9] * root[j] + l[10] * root[4 + j] + l[11] * root[8 + j];
+        float pose[16] = {r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], p[0], p[1], p[2], 1, 1, 1, 0};
+        s_setPose(g_band[b], 0, pose);
+    }
+}
+
+static void BandsFrame(void)
+{
+    uint32_t horus = s_ready ? HorusOnBack() : 0;
+    if (!horus) { ShowBands(0); return; }
+    if (horus != g_bandOf)
+    {
+        uint8_t d[24];
+        if (!Descriptor(horus, d) || !(g_rig = Word(d + 12))) return;
+        for (int b = 0; b < 3; b++) g_ride[b] = s_node(g_rig, kRide[b]);
+        for (int b = 0; b < 3 && !g_band[b]; b++)
+        {
+            char what[32];
+            snprintf(what, sizeof what, "the %s band", kBandName[b]);
+            if (!(g_band[b] = UnitSpawn(kBand[b], g_rig, what))) { memset(g_band, 0, sizeof g_band); return; }
+            g_shown = 1;
+        }
+        g_bandOf = horus;
+        Log("her Iron Horus %u: rig unit %08x, bands %08x %08x %08x", horus, g_rig, g_band[0], g_band[1], g_band[2]);
+    }
+    ShowBands(1);
+    PlaceBands();
+}
+
+/* ---- her barrier ----------------------------------------------------------------------------------------------- */
+static uint32_t g_bubble;
+static atomic_int g_up;           /* read by the hit hooks on other threads */
+static atomic_int g_soaked;
+static double g_raisedAt, g_popAt;   /* g_popAt: when it broke (its burst plays), 0 none */
+static unsigned g_raises, g_broken, g_hooksZeroed;
+
+static void BubblePose(uint32_t me, float radius)
+{
+    const float* m = s_wpose(me, 0);
+    if (!m) return;
+    float r = radius > 0.01f ? radius : 0.01f;
+    float l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, m[12], m[13], m[14] + 1.0f, r, r, r, 0};
+    s_setPose(g_bubble, 0, l);
+}
+
+static int Raise(void)
+{
+    uint32_t me = AvatarUnit();
+    if (!me) { Log("barrier: her Helldiver's unit was not found"); return 0; }
+    if (!g_bubble && !(g_bubble = UnitSpawn(BUBBLE, me, "the barrier's bubble"))) return 0;
+    atomic_store(&g_soaked, 0);
+    g_raisedAt = g_now;
+    g_popAt = 0;
+    BubblePose(me, s_bubbleRadius);
+    s_vis(g_bubble, 1, 1);
+    atomic_store(&g_up, 1);
+    g_raises++;
+    Log("barrier up: takes %d hits or %.0f s", s_bubbleHits, (double)s_bubbleSeconds);
+    return 1;
+}
+
+static void Drop(int broke, const char* why)
+{
+    if (!atomic_exchange(&g_up, 0)) return;
+    Log("barrier down (%s): %d hits taken in %.1f s", why, atomic_load(&g_soaked), g_now - g_raisedAt);
+    if (broke) { g_popAt = g_now; g_broken++; }
+    else if (g_bubble) s_vis(g_bubble, 0, 1);
+}
+
+/* shown at full size, then shrinking away while it still holds; when it breaks, shown again growing a little and gone */
+static void BubbleFrame(void)
+{
+    if (!g_bubble) return;
+    uint32_t me = AvatarUnit();
+    if (g_popAt > 0)
+    {
+        double t = (g_now - g_popAt) / 0.35;
+        if (t >= 1 || !me) { s_vis(g_bubble, 0, 1); g_popAt = 0; return; }
+        BubblePose(me, s_bubbleRadius * (float)(1 + 0.2 * t));
+        return;
+    }
+    if (!atomic_load(&g_up)) return;
+    if (!me) { Drop(0, "she is gone"); return; }
+    if (atomic_load(&g_soaked) >= s_bubbleHits) { Drop(1, "broken"); s_vis(g_bubble, 1, 1); return; }
+    if (g_now - g_raisedAt >= s_bubbleSeconds) { Drop(0, "its time ran out"); return; }
+    double t = g_now - g_raisedAt - s_bubbleShow;
+    if (t < 0) BubblePose(me, s_bubbleRadius);
+    else if (t < s_bubbleFade) BubblePose(me, s_bubbleRadius * (float)(1 - t / s_bubbleFade));
+    else if (t < s_bubbleFade + 0.1) s_vis(g_bubble, 0, 1);
+}
+
+/* every hit on her while it is up: nothing reaches her (no damage, stagger, push, knockdown or flinch). The hooks
+ * zero the hit's result; the damage event is cancelled and counted (once per hit, unlike the hooks). */
+static int HitTaken(const uint8_t* h, void* result, unsigned long long now)
+{
+    (void)h; (void)now;
+    if (!atomic_load(&g_up)) return 0;
+    memset(result, 0, RESULT_SIZE);
+    g_hooksZeroed++;
+    return 1;
+}
+static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
+{
+    (void)me;
+    if (!atomic_load(&g_up) || d->kind == 8 || d->kind == 9) return;   /* drowning and bleeding out are not hits */
+    e->cancel = 1;
+    d->amount = 0;   /* both: the bubble probe found a cancel alone let hits through */
+    atomic_fetch_add(&g_soaked, 1);
+}
+
+/* ---- X: the Iron Horus, defense mode, the EX ------------------------------------------------------------------- */
+enum { X_IDLE, X_PACKAGE, X_SPAWNED, X_MODE };
+static int g_x, g_asked;
+static uint32_t g_xNew;
+static double g_xAt, g_xLeft;
+static uint64_t g_xPkg;
+
+static void XAbort(const char* why)
+{
+    if (g_x == X_IDLE) return;
+    Log("X: stopped (%s)", why);
+    g_x = X_IDLE;
+    g_xNew = 0;
+}
+
+static void XPress(void)
+{
+    if (g_x != X_IDLE || atomic_load(&g_up)) return;
+    if (g_xLeft > 0) { Log("X: %.0f s of cooldown left", g_xLeft); return; }
+    g_asked = 0;
+    if (HorusOnBack()) { g_x = X_MODE; g_xAt = g_now + 3; return; }
+    if (!g_horus || !WieldReady()) { Log("X: the Iron Horus is off (not added, or the game's code is not the reviewed one)"); return; }
+    if (!LoadoutPackage(HF_ENTITY_SH20_BALLISTIC_SHIELD_BACKPACK, &g_xPkg)) g_xPkg = 0;
+    g_x = X_PACKAGE;
+    g_xAt = g_now + 8;
+}
+
+static void XFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    if (g_x == X_IDLE) return;
+    if (!g_alive || !InventoryRecord(me)) { XAbort("she is down or gone"); return; }
+    switch (g_x)
+    {
+    case X_PACKAGE:
+    {
+        int st = g_xPkg ? hf->load_package(self, g_xPkg) : HF_PACKAGE_RESIDENT;
+        if (st == HF_PACKAGE_LOADING) { if (g_now > g_xAt) XAbort("the SH-20's package did not load"); break; }
+        if (!(g_xNew = SpawnNear(g_horus, "her Iron Horus"))) { XAbort("no Iron Horus came"); break; }
+        g_x = X_SPAWNED;
+        g_xAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+        break;
+    }
+    case X_SPAWNED:
+    {
+        if (g_now < g_xAt) break;
+        if (ResOfWield(g_xNew) != g_horus) { XAbort("the Iron Horus does not read as one"); break; }
+        uint32_t old = 0;
+        uintptr_t rec = InventoryRecord(me);
+        if (rec) ReadAt(rec + 0x0C, &old, 4);
+        WieldTake(me, g_xNew, KB_SLOT_BACKPACK);   /* drops what was on her back, where she can pick it up again */
+        Log("X: the Iron Horus on her back (%u)%s", g_xNew, old ? "; her backpack is on the ground" : "");
+        g_x = X_MODE;
+        g_xAt = g_now + 3;
+        break;
+    }
+    case X_MODE:
+        if (Defense())
+        {
+            if (Raise()) g_xLeft = s_xCd;
+            g_x = X_IDLE;
+            break;
+        }
+        if (!g_asked && HorusOnBack())
+        {
+            g_asked = 1;
+            /* a one-handed weapon drawn: the secondary, else the primary */
+            int sel = OneHanded(g_weaponRes[2]) == 1 ? 2 : OneHanded(g_weaponRes[1]) == 1 ? 1 : 0;
+            if (!sel) { XAbort("she has no one-handed weapon to hold up the shield with"); break; }
+            WieldAsk((uint32_t)sel, "a one-handed weapon in hand");
+        }
+        if (g_now > g_xAt) XAbort(OneHanded(g_heldRes) < 0 ? "what she holds was not found in the game's equipment" : "she did not take up the shield");
+        break;
+    default: g_x = X_IDLE;
+    }
+}
+
+/* ---- events ---------------------------------------------------------------------------------------------------- */
+static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    g_heldRes = ((const HfWeaponEvent*)info)->resource;
+    OnWeapon(mod, info, user);
+}
+static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    if (s->resource != AVATAR || !s->authority) return;
+    g_spawnEntity[g_spawnNext % 8] = s->entity;
+    g_spawnNet[g_spawnNext % 8] = s->network;
+    g_spawnNext++;
+    LearnNet();
+}
+static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfPlayerEvent* p = (const HfPlayerEvent*)info;
+    if (!p->local) return;
+    if (info->kind == HF_ON_PLAYER_SPAWN)
+    {
+        if (p->entity && p->entity != atomic_load(&g_avatar)) { atomic_store(&g_avatar, p->entity); g_avatarNet = 0; }
+        g_alive = 1;
+        LearnNet();
+    }
+    else { g_alive = 0; XAbort("she is down"); Drop(0, "she is down"); }
+}
+
+static void Reset(const char* why)
+{
+    if (!strcmp(why, "mission start")) KitDecide();
+    if (g_raises) Log("%s: barrier raised %u times, broken %u; %u hits zeroed in the hit code", why, g_raises, g_broken, g_hooksZeroed);
+    XAbort(why);
+    Drop(0, why);
+    /* a mission's units go with it */
+    g_bubble = g_bandOf = g_rig = 0;
+    memset(g_band, 0, sizeof g_band);
+    g_shown = 0;
+    g_popAt = 0;
+    g_xLeft = 0;
+    g_raises = g_broken = g_hooksZeroed = 0;
+    g_avatarNet = 0;
+}
+
+static void Loaded(HfMod* mod, HfEvent event, void* user)
+{
+    size_t gs = 0, xs = 0;
+    uintptr_t g = hf->module_base("game.dll", &gs), x = hf->module_base("helldivers2.exe", &xs);
+    if (!g || !x || gs != 74727424u || xs != 60719104u) { Log("REFUSED: the game's modules are not build " BUILD "'s: her kit stays off"); return; }
+    game = g;
+    exe = x;
+    HitsInstall("her barrier");
+    WieldPins();
+    s_spawn = (HfFn_WorldSpawnUnit)Fn("WorldSpawnUnit", 0x1A7E50, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 83 EC 60 65 48 8B 04 25 58 00 00 00 49 8B E9");
+    s_world = (HfFn_MainWorld)Fn("MainWorld", 0x317DE0, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9 0F 57 C0 8B D1 8B D9 44 8B 98 90 05 00 00");
+    s_vis = (HfFn_UnitSetUnitVisibility)Fn("UnitSetUnitVisibility", 0x205680, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 41 0F B6 F0 8B FA 8B D9 E8");
+    s_wpose = (HfFn_UnitWorldPose)Fn("UnitWorldPose", 0x1FD220, "40 53 48 83 EC 20 48 63 DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1");
+    s_setPose = (HfFn_UnitSetLocalPose)Fn("UnitSetLocalPose", 0x1FCAD0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 49 8B D8 48 63 FA E8");
+    s_can = (HfFn_CanGetResource)Fn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
+    s_node = (HfFn_UnitNode)Fn("UnitNode", 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44");
+    s_ready = s_spawn && s_world && s_vis && s_wpose && s_setPose && s_can && s_node;
+    Log(s_ready ? "ready: her Iron Horus and barrier on %s" : "off: an engine function is missing (see above); %s does nothing", s_keys[1].label);
+}
+
+static void Tick(HfMod* mod, float dt, void* user)
+{
+    if (!(dt > 0 && dt < 1)) dt = 0;
+    g_now += dt;
+    int inMission = hf->game_state(self) == HF_STATE_MISSION;
+    if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
+    if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
+    MyItems();
+    g_xLeft = fmax(0, g_xLeft - dt);
+    static int prev[3], armed[3];
+    static double downAt[3];
+    static unsigned long long fired[3];
+    int focused = Focused();
+    int mods = focused ? ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? KM_SHIFT : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? KM_CTRL : 0) |
+                         ((GetAsyncKeyState(VK_MENU) & 0x8000) ? KM_ALT : 0) : 0;
+    for (int i = 0; i < 3; i++)
+    {
+        int own = s_keys[i].vk == VK_SHIFT ? KM_SHIFT : s_keys[i].vk == VK_CONTROL ? KM_CTRL : s_keys[i].vk == VK_MENU ? KM_ALT : 0;
+        int down = focused && (GetAsyncKeyState(s_keys[i].vk) & 0x8000) != 0 && (mods & ~own) == s_keys[i].mods;
+        int press = 0;
+        if (own)
+        {
+            /* a modifier alone (Ctrl): on its release, unless a combo of it went off meanwhile */
+            if (down && !prev[i]) { armed[i] = 1; downAt[i] = g_now; }
+            if (!down && prev[i] && armed[i] && g_now - downAt[i] < 0.6) press = 1;
+            if (!down) armed[i] = 0;
+        }
+        else if (down && !prev[i])
+        {
+            press = 1;
+            for (int j = 0; j < 3; j++) armed[j] = 0;
+        }
+        if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && s_ready && (fired[i] = GetTickCount64(), 1))
+        {
+            if (i == 1) XPress();
+            else Log("%s: not in this build yet", s_keys[i].label);
+        }
+        prev[i] = down;
+    }
+    XFrame();
+    BandsFrame();
+    BubbleFrame();
+}
+
+HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
+{
+    hf = api;
+    self = mod;
+    if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global) return 1;
+    if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
+    RosterJoin("hoshino", "Hoshino");
+    kb_ini = "hoshino.ini";
+    kb_key_names[0] = "key_s1";
+    kb_key_names[1] = "key_s2";
+    kb_key_names[2] = "key_s3";
+    KB_SETTINGS(kSettings);
+    kb_damage_taken = DamageTaken;
+    kb_hit_taken = HitTaken;
+    LoadSettings();
+    api->log(mod, "Hoshino %s: %s gives her the Iron Horus and raises her barrier", VERSION, s_keys[1].label);
+    if (s_badKey) api->log(mod, "hoshino.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
+    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    /* her Iron Horus: an SH-20 of her own wearing this mod's rig (the SH-20's joints, collision and animations, nothing
+     * to see); the bands are placed on it every frame */
+    HfEntity horus = {sizeof horus};
+    horus.base = HF_ENTITY_SH20_BALLISTIC_SHIELD_BACKPACK;
+    horus.name = "yui/hoshino/iron_horus";
+    horus.unit = "yui/hoshino/rig";
+    horus.own_all = 1;
+    horus.designation = "IH-1";
+    horus.title = "Iron Horus";
+    horus.description = "Hoshino's folding shield. Held up whenever a one-handed weapon is in hand.";
+    g_horus = api->add_entity ? api->add_entity(mod, &horus) : 0;
+    api->log(mod, g_horus ? "her Iron Horus is entity %016llx" : "her Iron Horus was not added: X does nothing", (unsigned long long)g_horus);
+    int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
+             api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) &&
+             api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
+    if (!ok) api->log(mod, "events or the game thread are unavailable: Hoshino stays off");
+    return 0;
+}
