@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.2"
+#define VERSION "0.4.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1010,6 +1010,8 @@ static void CAbort(const char* why)
  * models are in their donors' packages, loaded before the spawn. */
 static uint32_t g_pistolBase[20];   /* her pistol's kept defaults (ammunition, internals, triggers) */
 #define PISTOL_MAG UINT64_C(0x91361164866752CE)   /* "yui/hoshino/pistol_mag" */
+#define PISTOL_UNIT UINT64_C(0xC9CFD24ACF8258B8)        /* "yui/hoshino/pistol" */
+#define PISTOL_LASER_UNIT UINT64_C(0x5EE6DE1605353410)  /* "yui/hoshino/pistol_laser": attach_underbarrel further back */
 static const struct { uint64_t donor, package; const char* name; } kUnder[5] = {
     {0, 0, "none"},
     {HF_ENTITY_AR23_LIBERATOR, UINT64_C(0xDBD9381F9EA9788F), "laser sight"},
@@ -1131,6 +1133,11 @@ static void PistolKit(void)
     int u = s_pistolUnder < 0 || s_pistolUnder > 4 ? 0 : s_pistolUnder;
     c->underbarrel_entity = 0;
     PistolFunctions(u);
+    {
+        uint32_t us = 0;
+        uint64_t* unit = (uint64_t*)hf->component_record("UnitComponentData", g_pistolRes, &us);
+        if (unit && us >= 8) *unit = u == 1 ? PISTOL_LASER_UNIT : PISTOL_UNIT;
+    }
     if (u == 1 && g_laserItem && n < 10) { d[2 * n] = 1; d[2 * n + 1] = g_laserItem; n++; }
     else if (u >= 2)
     {

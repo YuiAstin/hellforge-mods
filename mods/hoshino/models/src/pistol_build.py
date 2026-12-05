@@ -102,7 +102,9 @@ JOINTS = {
     'attach_muzzle': (0.0, hi[1], hi[2] - 0.02),
     'ejector': (0.008, (lo[1] + hi[1]) * 0.35, hi[2] - 0.01),
     'attach_mag': mag_well,
-    'attach_optic': (0.0, (lo[1] + hi[1]) * 0.5, hi[2]),
+    # over the hand at the slide's top, below the front sight's bump (played: the middle of the top drew it ahead and
+    # above the slide)
+    'attach_optic': (0.0, hi[1] - 0.165, hi[2] - 0.027),
     'attach_paintjob': (0.0, 0.0, 0.02),
     'attach_underbarrel': (0.0, hi[1] - 0.045, 0.012),   # under the barrel, ahead of the trigger guard
 }
@@ -118,32 +120,43 @@ nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-12
 uv = UV[tris].reshape(-1, 2).astype(np.float32)
 idx = np.arange(len(pos), dtype=np.uint32)
 data = b''.join(a.tobytes() for a in (pos, nrm, uv, idx))
-out = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0)
-nodes = [pygltflib.Node(name='body', mesh=0)]
 # The game's weapons turn attach_underbarrel half round about the barrel (the P-2's, the Liberator's and the One-Two's:
 # game rotation 0, 1, 0, 0); the underbarrel models are made for that and hang wrong without it. HellForge reads a
 # glTF rotation as the game's (x, -z, y, w), so the game's half round about y is glTF's about z
 TURNED = {'attach_underbarrel': [0.0, 0.0, 1.0, 0.0]}
-for name, at in JOINTS.items():
-    nodes.append(pygltflib.Node(name=name, translation=to_gltf(np.array(at, float)).tolist(), rotation=TURNED.get(name)))
-out.nodes = nodes
-out.scenes = [pygltflib.Scene(nodes=list(range(len(nodes))))]
-out.materials = [pygltflib.Material(name='iron_horus')]
-off, bvs = 0, []
-for a, tgt in ((pos, 34962), (nrm, 34962), (uv, 34962), (idx, 34963)):
-    bvs.append(pygltflib.BufferView(buffer=0, byteOffset=off, byteLength=a.nbytes, target=tgt))
-    off += a.nbytes
-out.bufferViews = bvs
-out.accessors = [
-    pygltflib.Accessor(bufferView=0, componentType=5126, count=len(pos), type='VEC3', min=pos.min(0).tolist(), max=pos.max(0).tolist()),
-    pygltflib.Accessor(bufferView=1, componentType=5126, count=len(pos), type='VEC3'),
-    pygltflib.Accessor(bufferView=2, componentType=5126, count=len(pos), type='VEC2'),
-    pygltflib.Accessor(bufferView=3, componentType=5125, count=idx.size, type='SCALAR')]
-out.meshes = [pygltflib.Mesh(primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=0, NORMAL=1, TEXCOORD_0=2), indices=3, material=0)])]
-out.buffers = [pygltflib.Buffer(byteLength=len(data))]
-out.set_binary_blob(data)
-out.save(OUT + '/models/pistol.glb')
-print('wrote', OUT + '/models/pistol.glb')
+
+
+def save(path, joints):
+    out = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0)
+    nodes = [pygltflib.Node(name='body', mesh=0)]
+    for name, at in joints.items():
+        nodes.append(pygltflib.Node(name=name, translation=to_gltf(np.array(at, float)).tolist(), rotation=TURNED.get(name)))
+    out.nodes = nodes
+    out.scenes = [pygltflib.Scene(nodes=list(range(len(nodes))))]
+    out.materials = [pygltflib.Material(name='iron_horus')]
+    off, bvs = 0, []
+    for a, tgt in ((pos, 34962), (nrm, 34962), (uv, 34962), (idx, 34963)):
+        bvs.append(pygltflib.BufferView(buffer=0, byteOffset=off, byteLength=a.nbytes, target=tgt))
+        off += a.nbytes
+    out.bufferViews = bvs
+    out.accessors = [
+        pygltflib.Accessor(bufferView=0, componentType=5126, count=len(pos), type='VEC3', min=pos.min(0).tolist(), max=pos.max(0).tolist()),
+        pygltflib.Accessor(bufferView=1, componentType=5126, count=len(pos), type='VEC3'),
+        pygltflib.Accessor(bufferView=2, componentType=5126, count=len(pos), type='VEC2'),
+        pygltflib.Accessor(bufferView=3, componentType=5125, count=idx.size, type='SCALAR')]
+    out.meshes = [pygltflib.Mesh(primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=0, NORMAL=1, TEXCOORD_0=2), indices=3, material=0)])]
+    out.buffers = [pygltflib.Buffer(byteLength=len(data))]
+    out.set_binary_blob(data)
+    out.save(path)
+    print('wrote', path)
+
+
+save(OUT + '/models/pistol.glb', JOINTS)
+# the laser sight (the P-69 Veto's) is drawn ahead of where the game's own underbarrels sit (played): a unit of its own
+# with the joint further back, chosen by the pistol's unit when it carries the laser
+LASER_BACK = 0.04
+save(OUT + '/models/pistol_laser.glb', dict(JOINTS, attach_underbarrel=(0.0, JOINTS['attach_underbarrel'][1] - LASER_BACK, JOINTS['attach_underbarrel'][2])))
+
 
 # Her magazine: the game spawns a magazine unit at attach_mag (the weapon's own magazine attachment is the P-2's, in a
 # package HellForge cannot load), so the reload has a magazine to take out. The grip's base plate and the magazine body

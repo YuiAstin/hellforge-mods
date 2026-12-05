@@ -86,6 +86,18 @@
           "unit": "yui/hoshino/pistol"
         },
         {
+          "model": "models/pistol_laser.glb",
+          "name": "yui/hoshino/pistol_laser",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "physics": "0x05E4E5C2DB6E44A2"
+        },
+        {
+          "animations": "animations/pistol.json",
+          "unit": "yui/hoshino/pistol_laser"
+        },
+        {
           "type": "unit",
           "copy": "0xC6E942A840EF3E09",
           "name": "yui/hoshino/bubble"
