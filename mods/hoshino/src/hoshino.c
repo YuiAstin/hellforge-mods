@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.11"
+#define VERSION "0.4.12"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1922,8 +1922,10 @@ static const KbOpSkill kSkills[] = {
         "Concentrated Breakthrough reloads her at once, and her next hit sets off a blast."},
 };
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
-/* Her pistol in the arsenal, to look at with its attachments in the armory: a P-2 copy on its own unit (her pistol's
- * model; the unit's name is the weapon's identity, so not the one C's pistol entity has). Its options are the game's
+/* Her pistol in the arsenal, to look at with its attachments in the armory: on its own unit (her pistol's model; the
+ * unit's name is the weapon's identity, so not the one C's pistol entity has), a copy of the SMG-37 Defender, a primary:
+ * only primaries have a mastery track in this build, and the customize screen is made from it (no secondary has one).
+ * For looking at only: in hand it is the Defender. Its options are the game's
  * items her F9 options use, copied onto it (add_attachment), her silencer as a muzzle and her magazine. Item ids are the
  * game's (found by FindItems and PistolReady in play). Its unit is the laser's (its underbarrel joint 7 cm back), as the
  * P-2's own laser is its default there. */
@@ -1931,11 +1933,11 @@ static void ArsenalPistol(const HfApi* api, HfMod* mod)
 {
     static uint32_t weapon[1];
     HfWeapon w = {sizeof w};
-    w.base = HF_ITEM_P2_PEACEMAKER;
+    w.base = HF_ITEM_SMG37_DEFENDER;
     w.unit = "yui/hoshino/pistol_arsenal";
     w.designation = "P-2H";
     w.name = "Hoshino's Pistol";
-    w.description = "Hoshino's sidearm. Its attachments are the ones her Concentrated Breakthrough options offer.";
+    w.description = "Hoshino's sidearm, to look at in the armory: its attachments are the ones her Concentrated Breakthrough options offer. Fires as the SMG-37 Defender.";
     if (!api->add_weapon || !(weapon[0] = api->add_weapon(mod, &w))) { api->log(mod, "arsenal: her pistol was not added"); return; }
     if (api->size < offsetof(HfApi, add_attachment) + sizeof api->add_attachment || !api->add_attachment)
     { api->log(mod, "arsenal: her pistol %08x added without attachments (HellForge too old for them)", weapon[0]); return; }
