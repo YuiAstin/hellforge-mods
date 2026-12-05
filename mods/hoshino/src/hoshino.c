@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.5"
+#define VERSION "0.4.6"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -221,6 +221,7 @@ static atomic_int g_shieldHits;
 static uint32_t g_bandOf, g_rig, g_ride[3], g_band[3];
 static int g_shown;
 
+static int g_fpHide;   /* her camera is in first person: the Iron Horus's bands hidden (they are what shows of it) */
 static void ShowBands(int on)
 {
     if (on == g_shown) return;
@@ -297,7 +298,7 @@ static void BandsFrame(void)
         g_bandOf = horus;
         Log("her Iron Horus %u: rig unit %08x, bands %08x %08x %08x", horus, g_rig, g_band[0], g_band[1], g_band[2]);
     }
-    ShowBands(1);
+    ShowBands(!g_fpHide);
     PlaceBands();
 }
 
@@ -750,13 +751,15 @@ static void OwnFrame(void)
         g_ownE[k] = 0;
     }
 }
-/* the Iron Horus hidden while her camera is in first person (it can cover the view) */
+/* the Iron Horus hidden while her camera is in first person (it can cover the view): its unit and its three bands, which
+ * are what shows of it (played: the unit alone hidden still showed the shield when she aimed) */
 static void FirstPersonFrame(void)
 {
     static uint32_t hidden;
     uint32_t h = HorusOnBack(), u = h ? UnitOf(h) : 0;
     float pos[3], fwd[3];
     int fp = 0, want = u && kb_kit_on && View(pos, fwd, &fp) && fp;
+    g_fpHide = want;
     if (hidden && (!want || hidden != u)) { s_vis(hidden, 1, 1); hidden = 0; }
     if (want) { s_vis(u, 0, 1); hidden = u; }
 }
@@ -1601,6 +1604,13 @@ static void PistolReady(HfMod* mod, HfEvent event, void* user)
     else Log("C: her pistol's WeaponCustomization record was not found: the P-2's attachments stay (they may not be loaded)");
     r = hf->component_record("EquipmentComponentData", g_pistolRes, &stride);
     if (r && stride >= 0xC8 && ReadAt(r + 0xC4, &flags, 4)) { flags &= ~1u; hf->write(r + 0xC4, &flags, 4); Log("C: her pistol is held two-handed"); }
+    /* the underbarrel weapons' items, for the arsenal pistol's attachments (add_attachment needs them at load) */
+    for (int u = 2; u < 5; u++)
+    {
+        const HfWeaponCustomization* dc = (const HfWeaponCustomization*)hf->component_record("WeaponCustomizationComponentData", kUnder[u].donor, &stride);
+        for (int i = 0; dc && stride >= sizeof *dc && i < 10; i++)
+            if (dc->defaults[2 * i] == 1) Log("arsenal: %s is item %08x", kUnder[u].name, dc->defaults[2 * i + 1]);
+    }
 }
 
 /* ---- events ---------------------------------------------------------------------------------------------------- */
@@ -1876,6 +1886,46 @@ static const KbOpSkill kSkills[] = {
         "Concentrated Breakthrough reloads her at once, and her next hit sets off a blast."},
 };
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* Her pistol in the arsenal, to look at with its attachments in the armory: a P-2 copy on its own unit (her pistol's
+ * model; the unit's name is the weapon's identity, so not the one C's pistol entity has). Its options are the game's
+ * items her F9 options use, copied onto it (add_attachment), and her silencer as a muzzle. Item ids are the game's
+ * (found by FindItems in play); the underbarrel weapons' are logged by PistolReady until they are known. */
+static void ArsenalPistol(const HfApi* api, HfMod* mod)
+{
+    static uint32_t weapon[1];
+    HfWeapon w = {sizeof w};
+    w.base = HF_ITEM_P2_PEACEMAKER;
+    w.unit = "yui/hoshino/pistol_arsenal";
+    w.designation = "P-2H";
+    w.name = "Hoshino's Pistol";
+    w.description = "Hoshino's sidearm. Its attachments are the ones her Concentrated Breakthrough options offer.";
+    if (!api->add_weapon || !(weapon[0] = api->add_weapon(mod, &w))) { api->log(mod, "arsenal: her pistol was not added"); return; }
+    if (api->size < offsetof(HfApi, add_attachment) + sizeof api->add_attachment || !api->add_attachment)
+    { api->log(mod, "arsenal: her pistol %08x added without attachments (HellForge too old for them)", weapon[0]); return; }
+    static const struct { uint32_t base; const char* name; const char* text; int ours; } kItems[] = {
+        {0xCD55C088u, "yui/hoshino/a_laser", "Laser Sight", 0},
+        {0xDF4F1322u, "yui/hoshino/a_drum", "Drum (the Liberator's)", 0},
+        {0x469F34D9u, "yui/hoshino/a_pistol_reflex", "Pistol Reflex Sight", 0},
+        {0xB7303DA1u, "yui/hoshino/a_reflex", "Reflex Sight", 0},
+        {0x4672A011u, "yui/hoshino/a_holo", "Holographic Sight", 0},
+        {0x322A9233u, "yui/hoshino/a_reddot", "2x Tube Red Dot", 0},
+        {0x0A702474u, "yui/hoshino/a_silencer", "Silencer", 1}};
+    int added = 0;
+    for (unsigned i = 0; i < sizeof kItems / sizeof kItems[0]; i++)
+    {
+        HfAttachment a = {sizeof a};
+        a.base = kItems[i].base;
+        a.name = kItems[i].name;
+        a.name_text = kItems[i].text;
+        a.unit = kItems[i].ours ? PISTOL_SILENCER : 0;
+        a.weapons = weapon;
+        a.weapon_count = 1;
+        if (api->add_attachment(mod, &a)) added++;
+        else api->log(mod, "arsenal: %s was not added to her pistol", kItems[i].text);
+    }
+    api->log(mod, "arsenal: her pistol is loadout item %08x, with %d of %u attachments", weapon[0], added, (unsigned)(sizeof kItems / sizeof kItems[0]));
+}
+
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -1974,6 +2024,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     pistol.description = "Hoshino's sidearm, for when the Iron Horus is on her back.";
     g_pistolRes = api->add_entity ? api->add_entity(mod, &pistol) : 0;
     if (!g_pistolRes || api->on(mod, HF_EVENT_ENTITIES_READY, PistolReady, NULL)) api->log(mod, "C: her pistol was not added: C draws her own sidearm");
+    ArsenalPistol(api, mod);
     api->log(mod, g_horus ? "her Iron Horus is entity %016llx" : "her Iron Horus was not added: X does nothing", (unsigned long long)g_horus);
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) &&
