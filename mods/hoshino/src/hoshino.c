@@ -5,7 +5,7 @@
  * barrier that takes every hit on her (no damage, stagger or flinch) until it has taken bubble_hits or bubble_seconds
  * pass. It shows as the FX-12 relay's bubble, then shrinks away; it shows again and bursts when it breaks.
  * Z: her magazine refilled, its rounds high explosive (hits and misses) until she reloads, and a barrier of 300 on her.
- * C: her pistol (a P-2 copy held two-handed, so the shield stays stowed: assault), then three grenades that wait where
+ * C: her sidearm (held two-handed, so the shield stays stowed: assault), then three grenades that wait where
  * they land and go off when she shoots them, or when the enemy they stuck to dies. Passives by mode, from her game. */
 #include <math.h>
 #include <stdarg.h>
@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.3.2"
+#define VERSION "0.3.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -85,7 +85,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; of z_damage damage, z_radius m, and her hits pierce armour z_ap. With it, a shield of z_shield damage on\n"
                "; her for z_shield_seconds s at most. Cooldown z_cooldown s.\n"
                "z_cooldown = %g\nz_shield = %g\nz_shield_seconds = %g\nz_damage = %g\nz_radius = %g\nz_ap = %d\n"
-               "; C: her pistol in hand (her sidearm drops), then three grenades: each waits where it lands, stuck to an enemy\n"
+               "; C: her sidearm in hand (held two-handed, the shield stowed), then three grenades: each waits where it lands, stuck to an enemy\n"
                "; it lands on, and goes off (c_damage damage, armour penetration c_ap, c_radius m) when she shoots it or that\n"
                "; enemy dies, or after c_fuse s. Cooldown c_cooldown s.\n"
                "c_cooldown = %g\nc_damage = %g\nc_radius = %g\nc_fuse = %g\nc_ap = %d\n"
@@ -190,10 +190,12 @@ static int OneHanded(uint64_t res)
     return -1;
 }
 
-static uint64_t g_heldRes, g_pistol, g_pistolP2, g_pistolP4;   /* her pistol: the P-2 copy, or the P-4 copy when the P-2 cannot be had */
+/* her pistol is her own sidearm: a copy needs its package, and the P-2's is not one HellForge can load (0.3.0 crashed,
+ * 0.3.1 was refused); her own sidearm is loaded with her loadout */
+static uint64_t g_heldRes, g_secRes;
 static uint32_t g_heldEntity;
 static atomic_uint g_held;            /* what she holds, for the hit hooks */
-static int IsPistol(uint64_t res) { return res && (res == g_pistolP2 || res == g_pistolP4); }
+static int IsPistol(uint64_t res) { return res && res == g_secRes; }
 static int Defense(void) { return HorusOnBack() && !IsPistol(g_heldRes) && OneHanded(g_heldRes) == 1; }
 
 static atomic_uint g_shield;   /* her Iron Horus's entity, for the hit hooks */
@@ -794,10 +796,9 @@ static void HerHit(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
  * or within 2 m, or one of her rounds passing within 0.6 m of a charge on the ground, set it off; so does its enemy's
  * death, or c_fuse s. */
 static uint32_t g_chargeBlast;
-enum { C_IDLE, C_PACKAGE, C_SPAWNED, C_DRAW, C_FIRE };
+enum { C_IDLE, C_DRAW, C_FIRE };
 static int g_c, g_cFired;
 static double g_grenScanUntil;   /* her grenades may reach the pool a frame or two after they are asked for */
-static uint32_t g_cNew;
 static double g_cAt, g_cLeft;
 static unsigned g_cCasts, g_cBlasts;
 #define CHARGES 12
@@ -961,31 +962,20 @@ static void CAbort(const char* why)
     if (g_c == C_IDLE) return;
     Log("C: stopped (%s)", why);
     g_c = C_IDLE;
-    g_cNew = 0;
 }
 static void CPress(void)
 {
     if (g_c != C_IDLE) return;
     if (g_cLeft > 0) { Log("C: %.0f s of cooldown left", g_cLeft); return; }
-    if ((!g_pistolP2 && !g_pistolP4) || !WieldReady()) { Log("C: her pistol is off (not added, or the game's code is not the reviewed one)"); return; }
-    uint32_t slots[8] = {0};
-    uintptr_t rec = InventoryRecord(atomic_load(&g_avatar));
+    if (!WieldReady()) { Log("C: off (the game's code is not the reviewed one)"); return; }
+    static int told;
+    if (!told++) Log("C: the game has the P-2 %d, her sidearm (%016llx) %d (1 yes, 0 no, -1 unknown: the kit base's spawn check)",
+                     EntityLoaded(HF_ENTITY_P2_PEACEMAKER), (unsigned long long)g_secRes, EntityLoaded(g_secRes));
+    if (!g_secRes) { Log("C: she has no sidearm"); return; }
     if (IsPistol(g_heldRes)) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now; return; }
-    if (rec && ReadAt(rec, slots, sizeof slots) && IsPistol(ResOfWield(slots[1])))
-    {
-        WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
-        g_c = C_DRAW;
-        g_cAt = g_now + 3;
-        return;
-    }
-    /* the P-2's package is not one HellForge can load: her P-2 only while the game has it (someone carries one), else
-     * a P-4 Senator of hers, whose package loads */
-    int p2 = g_pistolP2 && EntityLoaded(g_pistolP2) == 1;
-    g_pistol = p2 ? g_pistolP2 : g_pistolP4;
-    if (!g_pistol) { Log("C: the P-2 is not loaded and there is no P-4 of hers"); return; }
-    Log(p2 ? "C: her P-2 (the game has it loaded)" : "C: the P-2 is not loaded: her P-4 Senator instead");
-    g_c = C_PACKAGE;
-    g_cAt = g_now + 8;
+    WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
+    g_c = C_DRAW;
+    g_cAt = g_now + 3;
 }
 static void Throw(int k)
 {
@@ -1003,25 +993,6 @@ static void CFrame(void)
     if (!g_alive || !InventoryRecord(me)) { CAbort("she is down or gone"); return; }
     switch (g_c)
     {
-    case C_PACKAGE:
-    {
-        int st = EntityReady(g_pistol);
-        if (st == HF_PACKAGE_LOADING) { if (g_now > g_cAt) CAbort("the pistol's package did not load"); break; }
-        if (st != HF_PACKAGE_RESIDENT) { CAbort("the pistol cannot be had (its package was refused)"); break; }
-        if (!(g_cNew = SpawnNear(g_pistol, "her pistol"))) { CAbort("no pistol came"); break; }
-        g_c = C_SPAWNED;
-        g_cAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
-        break;
-    }
-    case C_SPAWNED:
-        if (g_now < g_cAt) break;
-        if (ResOfWield(g_cNew) != g_pistol) { CAbort("the pistol does not read as one"); break; }
-        WieldTake(me, g_cNew, KB_SLOT_SECONDARY);   /* drops her sidearm, where she can pick it up again (it comes full) */
-        WieldAsk(KB_SLOT_SECONDARY, "her pistol in hand");
-        Log("C: her pistol in hand (%u)", g_cNew);
-        g_c = C_DRAW;
-        g_cAt = g_now + 3;
-        break;
     case C_DRAW:
         if (IsPistol(g_heldRes)) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now + 0.3; break; }
         if (g_now > g_cAt) CAbort("her pistol did not come to hand");
@@ -1138,7 +1109,7 @@ static void AllOneHanded(int on)
     {
         struct { uint64_t res; uint32_t record, zero; } row;
         if (!ReadAt(table + 16u * i, &row, sizeof row)) break;
-        if (!row.res || IsPistol(row.res) || row.record >= ONE_RECORDS || seen[row.record] || !IsWeapon(row.res)) continue;
+        if (!row.res || row.record >= ONE_RECORDS || seen[row.record] || !IsWeapon(row.res)) continue;
         seen[row.record] = 1;
         uintptr_t at = table + 11008u + (uintptr_t)row.record * 232u;
         uint32_t flags = 0, grip = 0, one = 0x00010001u, pose = (uint32_t)s_oneHandGrip;
@@ -1150,38 +1121,43 @@ static void AllOneHanded(int on)
     }
     Log("one-handed: %d two-handed weapon record(s) made one-handed (grip %d)", g_oneChangedN, s_oneHandGrip);
 }
-/* her pistols two-handed (their own Equipment records), so the shield stays stowed while she holds one */
-static void TwoHanded(uint64_t res, const char* what)
-{
-    uint32_t stride = 0, flags = 0;
-    uintptr_t r = res ? hf->component_record("EquipmentComponentData", res, &stride) : 0;
-    if (!r || stride < 0xC8 || !ReadAt(r + 0xC4, &flags, 4)) { Log("C: %s has no Equipment record of its own: it may raise the shield", what); return; }
-    flags &= ~1u;
-    hf->write(r + 0xC4, &flags, 4);
-}
-/* the same through the Equipment table, where the component lookup finds no record of their own (played: the P-2's) */
-static void PistolsInTable(void)
+/* her sidearm held two-handed for the mission (its Equipment table record, +0xC4 bit 0 off), so the Iron Horus stays
+ * stowed while she holds it: Assault. The record is the pistol's own, shared by every copy of it: put back when she
+ * changes sidearms and at the mission's end. */
+static uint32_t g_secRecord, g_secFlags;
+static int g_secChanged;
+static void SidearmBack(void)
 {
     uintptr_t root = game ? Pointer(game + 0x346BF98) : 0, table = root ? Pointer(root + 0xF12478 + 8u * 233u) : 0;
-    int n = 0;
-    for (uint32_t i = 0; table && i < ONE_ROWS; i++)
+    if (g_secChanged && table) hf->write(table + 11008u + (uintptr_t)g_secRecord * 232u + 0xC4, &g_secFlags, 4);
+    g_secChanged = 0;
+}
+static void SidearmTwoHanded(uint64_t res)
+{
+    SidearmBack();
+    uintptr_t root = game ? Pointer(game + 0x346BF98) : 0, table = root ? Pointer(root + 0xF12478 + 8u * 233u) : 0;
+    for (uint32_t i = 0; table && res && i < ONE_ROWS; i++)
     {
         struct { uint64_t res; uint32_t record, zero; } row;
-        uint32_t flags = 0;
+        uint32_t flags = 0, two = 0x00010000u;
         if (!ReadAt(table + 16u * i, &row, sizeof row)) break;
-        if (!IsPistol(row.res) || row.record >= ONE_RECORDS) continue;
-        uintptr_t at = table + 11008u + (uintptr_t)row.record * 232u;
-        if (!ReadAt(at + 0xC4, &flags, 4) || (flags & ~1u) != 0x00010000u) continue;
-        flags = 0x00010000u;
-        n += !hf->write(at + 0xC4, &flags, 4);
+        if (row.res != res || row.record >= ONE_RECORDS) continue;
+        uintptr_t at = table + 11008u + (uintptr_t)row.record * 232u + 0xC4;
+        if (!ReadAt(at, &flags, 4) || (flags & ~1u) != 0x00010000u) break;
+        if (flags != two && !hf->write(at, &two, 4)) { g_secRecord = row.record; g_secFlags = flags; g_secChanged = 1; }
+        Log("C: her sidearm %016llx is held two-handed (the shield stays stowed)", (unsigned long long)res);
+        return;
     }
-    static int told;
-    if (!told++) Log("C: %d pistol record(s) of hers two-handed in the Equipment table", n);
+    if (res) Log("C: her sidearm %016llx was not found in the Equipment table: it may raise the shield", (unsigned long long)res);
 }
-static void PistolReady(HfMod* mod, HfEvent event, void* user)
+static void SidearmFrame(void)
 {
-    TwoHanded(g_pistolP2, "her P-2");
-    TwoHanded(g_pistolP4, "her P-4");
+    uint32_t slots[2] = {0};
+    uintptr_t rec = InventoryRecord(atomic_load(&g_avatar));
+    uint64_t res = rec && ReadAt(rec, slots, sizeof slots) && slots[1] ? ResOfWield(slots[1]) : 0;
+    if (!res || res == g_secRes) return;
+    g_secRes = res;
+    SidearmTwoHanded(res);
 }
 
 /* ---- events ---------------------------------------------------------------------------------------------------- */
@@ -1231,7 +1207,8 @@ static void Reset(const char* why)
         Log("%s: barrier raised %u times, broken %u; Z %u times; C %u times, %u grenades went off", why, g_raises, g_broken, g_zCasts, g_cCasts, g_cBlasts);
     AllOneHanded(0);
     if (start && kb_kit_on && s_oneHand) AllOneHanded(1);
-    if (start && kb_kit_on) PistolsInTable();
+    SidearmBack();
+    g_secRes = 0;
     XAbort(why);
     CAbort(why);
     memset(g_charge, 0, sizeof g_charge);
@@ -1408,6 +1385,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     XFrame();
     ZFrame();
+    SidearmFrame();
     CFrame();
     HerRound();
     PoolFrame(dt);
@@ -1427,7 +1405,7 @@ static const KbOpSkill kSkills[] = {
     {1, "STRENGTHENED DEFENSIVE STANCE", "Gives her the Iron Horus on her back if she does not have it and draws a weapon, so the "
         "shield comes up, then raises her barrier: no damage, stagger, flinch, knockdown or harmful status reaches her or "
         "her shield until it has taken {bubble_hits} hits or {bubble_seconds} s pass. Cooldown {x_cooldown} s."},
-    {2, "CONCENTRATED BREAKTHROUGH", "Her pistol in hand, the shield stowed, then three grenades. Each waits where it lands, stuck "
+    {2, "CONCENTRATED BREAKTHROUGH", "Her sidearm in hand, the shield stowed, then three grenades. Each waits where it lands, stuck "
         "to an enemy it lands on, and goes off ({c_damage} damage) when she shoots it, when that enemy dies, or after "
         "{c_fuse} s. Cooldown {c_cooldown} s."},
     {-1, "GUARD: PLATE REPLACEMENT", "Every {plate_every} s a plate cuts the damage she takes by {plate_cut%} for {plate_hits} hits."},
@@ -1494,20 +1472,6 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     horus.title = "Iron Horus";
     horus.description = "Hoshino's folding shield. Held up whenever a one-handed weapon is in hand.";
     g_horus = api->add_entity ? api->add_entity(mod, &horus) : 0;
-    /* her pistol: a P-2 of her own, held two-handed (PistolReady) */
-    HfEntity pistol = {sizeof pistol};
-    pistol.base = HF_ENTITY_P2_PEACEMAKER;
-    pistol.name = "yui/hoshino/pistol";
-    pistol.own_all = 1;
-    pistol.designation = "P-2H";
-    pistol.title = "Hoshino's Sidearm";
-    pistol.description = "Hoshino's pistol, for when the Iron Horus is on her back.";
-    g_pistolP2 = api->add_entity ? api->add_entity(mod, &pistol) : 0;
-    pistol.base = HF_ENTITY_P4_SENATOR;
-    pistol.name = "yui/hoshino/pistol_p4";
-    pistol.designation = "P-4H";
-    g_pistolP4 = api->add_entity ? api->add_entity(mod, &pistol) : 0;
-    if ((!g_pistolP2 && !g_pistolP4) || api->on(mod, HF_EVENT_ENTITIES_READY, PistolReady, NULL)) api->log(mod, "C: her pistol was not added: C does nothing");
     /* C's grenades: the One-Two's grenade, harmless in flight, with no blast of its own; their blast and Handgun Rapid
      * Fire's are set at PROJECTILES_READY */
     HfDamage soft = {sizeof soft};
