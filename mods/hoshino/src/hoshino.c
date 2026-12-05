@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.0"
+#define VERSION "0.5.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -273,6 +273,8 @@ static double Rel(const float a[16], const float b[16])
  * it turns about its own forward axis, top towards her right, eased in and out. Its look only: the game's hit shape
  * stays upright. First person keeps it upright (for the window) unless shield_tilt_fp. */
 static float g_tiltWant, g_tilt;   /* degrees */
+static int g_tiltView;             /* first person: about her line of sight, g_tiltAxis */
+static float g_tiltAxis[3];
 static double g_tiltAt;
 static void TiltRoot(float root[16], float fold)
 {
@@ -282,6 +284,20 @@ static void TiltRoot(float root[16], float fold)
     g_tilt += (want - g_tilt) * k;
     if (fabsf(g_tilt) < 0.05f) return;
     float a = g_tilt * 0.01745329f, c = cosf(a), sn = sinf(a), x[3], z[3];
+    if (g_tiltView)
+    {
+        /* each axis turned about her line of sight k (Rodrigues): v c + (k x v) s + k (k . v)(1 - c); the top goes to
+         * her right as in third person */
+        const float* k = g_tiltAxis;
+        for (int r = 0; r < 3; r++)
+        {
+            float* v = root + 4 * r, o[3], d = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+            float cr[3] = {k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]};
+            for (int j = 0; j < 3; j++) o[j] = v[j] * c + cr[j] * sn + k[j] * d * (1 - c);
+            memcpy(v, o, sizeof o);
+        }
+        return;
+    }
     for (int j = 0; j < 3; j++)
     {
         x[j] = c * root[j] - sn * root[8 + j];
@@ -888,6 +904,7 @@ static void OwnFrame(void)
         uint32_t e = g_ownE[k];
         if (!e || g_now < g_ownAt[k]) continue;
         if (read && (slots[0] == e || slots[1] == e || slots[3] == e)) continue;
+        if (g_zs != ZS_IDLE && e == g_zOrig) continue;   /* Z's copy holds its slot: it lies at her feet, coming back */
         Log("%s left her: removed", k ? "her Iron Horus" : "her pistol");
         Gone(e);
         g_ownE[k] = 0;
@@ -939,8 +956,12 @@ static void FirstPersonFrame(void)
 {
     int on = HorusOnBack() && kb_kit_on;
     float pos[3], fwd[3];
-    int fp = 0;
-    g_fpHide = on && s_fpShield == 2 && View(pos, fwd, &fp) && fp;
+    int fp = 0, view = View(pos, fwd, &fp);
+    g_fpHide = on && s_fpShield == 2 && view && fp;
+    /* in first person it turns about her line of sight (played: about its own forward it swung aside, upright) */
+    float n = sqrtf(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
+    g_tiltView = view && fp && n > 0.5f;
+    if (g_tiltView) for (int j = 0; j < 3; j++) g_tiltAxis[j] = fwd[j] / n;
     int fpAim = AimingFirstPerson();
     g_windowOff = on && s_fpShield == 1 && fpAim;
     g_tiltWant = on && s_shieldTilt && (s_tiltFp || !fpAim) && Aiming() == 1 ? s_tiltDeg : 0;
