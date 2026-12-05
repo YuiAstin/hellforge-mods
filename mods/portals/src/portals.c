@@ -63,7 +63,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.15"
+#define VERSION "0.1.16"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -480,45 +480,67 @@ static void QuietRow(void)
     }
 }
 /* 0.1.13 played: the row's key was 0 (the game's table is HellForge's moved copy, the same row) and the line still
- * played, so it comes another way. Logged: every voice line the game plays (PlayVoiceLine 0x139F930: rcx the voice
- * system, edx the key, r8d the speaker) with its caller. 0.1.14 logged the first 40, all spent before the Anchor was
- * thrown; 0.1.15 logs only the stratagem lines (from the throw 0x6C7486, the call 0xA915B1, the call-in 0x6A7999) and
- * the smoke strike's key wherever it comes from, the first 200, and each portal call (OnStratagem) beside them. */
+ * played, so it comes another way. 0.1.15 played: every Anchor call and the smoke strike said a line, yet none came
+ * through the three row readers, and the smoke strike's key showed once (the stratagem has several lines). 0.1.16 logs
+ * every voice line around each Anchor call (8 s before to 4 s after): PlayVoiceLine 0x139F930 (edx the key, r8d the
+ * speaker) and QueueVoiceLine 0x13A0090 (edx, r8d, r9d), each with its caller. */
 #define PLAY_VOICE 0x139F930u
+#define QUEUE_VOICE 0x13A0090u
 typedef uint64_t (*VoiceFn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
-static VoiceFn s_voice;
-typedef struct VoiceSeen { uint32_t key, unit; uint64_t from; } VoiceSeen;
-static VoiceSeen g_voiceQ[64];
+static VoiceFn s_voice, s_queue;
+typedef struct VoiceSeen { uint64_t ms, from; uint32_t key, unit, extra, which; } VoiceSeen;
+#define VQ 512
+static VoiceSeen g_voiceQ[VQ];
 static volatile LONG g_voiceHead;
-static LONG g_voiceTail;
+static volatile uint64_t g_nowMs;   /* set each game frame: the detours call nothing, so xmm3 stays the caller's */
+static void VoicePush(uint32_t which, uint64_t b, uint64_t c, uint64_t d, uint64_t from)
+{
+    LONG n = InterlockedIncrement(&g_voiceHead) - 1;
+    VoiceSeen* v = &g_voiceQ[n % VQ];
+    v->ms = g_nowMs; v->key = (uint32_t)b; v->unit = (uint32_t)c; v->extra = (uint32_t)d; v->which = which; v->from = from;
+}
 static uint64_t VoiceDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i, uint64_t j)
 {
     /* integer work only before the call: xmm3 (the delay) passes through untouched */
-    LONG n = InterlockedIncrement(&g_voiceHead) - 1;
-    if (n - g_voiceTail < 64)
-    {
-        VoiceSeen* v = &g_voiceQ[n % 64];
-        v->key = (uint32_t)b; v->unit = (uint32_t)c; v->from = (uint64_t)__builtin_return_address(0);
-    }
+    VoicePush(1, b, c, 0, (uint64_t)__builtin_return_address(0));
     return s_voice(a, b, c, d, e, f, g, h, i, j);
 }
+static uint64_t QueueDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i, uint64_t j)
+{
+    VoicePush(2, b, c, d, (uint64_t)__builtin_return_address(0));
+    return s_queue(a, b, c, d, e, f, g, h, i, j);
+}
+static uint64_t g_anchorMs[8];
+static int g_anchorCalls;
 static void VoiceLog(void)
 {
-    static int told;
-    while (g_voiceTail < g_voiceHead)
+    static LONG done;
+    static int dumped;
+    uint64_t now = g_nowMs;
+    /* dump a call's window once it has closed (4 s after it) */
+    while (dumped < g_anchorCalls && dumped < 8 && now >= g_anchorMs[dumped] + 4000)
     {
-        VoiceSeen v = g_voiceQ[g_voiceTail % 64];
-        g_voiceTail++;
-        uint64_t at = v.from - game;
-        int stratagem = at == 0x6C7486u || at == 0xA915B1u || at == 0x6A7999u || v.key == 0x34F94DD8u;
-        if (stratagem && told++ < 200) Log("voice line %08x by unit %08x, from game.dll+0x%llx", v.key, v.unit, (unsigned long long)(v.from - game));
+        uint64_t t = g_anchorMs[dumped];
+        Log("---- voice lines around Portal Anchor call %d ----", dumped + 1);
+        LONG head = g_voiceHead;
+        for (LONG n = head > VQ ? head - VQ : 0; n < head; n++)
+        {
+            VoiceSeen v = g_voiceQ[n % VQ];
+            if (v.ms + 8000 < t || v.ms > t + 4000) continue;
+            Log("%+6.2f s %s %08x unit %08x %08x from game.dll+0x%llx", ((double)v.ms - (double)t) / 1000.0, v.which == 1 ? "play " : "queue",
+                v.key, v.unit, v.extra, (unsigned long long)(v.from - game));
+        }
+        dumped++;
     }
+    (void)done;
 }
 static void VoiceHook(void)
 {
-    if (!hf->code_matches(game + PLAY_VOICE, "48 89 5C 24 18 48 89 6C 24 20 57 48 83 EC 70 44 3B 05")) { Log("PlayVoiceLine is not the reviewed code: voice lines not logged"); return; }
-    if (hf->hook(self, game + PLAY_VOICE, (void*)VoiceDetour, (void**)&s_voice)) Log("PlayVoiceLine could not be hooked");
-    else Log("logging stratagem voice lines");
+    if (!hf->code_matches(game + PLAY_VOICE, "48 89 5C 24 18 48 89 6C 24 20 57 48 83 EC 70 44 3B 05")) Log("PlayVoiceLine is not the reviewed code");
+    else if (hf->hook(self, game + PLAY_VOICE, (void*)VoiceDetour, (void**)&s_voice)) Log("PlayVoiceLine could not be hooked");
+    if (!hf->code_matches(game + QUEUE_VOICE, "40 55 53 56 57 41 54 41 55 41 57 48 8D 6C 24 A0 48 81 EC 60 01 00 00")) Log("QueueVoiceLine is not the reviewed code");
+    else if (hf->hook(self, game + QUEUE_VOICE, (void*)QueueDetour, (void**)&s_queue)) Log("QueueVoiceLine could not be hooked");
+    Log("logging voice lines around each Portal Anchor call");
 }
 static void HudCopy(void)
 {
@@ -544,6 +566,7 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
     n[0] = dx / len;
     n[1] = dy / len;
     Log("the Portal Anchor was called (its beacon at %.1f %.1f)", (double)e->position[0], (double)e->position[1]);
+    if (g_anchorCalls < 8) g_anchorMs[g_anchorCalls++] = g_nowMs;
     memcpy(g_pendAt, e->position, 12);
     memcpy(g_pendN, n, 8);
     g_pendT0 = g_now;
@@ -574,6 +597,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 {
     g_now += dt;
     if (!game) return;
+    g_nowMs = (uint64_t)(g_now * 1000.0);
     QuietRow();
     VoiceLog();
     uintptr_t pool = Pointer(game + 0x347CEA8);
