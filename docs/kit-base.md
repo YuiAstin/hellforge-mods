@@ -31,6 +31,10 @@ A function-by-function comparison of the four kit sources (Voymastina 0.4.0, Lev
    results afterwards, and never an edit of the vanilla row, which would change it for every use and every player.
    Why: W's D12 raised each hit's demolition to 60 on the explosion hook and an Illuminate spawner still stood; a copy of
    the dynamite's damage type with demolition 60 broke it, because the game reads the force from the damage row.
+7. **Load before you spawn.** Every entity a kit spawns (a weapon, a backpack, a copy of either) has its package asked
+   for with `EntityReady` until it is not `HF_PACKAGE_LOADING`, and is not spawned when it returns 0. `SpawnAt` and
+   `SpawnNear` refuse an entity whose unit the game does not have. `spawn_explosion` and `spawn_projectile` load their
+   own packages. Why: Hoshino's P-2 was spawned with its package refused, and the game crashed when it came to hand.
 
 ## Layout
 

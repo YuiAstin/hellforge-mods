@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.3.1"
+#define VERSION "0.3.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -661,7 +661,6 @@ enum { X_IDLE, X_PACKAGE, X_SPAWNED, X_MODE };
 static int g_x, g_asked;
 static uint32_t g_xNew;
 static double g_xAt, g_xLeft;
-static uint64_t g_xPkg;
 
 static void XAbort(const char* why)
 {
@@ -678,7 +677,6 @@ static void XPress(void)
     g_asked = 0;
     if (HorusOnBack()) { g_x = X_MODE; g_xAt = g_now + 3; return; }
     if (!g_horus || !WieldReady()) { Log("X: the Iron Horus is off (not added, or the game's code is not the reviewed one)"); return; }
-    if (!LoadoutPackage(HF_ENTITY_SH20_BALLISTIC_SHIELD_BACKPACK, &g_xPkg)) g_xPkg = 0;
     g_x = X_PACKAGE;
     g_xAt = g_now + 8;
 }
@@ -692,8 +690,9 @@ static void XFrame(void)
     {
     case X_PACKAGE:
     {
-        int st = g_xPkg ? hf->load_package(self, g_xPkg) : HF_PACKAGE_RESIDENT;
+        int st = EntityReady(g_horus);
         if (st == HF_PACKAGE_LOADING) { if (g_now > g_xAt) XAbort("the SH-20's package did not load"); break; }
+        if (st != HF_PACKAGE_RESIDENT) { XAbort("the Iron Horus cannot be had (its package was refused)"); break; }
         if (!(g_xNew = SpawnNear(g_horus, "her Iron Horus"))) { XAbort("no Iron Horus came"); break; }
         g_x = X_SPAWNED;
         g_xAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
@@ -800,7 +799,6 @@ static int g_c, g_cFired;
 static double g_grenScanUntil;   /* her grenades may reach the pool a frame or two after they are asked for */
 static uint32_t g_cNew;
 static double g_cAt, g_cLeft;
-static uint64_t g_cPkg;
 static unsigned g_cCasts, g_cBlasts;
 #define CHARGES 12
 typedef struct Charge { int on; uint32_t foe; float at[3], off[3]; double until; } Charge;
@@ -980,15 +978,11 @@ static void CPress(void)
         g_cAt = g_now + 3;
         return;
     }
-    /* the P-2's package is not one HellForge can load: her P-2 only while the game has its unit (someone carries a P-2),
-     * else a P-4 Senator of hers, whose package loads (spawning a weapon whose resources are not in crashed the game) */
-    HfField uf = HF_FIELD(Unit, unit);
-    HfLiveValue lv;
-    int p2 = g_pistolP2 && hf->get_live(self, HF_ENTITY_P2_PEACEMAKER, &uf, &lv) && lv.now.u64 && (s_can(UNIT_TYPE, lv.now.u64) & 1);
+    /* the P-2's package is not one HellForge can load: her P-2 only while the game has it (someone carries one), else
+     * a P-4 Senator of hers, whose package loads */
+    int p2 = g_pistolP2 && EntityLoaded(g_pistolP2) == 1;
     g_pistol = p2 ? g_pistolP2 : g_pistolP4;
     if (!g_pistol) { Log("C: the P-2 is not loaded and there is no P-4 of hers"); return; }
-    g_cPkg = 0;
-    if (!p2 && !LoadoutPackage(HF_ENTITY_P4_SENATOR, &g_cPkg)) { Log("C: the P-4's package is not known: no pistol"); return; }
     Log(p2 ? "C: her P-2 (the game has it loaded)" : "C: the P-2 is not loaded: her P-4 Senator instead");
     g_c = C_PACKAGE;
     g_cAt = g_now + 8;
@@ -1011,9 +1005,9 @@ static void CFrame(void)
     {
     case C_PACKAGE:
     {
-        int st = g_cPkg ? hf->load_package(self, g_cPkg) : HF_PACKAGE_RESIDENT;
+        int st = EntityReady(g_pistol);
         if (st == HF_PACKAGE_LOADING) { if (g_now > g_cAt) CAbort("the pistol's package did not load"); break; }
-        if (st != HF_PACKAGE_RESIDENT) { CAbort("the pistol's package was refused"); break; }
+        if (st != HF_PACKAGE_RESIDENT) { CAbort("the pistol cannot be had (its package was refused)"); break; }
         if (!(g_cNew = SpawnNear(g_pistol, "her pistol"))) { CAbort("no pistol came"); break; }
         g_c = C_SPAWNED;
         g_cAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
