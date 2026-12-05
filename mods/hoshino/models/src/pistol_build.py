@@ -135,6 +135,13 @@ data = b''.join(a.tobytes() for a in (pos, nrm, uv, idx))
 # game rotation 0, 1, 0, 0); the underbarrel models are made for that and hang wrong without it. HellForge reads a
 # glTF rotation as the game's (x, -z, y, w), so the game's half round about y is glTF's about z
 TURNED = {'attach_underbarrel': [0.0, 0.0, 1.0, 0.0]}
+# The hands' joints turned as the P-2's are (its unit's IK_right and IK_left, game xyzw, as glTF's (x, z, -y, w)): every
+# game weapon's IK joints are turned so, hers were not, and with the Iron Horus up in first person the game's weapons
+# came up behind its window while hers stayed low (played)
+def _game_to_gltf(q):
+    return [q[0], q[2], -q[1], q[3]]
+TURNED['IK_right'] = _game_to_gltf([0.5653195476799705, 0.363416799353402, 0.43710739892155936, 0.5977283411708663])
+TURNED['IK_left'] = _game_to_gltf([0.6450525978501113, 0.4759784793610151, -0.45362190136594016, -0.3893312441192446])
 
 
 def save(path, joints):
