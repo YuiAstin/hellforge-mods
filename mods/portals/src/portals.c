@@ -28,6 +28,10 @@
  * 0.1.9: each portal's icon and number on the minimap (MinimapFrame), drawn over it by a HellForge screen: no HUD
  *   marker reaches the minimap (Portal Marker Probe 0.1.x). Lined up by Yui with Portal Marker Probe 0.2.x on a
  *   16:9 1080-unit screen at the default HUD: a marked spot stayed on its place at every zoom and at the map's edge.
+ * 0.1.10 (0.1.9 played: icons on their spots at every zoom, but they stayed on the screen with the big map open, dead
+ *   or in a menu: UpdateMapScreen runs whether or not the minimap shows): shown only when UpdateMapScreen itself goes on
+ *   to draw (MapUp: the map object's +0x194 set, and +0x195 set or its widget's flag and size), and each part is logged
+ *   when it changes.
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -51,7 +55,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.9"
+#define VERSION "0.1.10"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -353,6 +357,27 @@ static uint64_t MapDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64
 static SRWLOCK g_mapLock = SRWLOCK_INIT;
 static float g_mapPts[PORTALS][2];
 static int g_mapCount, g_mapShown;
+/* whether UpdateMapScreen goes on to draw this frame, as its own checks at 0x18A7D6F..0x18A7DA5 decide */
+static int MapUp(void)
+{
+    uintptr_t m = g_map;
+    uint8_t up = 0, always = 0;
+    uint32_t flags = 0;
+    uint64_t sizes = 0;
+    if (!m || !ReadAt(m + 0x194, &up, 1) || !ReadAt(m + 0x195, &always, 1) || !ReadAt(m + 0x28E0, &flags, 4) || !ReadAt(m + 0x2988, &sizes, 8)) return 0;
+    int widget = (flags & 0x2000000u) && ((sizes >> 33) & 0x7FF);
+    int result = up && (always || widget);
+    static int last = -1, told;
+    int key = up | always << 1 | ((flags & 0x2000000u) != 0) << 2 | (((sizes >> 33) & 0x7FF) != 0) << 3;
+    if (key != last && told < 80)
+    {
+        told++;
+        last = key;
+        Log("the minimap: %s (+0x194 %u, +0x195 %u, widget flag %u, widget size %u)", result ? "up" : "down", up, always,
+            (flags & 0x2000000u) != 0, (unsigned)((sizes >> 33) & 0x7FF));
+    }
+    return result;
+}
 static void MinimapFrame(void)
 {
     static LONG seen;
@@ -360,7 +385,7 @@ static void MinimapFrame(void)
     LONG calls = g_mapCalls;
     if (calls != seen) { seen = calls; upAt = g_now; }
     float pts[PORTALS][2], f[12];
-    int n = 0, shown = g_inMission && g_now - upAt < 0.25 && g_map && ReadAt(g_map + 0x120, f, sizeof f) && f[10] > 0 && isfinite(f[10]);
+    int n = 0, shown = g_inMission && g_now - upAt < 0.25 && MapUp() && ReadAt(g_map + 0x120, f, sizeof f) && f[10] > 0 && isfinite(f[10]);
     for (int i = 0; shown && i < g_count; i++)
     {
         pts[n][0] = (g_portal[i].c[0] - f[0] + f[4]) * f[10];
