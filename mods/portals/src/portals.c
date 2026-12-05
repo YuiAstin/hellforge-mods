@@ -63,7 +63,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.17"
+#define VERSION "0.1.18"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -481,7 +481,7 @@ static void QuietRow(void)
 /* 0.1.13 played: the row's key was 0 (the game's table is HellForge's moved copy, the same row) and the line still
  * played, so it comes another way. 0.1.15 played: every Anchor call and the smoke strike said a line, yet none came
  * through the three row readers, and the smoke strike's key showed once (the stratagem has several lines). 0.1.16 logs
- * every voice line around each Anchor call (8 s before to 4 s after): PlayVoiceLine 0x139F930 (edx the key, r8d the
+ * every voice line around each Anchor call (25 s before to 4 s after; 0.1.17 played: 8 s before showed none, yet a line was heard): PlayVoiceLine 0x139F930 (edx the key, r8d the
  * speaker) and QueueVoiceLine 0x13A0090 (edx, r8d, r9d), each with its caller. */
 #define PLAY_VOICE 0x139F930u
 #define QUEUE_VOICE 0x13A0090u
@@ -525,7 +525,7 @@ static void VoiceLog(void)
         for (LONG n = head > VQ ? head - VQ : 0; n < head; n++)
         {
             VoiceSeen v = g_voiceQ[n % VQ];
-            if (v.ms + 8000 < t || v.ms > t + 4000) continue;
+            if (v.ms + 25000 < t || v.ms > t + 4000) continue;
             Log("%+6.2f s %s %08x unit %08x %08x from game.dll+0x%llx", ((double)v.ms - (double)t) / 1000.0, v.which == 1 ? "play " : "queue",
                 v.key, v.unit, v.extra, (unsigned long long)(v.from - game));
         }
