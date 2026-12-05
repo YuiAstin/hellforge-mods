@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.7"
+#define VERSION "0.5.8"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1424,6 +1424,7 @@ static uint64_t ItemDonor(uint32_t slot, uint32_t item, const char* what)
     Log("her pistol: no weapon whose package loads has %s by default%s", what, slot == 1 ? ": the Liberator's package" : ": it may show without its model");
     return slot == 1 ? LIBERATOR_PACKAGE : 0;
 }
+#define SMG_DEFENDER_PACKAGE UINT64_C(0x0601A2F91EC178A9)
 static uint64_t g_laserPkg;
 static uint64_t g_kitPkg[4];
 static int g_kitPkgs;
@@ -1504,10 +1505,9 @@ static void PistolKit(void)
     g_kitPkgs = 0;
     if (!c || stride < sizeof *c) { Log("her pistol: its WeaponCustomization record was not found: no options"); return; }
     {
-        /* the Defender's package: its sounds, and its parts' models */
-        uint64_t pkg = 0;
-        if (LoadoutPackage(HF_ENTITY_SMG37_DEFENDER, &pkg)) g_kitPkg[g_kitPkgs++] = pkg;
-        else Log("her pistol: the Defender's package was not found: her shots may be silent");
+        /* the Defender's package (packages/generated/loadout/smg_defender, in HellForge's catalogue): its sounds. Its
+         * LoadoutPackage record names another one, which HellForge does not load (played: silent shots) */
+        g_kitPkg[g_kitPkgs++] = SMG_DEFENDER_PACKAGE;
     }
     if (!g_itemsLooked && (s_pistolDrum || s_pistolUnder == 1 || s_pistolSight)) FindItems();
     uint32_t d[20];
