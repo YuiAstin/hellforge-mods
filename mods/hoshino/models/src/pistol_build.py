@@ -108,6 +108,17 @@ JOINTS = {
     'attach_paintjob': (0.0, 0.0, 0.02),
     'attach_underbarrel': (0.0, hi[1] - 0.045, 0.012),   # under the barrel, ahead of the trigger guard
 }
+# joints every game weapon has (the P-2's, the Defender's, the Liberator's and the Stalwart's units) and the file's
+# pistol had none of: the root ones at the origin, its centre of mass (cog) and its ammunition at the magazine well.
+# Played: with the Iron Horus up in first person, the game moved its own weapons' view to the shield, not hers
+JOINTS.update({
+    'root': (0.0, 0.0, 0.0),
+    'boss': (0.0, 0.0, 0.0),
+    'pivot': (0.0, 0.0, 0.0),
+    'shadow_mesh': (0.0, 0.0, 0.0),
+    'cog': (0.0, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2),
+    'attach_ammo': JOINTS['attach_mag'],
+})
 
 
 def to_gltf(v):
