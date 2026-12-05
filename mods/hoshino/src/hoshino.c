@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.1"
+#define VERSION "0.5.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -648,58 +648,32 @@ static void ZOff(const char* why)
         atomic_exchange(&g_zImpacts, 0));
 }
 
-/* Z (Yui, after the Sweeper's refill and miscounts): a fresh copy of the gun she holds, a full magazine and no reload
- * (its reload is refused, CanReload), all of it high explosive. Her own gun lies hidden at her feet and comes back
- * into the same slot when the copy's magazine runs dry, the copy leaves her, or she goes down (then it shows again). */
-enum { ZS_IDLE, ZS_SPAWNED, ZS_TAKEN, ZS_HELD };
+/* Z (Yui: an instant reload): a fresh copy of the gun she holds takes its slot with a full magazine, all of it high
+ * explosive, and the old one is removed (the Sweeper's refill and the high-explosive count were off when her own was
+ * topped up). The rounds are her own again once that magazine is spent or she reloads. A spawned gun has its kind's
+ * default attachments. */
+enum { ZS_IDLE, ZS_SPAWNED, ZS_TAKEN };
 static int g_zs;
-static uint32_t g_zOrig, g_zSlot;
-static atomic_uint g_zCopy;
+static uint32_t g_zOrig, g_zSlot, g_zCopy;
 static uint64_t g_zRes;
 static double g_zAt;
-static void ZOrigShown(int on)
-{
-    uint32_t u = g_zOrig && ResOfWield(g_zOrig) == g_zRes ? UnitOf(g_zOrig) : 0;
-    if (u && s_vis) s_vis(u, (uint8_t)on, 1);
-}
 static void ZOff(const char* why);
 static void Gone(uint32_t e);
-/* her own gun back (when it is still there), the copy gone */
+static void Own(int k, uint32_t e);
+static uint32_t g_ownE[2];
+/* a copy not yet in her hands is removed; one in her hands is hers */
 static void ZEnd(const char* why)
 {
-    uint32_t me = atomic_load(&g_avatar), copy = atomic_load(&g_zCopy), slots[3] = {0};
-    uintptr_t rec = me ? InventoryRecord(me) : 0;
-    int read = rec && ReadAt(rec, slots, sizeof slots);
-    ZOff(why);
-    if (g_zs == ZS_IDLE) return;
-    ZOrigShown(1);
-    int origThere = g_zOrig && ResOfWield(g_zOrig) == g_zRes, inHand = g_heldEntity == copy;
-    if (g_alive && read && origThere && g_zSlot >= 1 && g_zSlot <= 3 && slots[g_zSlot - 1] != g_zOrig)
-    {
-        WieldTake(me, g_zOrig, g_zSlot);   /* drops the copy */
-        if (inHand) WieldAsk(g_zSlot, "her own gun back");
-    }
-    if (copy) Gone(copy);
-    Log("Z: her own gun back (%s)%s", why, origThere ? "" : "; it was gone, so nothing to give back");
-    atomic_store(&g_zCopy, 0);
-    g_zOrig = 0;
+    if (g_zs == ZS_SPAWNED && g_zCopy) { Gone(g_zCopy); Log("Z: the copy was not given (%s)", why); }
     g_zs = ZS_IDLE;
+    g_zCopy = g_zOrig = 0;
 }
-/* the copy can't reload: when its magazine runs dry her own gun comes back */
-static HfFn_CanReload original_canReload;
-static uint8_t CanReloadDetour(void* reloads, uint32_t weapon, uint8_t r8, uint8_t r9)
-{
-    uint32_t copy = atomic_load(&g_zCopy);
-    if (copy && weapon == copy) return 0;
-    return original_canReload(reloads, weapon, r8, r9);
-}
-/* her copy's rounds made high explosive: its round's impact, arming and ricochet (see ZOff) */
 static void ZRounds(uint32_t w);
 static void ZPress(void)
 {
     if (g_zLeft > 0) { Log("Z: %.0f s of cooldown left", g_zLeft); return; }
-    if (g_zs != ZS_IDLE) { Log("Z: her copy is still out"); return; }
-    if (!WieldReady() || !original_canReload) { Log("Z: off (the game's code is not the reviewed one)"); return; }
+    if (g_zs != ZS_IDLE) { Log("Z: her copy is on its way"); return; }
+    if (!WieldReady()) { Log("Z: off (the game's code is not the reviewed one)"); return; }
     /* what she holds: the weapon event's (her inventory's selection read 0 in play), and its slot */
     uint32_t w = g_heldEntity, me = atomic_load(&g_avatar), slots[3] = {0};
     uintptr_t rec = me ? InventoryRecord(me) : 0;
@@ -712,49 +686,44 @@ static void ZPress(void)
     if (st != HF_PACKAGE_RESIDENT) { Log("Z: her gun's package is not loaded (%d)", st); return; }
     uint32_t copy = SpawnNear(res, "Z: her gun's copy");
     if (!copy) return;
-    g_zOrig = w; g_zSlot = (uint32_t)k + 1; g_zRes = res;
-    atomic_store(&g_zCopy, copy);
+    ZOff("Z again");
+    g_zOrig = w; g_zSlot = (uint32_t)k + 1; g_zRes = res; g_zCopy = copy;
     g_zs = ZS_SPAWNED;
     g_zAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
     g_zPool = s_zShield;
     g_zShieldUntil = g_now + s_zSeconds;
     g_zLeft = s_zCd;
     g_zCasts++;
-    Log("Z: a copy (%u) of her gun %016llx in slot %u, a barrier of %.0f", copy, (unsigned long long)res, g_zSlot, (double)s_zShield);
+    Log("Z: a copy (%u) of her gun %016llx for slot %u, a barrier of %.0f", copy, (unsigned long long)res, g_zSlot, (double)s_zShield);
 }
 static void ZCopyFrame(void)
 {
-    uint32_t me = atomic_load(&g_avatar), copy = atomic_load(&g_zCopy), slots[3] = {0};
+    uint32_t me = atomic_load(&g_avatar), copy = g_zCopy, slots[3] = {0};
     if (g_zs == ZS_IDLE) return;
     if (!g_alive) { ZEnd("she is down"); return; }
     uintptr_t rec = me ? InventoryRecord(me) : 0;
     if (!rec || !ReadAt(rec, slots, sizeof slots)) return;
-    switch (g_zs)
+    if (g_zs == ZS_SPAWNED)
     {
-    case ZS_SPAWNED:
         if (g_now < g_zAt) return;
         if (ResOfWield(copy) != g_zRes) { ZEnd("the copy did not come"); return; }
-        WieldTake(me, copy, g_zSlot);   /* drops her own: hidden at her feet until it comes back */
-        ZOrigShown(0);
-        if (g_heldEntity == g_zOrig) WieldAsk(g_zSlot, "her gun's copy in hand");
+        int inHand = g_heldEntity == g_zOrig;
+        WieldTake(me, copy, g_zSlot);   /* drops the old one, removed below */
+        if (slots[g_zSlot - 1] == g_zOrig) Gone(g_zOrig);
+        if (g_zOrig == g_ownE[0]) Own(0, copy);   /* her pistol: the copy is the one granted now */
+        if (inHand) WieldAsk(g_zSlot, "her gun's copy in hand");
         g_zs = ZS_TAKEN;
         g_zAt = g_now + 3;
         return;
-    case ZS_TAKEN:
-    {
-        if (slots[g_zSlot - 1] != copy) { if (g_now > g_zAt) ZEnd("the copy was not taken"); return; }
-        int cap = MagCapacity(copy), have = MagRounds(copy);
-        if (cap <= 0 || have < 0) { if (g_now > g_zAt) ZEnd("the copy's magazine could not be read"); return; }
-        if (cap > have) MagAdd(copy, cap - have);
-        ZRounds(copy);
-        g_zs = ZS_HELD;
-        return;
     }
-    case ZS_HELD:
-        if (slots[g_zSlot - 1] != copy) { ZEnd("the copy left her"); return; }
-        if (MagRounds(copy) == 0) ZEnd("its magazine ran dry");
-        return;
-    }
+    /* ZS_TAKEN: its magazine filled once the game has it, and its rounds made high explosive */
+    if (slots[g_zSlot - 1] != copy) { if (g_now > g_zAt) ZEnd("the copy was not taken"); return; }
+    int cap = MagCapacity(copy), have = MagRounds(copy);
+    if (cap <= 0 || have < 0) { if (g_now > g_zAt) ZEnd("the copy's magazine could not be read"); return; }
+    if (cap > have) MagAdd(copy, cap - have);
+    ZRounds(copy);
+    g_zs = ZS_IDLE;
+    g_zCopy = g_zOrig = 0;
 }
 static void ZRounds(uint32_t w)
 {
@@ -802,7 +771,10 @@ static void ZFrame(void)
     if (g_zPool > 0 && g_now > g_zShieldUntil) { g_zPool = 0; Log("Z: her barrier ran out"); }
     if (!w) return;
     int n = MagRounds(w);
-    if (n >= 0) g_zLast = n;
+    if (n < 0) { ZOff("the weapon is gone"); return; }
+    if (n > g_zLast) { ZOff("she reloaded"); return; }
+    if (n == 0) { ZOff("its magazine is spent"); return; }
+    g_zLast = n;
 }
 
 /* her shots while Z lasts, for the log (pellets a shot x shots against the blasts) */
@@ -891,7 +863,7 @@ static void GoneFrame(void)
 
 /* Her Iron Horus and pistol are granted: once one leaves her (dropped, swapped for, or left when she goes down) it is
  * removed, as the game's granted weapons go. Checked from a second after the take (the take needs a frame to show). */
-static uint32_t g_ownE[2];   /* 0 her pistol, 1 her Iron Horus */
+/* g_ownE: 0 her pistol, 1 her Iron Horus (declared with Z) */
 static double g_ownAt[2];
 static void Own(int k, uint32_t e) { g_ownE[k] = e; g_ownAt[k] = g_now + 1; }
 static void OwnFrame(void)
@@ -904,7 +876,6 @@ static void OwnFrame(void)
         uint32_t e = g_ownE[k];
         if (!e || g_now < g_ownAt[k]) continue;
         if (read && (slots[0] == e || slots[1] == e || slots[3] == e)) continue;
-        if (g_zs != ZS_IDLE && e == g_zOrig) continue;   /* Z's copy holds its slot: it lies at her feet, coming back */
         Log("%s left her: removed", k ? "her Iron Horus" : "her pistol");
         Gone(e);
         g_ownE[k] = 0;
@@ -1964,7 +1935,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HitsInstall("her barrier");
     StatusInstall();
     WieldPins();
-    if (hf_hook_CanReload(self, CanReloadDetour, &original_canReload, 0)) { original_canReload = NULL; Log("Z: off (the reload gate could not be hooked)"); }
+
     s_spawn = (HfFn_WorldSpawnUnit)Fn("WorldSpawnUnit", 0x1A7E50, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 83 EC 60 65 48 8B 04 25 58 00 00 00 49 8B E9");
     s_world = (HfFn_MainWorld)Fn("MainWorld", 0x317DE0, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9 0F 57 C0 8B D1 8B D9 44 8B 98 90 05 00 00");
     s_vis = (HfFn_UnitSetUnitVisibility)Fn("UnitSetUnitVisibility", 0x205680, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 41 0F B6 F0 8B FA 8B D9 E8");
