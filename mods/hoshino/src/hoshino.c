@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.13"
+#define VERSION "0.4.14"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -55,7 +55,8 @@ static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
 static int s_pistolUnder = 0, s_pistolDrum = 0, s_pistolSight = 0, s_pistolSilencer = 0, s_swapKey = 0x42;
 static int s_fpShield = 1;   /* fp_shield: 0 never hidden, 1 its window while she aims in first person, 2 all of it in first person */
 static float s_stowDrop = 0.15f;
-static int s_shieldTilt = 2;   /* shield_tilt: 0 upright, 1 20 degrees, 2 40 degrees, while she aims in third person */   /* stow_drop: metres lower on her back when stowed */
+static int s_shieldTilt = 2;   /* shield_tilt: 0 upright, 1 35 degrees, 2 55 degrees, while she aims */
+static int s_tiltFp = 0;       /* shield_tilt_fp: 1 slants in first person too (the window then sits off her sights) */   /* stow_drop: metres lower on her back when stowed */
 static float s_pistolRpm = 1100;   /* the Beretta 93R's burst rate; 0: the P-2's own */   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -71,7 +72,7 @@ static const KbSetting kSettings[] = {
     KB_F("rapid_fire_damage", s_hrfDamage, 0, 100000), KB_F("vision_range", s_tvRange, 0, 200), KB_F("vision_more", s_tvMore, 0, 3),
     KB_F("suppress_more", s_supMore, 0, 3), KB_I("suppress_ap", s_supAp, 0, 10),
     KB_I("one_handed", s_oneHand, 0, 1), KB_I("one_hand_grip", s_oneHandGrip, 0, 255),
-    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("pistol_silencer", s_pistolSilencer, 0, 1), KB_F("pistol_rpm", s_pistolRpm, 0, 3000), KB_I("fp_shield", s_fpShield, 0, 2), KB_F("stow_drop", s_stowDrop, -0.5f, 0.5f), KB_I("shield_tilt", s_shieldTilt, 0, 2), KB_I("swap_key", s_swapKey, 0, 255),
+    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("pistol_silencer", s_pistolSilencer, 0, 1), KB_F("pistol_rpm", s_pistolRpm, 0, 3000), KB_I("fp_shield", s_fpShield, 0, 2), KB_F("stow_drop", s_stowDrop, -0.5f, 0.5f), KB_I("shield_tilt", s_shieldTilt, 0, 2), KB_I("shield_tilt_fp", s_tiltFp, 0, 1), KB_I("swap_key", s_swapKey, 0, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
 
@@ -116,9 +117,10 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; pistol_rpm: her pistol's rounds a minute, as fast as she can pull the trigger (0: the P-2's own).\n"
                "; fp_shield: in first person, 0 the Iron Horus always shows, 1 its window hides while she aims, 2 all of it hides.\n"
                "; stow_drop: metres the Iron Horus sits lower on her back when stowed (0: the SH-20's place).\n"
-               "; shield_tilt: while she aims in third person, the Iron Horus on the slant: 0 upright, 1 20 degrees, 2 40 degrees.\n"
+               "; shield_tilt: while she aims, the Iron Horus on the slant: 0 upright, 1 35 degrees, 2 55 degrees. shield_tilt_fp 1:\n"
+               "; in first person too (else upright there, for the window).\n"
                "; Both take effect when C next gives her a new pistol.\n"
-               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\npistol_silencer = %d\npistol_rpm = %g\nfp_shield = %d\nstow_drop = %g\nshield_tilt = %d\n"
+               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\npistol_silencer = %d\npistol_rpm = %g\nfp_shield = %d\nstow_drop = %g\nshield_tilt = %d\nshield_tilt_fp = %d\n"
                "; swap_key: the key (a Windows key code; 66: B, 0: none) that puts the Iron Horus and her pistol away and gives\n"
                "; her own sidearm and backpack back.\nswap_key = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
@@ -127,7 +129,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp,
         (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
         (double)s_etEvery, (double)s_hrfDamage, (double)s_tvRange, (double)s_tvMore, (double)s_supMore, s_supAp, s_oneHand, s_oneHandGrip,
-        s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_fpShield, (double)s_stowDrop, s_shieldTilt, s_swapKey, s_optionsKey);
+        s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_fpShield, (double)s_stowDrop, s_shieldTilt, s_tiltFp, s_swapKey, s_optionsKey);
 }
 
 /* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
@@ -262,9 +264,9 @@ static double Rel(const float a[16], const float b[16])
     return acos(c > 1 ? 1 : c < -1 ? -1 : c) * 57.29578;
 }
 
-/* shield_tilt (Yui, after her art: the Iron Horus held on the slant): while she aims in third person with it drawn,
+/* shield_tilt (Yui, after her art: the Iron Horus held on the slant): while she aims with it drawn,
  * it turns about its own forward axis, top towards her right, eased in and out. Its look only: the game's hit shape
- * stays upright. First person keeps it upright, for the window. */
+ * stays upright. First person keeps it upright (for the window) unless shield_tilt_fp. */
 static float g_tiltWant, g_tilt;   /* degrees */
 static double g_tiltAt;
 static void TiltRoot(float root[16], float fold)
@@ -840,9 +842,9 @@ static void FirstPersonFrame(void)
     g_fpHide = on && s_fpShield == 2 && View(pos, fwd, &fp) && fp;
     int fpAim = AimingFirstPerson();
     g_windowOff = on && s_fpShield == 1 && fpAim;
-    static const float kTilt[3] = {0, 20, 40};
+    static const float kTilt[3] = {0, 35, 55};   /* (played: 40 wanted about 15 more) */
     int t = s_shieldTilt < 0 || s_shieldTilt > 2 ? 0 : s_shieldTilt;
-    g_tiltWant = on && t && !fpAim && Aiming() == 1 ? kTilt[t] : 0;
+    g_tiltWant = on && t && (s_tiltFp || !fpAim) && Aiming() == 1 ? kTilt[t] : 0;
 }
 
 /* ---- X: the Iron Horus, defense mode, the EX ------------------------------------------------------------------- */
@@ -1161,7 +1163,7 @@ static void CAbort(const char* why)
  * models are in their donors' packages, loaded before the spawn. */
 static uint32_t g_pistolBase[20];   /* her pistol's kept defaults (ammunition, internals, triggers) */
 #define PISTOL_MAG UINT64_C(0x91361164866752CE)   /* "yui/hoshino/pistol_mag" */
-static uint32_t g_arsenalWeapon, g_arsenalMag;   /* the arsenal pistol (loadout id) and its magazine of hers (item id) */
+static uint32_t g_arsenalWeapon, g_arsenalMag, g_arsenalLaser;   /* the arsenal pistol (loadout id) and its magazine of hers (item id) */
 #define PISTOL_UNIT UINT64_C(0xC9CFD24ACF8258B8)        /* "yui/hoshino/pistol" */
 #define PISTOL_LASER_UNIT UINT64_C(0x5EE6DE1605353410)  /* "yui/hoshino/pistol_laser": attach_underbarrel further back */
 #define PISTOL_SILENCER UINT64_C(0x1BF78908F3EE9B91)          /* "yui/hoshino/pistol_silencer" */
@@ -1686,11 +1688,27 @@ static void PistolReady(HfMod* mod, HfEvent event, void* user)
     else Log("C: her pistol's WeaponCustomization record was not found: the P-2's attachments stay (they may not be loaded)");
     r = hf->component_record("EquipmentComponentData", g_pistolRes, &stride);
     if (r && stride >= 0xC8 && ReadAt(r + 0xC4, &flags, 4)) { flags &= ~1u; hf->write(r + 0xC4, &flags, 4); Log("C: her pistol is held two-handed"); }
-    /* the arsenal pistol's default magazine: hers, seated in her grip (the P-2's sits ahead of it and leans) */
+    /* the arsenal pistol's defaults as hers: her magazine and laser, iron sights, no muzzle; the Defender's ammunition,
+     * internals and triggers stay (it fires as the Defender) */
     uint64_t arsenal = g_arsenalWeapon && hf->weapon_entity ? hf->weapon_entity(g_arsenalWeapon) : 0;
     HfWeaponCustomization* ac = arsenal ? (HfWeaponCustomization*)hf->component_record("WeaponCustomizationComponentData", arsenal, &stride) : NULL;
-    for (int i = 0; ac && g_arsenalMag && stride >= sizeof *ac && i < 10; i++)
-        if (ac->defaults[2 * i] == 5) { ac->defaults[2 * i + 1] = g_arsenalMag; Log("arsenal: her pistol's default magazine is hers (%08x)", g_arsenalMag); }
+    if (ac && stride >= sizeof *ac)
+    {
+        uint32_t d[20] = {0};
+        int n = 0;
+        for (int i = 0; i < 10; i++)
+        {
+            uint32_t slot = ac->defaults[2 * i], item = ac->defaults[2 * i + 1];
+            if (slot == 6 || slot == 8 || slot == 9) { d[2 * n] = slot; d[2 * n + 1] = item; n++; }
+        }
+        if (g_arsenalMag && n < 10) { d[2 * n] = 5; d[2 * n + 1] = g_arsenalMag; n++; }
+        if (g_arsenalLaser && n < 10) { d[2 * n] = 1; d[2 * n + 1] = g_arsenalLaser; n++; }
+        memcpy(ac->defaults, d, sizeof d);
+        ac->optics_unit = ac->muzzle_unit = 0;
+        ac->magazine_unit = PISTOL_MAG;
+        Log("arsenal: her pistol's defaults are hers (magazine %08x, laser %08x, %d in all)", g_arsenalMag, g_arsenalLaser, n);
+    }
+    else Log("arsenal: her pistol's WeaponCustomization record of its own was not found: the Defender's defaults stay");
     /* the underbarrel weapons' items, for the arsenal pistol's attachments (add_attachment needs them at load) */
     for (int u = 2; u < 5; u++)
     {
@@ -1876,7 +1894,7 @@ static const KbOption kOptions[] = {
     {"plate_every", &s_plateEvery, NULL}, {"plate_hits", NULL, &s_plateHits}, {"plate_cut", &s_plateCut, NULL}, {"close_combat", &s_crcs, NULL},
     {"tactics_chance", &s_etChance, NULL}, {"tactics_more", &s_etMore, NULL}, {"tactics_seconds", &s_etSeconds, NULL}, {"tactics_every", &s_etEvery, NULL},
     {"rapid_fire_damage", &s_hrfDamage, NULL}, {"vision_range", &s_tvRange, NULL}, {"vision_more", &s_tvMore, NULL}, {"suppress_more", &s_supMore, NULL},
-    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"pistol_silencer", NULL, &s_pistolSilencer}, {"pistol_rpm", &s_pistolRpm, NULL}, {"fp_shield", NULL, &s_fpShield}, {"stow_drop", &s_stowDrop, NULL}, {"shield_tilt", NULL, &s_shieldTilt}, {"swap_key", NULL, &s_swapKey},
+    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"pistol_silencer", NULL, &s_pistolSilencer}, {"pistol_rpm", &s_pistolRpm, NULL}, {"fp_shield", NULL, &s_fpShield}, {"stow_drop", &s_stowDrop, NULL}, {"shield_tilt", NULL, &s_shieldTilt}, {"shield_tilt_fp", NULL, &s_tiltFp}, {"swap_key", NULL, &s_swapKey},
 };
 HF_MOD_EXPORT int hoshino_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int hoshino_option_set(const char* name, double value) { return OptionSet(name, value); }
@@ -1985,7 +2003,9 @@ static void ArsenalPistol(const HfApi* api, HfMod* mod)
 {
     static uint32_t weapon[1];
     HfWeapon w = {sizeof w};
+    static const char* const kOwn[] = {"WeaponCustomizationComponentData", NULL};
     w.base = HF_ITEM_SMG37_DEFENDER;
+    w.own_components = kOwn;   /* its defaults set to hers (PistolReady); else shared with the Defender's */
     w.unit = "yui/hoshino/pistol_arsenal";
     w.designation = "P-2H";
     w.name = "Hoshino's Pistol";
@@ -2016,9 +2036,10 @@ static void ArsenalPistol(const HfApi* api, HfMod* mod)
         a.weapons = weapon;
         a.weapon_count = 1;
         uint32_t id = api->add_attachment(mod, &a);
-        if (id) added++;
-        if (id && kItems[i].ours == 2) g_arsenalMag = id;
-        else api->log(mod, "arsenal: %s was not added to her pistol", kItems[i].text);
+        if (!id) { api->log(mod, "arsenal: %s was not added to her pistol", kItems[i].text); continue; }
+        added++;
+        if (kItems[i].ours == 2) g_arsenalMag = id;
+        if (kItems[i].base == 0xCD55C088u) g_arsenalLaser = id;
     }
     g_arsenalWeapon = weapon[0];
     api->log(mod, "arsenal: her pistol is loadout item %08x, with %d of %u attachments", weapon[0], added, (unsigned)(sizeof kItems / sizeof kItems[0]));
