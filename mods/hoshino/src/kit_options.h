@@ -36,6 +36,8 @@ static const OpRow kOpRows[] = {
      "More damage on her hits (0.14: 14%)."},
     {"fp_shield", "Assault", "Iron Horus in First Person", OP_CHOICE, 0, 2, 1,
      "What shows of the Iron Horus while her camera is in first person.", "Always Shown|Window Hidden While Aiming|Hidden"},
+    {"shield_tilt", "Iron Horus", "Slant While Aiming", OP_CHOICE, 0, 2, 1,
+     "While she aims in third person, the Iron Horus held on the slant, as in her art. Its look only.", "Upright|Light (20 degrees)|Full (40 degrees)"},
     {"stow_drop", "Iron Horus", "Lower When Stowed", OP_SLIDER, -0.5f, 0.5f, 0.01f,
      "Metres the Iron Horus sits lower on her back when stowed (0: the SH-20's place)."},
     {"one_handed", "Iron Horus", "Every Weapon One-Handed", OP_TOGGLE, 0, 1, 1,

@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.4.12"
+#define VERSION "0.4.13"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -54,7 +54,8 @@ static float s_hrfDamage = 400, s_tvRange = 25, s_tvMore = 0.21f, s_supMore = 0.
 static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
 static int s_pistolUnder = 0, s_pistolDrum = 0, s_pistolSight = 0, s_pistolSilencer = 0, s_swapKey = 0x42;
 static int s_fpShield = 1;   /* fp_shield: 0 never hidden, 1 its window while she aims in first person, 2 all of it in first person */
-static float s_stowDrop = 0.15f;   /* stow_drop: metres lower on her back when stowed */
+static float s_stowDrop = 0.15f;
+static int s_shieldTilt = 2;   /* shield_tilt: 0 upright, 1 20 degrees, 2 40 degrees, while she aims in third person */   /* stow_drop: metres lower on her back when stowed */
 static float s_pistolRpm = 1100;   /* the Beretta 93R's burst rate; 0: the P-2's own */   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -70,7 +71,7 @@ static const KbSetting kSettings[] = {
     KB_F("rapid_fire_damage", s_hrfDamage, 0, 100000), KB_F("vision_range", s_tvRange, 0, 200), KB_F("vision_more", s_tvMore, 0, 3),
     KB_F("suppress_more", s_supMore, 0, 3), KB_I("suppress_ap", s_supAp, 0, 10),
     KB_I("one_handed", s_oneHand, 0, 1), KB_I("one_hand_grip", s_oneHandGrip, 0, 255),
-    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("pistol_silencer", s_pistolSilencer, 0, 1), KB_F("pistol_rpm", s_pistolRpm, 0, 3000), KB_I("fp_shield", s_fpShield, 0, 2), KB_F("stow_drop", s_stowDrop, -0.5f, 0.5f), KB_I("swap_key", s_swapKey, 0, 255),
+    KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("pistol_silencer", s_pistolSilencer, 0, 1), KB_F("pistol_rpm", s_pistolRpm, 0, 3000), KB_I("fp_shield", s_fpShield, 0, 2), KB_F("stow_drop", s_stowDrop, -0.5f, 0.5f), KB_I("shield_tilt", s_shieldTilt, 0, 2), KB_I("swap_key", s_swapKey, 0, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
 };
 
@@ -115,8 +116,9 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; pistol_rpm: her pistol's rounds a minute, as fast as she can pull the trigger (0: the P-2's own).\n"
                "; fp_shield: in first person, 0 the Iron Horus always shows, 1 its window hides while she aims, 2 all of it hides.\n"
                "; stow_drop: metres the Iron Horus sits lower on her back when stowed (0: the SH-20's place).\n"
+               "; shield_tilt: while she aims in third person, the Iron Horus on the slant: 0 upright, 1 20 degrees, 2 40 degrees.\n"
                "; Both take effect when C next gives her a new pistol.\n"
-               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\npistol_silencer = %d\npistol_rpm = %g\nfp_shield = %d\nstow_drop = %g\n"
+               "pistol_underbarrel = %d\npistol_drum = %d\npistol_sight = %d\npistol_silencer = %d\npistol_rpm = %g\nfp_shield = %d\nstow_drop = %g\nshield_tilt = %d\n"
                "; swap_key: the key (a Windows key code; 66: B, 0: none) that puts the Iron Horus and her pistol away and gives\n"
                "; her own sidearm and backpack back.\nswap_key = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
@@ -125,7 +127,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp,
         (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
         (double)s_etEvery, (double)s_hrfDamage, (double)s_tvRange, (double)s_tvMore, (double)s_supMore, s_supAp, s_oneHand, s_oneHandGrip,
-        s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_fpShield, (double)s_stowDrop, s_swapKey, s_optionsKey);
+        s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_fpShield, (double)s_stowDrop, s_shieldTilt, s_swapKey, s_optionsKey);
 }
 
 /* ---- engine calls (the shield and bubble probes' units) ---------------------------------------------------------- */
@@ -260,6 +262,28 @@ static double Rel(const float a[16], const float b[16])
     return acos(c > 1 ? 1 : c < -1 ? -1 : c) * 57.29578;
 }
 
+/* shield_tilt (Yui, after her art: the Iron Horus held on the slant): while she aims in third person with it drawn,
+ * it turns about its own forward axis, top towards her right, eased in and out. Its look only: the game's hit shape
+ * stays upright. First person keeps it upright, for the window. */
+static float g_tiltWant, g_tilt;   /* degrees */
+static double g_tiltAt;
+static void TiltRoot(float root[16], float fold)
+{
+    double dt = g_now - g_tiltAt;
+    g_tiltAt = g_now;
+    float want = fold < 0.1f ? g_tiltWant : 0, k = dt > 0 && dt < 1 ? (float)fmin(1.0, dt * 8) : 1;
+    g_tilt += (want - g_tilt) * k;
+    if (fabsf(g_tilt) < 0.05f) return;
+    float a = g_tilt * 0.01745329f, c = cosf(a), sn = sinf(a), x[3], z[3];
+    for (int j = 0; j < 3; j++)
+    {
+        x[j] = c * root[j] - sn * root[8 + j];
+        z[j] = c * root[8 + j] + sn * root[j];
+    }
+    memcpy(root, x, sizeof x);
+    memcpy(root + 8, z, sizeof z);
+}
+
 static void PlaceBands(void)
 {
     float m[3][16], root[16];
@@ -275,6 +299,7 @@ static void PlaceBands(void)
     float fold = FoldTime((float)Rel(m[1], m[0])), f = fold * 24, w = f - floorf(f);
     /* stowed (folded) on her back it sits stow_drop m lower along its own up, eased in with the fold */
     for (int j = 0; j < 3; j++) root[12 + j] -= s_stowDrop * fold * root[8 + j];
+    TiltRoot(root, fold);
     int i = (int)f;
     if (i >= 24) { i = 23; w = 1; }
     for (int b = 0; b < 3; b++)
@@ -784,13 +809,40 @@ static int AimingFirstPerson(void)
     if (!ReadAt(context + 0x200 + ((q[1] + 31) % 32) * 0xE8ull, rec, sizeof rec)) return 0;
     return (rec[0] & 0xFFFF) == 6 && rec[1] == atomic_load(&g_avatar);
 }
+/* whether she aims down her sights, the game's own state in either camera (Hina's read): avatar state bit 82, bit 18 of
+ * the AvatarManager's +0x53E888 + 0x1238 x her index, her index from its map. -1: not read */
+static int Aiming(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    uintptr_t m = game ? Pointer(game + 0x3326D20u) : 0, buckets;
+    uint32_t size = 0, empty = 0, mult = 0, count = 0;
+    if (!me || !m || !ReadAt(m + 0x100, &size, 4) || !ReadAt(m + 0x104, &empty, 4) || !ReadAt(m + 0x108, &mult, 4) || !ReadAt(m + 0x70, &count, 4) ||
+        !size || (size & (size - 1)) || size > (1u << 16) || !(buckets = Pointer(m + 0xF8)))
+        return -1;
+    for (uint32_t k = 0; k < size; k++)
+    {
+        uint32_t e[2], bits = 0;
+        if (!ReadAt(buckets + 8ull * ((k + mult * me) & (size - 1)), e, 8)) return -1;
+        if (e[0] == me)
+        {
+            if (e[1] == UINT32_MAX || e[1] >= count || !ReadAt(m + 0x53E888 + 0x1238ull * e[1], &bits, 4)) return -1;
+            return (bits >> 18) & 1;
+        }
+        if (e[0] == empty) return -1;
+    }
+    return -1;
+}
 static void FirstPersonFrame(void)
 {
     int on = HorusOnBack() && kb_kit_on;
     float pos[3], fwd[3];
     int fp = 0;
     g_fpHide = on && s_fpShield == 2 && View(pos, fwd, &fp) && fp;
-    g_windowOff = on && s_fpShield == 1 && AimingFirstPerson();
+    int fpAim = AimingFirstPerson();
+    g_windowOff = on && s_fpShield == 1 && fpAim;
+    static const float kTilt[3] = {0, 20, 40};
+    int t = s_shieldTilt < 0 || s_shieldTilt > 2 ? 0 : s_shieldTilt;
+    g_tiltWant = on && t && !fpAim && Aiming() == 1 ? kTilt[t] : 0;
 }
 
 /* ---- X: the Iron Horus, defense mode, the EX ------------------------------------------------------------------- */
@@ -1824,7 +1876,7 @@ static const KbOption kOptions[] = {
     {"plate_every", &s_plateEvery, NULL}, {"plate_hits", NULL, &s_plateHits}, {"plate_cut", &s_plateCut, NULL}, {"close_combat", &s_crcs, NULL},
     {"tactics_chance", &s_etChance, NULL}, {"tactics_more", &s_etMore, NULL}, {"tactics_seconds", &s_etSeconds, NULL}, {"tactics_every", &s_etEvery, NULL},
     {"rapid_fire_damage", &s_hrfDamage, NULL}, {"vision_range", &s_tvRange, NULL}, {"vision_more", &s_tvMore, NULL}, {"suppress_more", &s_supMore, NULL},
-    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"pistol_silencer", NULL, &s_pistolSilencer}, {"pistol_rpm", &s_pistolRpm, NULL}, {"fp_shield", NULL, &s_fpShield}, {"stow_drop", &s_stowDrop, NULL}, {"swap_key", NULL, &s_swapKey},
+    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"pistol_silencer", NULL, &s_pistolSilencer}, {"pistol_rpm", &s_pistolRpm, NULL}, {"fp_shield", NULL, &s_fpShield}, {"stow_drop", &s_stowDrop, NULL}, {"shield_tilt", NULL, &s_shieldTilt}, {"swap_key", NULL, &s_swapKey},
 };
 HF_MOD_EXPORT int hoshino_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int hoshino_option_set(const char* name, double value) { return OptionSet(name, value); }
