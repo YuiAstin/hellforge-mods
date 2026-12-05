@@ -19,7 +19,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -392,7 +392,7 @@ static void StatusInstall(void)
  * Her rounds stay the weapon's own; each hit she lands with the weapon Z filled pierces armour z_ap (the hit's +0x9C,
  * as Faelynn's Shred) and sets off a blast of her own there. Shots that hit no target (the ground, a wall) set off
  * nothing: the hit code only sees hits on things that take damage. */
-static uint32_t g_heBlast;               /* the blast: a copy of the Frag's, its own damage */
+static uint32_t g_heBlast;               /* the blast: a copy of the Orbital Gatling Barrage shell's, its own damage */
 static atomic_uint g_zWeapon;            /* the weapon Z filled (0: off) */
 static int g_zLast;                      /* its magazine a frame ago: more rounds than this is a reload */
 static double g_zLeft, g_zShieldUntil, g_zPool;
@@ -498,7 +498,7 @@ static void ZFrame(void)
 static uint32_t g_heDamage;
 static void RowsReady(HfMod* mod, HfEvent event, void* user)
 {
-    if (!g_heDamage || !hf->damage_row(g_heDamage)) { Log("Z: the blast's damage row is not there: its blasts deal the Frag's damage"); return; }
+    if (!g_heDamage || !hf->damage_row(g_heDamage)) { Log("Z: the blast's damage row is not there: its blasts deal the gatling shell's damage"); return; }
     HfField sd = HF_FIELD(DamageInfo, standard_damage), dd = HF_FIELD(DamageInfo, durable_damage);
     HfValue v = HF_I32((int32_t)s_zDamage);
     int ok = hf->set_live(self, g_heDamage, &sd, &v, HF_LIVE_SHARED) && hf->set_live(self, g_heDamage, &dd, &v, HF_LIVE_SHARED);
@@ -621,12 +621,7 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 
 static void Reset(const char* why)
 {
-    if (!strcmp(why, "mission start"))
-    {
-        KitDecide();
-        /* the Frag's package: Z's blasts play its look and sound only once it is in */
-        if (kb_kit_on && !hf->load_package(self, UINT64_C(0x7580E5AE368440AE))) Log("the Frag's package could not be loaded ahead: Z's first blasts may wait for it");
-    }
+    if (!strcmp(why, "mission start")) KitDecide();
     if (g_raises || g_zCasts) Log("%s: barrier raised %u times, broken %u; Z %u times", why, g_raises, g_broken, g_zCasts);
     XAbort(why);
     Drop(0, why);
@@ -732,13 +727,14 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     api->log(mod, "Hoshino %s: %s gives her the Iron Horus and raises her barrier", VERSION, s_keys[1].label);
     if (s_badKey) api->log(mod, "hoshino.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
-    /* Z's blast: the Frag's, smaller, dealing a copy of its damage set to z_damage at PROJECTILES_READY */
+    /* Z's blast: the Orbital Gatling Barrage's high-explosive shell impact, dealing a copy of its damage set to z_damage
+     * at PROJECTILES_READY */
     HfDamage heDamage = {sizeof heDamage};
-    heDamage.base = HF_DAMAGE_G6_FRAG_AND_3_OTHERS;
+    heDamage.base = HF_DAMAGE_EAGLE_110MM_ROCKET_PODS_AND_1_OTHER_367;
     heDamage.name = "yui/hoshino/he_damage";
     g_heDamage = api->add_damage(mod, &heDamage);
     HfExplosion he = {sizeof he};
-    he.base = HF_EXPLOSION_G6_FRAG_DETONATION;
+    he.base = HF_EXPLOSION_ORBITAL_GATLING_BARRAGE_SHELL_IMPACT;
     he.name = "yui/hoshino/he_blast";
     he.damage = g_heDamage;
     he.inner_radius = s_zRadius * 0.5f;
