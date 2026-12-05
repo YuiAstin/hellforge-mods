@@ -67,6 +67,14 @@
           "animationsFrom": "0x967ED15E0BAE363B"
         },
         {
+          "model": "models/pistol.glb",
+          "name": "yui/hoshino/pistol",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "physics": "0x05E4E5C2DB6E44A2"
+        },
+        {
           "type": "unit",
           "copy": "0xC6E942A840EF3E09",
           "name": "yui/hoshino/bubble"

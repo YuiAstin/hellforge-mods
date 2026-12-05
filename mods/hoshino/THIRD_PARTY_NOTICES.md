@@ -6,6 +6,10 @@ taken from **Helldiver Survival Rework 0.3.2** by enochlophobianumerophobia (htt
 licensed: its licence is kept in LICENSE-Helldiver-Survival-Rework.txt. Their research in turn used **HD2Runtime by
 SkyeShade** (https://github.com/SkyeShade/HD2Runtime).
 
+The Iron Horus shield and Hoshino's pistol are made from **"[Blue Archive Weapon] - Takanashi Hoshino" by A-Time**
+(Sketchfab), licensed under Creative Commons Attribution (CC BY): cut into the shield's bands and the pistol, scaled and
+rigged for the game (`models/src/iron_horus_build.py`, `models/src/pistol_build.py`).
+
 The Iron Horus fold is made after the **Iron Horus** mod by Loveablemint (Nexus Mods 17132), used with its author's
 permission.
 
