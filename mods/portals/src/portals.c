@@ -25,6 +25,9 @@
  *   near portal showed two sides).
  * 0.1.8: the HUD only (played 0.1.7: portals still lost edges, standing further off): HD2Runtime's overlay draws at most
  *   1024 items a frame, and the dotted lines spent hundreds per portal; a line is now a few boxes, from a frame budget.
+ * 0.1.9: each portal's icon and number on the minimap (MinimapFrame), drawn over it by a HellForge screen: no HUD
+ *   marker reaches the minimap (Portal Marker Probe 0.1.x). Lined up by Yui with Portal Marker Probe 0.2.x on a
+ *   16:9 1080-unit screen at the default HUD: a marked spot stayed on its place at every zoom and at the map's edge.
  *
  * Co-op: everyone needs the mod. The thrower's game places the portal and tells the others; every game draws them,
  * lays its own mine model and moves its own Helldiver through them. Portals last the mission.
@@ -48,7 +51,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.8"
+#define VERSION "0.1.9"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -324,6 +327,94 @@ static void JumpFrame(void)
     g_armAt = g_now + 0.5;
     if (g_jumps++ < 40) Log("through portal %d to portal %d", in + 1, (in + 1) % g_count + 1);
 }
+/* ---- the minimap: portal icons over it ----
+ * The minimap's item layer (game.dll 0x18B13D0) maps a world x, y to map units as ((x, y) - origin(+0x120) +
+ * offset(+0x130)) * scale(+0x148) on the map object UpdateMapScreen (0x18A7C60) takes: zoomed in it is centred on you,
+ * zoomed out on the world's origin. The map is north up, a map unit is one screen unit (1080 high) and the circle's centre
+ * is MAP_RIGHT units from the screen's right edge and MAP_Y from its top (Yui's line-up). Drawn only while
+ * UpdateMapScreen runs (the minimap is up), from the game thread's reading. */
+#include "portal_minimap_icon.h"
+#define UPDATE_MAP 0x18A7C60u
+#define MAP_RIGHT 246.0f
+#define MAP_Y 820.0f
+#define MAP_RADIUS 214.0f   /* past it an icon stays on the rim, dimmed */
+#define MAP_ICON 22.0f
+typedef uint64_t (*MapFn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+static MapFn s_mapUpdate;
+static volatile uintptr_t g_map;
+static volatile LONG g_mapCalls;
+static uint64_t MapDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f)
+{
+    /* integer work only before the call: float arguments pass through untouched */
+    InterlockedIncrement(&g_mapCalls);
+    if (!g_map) g_map = (uintptr_t)a;
+    return s_mapUpdate(a, b, c, d, e, f);
+}
+static SRWLOCK g_mapLock = SRWLOCK_INIT;
+static float g_mapPts[PORTALS][2];
+static int g_mapCount, g_mapShown;
+static void MinimapFrame(void)
+{
+    static LONG seen;
+    static double upAt;
+    LONG calls = g_mapCalls;
+    if (calls != seen) { seen = calls; upAt = g_now; }
+    float pts[PORTALS][2], f[12];
+    int n = 0, shown = g_inMission && g_now - upAt < 0.25 && g_map && ReadAt(g_map + 0x120, f, sizeof f) && f[10] > 0 && isfinite(f[10]);
+    for (int i = 0; shown && i < g_count; i++)
+    {
+        pts[n][0] = (g_portal[i].c[0] - f[0] + f[4]) * f[10];
+        pts[n][1] = (g_portal[i].c[1] - f[1] + f[5]) * f[10];
+        if (isfinite(pts[n][0]) && isfinite(pts[n][1])) n++;
+    }
+    AcquireSRWLockExclusive(&g_mapLock);
+    memcpy(g_mapPts, pts, sizeof pts[0] * (size_t)n);
+    g_mapCount = n;
+    g_mapShown = shown;
+    ReleaseSRWLockExclusive(&g_mapLock);
+}
+static int MinimapDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
+{
+    static HfImage* icon;
+    static int tried;
+    if (in->closing) return 0;
+    float pts[PORTALS][2];
+    AcquireSRWLockShared(&g_mapLock);
+    int n = g_mapShown ? g_mapCount : 0;
+    memcpy(pts, g_mapPts, sizeof pts[0] * (size_t)n);
+    ReleaseSRWLockShared(&g_mapLock);
+    if (!n) return 1;
+    if (!tried) { tried = 1; icon = d->image_create(PORTAL_ICON_SIZE, PORTAL_ICON_SIZE, kPortalIcon); }
+    float cx = d->width - MAP_RIGHT, cy = MAP_Y;
+    for (int i = 0; i < n; i++)
+    {
+        float x = pts[i][0], y = -pts[i][1], r = sqrtf(x * x + y * y), alpha = 1;
+        if (r > MAP_RADIUS) { x *= MAP_RADIUS / r; y *= MAP_RADIUS / r; alpha = 0.55f; }
+        x += cx; y += cy;
+        uint32_t a = (uint32_t)(alpha * 255);
+        d->circle(x, y, MAP_ICON * 0.62f, HF_RGBA(10, 14, 20, (uint32_t)(alpha * 200)), HF_RGBA(90, 190, 240, a), 1.5f);
+        if (icon)
+        {
+            HfRect box = {x - MAP_ICON / 2, y - MAP_ICON / 2, x + MAP_ICON / 2, y + MAP_ICON / 2};
+            d->image(icon, &box, NULL, HF_RGBA(255, 255, 255, a));
+        }
+        char num[8];
+        snprintf(num, sizeof num, "%d", i + 1);
+        d->text(x + MAP_ICON * 0.55f, y + MAP_ICON * 0.45f, num, 13, HF_FACE_TITLE, HF_ALIGN_LEFT, HF_RGBA(255, 255, 255, a));
+    }
+    return 1;
+}
+static void MinimapInstall(void)
+{
+    if (!hf->code_matches(game + UPDATE_MAP, "40 53 55 48 81 EC E8 00 00 00 44 3B 05 1B CD BD 01 41 8B D8"))
+    { Log("the minimap's update is not the reviewed code: no portal icons on the minimap"); return; }
+    if (hf->hook(self, game + UPDATE_MAP, (void*)MapDetour, (void**)&s_mapUpdate)) { Log("the minimap's update could not be hooked: no portal icons on the minimap"); return; }
+    HfScreen screen = {sizeof screen, "Portals on the minimap", 0, 0, NULL, MinimapDraw, NULL, NULL};
+    int id = hf->add_screen ? hf->add_screen(self, &screen) : 0;
+    if (!id) { Log("the minimap screen was refused: no portal icons on the minimap"); return; }
+    hf->screen_show(self, id, 1);
+    Log("portal icons on the minimap");
+}
 static void HudCopy(void)
 {
     int n = g_count;
@@ -397,6 +488,7 @@ static void Tick(HfMod* mod, float dt, void* user)
             g_mineReady = 0;       /* the next mission's world is a new one */
             g_mines = 0;
         }
+        MinimapFrame();
         return;
     }
     if (!was && Role() == HF_SESSION_HOST && Shared()) TableStart();
@@ -405,6 +497,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     MinesFrame();
     JumpFrame();
     HudCopy();
+    MinimapFrame();
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
@@ -417,6 +510,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     g_destroyOk = hf->code_matches(game + 0x9DDA5F, "48 8b 05 a2 88 94 02 8b 16 48 8b 0d 31 e5 a8 02 4c 8b 40 08 41 ff 50 60");
     if (!g_destroyOk) Log("the game's unit removal is not the reviewed code: a portal's mine stays when the portal closes");
     g_ready = 1;
+    MinimapInstall();
     Log("ready%s", g_setPosition ? "" : " (but the warp setters are off: portals stand, nobody goes through)");
 }
 
