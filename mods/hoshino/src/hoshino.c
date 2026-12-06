@@ -1832,18 +1832,28 @@ static void BFrame(void)
     if (g_now < g_bAt) return;
     int sideOk = g_bSide && ResOfWield(g_bSide) == g_oldSupRes, packOk = g_bPack && ResOfWield(g_bPack) == g_oldPackRes;
     if (g_now < g_bUntil && ((pistol && g_bSide && !sideOk) || (horus && g_bPack && !packOk))) return;
-    if (pistol && g_heldEntity == pistol)
+    if (pistol)
     {
-        /* out of her hands first: a gun removed while in her hand crashes the game (played, at game.dll+0x198B7B1) */
-        if (!g_bSwitch) { g_bSwitch = g_now; WieldAsk(KB_SLOT_PRIMARY, "her primary, her pistol put away"); }
-        if (g_now < g_bSwitch + 3) return;
-        Log("swap: her pistol stays (still in her hand after 3 s: no primary to draw?)");
-        pistol = 0;
+        /* out of her hands first: a gun removed while in her hand crashes the game (played twice, at game.dll+0x198B7B1,
+         * with the weapon-event entity already another's: her grenades). So her primary is always drawn, and the pistol
+         * goes once neither the weapon event nor her inventory's held item (+0x10) names it, 0.8 s at least */
+        uint32_t held = 0;
+        if (!ReadAt(rec + 0x10, &held, 4)) held = 0;
+        if (!g_bSwitch)
+        {
+            g_bSwitch = g_now;
+            WieldAsk(KB_SLOT_PRIMARY, "her primary, her pistol put away");
+            Log("swap: her pistol %u; in hand by the weapon event %u, by her inventory %u", pistol, g_heldEntity, held);
+        }
+        int inHand = g_heldEntity == pistol || held == pistol;
+        if (g_now < g_bSwitch + 0.8 || (inHand && g_now < g_bSwitch + 3)) return;
+        if (inHand) { Log("swap: her pistol stays (still in her hand after 3 s: no primary to draw?)"); pistol = 0; }
     }
     if (pistol)
     {
         if (sideOk) { WieldTake(me, g_bSide, KB_SLOT_SUPPORT); if (g_bSideNew) FillUp(g_bSide); }
         else WieldDrop(me, pistol, 0x8);
+        Log("swap: her pistol (%u) goes; in hand now: %u", pistol, g_heldEntity);
         Gone(pistol);
         g_ownE[0] = 0;
         g_oldSupE = 0;
@@ -1853,6 +1863,7 @@ static void BFrame(void)
     {
         if (packOk) WieldTake(me, g_bPack, KB_SLOT_BACKPACK);
         else WieldDrop(me, horus, 0x0C);
+        Log("swap: the Iron Horus (%u) goes", horus);
         Gone(horus);
         g_ownE[1] = 0;
     }
