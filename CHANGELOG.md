@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-06: Low Gravity 1.0.0 (first release, for HellForge 0.5)
+
+- First release. Moon-biome worlds now have low gravity (2 m/s² by default, about a fifth of normal). It comes on by itself 4 s into the mission. Everything that walks, jumps or falls floats, enemies included.
+- Aim-glide: aim down sights while in the air and you fall slowly (1 m/s by default).
+- Dives under low gravity stop rising at the height a normal dive would peak, so you don't sail off into the sky.
+- F7 opens the settings. You can change the gravity, set it to come on for Moon biomes, every planet or never, choose what it affects, turn the glide on or off with its fall speed, and set the dive peak. Changes are saved as you make them.
+- Affects: WHAT WALKS (Helldivers and enemies) or EVERYTHING. EVERYTHING adds bullets and shells, which fly flatter. With low gravity on every planet it also adds ragdolls, debris and thrown grenades, from the next mission on.
+- Ctrl+[ turns low gravity on and off in a mission, and Ctrl+] turns the glide on and off.
+- Solo or host. Every player's game must run it.
+
 ## 2026-12-05: Portals 0.1.21
 
 - Every portal now shows on the minimap: the Portal Anchor's icon and the portal's number, on its spot at every zoom. A portal beyond the minimap's edge waits on its rim, dimmed. The icons hide with the minimap (big map, menus, death) and fit any resolution and HUD scale.
