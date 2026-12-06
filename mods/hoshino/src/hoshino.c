@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.27"
+#define VERSION "0.5.28"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -110,7 +110,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; Guard (the Iron Horus held up): Plate Replacement, every plate_every s a plate that cuts the damage she takes by\n"
                "; plate_cut for plate_hits hits; Close-Ranged Combat System, close_combat more damage dealt and less taken;\n"
                "; Effective Tactics, a hit has tactics_chance to mark an enemy (once every tactics_every s) for tactics_seconds s:\n"
-               "; it takes tactics_more more damage from her.\n"
+               "; it takes tactics_more more damage from her and shows an enemy ping over it.\n"
                "plate_every = %g\nplate_hits = %d\nplate_cut = %g\nclose_combat = %g\ntactics_chance = %g\ntactics_more = %g\n"
                "tactics_seconds = %g\ntactics_every = %g\n"
                "; Assault (the shield stowed or not carried): Handgun Rapid Fire, emptying her magazine sets off a blast of\n"
@@ -1238,17 +1238,123 @@ static void PlateFrame(void)
     g_plateLeft = s_plateHits;
     g_plateNext = g_now + s_plateEvery;
 }
-/* Effective Tactics' marks: enemy, until */
+/* living: health and a navigation record (Voymastina's test; a corpse keeps health) */
+static int FoeLiving(uint32_t e) { return e && Alive(e) && Walks(e); }
+/* Effective Tactics' marks: enemy, until. Each shows as the game's enemy ping (AddHudMarker, the Portal Marker Probe's
+ * finding: types 5-8 draw it in the world), moved over the enemy every frame. Marks get distinct types in case the
+ * game keeps one ping of a type per owner. */
 #define MARKS 32
-static struct { uint32_t e; double until; } g_mark[MARKS];
+typedef void (*AddHudMarkerFn)(uintptr_t sys, uint64_t peer, uint32_t type, const float* pos, uint32_t entity, uint8_t needsEntity,
+    uint32_t owner, uint32_t arg, uint8_t b2, uint8_t b3);
+static AddHudMarkerFn s_addMarker;
+#define MARK_RING 0x347CE30u
+#define MARK_PEER 0x347CEF0u
+#define MARK_NONE 0x348478Cu
+static struct { uint32_t e, type, slot, readds; int on; double until, retry; float pos[3], up; } g_mark[MARKS];
 static double g_markNext;
 static int Marked(uint32_t e) { for (int i = 0; i < MARKS; i++) if (g_mark[i].e == e && g_mark[i].until > g_now) return 1; return 0; }
+static uintptr_t MarkRing(void) { return game ? Pointer(game + MARK_RING) : 0; }
+static uintptr_t MarkEntry(uintptr_t sys, uint32_t i) { return sys + 0x10 + (i & 0x7F) * 0x58u; }
+/* still our marker: its type, near where it was put, not expired */
+static int MarkLive(uintptr_t e, uint32_t type, const float pos[3])
+{
+    uint8_t b[0x18];
+    float p[3], life, age;
+    if (!ReadAt(e, b, sizeof b) || Word(b) != type) return 0;
+    memcpy(p, b + 4, 12); memcpy(&life, b + 0x10, 4); memcpy(&age, b + 0x14, 4);
+    return life > age && Dist2(p, pos) < 0.04f;
+}
+/* its ring slot, or -1 */
+static int MarkAdd(uint32_t type, const float pos[3])
+{
+    static int told;
+    uintptr_t sys = MarkRing(), root = game ? Pointer(game + MARK_PEER) : 0;
+    uint32_t head, tail, tail2, none = 0;
+    uint64_t peer = 0;
+    if (!s_addMarker || !sys || !ReadAt(sys + 8, &head, 4) || !ReadAt(sys + 0xC, &tail, 4)) return -1;
+    if (!root || !ReadAt(root + 0xB398, &peer, 8) || !ReadAt(game + MARK_NONE, &none, 4)) return -1;
+    s_addMarker(sys, peer, type, pos, none, 0, atomic_load(&g_avatar), 0, 0, 0);
+    if (!ReadAt(sys + 0xC, &tail2, 4) || tail2 == tail) { if (told++ < 10) Log("Effective Tactics: the ping (type %u) was refused", type); return -1; }
+    return (int)((tail2 - 1) & 0x7F);
+}
+static void MarkDrop(int k)
+{
+    uintptr_t sys = MarkRing();
+    float life;
+    if (g_mark[k].on && sys)
+    {
+        uintptr_t e = MarkEntry(sys, g_mark[k].slot);
+        if (MarkLive(e, g_mark[k].type, g_mark[k].pos) && ReadAt(e + 0x10, &life, 4)) hf->write(e + 0x14, &life, 4);
+    }
+    g_mark[k].on = 0;
+    g_mark[k].until = 0;
+}
+static void MarksDrop(void) { for (int k = 0; k < MARKS; k++) MarkDrop(k); }
+/* over its head: its root plus its height */
+static int MarkPos(uint32_t e, float up, float out[3])
+{
+    uint8_t d[24];
+    if (!Descriptor(e, d) || !UnitNode(Word(d + 12), 0, out)) return 0;
+    out[2] += up;
+    return 1;
+}
 static void Mark(uint32_t e)
 {
     int k = 0;
     for (int i = 0; i < MARKS; i++) if (g_mark[i].until < g_mark[k].until) k = i;
+    MarkDrop(k);
     g_mark[k].e = e;
     g_mark[k].until = g_now + s_etSeconds;
+    g_mark[k].readds = 0;
+    g_mark[k].retry = 0;
+    uint8_t d[24];
+    float root[3];
+    g_mark[k].up = Descriptor(e, d) && UnitNode(Word(d + 12), 0, root) ? UnitTop(Word(d + 12), root) + 0.4f : 2.0f;
+    int used = 0;
+    for (int i = 0; i < MARKS; i++) if (g_mark[i].on && g_mark[i].until > g_now) used |= 1 << (g_mark[i].type - 5);
+    uint32_t type = 5;
+    while (type < 8 && (used & (1 << (type - 5)))) type++;
+    g_mark[k].type = type;
+}
+/* keeps each mark's ping on its enemy; drops it when the mark ends or the enemy dies */
+static void MarksFrame(void)
+{
+    uintptr_t sys = MarkRing();
+    for (int k = 0; k < MARKS; k++)
+    {
+        if (!g_mark[k].e || !g_mark[k].until) continue;
+        float p[3];
+        if (g_now >= g_mark[k].until || !FoeLiving(g_mark[k].e) || !MarkPos(g_mark[k].e, g_mark[k].up, p))
+        {
+            MarkDrop(k);
+            g_mark[k].e = 0;
+            continue;
+        }
+        if (!sys) continue;
+        uintptr_t e = MarkEntry(sys, g_mark[k].slot);
+        if (g_mark[k].on && !MarkLive(e, g_mark[k].type, g_mark[k].pos))
+        {
+            g_mark[k].on = 0;
+            for (uint32_t i = 0; i < 128 && !g_mark[k].on; i++)
+                if (MarkLive(MarkEntry(sys, i), g_mark[k].type, g_mark[k].pos)) { g_mark[k].slot = i; g_mark[k].on = 1; }
+            e = MarkEntry(sys, g_mark[k].slot);
+        }
+        if (g_mark[k].on)
+        {
+            if (!hf->write(e + 4, p, 12)) memcpy(g_mark[k].pos, p, 12);
+            continue;
+        }
+        /* gone (a new mark, the ring wrapped, or the game's own rules): add it again, at most once a second */
+        if (g_now < g_mark[k].retry || g_mark[k].readds >= 8) continue;
+        g_mark[k].retry = g_now + 1;
+        int slot = MarkAdd(g_mark[k].type, p);
+        if (slot < 0) continue;
+        static int told;
+        if (g_mark[k].readds++ && told++ < 10) Log("Effective Tactics: ping %u was gone, added again", g_mark[k].type);
+        g_mark[k].slot = (uint32_t)slot;
+        g_mark[k].on = 1;
+        memcpy(g_mark[k].pos, p, 12);
+    }
 }
 static int g_firstShotBlast;   /* Suppression Attacks: the first hit after C sets off a blast */
 static uint32_t g_hrfBlast;
@@ -1350,8 +1456,6 @@ static void Boom(Charge* ch, const char* why)
     if (told++ < 20) Log("C: a grenade goes off (%s)", why);
     ChargeCount();
 }
-/* living: health and a navigation record (Voymastina's test; a corpse keeps health) */
-static int FoeLiving(uint32_t e) { return e && Alive(e) && Walks(e); }
 /* a grenade on its enemy: stuck to it at `at` when that is within 2.5 m of its middle, else on its middle; none on a dead
  * one */
 static void PlantOn(uint32_t foe, const float at[3])
@@ -2443,6 +2547,7 @@ static void Reset(const char* why)
     memset(g_gone, 0, sizeof g_gone);
     g_plateUp = 0;
     g_plateNext = 0;
+    MarksDrop();
     memset(g_mark, 0, sizeof g_mark);
     g_firstShotBlast = 0;
     g_lastMagOf = 0;
@@ -2487,6 +2592,9 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     s_has = (HfFn_UnitHasNode)Fn("UnitHasNode", 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10");
     s_lpose = (HfFn_UnitLocalPose)Fn("UnitLocalPose", 0x1FC520, "40 53 48 83 EC 20 48 63 DA E8 92 13 EA FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1");
     KbWorldInstall();   /* the game's raycast: where her grenades land */
+    if (hf->code_matches(game + 0x13D0A90, "4C 89 4C 24 20 44 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 41 55 41 56 41 57"))
+        s_addMarker = (AddHudMarkerFn)(game + 0x13D0A90);
+    else Log("Effective Tactics: the game's ping is not the reviewed code: marks stay unseen");
     s_ready = s_spawn && s_world && s_vis && s_wpose && s_setPose && s_can && s_node;
     Log(s_ready ? "ready: her Iron Horus and barrier on %s" : "off: an engine function is missing (see above); %s does nothing", s_keys[1].label);
 }
@@ -2651,6 +2759,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     PoolFrame(dt);
     ChargesFrame();
     PlateFrame();
+    MarksFrame();
     RapidFireFrame();
     BandsFrame();
     BubbleFrame();
