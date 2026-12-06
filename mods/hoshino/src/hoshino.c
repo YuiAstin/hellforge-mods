@@ -1509,8 +1509,13 @@ static uint64_t ItemDonor(uint32_t slot, uint32_t item, const char* what)
 }
 #define SMG_DEFENDER_PACKAGE UINT64_C(0x0601A2F91EC178A9)
 static uint64_t g_laserPkg;
-static uint64_t g_kitPkg[4];
+static uint64_t g_kitPkg[6];
 static int g_kitPkgs;
+static void KitPkg(uint64_t pkg)
+{
+    for (int i = 0; i < g_kitPkgs; i++) if (g_kitPkg[i] == pkg) return;
+    if (pkg && g_kitPkgs < (int)(sizeof g_kitPkg / sizeof g_kitPkg[0])) g_kitPkg[g_kitPkgs++] = pkg;
+}
 /* The switch to an underbarrel weapon: the weapon menu offers it through the weapon's function binding (the One-Two, the
  * Arbitrator and the Stoker bind function 11 on the left; HD2Runtime's fire-mode research), with a fourth fire-mode slot
  * (+156) and the fire-control block after it (+160), which their underbarrel items set (its attachment catalogue), and
@@ -1569,19 +1574,33 @@ static void PistolHandling(HfWeaponCustomization* c)
         for (int k = 0; k < 3; k++) pw->fire_rate[k] = s_pistolRpm > 0 ? s_pistolRpm : g_rpmBase[k];
     if (pw && ps >= sizeof *pw)
     {
-        /* her silencer: the Defender has no silenced firing sounds (0), and a suppressed weapon posts only those: her shots
-         * were silent (played). Its own firing sounds there instead, where it names none */
+        /* her silencer: a suppressed weapon posts only its silenced firing sounds, and the Defender's record names none:
+         * her shots were silent (played). A suppressed gun's sounds from the first of these whose record names them (its
+         * package loaded with hers), else her own unsilenced ones */
+        static const struct { uint64_t res, pkg; const char* name; } kQuiet[] = {
+            {HF_ENTITY_SMG37_DEFENDER, SMG_DEFENDER_PACKAGE, "the Defender"}, {HF_ENTITY_AR23_LIBERATOR, LIBERATOR_PACKAGE, "the Liberator"}};
         static uint32_t silenced[3];
+        static uint64_t quietPkg;
         static int kept;
         if (!kept++)
         {
-            silenced[0] = pw->silenced_fire_loop_start_audio_event;
-            silenced[1] = pw->silenced_fire_loop_stop_audio_event;
-            silenced[2] = pw->silenced_fire_single_audio_event;
-            Log("her pistol: firing sounds %08x %08x %08x, silenced %08x %08x %08x", pw->fire_loop_start_audio_event,
-                pw->fire_loop_stop_audio_event, pw->fire_single_audio_event, silenced[0], silenced[1], silenced[2]);
+            const char* from = "none: her own unsilenced sounds";
+            for (size_t i = 0; i < sizeof kQuiet / sizeof kQuiet[0] && !silenced[2]; i++)
+            {
+                uint32_t qs = 0;
+                const HfProjectileWeapon* q = (const HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", kQuiet[i].res, &qs);
+                if (!q || qs < sizeof *q || !q->silenced_fire_single_audio_event) continue;
+                silenced[0] = q->silenced_fire_loop_start_audio_event;
+                silenced[1] = q->silenced_fire_loop_stop_audio_event;
+                silenced[2] = q->silenced_fire_single_audio_event;
+                quietPkg = kQuiet[i].pkg;
+                from = kQuiet[i].name;
+            }
+            Log("her pistol: firing sounds %08x %08x %08x; silenced %08x %08x %08x (%s)", pw->fire_loop_start_audio_event,
+                pw->fire_loop_stop_audio_event, pw->fire_single_audio_event, silenced[0], silenced[1], silenced[2], from);
         }
-        int none = !silenced[0] && !silenced[1] && !silenced[2];
+        if (s_pistolSilencer) KitPkg(quietPkg);
+        int none = !silenced[2];
         pw->silenced_fire_loop_start_audio_event = none ? pw->fire_loop_start_audio_event : silenced[0];
         pw->silenced_fire_loop_stop_audio_event = none ? pw->fire_loop_stop_audio_event : silenced[1];
         pw->silenced_fire_single_audio_event = none ? pw->fire_single_audio_event : silenced[2];
@@ -1609,7 +1628,7 @@ static void PistolKit(void)
     {
         /* the Defender's package (packages/generated/loadout/smg_defender, in HellForge's catalogue): its sounds. Its
          * LoadoutPackage record names another one, which HellForge does not load (played: silent shots) */
-        g_kitPkg[g_kitPkgs++] = SMG_DEFENDER_PACKAGE;
+        KitPkg(SMG_DEFENDER_PACKAGE);
     }
     if (!g_itemsLooked && (s_pistolDrum || s_pistolUnder == 1 || s_pistolSight)) FindItems();
     uint32_t d[20];
@@ -1637,13 +1656,13 @@ static void PistolKit(void)
         }
         else Log("her pistol: %s's record was not found", kUnder[u].name);
     }
-    if (u == 1) { if (!g_laserPkg) g_laserPkg = ItemDonor(1, g_laserItem, "the laser sight"); g_kitPkg[g_kitPkgs++] = g_laserPkg; }
-    else if (u) g_kitPkg[g_kitPkgs++] = kUnder[u].package;
+    if (u == 1) { if (!g_laserPkg) g_laserPkg = ItemDonor(1, g_laserItem, "the laser sight"); KitPkg(g_laserPkg); }
+    else if (u) KitPkg(kUnder[u].package);
     if (s_pistolDrum && g_drumItem && n < 10)
     {
         d[2 * n] = 5; d[2 * n + 1] = g_drumItem; n++;
         c->magazine_unit = 0;
-        if (g_kitPkgs == 0 || g_kitPkg[0] != LIBERATOR_PACKAGE) g_kitPkg[g_kitPkgs++] = LIBERATOR_PACKAGE;
+        KitPkg(LIBERATOR_PACKAGE);
     }
     else c->magazine_unit = PISTOL_MAG;
     int o = s_pistolSight < 0 || s_pistolSight > 4 ? 0 : s_pistolSight;
@@ -1651,7 +1670,7 @@ static void PistolKit(void)
     {
         d[2 * n] = 2; d[2 * n + 1] = g_sightItem[o]; n++;
         if (!g_sightPkg[o]) g_sightPkg[o] = ItemDonor(2, g_sightItem[o], kSights[o].name);
-        if (g_sightPkg[o]) g_kitPkg[g_kitPkgs++] = g_sightPkg[o];
+        KitPkg(g_sightPkg[o]);
     }
     memcpy(c->defaults, d, sizeof d);
     Log("her pistol: underbarrel %s%s, %s magazine, %s%s", kUnder[u].name, c->underbarrel_entity ? " (its entity named)" : "",
