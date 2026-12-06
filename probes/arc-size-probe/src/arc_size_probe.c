@@ -7,7 +7,7 @@
  *   - the unit's scale becomes (k, length, k): a thicker mesh, the same length;
  *   - with particle scaling on, the effect's pose becomes a scale of k about the bolt's start (World API +0x330). Whether
  *     the particles' sizes follow a pose's scale is what this tests: they may grow, or only the bolt may get longer.
- * Ctrl+K: k = 1, 2, 3, 5 in turn. Ctrl+J: particle scaling on or off. Fire an Arc Thrower (or throw a G-31 Arc) and
+ * Ctrl+K: k = 1, 5, 10, 20, 30, 40, 60, 100 in turn (Ctrl+Shift+K back; 0.1.0 played: thicker works, x5 is too thin). Ctrl+J: particle scaling on or off. Fire an Arc Thrower (or throw a G-31 Arc) and
  * look. The log says what each key set and how many bolts it touched. */
 #include <math.h>
 #include <stdint.h>
@@ -17,7 +17,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 
@@ -31,7 +31,8 @@ typedef void (*ScaleFn)(void* world, uint32_t unit, uint32_t node, const float* 
 typedef void (*MoveFn)(void* world, uint32_t id, const float* m);                     /* World API +0x330 */
 static ArcPostFn g_post;
 static volatile int g_ready;
-static const float kScales[4] = {1, 2, 3, 5};
+#define NSCALES 8
+static const float kScales[NSCALES] = {1, 5, 10, 20, 30, 40, 60, 100};
 static volatile int g_scale;       /* index into kScales */
 static volatile int g_particles;   /* scale the effects' pose too */
 static volatile unsigned g_units, g_effects;   /* touched since the last report */
@@ -104,7 +105,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         int fresh = down && !prev[k];
         prev[k] = down;
         if (!fresh) continue;
-        if (k == 0) g_scale = (g_scale + 1) % 4;
+        if (k == 0) g_scale = (g_scale + (GetAsyncKeyState(VK_SHIFT) & 0x8000 ? NSCALES - 1 : 1)) % NSCALES;
         else g_particles = !g_particles;
         Report(k == 0 ? "Ctrl+K" : "Ctrl+J");
     }
@@ -130,7 +131,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     }
     if (hf->hook(self, g + ARC_POST, (void*)PostDetour, (void**)&g_post) || !g_post) { Log("off: ArcPost could not be hooked"); return; }
     g_ready = 1;
-    Log("ready: fire an Arc Thrower (or throw a G-31 Arc). Ctrl+K: bolt thickness x1, x2, x3, x5 in turn. Ctrl+J: scale the bolt's "
+    Log("ready: fire an Arc Thrower (or throw a G-31 Arc). Ctrl+K: bolt thickness x1, x5, x10, x20, x30, x40, x60, x100 in turn (Ctrl+Shift+K back). Ctrl+J: scale the bolt's "
         "particle effect by the same amount (about the bolt's start) on or off");
 }
 
