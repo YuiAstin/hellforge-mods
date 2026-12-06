@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.28"
+#define VERSION "0.5.29"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1367,8 +1367,18 @@ static void HerHit(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     if (g_defense)
     {
         m *= 1 + s_crcs;
-        if (Marked(d->target)) m *= 1 + s_etMore;
-        else if (g_now >= g_markNext && (double)rand() / RAND_MAX < s_etChance) { Mark(d->target); g_markNext = g_now + s_etEvery; }
+        static int toldHit, toldMark;
+        if (Marked(d->target))
+        {
+            m *= 1 + s_etMore;
+            if (toldHit++ < 20) Log("Effective Tactics: a hit on marked enemy %u, %d damage, %g times (with close combat)", d->target, (int)d->amount, m);
+        }
+        else if (g_now >= g_markNext && (double)rand() / RAND_MAX < s_etChance)
+        {
+            Mark(d->target);
+            g_markNext = g_now + s_etEvery;
+            if (toldMark++ < 20) Log("Effective Tactics: enemy %u marked for %g s", d->target, (double)s_etSeconds);
+        }
     }
     else
     {
