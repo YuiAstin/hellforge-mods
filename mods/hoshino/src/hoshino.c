@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.16"
+#define VERSION "0.5.17"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -97,9 +97,8 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; her for z_shield_seconds s at most. Cooldown z_cooldown s. Not on sidearms.\n"
                "z_cooldown = %g\nz_shield = %g\nz_shield_seconds = %g\nz_damage = %g\nz_radius = %g\nz_ap = %d\n"
                "; C: her pistol in hand, in her support slot (held two-handed, the shield stowed; her support weapon drops), then\n"
-               "; three grenades: each waits where\n"
-               "; it lands, stuck to an enemy\n"
-               "; it lands on, and goes off (c_damage damage, armour penetration c_ap, c_radius m) when she shoots it or that\n"
+               "; three grenades at the enemies nearest her reticle (none there: no grenades): each sticks to its enemy and\n"
+               "; goes off (c_damage damage, armour penetration c_ap, c_radius m) when she shoots it or that\n"
                "; enemy dies, or after c_fuse s. Cooldown c_cooldown s.\n"
                "c_cooldown = %g\nc_damage = %g\nc_radius = %g\nc_fuse = %g\nc_ap = %d\n"
                "; Guard (the Iron Horus held up): Plate Replacement, every plate_every s a plate that cuts the damage she takes by\n"
@@ -1252,9 +1251,8 @@ static void HerHit(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 
 /* ---- C: her pistol, then three grenades she sets off with her shots ---------------------------------------------
  * The grenades are a copy of the One-Two's grenade with no blast of its own, followed in the game's shot pool (Mostima's
- * held shots); where one ends its flight it becomes a charge, stuck to an enemy within 2 m of it. Her hits on that enemy,
- * or within 2 m, or one of her rounds passing within 0.6 m of a charge on the ground, set it off; so does its enemy's
- * death, or c_fuse s. */
+ * held shots), thrown at the enemies nearest her reticle; where one ends its flight it becomes a charge on its enemy. Her
+ * hits on that enemy, or within 2 m, set it off; so does its enemy's death, or c_fuse s. */
 static uint32_t g_chargeBlast;
 enum { C_IDLE, C_PACKAGE, C_SPAWNED, C_DRAW, C_FIRE };
 static uint32_t g_cNew;
@@ -1285,24 +1283,25 @@ static void Detonate(Charge* ch, const char* why)
     if (told++ < 20) Log("C: a grenade goes off (%s)", why);
     ChargeCount();
 }
-static void Plant(const float at[3])
+/* a grenade on its enemy: stuck to it where it landed when that is within 1.5 m of it, else on its middle; one with no
+ * enemy (or one dead) is gone */
+static void PlantOn(uint32_t foe, const float at[3])
 {
+    float p[3];
+    if (!foe || !Alive(foe) || !TargetPos(foe, 0, p)) return;
     Charge* ch = NULL;
     for (int i = 0; i < CHARGES && !ch; i++) if (!g_charge[i].on) ch = &g_charge[i];
     if (!ch) return;
     memset(ch, 0, sizeof *ch);
-    memcpy(ch->at, at, 12);
-    float best = 4.0f, p[3];
-    for (int i = 0; i < FOES; i++)
-        if (g_foe[i] && TargetPos(g_foe[i], g_foeRes[i], p))
-        {
-            float q[3] = {p[0], p[1], p[2] + 1.0f}, d2 = fminf(Dist2(at, p), Dist2(at, q));
-            if (d2 < best) { best = d2; ch->foe = g_foe[i]; memcpy(ch->off, (float[3]){at[0] - p[0], at[1] - p[1], at[2] - p[2]}, 12); }
-        }
+    float off[3] = {at[0] - p[0], at[1] - p[1], at[2] - p[2]};
+    if (off[0] * off[0] + off[1] * off[1] + (off[2] - 0.8f) * (off[2] - 0.8f) > 1.5f * 1.5f) { off[0] = off[1] = 0; off[2] = 0.8f; }
+    ch->foe = foe;
+    memcpy(ch->off, off, 12);
+    for (int k = 0; k < 3; k++) ch->at[k] = p[k] + off[k];
     ch->until = g_now + s_cFuse;
     ch->on = 1;
     static unsigned told;
-    if (told++ < 20) { if (ch->foe) Log("C: a grenade stuck to enemy %u", ch->foe); else Log("C: a grenade waits on the ground"); }
+    if (told++ < 20) Log("C: a grenade stuck to enemy %u", foe);
     ChargeCount();
 }
 
@@ -1318,7 +1317,9 @@ static uintptr_t ShotPool(void)
     return p && ReadAt(p + 0x28, &running, 1) && running == 1 ? p : 0;
 }
 typedef struct Flight { float pos[3], vel[3], carry, gravity, f20, f24, drag, start, flown, life; } Flight;
-static struct { int slot; float pos[3], vel[3]; float flown, life; } g_gren[8];
+static uint32_t g_grenFoe[8];   /* the enemy each grenade in flight goes to, in the order they reach the pool */
+static int g_grenFoeIn, g_grenFoeOut;
+static struct { int slot; uint32_t foe; float pos[3], vel[3]; float flown, life; } g_gren[8];
 static int g_ngren;
 static uint32_t g_herRound;     /* the round of what she holds, read when she changes weapons */
 static uint64_t g_herRoundOf;
@@ -1372,7 +1373,7 @@ static void PoolFrame(float dt)
             g_gren[k].flown = f.flown; g_gren[k].life = f.life;
             continue;
         }
-        if (!(g_gren[k].life > 0 && g_gren[k].flown >= g_gren[k].life - 0.05f)) Plant(Landing(g_gren[k].pos, g_gren[k].vel));   /* (one that flew its life out is gone) */
+        PlantOn(g_gren[k].foe, Landing(g_gren[k].pos, g_gren[k].vel));   /* on its enemy, wherever it ended */
         g_gren[k--] = g_gren[--g_ngren];
     }
     for (int s = 0; s < SLOTS && g_ngren < 8; s++)
@@ -1383,6 +1384,7 @@ static void PoolFrame(float dt)
         if (known) continue;
         g_gren[g_ngren].slot = s;
         g_gren[g_ngren].life = 0;
+        g_gren[g_ngren].foe = g_grenFoeOut != g_grenFoeIn ? g_grenFoe[g_grenFoeOut++ % 8] : 0;
         ReadAt(pool + PFLIGHT + 0x70u * s, g_gren[g_ngren].pos, 12);
         g_ngren++;
     }
@@ -1794,14 +1796,52 @@ static void CPress(void)
     g_c = C_PACKAGE;
     g_cAt = g_now + 8;
 }
+/* her grenades' enemies: the living enemies nearest the reticle (the game camera's forward, as Leva's aim_camera has it,
+ * not her head's: they went where her model looked, played), within 10 degrees and 80 m, nearest the middle first; the
+ * three go to the first three, round again when fewer. Only enemies: none there, no grenades. */
+static uint32_t g_cFoe[3];
+static uint64_t g_cFoeRes[3];
+static int g_nFoe;
+static int PickFoes(void)
+{
+    float cam[3], fwd[3];
+    int fp = 0;
+    g_nFoe = 0;
+    if (!View(cam, fwd, &fp)) return 0;
+    float off[3] = {99, 99, 99};
+    for (int i = 0; i < FOES; i++)
+    {
+        float p[3], d;
+        if (!g_foe[i] || !Alive(g_foe[i]) || !TargetPos(g_foe[i], g_foeRes[i], p)) continue;
+        p[2] += 0.8f;
+        float o = Off(cam, fwd, p, &d);
+        if (o > 10 || d > 80) continue;
+        for (int k = 0; k < 3; k++)
+            if (o < off[k])
+            {
+                for (int m = 2; m > k; m--) { off[m] = off[m - 1]; g_cFoe[m] = g_cFoe[m - 1]; g_cFoeRes[m] = g_cFoeRes[m - 1]; }
+                off[k] = o; g_cFoe[k] = g_foe[i]; g_cFoeRes[k] = g_foeRes[i];
+                break;
+            }
+    }
+    for (int k = 0; k < 3; k++) if (off[k] < 99) g_nFoe = k + 1;
+    return g_nFoe;
+}
 static void Throw(int k)
 {
-    float pos[3], aim[3];
-    if (!g_grenType || !PlayerPose(pos, aim)) return;
-    float yaw = (k - 1) * 0.07f, c = cosf(yaw), sn = sinf(yaw);
-    float dir[3] = {aim[0] * c - aim[1] * sn, aim[0] * sn + aim[1] * c, aim[2] + 0.06f};
-    /* 1.6 m out: thrown from 0.8 m, they ended their flight right in front of her (on the Iron Horus, played) */
-    float at[3] = {pos[0] + aim[0] * 1.6f, pos[1] + aim[1] * 1.6f, pos[2] + 1.45f};
+    float pos[3], aim[3], cam[3], fwd[3];
+    int fp = 0;
+    if (!g_grenType || !g_nFoe || !PlayerPose(pos, aim)) return;
+    uint32_t foe = g_cFoe[k % g_nFoe];
+    float t[3];
+    if (!TargetPos(foe, g_cFoeRes[k % g_nFoe], t) || !View(cam, fwd, &fp)) return;
+    t[2] += 0.8f;
+    float at[3] = {pos[0] + fwd[0] * 1.6f, pos[1] + fwd[1] * 1.6f, pos[2] + 1.45f}, dir[3] = {t[0] - at[0], t[1] - at[1], t[2] - at[2]};
+    float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+    if (!(n > 0.5f)) return;
+    for (int j = 0; j < 3; j++) dir[j] /= n;
+    dir[2] += 0.04f * n / 20;   /* a little over, for its drop */
+    g_grenFoe[g_grenFoeIn++ % 8] = foe;
     Act("her grenade", hf->spawn_projectile(self, g_grenType, at, dir));
 }
 static void CFrame(void)
@@ -1856,7 +1896,8 @@ static void CFrame(void)
             g_firstShotBlast = 1;
             g_cLeft = s_cCd;
             g_cCasts++;
-            Log("C: three grenades");
+            if (!PickFoes()) { Log("C: no enemy at the reticle: no grenades"); g_c = C_IDLE; break; }
+            Log("C: three grenades at %d enem%s", g_nFoe, g_nFoe == 1 ? "y" : "ies");
         }
         Throw(g_cFired++);
         g_grenScanUntil = g_now + 1.5;
