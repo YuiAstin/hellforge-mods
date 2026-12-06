@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.31"
+#define VERSION "0.5.33"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2247,23 +2247,33 @@ static void BFrame(void)
     g_b = B_IDLE;
 }
 
-/* Handgun Rapid Fire (Assault): her magazine emptied sets off a blast on her last target (hit in the last 3 s) */
+/* Handgun Rapid Fire (Assault): her magazine emptied sets off a blast on her last target (hit in the last 10 s). What she
+ * holds is read from her inventory (the weapon event's entity goes stale after a grenade), its kind first, as a removed
+ * gun's rounds read crashes. */
 static int g_lastMag = -1;
 static uint32_t g_lastMagOf;
 static void RapidFireFrame(void)
 {
-    uint32_t w = g_heldEntity;
-    int n = w ? MagRounds(w) : -1;
+    uint32_t me = atomic_load(&g_avatar), w = 0;
+    uintptr_t rec = me ? InventoryRecord(me) : 0;
+    if (!rec || !ReadAt(rec + 0x10, &w, 4) || !w || !ResOf(w)) w = g_heldEntity;
+    int n = w && ResOf(w) ? MagRounds(w) : -1;
     if (w != g_lastMagOf) { g_lastMagOf = w; g_lastMag = n; return; }
-    if (!g_defense && g_lastMag > 0 && n == 0 && g_hrfBlast && g_lastTarget && g_now - g_lastAt <= 3)
+    if (g_lastMag > 0 && n == 0)
     {
-        float p[3];
-        if (!TargetPos(g_lastTarget, 0, p)) memcpy(p, g_lastPos, 12);
-        else p[2] += 1.0f;
-        KbOwn(p);
-        Act("Handgun Rapid Fire", hf->spawn_explosion(self, g_hrfBlast, p));
         static unsigned told;
-        if (told++ < 10) Log("Handgun Rapid Fire: her magazine is empty: a blast on enemy %u", g_lastTarget);
+        const char* no = g_defense ? "she is in Guard" : !g_hrfBlast ? "no blast made" : !g_lastTarget ? "no enemy hit yet"
+                       : g_now - g_lastAt > 10 ? "no hit in the last 10 s" : NULL;
+        if (no) { if (told++ < 20) Log("Handgun Rapid Fire: her magazine is empty, no blast (%s)", no); }
+        else
+        {
+            float p[3];
+            if (!TargetPos(g_lastTarget, 0, p)) memcpy(p, g_lastPos, 12);
+            else p[2] += 1.0f;
+            KbOwn(p);
+            Act("Handgun Rapid Fire", hf->spawn_explosion(self, g_hrfBlast, p));
+            if (told++ < 20) Log("Handgun Rapid Fire: her magazine is empty: a blast on enemy %u", g_lastTarget);
+        }
     }
     g_lastMag = n;
 }

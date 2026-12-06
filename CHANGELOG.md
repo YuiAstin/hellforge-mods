@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-06: Hoshino 0.5.31 (first release, for HellForge 0.5)
+## 2026-12-06: Hoshino 0.5.33 (first release, for HellForge 0.5)
 
 - First release: Takanashi Hoshino's kit from Blue Archive for your Helldiver, the Abydos Foreclosure Task Force's president. Solo or host; no character model included. It needs HellForge 0.5.
 - The Iron Horus: a folding shield on her back that comes up whenever she holds a one-handed weapon, and she holds every weapon in one hand. It folds onto her back when stowed.
