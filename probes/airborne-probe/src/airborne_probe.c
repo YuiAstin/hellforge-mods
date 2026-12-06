@@ -34,7 +34,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.8"
+#define VERSION "0.1.9"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -45,11 +45,24 @@
 #define GRAVITY_Z 0x328CC68u
 /* 0.1.8 (Yui 2026-12-06: options to tweak the numbers): F7 opens a settings screen; the choices are saved to
  * %LOCALAPPDATA%\\HellForgeMods\\airborne-probe.ini (mod folders are read-only while the game runs) and read at start */
-static volatile float s_lowG = 4.0f;        /* low gravity, m/s2 (normal 9.82) */
+static volatile float s_lowG = 2.0f;        /* low gravity, m/s2 (normal 9.82) */
 static volatile int s_auto = 1;             /* low gravity by itself 4 s into a mission: 0 never, 1 Moon biome, 2 every planet */
-static volatile float s_glideFall = 2.0f;   /* the aim-glide's fall, m/s */
+static volatile float s_glideFall = 1.0f;   /* the aim-glide's fall, m/s */
 static volatile float s_apex = 0.33f;       /* a low-gravity dive still rising this long after take-off is stopped at its top; 0 off */
-static volatile int s_applyG;               /* the screen changed the gravity: the game thread writes it */
+static volatile int s_applyG;
+/* 0.1.9 (Yui: "true low gravity that affects everything"): the gravity at game+0x328CC68 is the motion gravity, what
+ * walks and falls (Helldivers and enemies, moon-planets.md 4). It leaves out projectiles (their rows' own gravity,
+ * ProjectileSettings +0x2C: bullets, shells, grenade launcher rounds) and the physics world (ragdolls, debris, props,
+ * thrown things: -9.81 at game+0x23C8124, copied into the world's settings when a mission's world is made, 0xAB1995).
+ * "Everything" scales every projectile row's gravity by low/9.82 while low gravity is on, and writes the physics world's
+ * constant, which only takes hold in the next mission's world (so it is written as soon as low gravity is on, and put
+ * back when it goes off or the game closes). */
+static volatile int s_everything;
+#define PHYS_G 0x23C8124u
+#define PROJ_ROWS 1024
+static float g_projOrig[PROJ_ROWS];
+static uint8_t g_projHave[PROJ_ROWS];
+static int g_everyOn;               /* the screen changed the gravity: the game thread writes it */
 #define GLIDE_FALL s_glideFall
 #define LOW_G (-s_lowG)
 
@@ -287,6 +300,40 @@ static void GravitySet(float z, const char* why)
     Log("gravity z %.2f -> %.2f (%s): the write %s, it reads %.2f now", (double)was, (double)z, why, r ? "FAILED" : "went through", (double)GravityZ());
 }
 
+
+/* ---- 0.1.9: everything else falls slower too ----------------------------------------------------------------- */
+static void EverythingSet(int on)
+{
+    if (!game) return;
+    float k = on ? s_lowG / 9.82f : 1.0f;
+    int rows = 0, changed = 0;
+    for (uint32_t t = 0; t < PROJ_ROWS; t++)
+    {
+        uintptr_t r = hf->projectile_row ? hf->projectile_row(t) : 0;
+        if (!r) continue;
+        float g;
+        if (!ReadAt(r + 0x2C, &g, 4) || !isfinite(g)) continue;
+        if (!g_projHave[t]) { g_projOrig[t] = g; g_projHave[t] = 1; }
+        rows++;
+        float want = g_projOrig[t] * k;
+        if (want != g && hf->write(r + 0x2C, &want, 4) == 0) changed++;
+    }
+    float pz = on ? -s_lowG : -9.81f, was = 0;
+    ReadAt(game + PHYS_G, &was, 4);
+    int ok = 0;
+    if (was < -0.4f && was > -9.9f) ok = hf->write(game + PHYS_G, &pz, 4) == 0;
+    float now = 0;
+    ReadAt(game + PHYS_G, &now, 4);
+    g_everyOn = on;
+    Log("everything %s: %d projectile rows (%d changed, gravity x%.2f); the physics world's gravity %.2f -> %.2f (%s, reads %.2f), for the next mission's world",
+        on ? "ON" : "off", rows, changed, (double)k, (double)was, (double)pz, ok ? "written" : "NOT written", (double)now);
+}
+static void EverythingUpdate(void)
+{
+    int want = s_everything && g_lowG;
+    if (want != g_everyOn || (want && s_applyG)) EverythingSet(want);
+}
+
 /* ---- 3. aim-glide --------------------------------------------------------------------------------------------- */
 static uintptr_t MotionRecord(uint32_t e, uintptr_t* mover)
 {
@@ -415,8 +462,8 @@ static void SettingsSave(void)
     if (cut) { *cut = 0; CreateDirectoryA(dir, NULL); }
     FILE* f = fopen(g_savePath, "w");
     if (!f) { Log("settings: could not save %s", g_savePath); return; }
-    fprintf(f, "; Airborne Probe settings (F7 in game). Delete this file for the defaults.\nlow_gravity = %g\nauto = %d\nglide = %d\nglide_fall = %g\ndive_peak = %g\n",
-            (double)s_lowG, s_auto, g_glide, (double)s_glideFall, (double)s_apex);
+    fprintf(f, "; Airborne Probe settings (F7 in game). Delete this file for the defaults.\nlow_gravity = %g\nauto = %d\nglide = %d\nglide_fall = %g\ndive_peak = %g\neverything = %d\n",
+            (double)s_lowG, s_auto, g_glide, (double)s_glideFall, (double)s_apex, s_everything);
     fclose(f);
 }
 static void SettingsLoad(void)
@@ -437,6 +484,7 @@ static void SettingsLoad(void)
         else if (sscanf(line, " glide = %d", &i) == 1) g_glide = i != 0;
         else if (sscanf(line, " glide_fall = %f", &v) == 1 && v >= 0 && v <= 20) s_glideFall = v;
         else if (sscanf(line, " dive_peak = %f", &v) == 1 && v >= 0 && v <= 2) s_apex = v;
+        else if (sscanf(line, " everything = %d", &i) == 1) s_everything = i != 0;
     }
     fclose(f);
     Log("settings from %s: low gravity %.2f m/s2, on by itself: %s, aim-glide %s at %.2f m/s, dive peak %.2f s", g_savePath, (double)s_lowG,
@@ -475,7 +523,7 @@ static int DrawSettings(void* user, const HfDraw* d, const HfInput* in, float dt
 {
     if (in->closing) return 0;
     d->backdrop(0.5f, 0.2f, 3);
-    float w = 820, x0 = (d->width - w) / 2, x1 = x0 + w, y0 = 200, y1 = 760, lx = x0 + 40;
+    float w = 820, x0 = (d->width - w) / 2, x1 = x0 + w, y0 = 170, y1 = 880, lx = x0 + 40;
     d->rect(x0, y0, x1, y1, HF_RGBA(12, 14, 16, 235), C_EDGE, 2);
     d->text(x0 + 24, y0 + 32, "AIRBORNE SETTINGS", 24, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
     int changed = 0;
@@ -485,6 +533,10 @@ static int DrawSettings(void* user, const HfDraw* d, const HfInput* in, float dt
     d->text(lx, y, "Low gravity now", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_TEXT);
     d->text(lx, y + 22, "this mission (Ctrl+[ too)", 13, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
     if (Btn(d, in, lx + 460, y - 16, lx + 660, y + 16, g_lowG ? "ON" : "OFF")) s_toggleLowG = 1;
+    y += 70;
+    d->text(lx, y, "Affects", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_TEXT);
+    d->text(lx, y + 22, "everything: bullets, shells, ragdolls, debris too (the physics part from the next mission)", 13, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    if (Btn(d, in, lx + 460, y - 16, lx + 660, y + 16, s_everything ? "EVERYTHING" : "WHAT WALKS")) { s_everything = !s_everything; changed = 1; }
     y += 70;
     static const char* const kAuto[3] = {"NEVER", "MOON BIOME", "EVERY PLANET"};
     d->text(lx, y, "On by itself", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_TEXT);
@@ -501,9 +553,9 @@ static int DrawSettings(void* user, const HfDraw* d, const HfInput* in, float dt
     y += 70;
     if (Btn(d, in, lx, y - 16, lx + 200, y + 16, "DEFAULTS"))
     {
-        s_lowG = 4.0f; s_auto = 1; g_glide = 1; s_glideFall = 2.0f; s_apex = 0.33f; s_applyG = 1; changed = 1;
+        s_lowG = 2.0f; s_auto = 1; g_glide = 1; s_glideFall = 1.0f; s_apex = 0.33f; s_everything = 0; s_applyG = 1; changed = 1;
     }
-    d->text(x0 + 24, y1 - 24, "Saved as you change them.  F7 or Esc closes.", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    d->text(x0 + 24, y1 - 22, "Saved as you change them.  F7 or Esc closes.", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
     if (changed) SettingsSave();
     return 1;
 }
@@ -544,6 +596,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         {
             Log("mission over: the glide held a fall %u times", g_holds);
             if (g_lowG) { GravitySet(-9.82f, "the mission ended"); g_lowG = 0; }
+            if (g_everyOn) EverythingSet(0);
             g_holds = 0;
             g_wasAir = 0;
             g_havePos = 0;
@@ -560,6 +613,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (s_toggleLowG) { s_toggleLowG = 0; g_lowG = !g_lowG; GravitySet(g_lowG ? LOW_G : -9.82f, g_lowG ? "the settings screen: low gravity" : "the settings screen: back to normal"); }
     prevG = kg;
     prevH = kh;
+    EverythingUpdate();
     if (s_applyG) { s_applyG = 0; if (g_lowG) GravitySet(LOW_G, "the settings screen"); }
     GlideFrame(dt);
 }
@@ -584,6 +638,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
 static void Unloading(HfMod* mod, HfEvent event, void* user)
 {
     if (g_lowG && game) { float z = -9.82f; hf->write(game + GRAVITY_Z, &z, 4); g_lowG = 0; }
+    if (g_everyOn) EverythingSet(0);
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
