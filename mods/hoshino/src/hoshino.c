@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.31"
+#define VERSION "0.5.32"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2817,6 +2817,22 @@ static const KbOpSkill kSkills[] = {
         "Concentrated Breakthrough reloads her at once, and her next hit sets off a blast."},
 };
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+#include "hoshino_zh.h"     /* kZh: her screen's lines in Chinese */
+/* the game's language, from her HUD (hoshino_language): 0 English, 1 Simplified Chinese, 2 Traditional */
+static atomic_int g_lang;
+static const char* Zh(const char* en)
+{
+    int lang = atomic_load(&g_lang);
+    if (!lang) return NULL;
+    for (size_t i = 0; i < sizeof kZh / sizeof kZh[0]; i++)
+        if (!strcmp(kZh[i].en, en)) return lang == 2 ? kZh[i].tc : kZh[i].cn;
+    return NULL;
+}
+HF_MOD_EXPORT void hoshino_language(unsigned version, const char* code)
+{
+    if (version != 1) return;
+    atomic_store(&g_lang, !code ? 0 : !strcmp(code, "cn") ? 1 : !strcmp(code, "tc") ? 2 : 0);
+}
 /* Her pistol in the arsenal, to look at with its attachments in the armory: on its own unit (her pistol's model; the
  * unit's name is the weapon's identity, so not the one C's pistol entity has), a copy of the SMG-37 Defender, a primary:
  * only primaries have a mastery track in this build, and the customize screen is made from it (no secondary has one).
@@ -2890,6 +2906,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     KB_OPTIONS(kOptions);
     LoadSettings();
     kb_op_skills = kSkills;
+    kb_op_tr = Zh;
     kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
     kb_op_role = "Blue Archive's Abydos Foreclosure Task Force president: holds the line behind her Iron Horus.";
     kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */

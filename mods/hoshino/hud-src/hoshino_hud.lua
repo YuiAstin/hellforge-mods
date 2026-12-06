@@ -34,24 +34,37 @@ local k32 = ffi.load('kernel32')
 local ELECTRIC, YELLOW, INK, PANEL, TEXT, MUTED = {244, 127, 176}, {255, 214, 90}, {8, 9, 10}, {12, 14, 16}, {240, 243, 245}, {150, 156, 160}
 local NAMES = {'TACTICAL SUPPRESSION', 'STRENGTHENED DEFENSIVE STANCE', 'CONCENTRATED BREAKTHROUGH'}
 -- Her text in the game's language: Simplified (cn) or Traditional (tc) Chinese, else English. A line the game's fonts
--- cannot draw yet stays English.
+-- cannot draw yet stays English. Skill names are Blue Archive's own: Hoshino's EX for S1, Hoshino (Armed) for S2 and S3
+-- (the Taiwan server's in Traditional where known). The language also goes to hoshino.dll, for her options screen.
 local ZH = {
-    cn = {['TACTICAL SUPPRESSION'] = '战术压制', ['STRENGTHENED DEFENSIVE STANCE'] = '强化防御姿态',
+    cn = {['TACTICAL SUPPRESSION'] = '战术镇压', ['STRENGTHENED DEFENSIVE STANCE'] = '防御姿势强化',
         ['CONCENTRATED BREAKTHROUGH'] = '集中突破', ON = '启动', SOON = '即将开放', GUARD = '防御型', ASSAULT = '攻击型',
-        BARRIER = '屏障 %d 次  %.0f秒', HE = '高爆弹 %d', SHIELD = '护盾 %.0f', PLATE = '护甲板 %d', GRENADES = '手雷 %d', SECONDS = '%.0f秒'},
-    tc = {['TACTICAL SUPPRESSION'] = '戰術壓制', ['STRENGTHENED DEFENSIVE STANCE'] = '強化防禦姿態',
+        BARRIER = '屏障 %d 次  %.0f秒', HE = '高爆弹 %d', SHIELD = '护盾 %.0f', PLATE = '护具 %d', GRENADES = '手雷 %d', SECONDS = '%.0f秒'},
+    tc = {['TACTICAL SUPPRESSION'] = '戰術鎮壓', ['STRENGTHENED DEFENSIVE STANCE'] = '強化防禦姿勢',
         ['CONCENTRATED BREAKTHROUGH'] = '集中突破', ON = '啟動', SOON = '即將開放', GUARD = '防禦型', ASSAULT = '攻擊型',
-        BARRIER = '屏障 %d 次  %.0f秒', HE = '高爆彈 %d', SHIELD = '護盾 %.0f', PLATE = '護甲板 %d', GRENADES = '手榴彈 %d', SECONDS = '%.0f秒'},
+        BARRIER = '屏障 %d 次  %.0f秒', HE = '高爆彈 %d', SHIELD = '護盾 %.0f', PLATE = '防彈衣 %d', GRENADES = '手榴彈 %d', SECONDS = '%.0f秒'},
 }
 local EN = {ON = 'ON', SOON = 'SOON', GUARD = 'GUARD', ASSAULT = 'ASSAULT', BARRIER = 'BARRIER %d HITS  %.0fs', HE = 'HE ROUNDS %d',
     SHIELD = 'SHIELD %.0f', PLATE = 'PLATE %d', GRENADES = 'GRENADES %d', SECONDS = '%.0fs'}
-local LANG = {code = nil, at = -1}
+local LANG = {code = nil, at = -1, fn = nil}
+pcall(ffi.cdef, [[typedef void (*hoshlang1)(unsigned int version, const char *code);]])
+-- tells hoshino.dll the game's language (once a second; the DLL may load after the HUD)
+local function lang_tell(code)
+    if not LANG.fn then
+        local module = k32.hoshhud1_GetModuleHandleA('hoshino.dll')
+        local proc = module ~= nil and k32.hoshhud1_GetProcAddress(module, 'hoshino_language') or nil
+        if proc == nil then return end
+        LANG.fn = ffi.cast('hoshlang1', proc)
+    end
+    LANG.fn(1, code or '')
+end
 local function lang_table()
     local now = os.clock()
     if now - LANG.at >= 1 or now < LANG.at then
         LANG.at = now
         local ok, code = pcall(function() return hd2.text and hd2.text.language and hd2.text.language() end)
-        LANG.code = ok and code or nil
+        LANG.code = ok and type(code) == 'string' and code or nil
+        lang_tell(LANG.code)
     end
     return ZH[LANG.code]
 end
@@ -714,6 +727,7 @@ local overlay = hd2.ui.overlay({id = 'kit', owner = OWNER})
 overlay:draw(function(d, dt)
     dt = tonumber(dt) or 0
     gfl2_step(dt)
+    pcall(lang_table)   -- the game's language to hoshino.dll too, for her options screen outside missions
     if not O.failed then
         local okO, errO = pcall(options_step, dt)
         if not okO then O.failed = true; log('[Hoshino HUD] options failed: ' .. tostring(errO)) end

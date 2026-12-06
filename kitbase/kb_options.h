@@ -106,6 +106,23 @@ KB_VAR const char* kb_op_role;         /* one line under her name, or NULL */
 KB_VAR const unsigned char* kb_op_portrait;
 KB_VAR int kb_op_portrait_size;
 KB_VAR int g_opInfo;                   /* the SKILLS view is shown */
+/* A kit's own text in the player's language: kb_op_tr returns a line's translation, or NULL for English. The screen's
+ * fonts need Chinese, Japanese and Korean glyphs (a HellForge whose overlay bakes them). */
+KB_VAR const char* (*kb_op_tr)(const char* en);
+KB_FN const char* OpTr(const char* s)
+{
+    const char* t = kb_op_tr && s ? kb_op_tr(s) : NULL;
+    return t ? t : s;
+}
+/* a line may break before a three-byte UTF-8 character (Chinese, Japanese) unless it is closing punctuation */
+KB_FN int OpCjkBreak(const char* p)
+{
+    const unsigned char* u = (const unsigned char*)p;
+    if ((u[0] & 0xF0) != 0xE0) return 0;
+    static const char* const kNoStart[] = {"\xEF\xBC\x8C", "\xE3\x80\x82", "\xE3\x80\x81", "\xEF\xBC\x89", "\xEF\xBC\x9A", "\xEF\xBC\x9B", "\xEF\xBC\x81", "\xEF\xBC\x9F"};
+    for (size_t i = 0; i < sizeof kNoStart / sizeof *kNoStart; i++) if (!memcmp(p, kNoStart[i], 3)) return 0;
+    return 1;
+}
 KB_VAR float g_opInfoScroll;
 KB_VAR HfImage* g_opPortraitImg;
 KB_VAR const unsigned char* g_opPortraitOf;
@@ -414,6 +431,7 @@ KB_FN void OpChoice(const char* choices, int n, char* out, int size)
 {
     out[0] = 0;
     if (!choices) return;
+    choices = OpTr(choices);
     while (n > 0 && *choices) { if (*choices == '|') n--; choices++; }
     int k = 0;
     while (*choices && *choices != '|' && k < size - 1) out[k++] = *choices++;
@@ -464,7 +482,7 @@ KB_FN void OpFill(const char* text, char* out, size_t size)
     }
     out[n] = 0;
 }
-/* text broken into lines at spaces to fit width; returns the height used (drawn when draw is set) */
+/* text broken into lines at spaces (or between Chinese characters) to fit width; returns the height used (drawn when draw is set) */
 KB_FN float OpWrap(const HfDraw* d, float x, float y, float width, const char* text, float size, HfColour colour, int draw, float clipTop, float clipBottom)
 {
     char line[400];
@@ -479,7 +497,7 @@ KB_FN float OpWrap(const HfDraw* d, float x, float y, float width, const char* t
             memcpy(line, p, n + 1);
             line[n + 1] = 0;
             if (d->text_width(line, size, HF_FACE_BODY) > width && best) break;
-            if (p[n] == ' ' || !p[n + 1]) best = n + 1;
+            if (p[n] == ' ' || !p[n + 1] || OpCjkBreak(p + n + 1)) best = n + 1;
             n++;
         }
         if (!best) best = n ? n : 1;
@@ -556,7 +574,7 @@ KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float 
     char text[600], head[96], key[40];
     for (int i = 0; i < kb_op_nskills; i++)
     {
-        OpFill(kb_op_skills[i].text, text, sizeof text);
+        OpFill(OpTr(kb_op_skills[i].text), text, sizeof text);
         content += 40 + OpWrap(d, lx, 0, width, text, 20, white, 0, 0, 0) + 18;
         if (kb_op_skills[i].demo && !(i < KB_OP_DEMOS && g_opDemo[i].failed)) content += demoH + 22;
     }
@@ -576,21 +594,21 @@ KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float 
         d->image(g_opPortraitImg, &r, NULL, HF_RGBA(255, 255, 255, A));
     }
     d->rect(lx, y, lx + pic, y + pic, 0, accent, 2);
-    d->text(lx + pic + 28, y + 40, kb_op_title, 40, HF_FACE_TITLE, HF_ALIGN_LEFT, yellow);
-    if (kb_op_role) OpWrap(d, lx + pic + 28, y + 70, width - pic - 28, kb_op_role, 20, grey, 1, top, bottom);
+    d->text(lx + pic + 28, y + 40, OpTr(kb_op_title), 40, HF_FACE_TITLE, HF_ALIGN_LEFT, yellow);
+    if (kb_op_role) OpWrap(d, lx + pic + 28, y + 70, width - pic - 28, OpTr(kb_op_role), 20, grey, 1, top, bottom);
     y += pic + 36;
     for (int i = 0; i < kb_op_nskills; i++)
     {
         const KbOpSkill* k = &kb_op_skills[i];
-        if (k->key >= 0 && k->key < OpKeys()) { Key shown = OpKeyShown(k->key); OpKeyText(&shown, key); snprintf(head, sizeof head, "[%s]  %s", key, k->name); }
-        else snprintf(head, sizeof head, "PASSIVE  %s", k->name);
+        if (k->key >= 0 && k->key < OpKeys()) { Key shown = OpKeyShown(k->key); OpKeyText(&shown, key); snprintf(head, sizeof head, "[%s]  %s", key, OpTr(k->name)); }
+        else snprintf(head, sizeof head, "%s  %s", OpTr("PASSIVE"), OpTr(k->name));
         if (y + 40 > top && y < bottom)
         {
             d->text(lx, y + 18, head, 24, HF_FACE_TITLE, HF_ALIGN_LEFT, yellow);
             d->rect(lx, y + 36, x1 - 28, y + 38, HF_RGBA(255, 232, 0, (uint32_t)(60 * a)), 0, 0);
         }
         y += 40;
-        OpFill(k->text, text, sizeof text);
+        OpFill(OpTr(k->text), text, sizeof text);
         y += OpWrap(d, lx, y, width, text, 20, white, 1, top, bottom) + 18;
         if (k->demo && i < KB_OP_DEMOS && !g_opDemo[i].failed)
         {
@@ -611,8 +629,8 @@ KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float 
         d->rect(x1 - 12, by, x1 - 8, by + bar, yellow, 0, 0);
     }
     d->rect(x0 + 2, bottom + 8, x1 - 2, bottom + 10, HF_RGBA(255, 232, 0, (uint32_t)(70 * a)), 0, 0);
-    d->text(x0 + 28, bottom + 38, box->tip ? box->tip : "Her skills, with your numbers. SETTINGS goes back to them.", 19, HF_FACE_BODY, HF_ALIGN_LEFT, white);
-    d->text(x0 + 28, box->y1 - 18, "Mouse wheel: scroll  |  Esc: close and save", 17, HF_FACE_BODY, HF_ALIGN_LEFT, grey);
+    d->text(x0 + 28, bottom + 38, box->tip ? box->tip : OpTr("Her skills, with your numbers. SETTINGS goes back to them."), 19, HF_FACE_BODY, HF_ALIGN_LEFT, white);
+    d->text(x0 + 28, box->y1 - 18, OpTr("Mouse wheel: scroll  |  Esc: close and save"), 17, HF_FACE_BODY, HF_ALIGN_LEFT, grey);
 }
 KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* box)
 {
@@ -631,16 +649,16 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
     d->rect(x0, y0, x1, y1, HF_RGBA(14, 16, 18, (uint32_t)(238 * a)), yellow, 2);
     d->rect(x0, y0, x1, y0 + 64, yellow, 0, 0);
     d->rect(x0, y0, x0 + 10, y0 + 64, accent, 0, 0);
-    d->text(x0 + 28, y0 + 32, kb_op_title, 34, HF_FACE_TITLE, HF_ALIGN_LEFT, ink);
+    d->text(x0 + 28, y0 + 32, OpTr(kb_op_title), 34, HF_FACE_TITLE, HF_ALIGN_LEFT, ink);
     d->text(x1 - 28, y0 + 32, kb_op_version, 22, HF_FACE_TITLE, HF_ALIGN_RIGHT, ink);
     const char* tip = box->tip;
     /* the SKILLS button, beside her name (a kit that sets kb_op_skills) */
     if (kb_op_nskills > 0 && kb_op_skills)
     {
-        float tw = d->text_width(kb_op_title, 34, HF_FACE_TITLE), bx0 = x0 + 28 + tw + 28, bx1 = bx0 + 170, by0 = y0 + 14, by1 = y0 + 50;
+        float tw = d->text_width(OpTr(kb_op_title), 34, HF_FACE_TITLE), bx0 = x0 + 28 + tw + 28, bx1 = bx0 + 170, by0 = y0 + 14, by1 = y0 + 50;
         int over = OpIn(in, bx0, by0, bx1, by1);
         d->rect(bx0, by0, bx1, by1, ink, over ? white : ink, 2);
-        d->text((bx0 + bx1) / 2, (by0 + by1) / 2, g_opInfo ? "SETTINGS" : "SKILLS", 22, HF_FACE_TITLE, HF_ALIGN_CENTRE, yellow);
+        d->text((bx0 + bx1) / 2, (by0 + by1) / 2, OpTr(g_opInfo ? "SETTINGS" : "SKILLS"), 22, HF_FACE_TITLE, HF_ALIGN_CENTRE, yellow);
         if (over && click) { g_opInfo = !g_opInfo; g_opInfoScroll = 0; click = 0; g_opEdit = -1; g_opKeyEdit = -1; if (!g_opInfo) OpDemosFree(d); }
         if (g_opInfo) { OpInfo(d, in, box, y0 + 74, y1 - 96, dt); return; }
     }
@@ -714,7 +732,7 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
     {
         if (y + headH > top && y < bottom)
         {
-            d->text(lx - 16, y + headH * 0.58f, "Keys", 22, HF_FACE_TITLE, HF_ALIGN_LEFT, yellow);
+            d->text(lx - 16, y + headH * 0.58f, OpTr("Keys"), 22, HF_FACE_TITLE, HF_ALIGN_LEFT, yellow);
             d->rect(lx - 16, y + headH - 5, x1 - 28, y + headH - 3, HF_RGBA(255, 232, 0, (uint32_t)(70 * a)), 0, 0);
         }
         y += headH;
@@ -727,9 +745,9 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
             if (over || editing) d->rect(x0 + 14, y + 2, x1 - 14, y + rowH - 2, HF_RGBA(255, 255, 255, (uint32_t)(22 * a)), 0, 0);
             Key shown = OpKeyShown(k);
             int changed = !OpKeySame(&shown, &g_opKeyIni[k]);
-            d->text(lx, cy, kb_op_keys && kb_op_keys[k] ? kb_op_keys[k] : kb_key_names[k], 22, HF_FACE_BODY, HF_ALIGN_LEFT, white);
+            d->text(lx, cy, kb_op_keys && kb_op_keys[k] ? OpTr(kb_op_keys[k]) : kb_key_names[k], 22, HF_FACE_BODY, HF_ALIGN_LEFT, white);
             d->rect(bx0, by0, bx1, by1, HF_RGBA(24, 26, 28, A), editing ? yellow : overBox ? white : grey, 2);
-            if (editing) d->text((bx0 + bx1) / 2, cy, fmodf(g_opT, 1.0f) < 0.6f ? "PRESS A KEY" : "", 19, HF_FACE_TITLE, HF_ALIGN_CENTRE, yellow);
+            if (editing) d->text((bx0 + bx1) / 2, cy, fmodf(g_opT, 1.0f) < 0.6f ? OpTr("PRESS A KEY") : "", 19, HF_FACE_TITLE, HF_ALIGN_CENTRE, yellow);
             else d->text((bx0 + bx1) / 2, cy, shown.label, 22, HF_FACE_TITLE, HF_ALIGN_CENTRE, changed ? yellow : white);
             if (overBox && click && !capturing)
             {
@@ -754,9 +772,9 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
                 overAdv = inList && g_opDrag < 0 && in->y >= y + 8 && in->y < y + advH - 4;
                 d->rect(x0 + 14, y + 8, x1 - 14, y + advH - 4, HF_RGBA(255, 255, 255, (uint32_t)((overAdv ? 30 : 14) * a)), overAdv ? yellow : grey, 2);
                 char bar[64];
-                snprintf(bar, sizeof bar, "%s  ADVANCED  (%d)", g_opAdvOpen ? "-" : "+", kb_op_n - firstAdv);
+                snprintf(bar, sizeof bar, "%s  %s  (%d)", g_opAdvOpen ? "-" : "+", OpTr("ADVANCED"), kb_op_n - firstAdv);
                 d->text(lx - 16, y + advH / 2 + 2, bar, 22, HF_FACE_TITLE, HF_ALIGN_LEFT, overAdv ? yellow : white);
-                d->text(x1 - 32, y + advH / 2 + 2, g_opAdvOpen ? "click to close" : "click to open", 17, HF_FACE_BODY, HF_ALIGN_RIGHT, grey);
+                d->text(x1 - 32, y + advH / 2 + 2, OpTr(g_opAdvOpen ? "click to close" : "click to open"), 17, HF_FACE_BODY, HF_ALIGN_RIGHT, grey);
                 if (overAdv && click) { OpEditCommit(); g_opAdvOpen = !g_opAdvOpen; g_opSel = -1; }
             }
             y += advH;
@@ -767,7 +785,7 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
         {
             if (y + headH > top && y < bottom)
             {
-                d->text(lx - 16, y + headH * 0.58f, r->group, 22, HF_FACE_TITLE, HF_ALIGN_LEFT, yellow);
+                d->text(lx - 16, y + headH * 0.58f, OpTr(r->group), 22, HF_FACE_TITLE, HF_ALIGN_LEFT, yellow);
                 d->rect(lx - 16, y + headH - 5, x1 - 28, y + headH - 3, HF_RGBA(255, 232, 0, (uint32_t)(70 * a)), 0, 0);
             }
             y += headH;
@@ -783,12 +801,12 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
             float cy = y + rowH / 2;
             char text[32];
             OpValueText(i, v, text);
-            d->text(lx, cy, r->label, 22, HF_FACE_BODY, HF_ALIGN_LEFT, white);
+            d->text(lx, cy, OpTr(r->label), 22, HF_FACE_BODY, HF_ALIGN_LEFT, white);
             if (r->when)
             {
                 /* when a change takes effect, beside the label */
-                float lw = d->text_width(r->label, 22, HF_FACE_BODY);
-                d->text(lx + lw + 12, cy + 1, r->when == OP_RESTART ? "after restart" : "next mission", 16, HF_FACE_BODY, HF_ALIGN_LEFT, grey);
+                float lw = d->text_width(OpTr(r->label), 22, HF_FACE_BODY);
+                d->text(lx + lw + 12, cy + 1, OpTr(r->when == OP_RESTART ? "after restart" : "next mission"), 16, HF_FACE_BODY, HF_ALIGN_LEFT, grey);
             }
             if (over && (in->pressed & HF_MOUSE_RIGHT)) { if (g_opEdit == i) g_opEdit = -1; OpAsk(i, g_opIni[i]); }
             if (r->kind == OP_TOGGLE)
@@ -872,25 +890,32 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
     /* the footer: what the thing under the mouse (or the row chosen by the keys) does, and the screen's own keys */
     int tipRow = hover >= 0 ? hover : g_opDrag >= 0 ? g_opDrag : g_opEdit >= 0 ? g_opEdit : g_opSel;
     if (tipRow >= N) tipRow = -1;
-    if (!tip && tipRow >= 0) tip = rows[tipRow].tip;
+    if (!tip && tipRow >= 0) tip = OpTr(rows[tipRow].tip);
     if (overKey >= 0 && !box->tip)
-        tip = "Click the box, then press the key. Picking another of her skills' keys swaps the two. Right click: back to the .ini's key.";
+        tip = OpTr("Click the box, then press the key. Picking another of her skills' keys swaps the two. Right click: back to the .ini's key.");
     if (g_opKeyEdit >= 0 && !box->tip)
-        tip = "Press the key for it: a letter, digit, F1-F24 or Mouse3/4/5, with Shift, Ctrl or Alt held for a combo. Backspace or a click elsewhere: no change.";
+        tip = OpTr("Press the key for it: a letter, digit, F1-F24 or Mouse3/4/5, with Shift, Ctrl or Alt held for a combo. Backspace or a click elsewhere: no change.");
     if (g_opKeyMsg[0] && g_opT < g_opKeyMsgUntil) tip = g_opKeyMsg;
     if (!tip && overAdv)
-        tip = g_opAdvOpen ? "The rest of her settings from the .ini. Saved the same way; right click puts one back."
-                          : "The rest of her settings from the .ini: finer numbers for her skills and her Sinveiler. Leave them be unless you want to tune her.";
+        tip = OpTr(g_opAdvOpen ? "The rest of her settings from the .ini. Saved the same way; right click puts one back."
+                               : "The rest of her settings from the .ini: finer numbers for her skills and her Sinveiler. Leave them be unless you want to tune her.");
     d->rect(x0 + 2, bottom + 8, x1 - 2, bottom + 10, HF_RGBA(255, 232, 0, (uint32_t)(70 * a)), 0, 0);
     if (tip)
     {
-        /* up to two lines, broken at a space */
+        /* up to two lines, broken at a space or before a Chinese character */
         char one[200], two[200];
         snprintf(one, sizeof one, "%s", tip);
         two[0] = 0;
         if (d->text_width(one, 19, HF_FACE_BODY) > W - 56)
             for (char* sp = one + strlen(one); sp > one; sp--)
-                if (*sp == ' ') { *sp = 0; if (d->text_width(one, 19, HF_FACE_BODY) <= W - 56) { snprintf(two, sizeof two, "%s", tip + (sp - one) + 1); break; } *sp = ' '; }
+            {
+                int space = *sp == ' ';
+                if (!space && !OpCjkBreak(sp)) continue;
+                char was = *sp;
+                *sp = 0;
+                if (d->text_width(one, 19, HF_FACE_BODY) <= W - 56) { snprintf(two, sizeof two, "%s", tip + (sp - one) + space); break; }
+                *sp = was;
+            }
         d->clip_push(x0 + 28, bottom + 12, x1 - 28, bottom + 66);
         d->text(x0 + 28, bottom + (two[0] ? 28 : 38), one, 19, HF_FACE_BODY, HF_ALIGN_LEFT, white);
         if (two[0]) d->text(x0 + 28, bottom + 52, two, 19, HF_FACE_BODY, HF_ALIGN_LEFT, white);
