@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.10"
+#define VERSION "0.5.11"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1567,6 +1567,25 @@ static void PistolHandling(HfWeaponCustomization* c)
     if (wd && ws > 0x70) wd[0x70] = s_pistolSilencer ? 1 : g_suppressedBase;
     if (pw && ps >= sizeof *pw)
         for (int k = 0; k < 3; k++) pw->fire_rate[k] = s_pistolRpm > 0 ? s_pistolRpm : g_rpmBase[k];
+    if (pw && ps >= sizeof *pw)
+    {
+        /* her silencer: the Defender has no silenced firing sounds (0), and a suppressed weapon posts only those: her shots
+         * were silent (played). Its own firing sounds there instead, where it names none */
+        static uint32_t silenced[3];
+        static int kept;
+        if (!kept++)
+        {
+            silenced[0] = pw->silenced_fire_loop_start_audio_event;
+            silenced[1] = pw->silenced_fire_loop_stop_audio_event;
+            silenced[2] = pw->silenced_fire_single_audio_event;
+            Log("her pistol: firing sounds %08x %08x %08x, silenced %08x %08x %08x", pw->fire_loop_start_audio_event,
+                pw->fire_loop_stop_audio_event, pw->fire_single_audio_event, silenced[0], silenced[1], silenced[2]);
+        }
+        int none = !silenced[0] && !silenced[1] && !silenced[2];
+        pw->silenced_fire_loop_start_audio_event = none ? pw->fire_loop_start_audio_event : silenced[0];
+        pw->silenced_fire_loop_stop_audio_event = none ? pw->fire_loop_stop_audio_event : silenced[1];
+        pw->silenced_fire_single_audio_event = none ? pw->fire_single_audio_event : silenced[2];
+    }
     Log("her pistol: %s, %.0f rpm", s_pistolSilencer ? "silenced" : "no silencer", (double)(s_pistolRpm > 0 ? s_pistolRpm : g_rpmBase[1]));
     /* her fire modes: semi-automatic first (her default), then automatic, then the rest the Defender has (its burst).
      * WeaponData +0x90, the mode slots (HD2Runtime's fire-mode research: 1 automatic, 2 semi-automatic) */
