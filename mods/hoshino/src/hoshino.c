@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.33"
+#define VERSION "0.5.34"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -121,7 +121,8 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; in grip one_hand_grip (70: the one-handed SMGs'; 0: each weapon's own).\n"
                "one_handed = %d\none_hand_grip = %d\n"
                "; Her pistol's underbarrel: pistol_underbarrel 0 none, 1 laser sight, 2 the One-Two's grenade launcher,\n"
-               "; 3 the Arbitrator's shotgun, 4 the Stoker's flamethrower. pistol_drum 1: the Liberator's drum magazine.\n"
+               "; 3 the Arbitrator's shotgun, 4 the Stoker's flamethrower (2-4 only with that weapon's warbond owned). pistol_drum 1: the\n"
+               "; Liberator's drum magazine.\n"
                "; pistol_sight 0 her iron sights, 1 the pistol reflex sight, 2 the reflex sight, 3 the holographic sight,\n"
                "; 4 the 2x tube red dot. pistol_silencer 1: a silencer on her pistol's muzzle, and it fires suppressed.\n"
                "; pistol_rpm: her pistol's rounds a minute, as fast as she can pull the trigger (0: the Defender's own).\n"
@@ -1675,6 +1676,44 @@ static uint32_t g_arsenalWeapon, g_arsenalMag, g_arsenalLaser;   /* the arsenal 
 #define PISTOL_LASER_UNIT UINT64_C(0x5EE6DE1605353410)  /* "yui/hoshino/pistol_laser": attach_underbarrel further back */
 #define PISTOL_FLAMER_UNIT UINT64_C(0x7B3E4D3B7EF870A7) /* "yui/hoshino/pistol_flamer": attach_underbarrel lower */
 #define PISTOL_SILENCER UINT64_C(0x1BF78908F3EE9B91)          /* "yui/hoshino/pistol_silencer" */
+/* Premium content she borrows (HellForge's rule: none of it for a player who has not bought it): the One-Two's grenade
+ * launcher, the Arbitrator's shotgun and the Stoker's flamethrower under her pistol, the AR-59 Suppressor's silenced
+ * shot, and the One-Two's grenade as the look of C's in flight. Each is used only when this profile owns the weapon
+ * (the game's HasCatalogueItem by mixId, asked each second until it answers, as Hina does); until then, or not owned:
+ * no underbarrel, her unsilenced shot, and C's grenades go straight onto their enemy. */
+enum { OWN_ONETWO, OWN_ARBITRATOR, OWN_STOKER, OWN_AR59, OWNS };
+static const struct { uint32_t mix; const char* name; } kOwn[OWNS] = {
+    {0xCC625481u, "AR/GL-21 One-Two"}, {0x57E616A0u, "AR-11 Arbitrator"}, {0x77E1231Du, "SMG/FLAM-34 Stoker"}, {0x9D947EFAu, "AR-59 Suppressor"}};
+static int g_own[OWNS] = {-1, -1, -1, -1};   /* -1 not known yet, 0 not owned, 1 owned */
+static void PremiumFrame(void)
+{
+    static double nextAsk;
+    static unsigned tries;
+    if (g_own[0] >= 0 || g_now < nextAsk) return;
+    nextAsk = g_now + 1;
+    tries++;
+    HfFn_HasCatalogueItem has = hf_fn_HasCatalogueItem(self);
+    void* progression = hf_global_Progression(self);
+    /* HellForge does not hand it out where it moved the function's fields: the code's shape is compared (Hina's pin) */
+    static const uint8_t kHas[36] = {0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0xd9, 0x85, 0xd2, 0x74, 0x26, 0x44, 0x8b, 0x81, 0xe0, 0x1c,
+                                     0x00, 0x00, 0x33, 0xc0, 0x45, 0x85, 0xc0, 0x74, 0x18, 0x4c, 0x8d, 0x89, 0xe4, 0x9c, 0x0b, 0x00, 0x41, 0x39};
+    uint8_t live[36];
+    if (!has && game && ReadAt(game + 0x136FB40, live, sizeof live))
+    {
+        int differs = 0;
+        for (int k = 0; k < 36 && !differs; k++)
+            if (!(k >= 16 && k <= 19) && !(k >= 30 && k <= 33) && live[k] != kHas[k]) differs = k + 1;
+        if (!differs) has = (HfFn_HasCatalogueItem)(game + 0x136FB40);
+    }
+    if (!has || !progression)
+    {
+        if (tries == 1 || tries == 30) Log("premium: ownership can't be read yet (asked each second): no premium weapon's parts until it can");
+        return;
+    }
+    for (int i = 0; i < OWNS; i++) g_own[i] = has(progression, kOwn[i].mix) ? 1 : 0;
+    Log("premium: owned One-Two %d, Arbitrator %d, Stoker %d, AR-59 Suppressor %d (1 yes); not owned: left out", g_own[0], g_own[1], g_own[2], g_own[3]);
+}
+static int Owns(int i) { return g_own[i] == 1; }
 static const struct { uint64_t donor, package; const char* name; } kUnder[5] = {
     {0, 0, "none"},
     {HF_ENTITY_AR23_LIBERATOR, UINT64_C(0xDBD9381F9EA9788F), "laser sight"},
@@ -1816,18 +1855,20 @@ static void PistolHandling(HfWeaponCustomization* c)
     {
         /* her silencer: a suppressed weapon posts only its silenced firing sounds, and the Defender's record names none:
          * her shots were silent (played). The AR-59 Suppressor's sound (Yui's pick; packages/generated/loadout/
-         * assault_rifle_whisper, loaded with hers), else the first of the others whose record names silenced sounds,
-         * else her own unsilenced ones */
+         * assault_rifle_whisper, loaded with hers) when this profile owns it (premium), else her own unsilenced ones (the
+         * others' silenced sounds are not heard: the audio resource is the AR-59's or the P-2's) */
         static const struct { uint64_t res, pkg; const char* name; } kQuiet[] = {
-            {HF_ENTITY_AR59_SUPPRESSOR, UINT64_C(0x4709331E1A3C3AC9), "the AR-59 Suppressor"},
-            {HF_ENTITY_SMG37_DEFENDER, SMG_DEFENDER_PACKAGE, "the Defender"}, {HF_ENTITY_AR23_LIBERATOR, LIBERATOR_PACKAGE, "the Liberator"}};
+            {HF_ENTITY_AR59_SUPPRESSOR, UINT64_C(0x4709331E1A3C3AC9), "the AR-59 Suppressor"}};
         static uint32_t silenced[3];
         static uint64_t quietPkg;
-        static int kept;
-        if (!kept++)
+        static int keptFor = -2;
+        if (keptFor != g_own[OWN_AR59])
         {
-            const char* from = "none: her own unsilenced sounds";
-            for (size_t i = 0; i < sizeof kQuiet / sizeof kQuiet[0] && !silenced[2]; i++)
+            keptFor = g_own[OWN_AR59];
+            memset(silenced, 0, sizeof silenced);
+            quietPkg = 0;
+            const char* from = Owns(OWN_AR59) ? "none: her own unsilenced sounds" : "none: the AR-59 Suppressor is premium content this profile does not own (or not known yet)";
+            for (size_t i = 0; i < 1 && Owns(OWN_AR59) && !silenced[2]; i++)
             {
                 uint32_t qs = 0;
                 const HfProjectileWeapon* q = (const HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", kQuiet[i].res, &qs);
@@ -1920,6 +1961,12 @@ static void PistolKit(void)
     int n = 0;
     while (n < 10 && (d[2 * n] || d[2 * n + 1])) n++;
     int u = s_pistolUnder < 0 || s_pistolUnder > 4 ? 0 : s_pistolUnder;
+    static const int kUnderOwn[5] = {-1, -1, OWN_ONETWO, OWN_ARBITRATOR, OWN_STOKER};
+    if (kUnderOwn[u] >= 0 && !Owns(kUnderOwn[u]))
+    {
+        Log("her pistol: %s is premium content this profile does not own%s: no underbarrel", kUnder[u].name, g_own[0] < 0 ? " (not known yet)" : "");
+        u = 0;
+    }
     c->underbarrel_entity = 0;
     PistolFunctions(u);
     {
@@ -2091,7 +2138,7 @@ static void Throw(int k)
     if (!(n > 0.5f)) return;
     for (int j = 0; j < 3; j++) dir[j] /= n;
     dir[2] += 0.04f * n / 20;   /* a little over, for its drop */
-    Act("her grenade", hf->spawn_projectile(self, g_grenType, at, dir));   /* its look; the charge is set here */
+    if (Owns(OWN_ONETWO)) Act("her grenade", hf->spawn_projectile(self, g_grenType, at, dir));   /* its look; the charge is set here */
     PlantOn(g_cFoe, t);
 }
 static void CFrame(void)
@@ -2739,6 +2786,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
     if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
     MyItems();
+    PremiumFrame();
     g_defense = s_ready && Defense();
     atomic_store(&g_assault, !g_defense);
     g_xLeft = fmax(0, g_xLeft - dt);
@@ -2937,7 +2985,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     /* C's grenades: the One-Two's grenade, harmless in flight, with no blast of its own; their blast and Handgun Rapid
      * Fire's are set at PROJECTILES_READY */
     HfDamage soft = {sizeof soft};
-    soft.base = HF_DAMAGE_GP31_GRENADE_PISTOL;
+    soft.base = HF_DAMAGE_G12_HIGH_EXPLOSIVE_DETONATION;   /* free content (the GP-31 is premium) */
     soft.name = "yui/hoshino/grenade_flight";
     soft.scale = 0.0001f;
     HfProjectile gren = {sizeof gren};
@@ -2946,7 +2994,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     gren.damage = api->add_damage(mod, &soft);
     g_grenType = gren.damage ? api->add_projectile(mod, &gren) : 0;
     HfDamage chargeDamage = {sizeof chargeDamage};
-    chargeDamage.base = HF_DAMAGE_GP31_GRENADE_PISTOL;
+    chargeDamage.base = HF_DAMAGE_G12_HIGH_EXPLOSIVE_DETONATION;
     chargeDamage.name = "yui/hoshino/grenade_damage";
     g_chargeDamage = api->add_damage(mod, &chargeDamage);
     HfExplosion cb = {sizeof cb};
