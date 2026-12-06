@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.17"
+#define VERSION "0.5.18"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -97,7 +97,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; her for z_shield_seconds s at most. Cooldown z_cooldown s. Not on sidearms.\n"
                "z_cooldown = %g\nz_shield = %g\nz_shield_seconds = %g\nz_damage = %g\nz_radius = %g\nz_ap = %d\n"
                "; C: her pistol in hand, in her support slot (held two-handed, the shield stowed; her support weapon drops), then\n"
-               "; three grenades at the enemies nearest her reticle (none there: no grenades): each sticks to its enemy and\n"
+               "; three grenades at the living enemy nearest her reticle (none there: no grenades): they stick to it and\n"
                "; goes off (c_damage damage, armour penetration c_ap, c_radius m) when she shoots it or that\n"
                "; enemy dies, or after c_fuse s. Cooldown c_cooldown s.\n"
                "c_cooldown = %g\nc_damage = %g\nc_radius = %g\nc_fuse = %g\nc_ap = %d\n"
@@ -1283,12 +1283,14 @@ static void Detonate(Charge* ch, const char* why)
     if (told++ < 20) Log("C: a grenade goes off (%s)", why);
     ChargeCount();
 }
+/* living: health and a navigation record (Voymastina's test; a corpse keeps health) */
+static int FoeLiving(uint32_t e) { return e && Alive(e) && Walks(e); }
 /* a grenade on its enemy: stuck to it where it landed when that is within 1.5 m of it, else on its middle; one with no
  * enemy (or one dead) is gone */
 static void PlantOn(uint32_t foe, const float at[3])
 {
     float p[3];
-    if (!foe || !Alive(foe) || !TargetPos(foe, 0, p)) return;
+    if (!FoeLiving(foe) || !TargetPos(foe, 0, p)) return;
     Charge* ch = NULL;
     for (int i = 0; i < CHARGES && !ch; i++) if (!g_charge[i].on) ch = &g_charge[i];
     if (!ch) return;
@@ -1432,7 +1434,7 @@ static void ChargesFrame(void)
         {
             float p[3];
             if (TargetPos(ch->foe, 0, p)) for (int k = 0; k < 3; k++) ch->at[k] = p[k] + ch->off[k];
-            if (!Alive(ch->foe)) { Detonate(ch, "its enemy died"); continue; }
+            if (!FoeLiving(ch->foe)) { Detonate(ch, "its enemy died"); continue; }
         }
         if (g_now >= ch->until) Detonate(ch, "its fuse ran out");
     }
@@ -1796,9 +1798,10 @@ static void CPress(void)
     g_c = C_PACKAGE;
     g_cAt = g_now + 8;
 }
-/* her grenades' enemies: the living enemies nearest the reticle (the game camera's forward, as Leva's aim_camera has it,
- * not her head's: they went where her model looked, played), within 10 degrees and 80 m, nearest the middle first; the
- * three go to the first three, round again when fewer. Only enemies: none there, no grenades. */
+/* her grenades' enemy: the living enemy nearest the reticle (the game camera's forward, as Leva's aim_camera has it, not
+ * her head's: they went where her model looked, played), within 10 degrees and 80 m; all three on it (Yui). Living: health
+ * and a navigation record (Voymastina's test: a corpse keeps health, and C's grenades stuck to corpses, played). None
+ * there, no grenades. */
 static uint32_t g_cFoe[3];
 static uint64_t g_cFoeRes[3];
 static int g_nFoe;
@@ -1812,7 +1815,7 @@ static int PickFoes(void)
     for (int i = 0; i < FOES; i++)
     {
         float p[3], d;
-        if (!g_foe[i] || !Alive(g_foe[i]) || !TargetPos(g_foe[i], g_foeRes[i], p)) continue;
+        if (!FoeLiving(g_foe[i]) || !TargetPos(g_foe[i], g_foeRes[i], p)) continue;
         p[2] += 0.8f;
         float o = Off(cam, fwd, p, &d);
         if (o > 10 || d > 80) continue;
@@ -1824,7 +1827,7 @@ static int PickFoes(void)
                 break;
             }
     }
-    for (int k = 0; k < 3; k++) if (off[k] < 99) g_nFoe = k + 1;
+    g_nFoe = off[0] < 99;
     return g_nFoe;
 }
 static void Throw(int k)
@@ -1897,7 +1900,7 @@ static void CFrame(void)
             g_cLeft = s_cCd;
             g_cCasts++;
             if (!PickFoes()) { Log("C: no enemy at the reticle: no grenades"); g_c = C_IDLE; break; }
-            Log("C: three grenades at %d enem%s", g_nFoe, g_nFoe == 1 ? "y" : "ies");
+            Log("C: three grenades at enemy %u", g_cFoe[0]);
         }
         Throw(g_cFired++);
         g_grenScanUntil = g_now + 1.5;
