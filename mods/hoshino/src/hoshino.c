@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.29"
+#define VERSION "0.5.30"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -329,6 +329,25 @@ static void TiltRoot(float root[16], float fold)
     memcpy(root + 8, z, sizeof z);
 }
 
+/* The fold without the Iron Horus mod: the SH-20's hinges stay still, so the bands fold by themselves when the shield
+ * is stowed (not held up for 0.2 s, so a brief swap does not fold it) and open when it comes up, in FOLD_SECONDS. With
+ * the mod, whichever is further folded shows. */
+#define FOLD_SECONDS 0.6
+static int g_defense;
+static float OwnFold(void)
+{
+    static float fold;
+    static double at, since;
+    static int last = 1;
+    double dt = g_now - at;
+    at = g_now;
+    if (g_defense != last) { last = g_defense; since = g_now; }
+    int stowed = !g_defense && g_now - since >= 0.2;
+    float step = dt > 0 && dt < 1 ? (float)(dt / FOLD_SECONDS) : 1;
+    fold = stowed ? fminf(1, fold + step) : fmaxf(0, fold - step);
+    return fold;
+}
+
 static void PlaceBands(void)
 {
     float m[3][16], root[16];
@@ -341,7 +360,7 @@ static void PlaceBands(void)
         if (!w) return;
         memcpy(m[b], w, sizeof m[b]);
     }
-    float fold = FoldTime((float)Rel(m[1], m[0])), f = fold * 24, w = f - floorf(f);
+    float fold = fmaxf(FoldTime((float)Rel(m[1], m[0])), OwnFold()), f = fold * 24, w = f - floorf(f);
     /* stowed (folded) on her back it sits stow_drop m lower along its own up, eased in with the fold */
     for (int j = 0; j < 3; j++) root[12 + j] -= s_stowDrop * fold * root[8 + j];
     TiltRoot(root, fold);
