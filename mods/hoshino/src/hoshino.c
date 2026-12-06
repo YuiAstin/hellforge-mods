@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.23"
+#define VERSION "0.5.24"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -203,9 +203,12 @@ static uint32_t HorusOnBack(void)
 
 /* Held in one hand: the game's Equipment table (Destroyer's research, docs/research/one-handed.md), +0xC4 bit 0.
  * 1 yes, 0 no, -1 not found. Game build 25480438. */
+/* the last kind read, and its answer: forgotten when her pistol's hold changes (a stale two-handed answer gave her
+ * Assault with the Iron Horus up, played) */
+static uint64_t g_oneCached;
 static int OneHanded(uint64_t res)
 {
-    static uint64_t cached;
+    uint64_t cached = g_oneCached;
     static int answer = -1;
     if (!res || !game) return -1;
     if (res == cached) return answer;
@@ -218,7 +221,7 @@ static int OneHanded(uint64_t res)
         if (!ReadAt(table + 16u * i, &row, sizeof row)) break;
         if (row.res != res || row.record >= 1024u) continue;
         if (!ReadAt(table + 11008u + (uintptr_t)row.record * 232u + 0xC4, &flags, 4) || (flags & ~1u) != 0x00010000u) return -1;
-        cached = res;
+        g_oneCached = res;
         return answer = (int)(flags & 1);
     }
     return -1;
@@ -2217,6 +2220,7 @@ static void SidearmBack(void)
     uintptr_t root = game ? Pointer(game + 0x346BF98) : 0, table = root ? Pointer(root + 0xF12478 + 8u * 233u) : 0;
     if (g_secChanged && table) hf->write(table + 11008u + (uintptr_t)g_secRecord * 232u + 0xC4, &g_secFlags, 4);
     g_secChanged = 0;
+    g_oneCached = 0;
 }
 static void SidearmTwoHanded(uint64_t res)
 {
@@ -2231,6 +2235,7 @@ static void SidearmTwoHanded(uint64_t res)
         uintptr_t at = table + 11008u + (uintptr_t)row.record * 232u + 0xC4;
         if (!ReadAt(at, &flags, 4) || (flags & ~1u) != 0x00010000u) break;
         if (flags != two && !hf->write(at, &two, 4)) { g_secRecord = row.record; g_secFlags = flags; g_secChanged = 1; }
+        g_oneCached = 0;
         Log("C: her sidearm %016llx is held two-handed (the shield stays stowed)", (unsigned long long)res);
         return;
     }
