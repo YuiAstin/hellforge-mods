@@ -34,7 +34,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.7"
+#define VERSION "0.1.8"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -43,8 +43,15 @@
 
 #define MOON_TYPE 0xE3D157D7u
 #define GRAVITY_Z 0x328CC68u
-#define GLIDE_FALL 2.0f
-#define LOW_G -4.0f
+/* 0.1.8 (Yui 2026-12-06: options to tweak the numbers): F7 opens a settings screen; the choices are saved to
+ * %LOCALAPPDATA%\\HellForgeMods\\airborne-probe.ini (mod folders are read-only while the game runs) and read at start */
+static volatile float s_lowG = 4.0f;        /* low gravity, m/s2 (normal 9.82) */
+static volatile int s_auto = 1;             /* low gravity by itself 4 s into a mission: 0 never, 1 Moon biome, 2 every planet */
+static volatile float s_glideFall = 2.0f;   /* the aim-glide's fall, m/s */
+static volatile float s_apex = 0.33f;       /* a low-gravity dive still rising this long after take-off is stopped at its top; 0 off */
+static volatile int s_applyG;               /* the screen changed the gravity: the game thread writes it */
+#define GLIDE_FALL s_glideFall
+#define LOW_G (-s_lowG)
 
 static int g_ready;
 static double g_missionAt;
@@ -231,11 +238,11 @@ static void PlanetLog(const char* when)
         Log("planet (%s): planet type %s%s", when, t, g_typeMoon ? ": A MOON" : "");
     }
     Log("planet (%s): biome %s", when, biome ? biome : "unknown (not one of the 35 type keys: the type field is not P+0x2D0?)");
-    if (!strcmp(when, "4 s in") && LowGBiome(type) && !g_lowG)
+    if (!strcmp(when, "4 s in") && s_auto && (s_auto == 2 || LowGBiome(type)) && !g_lowG)
     {
         g_lowG = 1;
         char why[96];
-        snprintf(why, sizeof why, "the biome is %s: low gravity on its own", biome ? biome : "?");
+        snprintf(why, sizeof why, "the biome is %s: low gravity on its own%s", biome ? biome : "?", s_auto == 2 ? " (every planet)" : "");
         GravitySet(LOW_G, why);
     }
     /* 0.1.1 (planet-biomes.md): the type record's first 0x200 bytes, and where the moon's description text id
@@ -308,7 +315,7 @@ static int Aiming(uint32_t e, uint64_t* f1)
 /* 0.1.5 (0.1.4's dives: at -4 the dive ends at 0.43-0.45 s while she still rises, vz +1.5; at -9.82 it ends on the
  * ground, 0.5-1.1 s): with low gravity on, a dive still rising DIVE_APEX s after take-off is stopped at its top
  * (vz 0), as at normal gravity it would have peaked by then (3.3 / 9.82 = 0.34 s); then she falls at the low gravity */
-#define DIVE_APEX 0.33
+#define DIVE_APEX s_apex
 static int g_apexed;
 static double g_airAt;
 static int g_dives, g_traceOn;
@@ -352,7 +359,7 @@ static void GlideFrame(float dt)
     if (havePos && g_havePos && dt > 0.0001f) pv = (pos[2] - g_lastPos[2]) / dt;
     if (havePos) { memcpy(g_lastPos, pos, 12); g_havePos = 1; }
     if (air && !g_wasAir) { g_apexed = 0; g_airAt = g_now; }
-    if (air && g_lowG && !g_apexed && g_now - g_airAt >= DIVE_APEX && g_now - g_airAt < 1.0 && v[2] > 0 && g_setVelocity)
+    if (air && g_lowG && DIVE_APEX > 0 && !g_apexed && g_now - g_airAt >= DIVE_APEX && g_now - g_airAt < 1.0 && v[2] > 0 && g_setVelocity)
     {
         float nv[3] = {v[0], v[1], 0};
         g_setVelocity(NULL, me, nv);
@@ -395,6 +402,124 @@ static void GlideFrame(float dt)
     }
 }
 
+
+/* ---- 0.1.8: the settings screen (F7) and its file ------------------------------------------------------------- */
+static volatile int s_toggleLowG;           /* the screen's "low gravity now" button: the game thread flips it */
+static char g_savePath[MAX_PATH * 2];
+static void SettingsSave(void)
+{
+    if (!g_savePath[0]) return;
+    char dir[MAX_PATH * 2];
+    snprintf(dir, sizeof dir, "%s", g_savePath);
+    char* cut = strrchr(dir, '\\');
+    if (cut) { *cut = 0; CreateDirectoryA(dir, NULL); }
+    FILE* f = fopen(g_savePath, "w");
+    if (!f) { Log("settings: could not save %s", g_savePath); return; }
+    fprintf(f, "; Airborne Probe settings (F7 in game). Delete this file for the defaults.\nlow_gravity = %g\nauto = %d\nglide = %d\nglide_fall = %g\ndive_peak = %g\n",
+            (double)s_lowG, s_auto, g_glide, (double)s_glideFall, (double)s_apex);
+    fclose(f);
+}
+static void SettingsLoad(void)
+{
+    char local[MAX_PATH];
+    DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", local, sizeof local);
+    if (!n || n >= sizeof local) { Log("settings: no LOCALAPPDATA: the defaults, not saved"); return; }
+    snprintf(g_savePath, sizeof g_savePath, "%s\\HellForgeMods\\airborne-probe.ini", local);
+    FILE* f = fopen(g_savePath, "r");
+    if (!f) { Log("settings: none saved yet (%s): the defaults", g_savePath); return; }
+    char line[256];
+    while (fgets(line, sizeof line, f))
+    {
+        float v;
+        int i;
+        if (sscanf(line, " low_gravity = %f", &v) == 1 && v >= 0.5f && v <= 9.82f) s_lowG = v;
+        else if (sscanf(line, " auto = %d", &i) == 1 && i >= 0 && i <= 2) s_auto = i;
+        else if (sscanf(line, " glide = %d", &i) == 1) g_glide = i != 0;
+        else if (sscanf(line, " glide_fall = %f", &v) == 1 && v >= 0 && v <= 20) s_glideFall = v;
+        else if (sscanf(line, " dive_peak = %f", &v) == 1 && v >= 0 && v <= 2) s_apex = v;
+    }
+    fclose(f);
+    Log("settings from %s: low gravity %.2f m/s2, on by itself: %s, aim-glide %s at %.2f m/s, dive peak %.2f s", g_savePath, (double)s_lowG,
+        s_auto == 0 ? "never" : s_auto == 1 ? "Moon biome" : "every planet", g_glide ? "on" : "off", (double)s_glideFall, (double)s_apex);
+}
+#define C_EDGE HF_RGBA(255, 230, 0, 255)
+#define C_TEXT HF_RGBA(235, 235, 235, 255)
+#define C_DIM HF_RGBA(150, 150, 150, 255)
+static int Btn(const HfDraw* d, const HfInput* in, float x0, float y0, float x1, float y1, const char* label)
+{
+    int over = in->x >= x0 && in->x <= x1 && in->y >= y0 && in->y <= y1;
+    d->rect(x0, y0, x1, y1, over ? HF_RGBA(60, 55, 10, 230) : HF_RGBA(30, 30, 30, 230), C_EDGE, 1.5f);
+    d->text((x0 + x1) / 2, (y0 + y1) / 2, label, 16, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_TEXT);
+    return over && (in->pressed & HF_MOUSE_LEFT);
+}
+/* a row: label, the value, and - / + (shift-free steps; the right mouse button steps 4 times as far) */
+static int NumRow(const HfDraw* d, const HfInput* in, float x0, float y, const char* label, const char* hint, volatile float* v, float step, float lo, float hi, const char* fmt)
+{
+    char buf[64];
+    d->text(x0, y, label, 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_TEXT);
+    d->text(x0, y + 22, hint, 13, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    snprintf(buf, sizeof buf, fmt, (double)*v);
+    d->text(x0 + 560, y, buf, 18, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_EDGE);
+    float was = *v, nv = was;
+    if (Btn(d, in, x0 + 460, y - 16, x0 + 500, y + 16, "-")) nv -= step;
+    if (Btn(d, in, x0 + 620, y - 16, x0 + 660, y + 16, "+")) nv += step;
+    if (Btn(d, in, x0 + 400, y - 16, x0 + 452, y + 16, "--")) nv -= step * 4;
+    if (Btn(d, in, x0 + 668, y - 16, x0 + 720, y + 16, "++")) nv += step * 4;
+    if (nv < lo) nv = lo;
+    if (nv > hi) nv = hi;
+    nv = roundf(nv / step) * step;
+    if (nv != was) { *v = nv; return 1; }
+    return 0;
+}
+static int DrawSettings(void* user, const HfDraw* d, const HfInput* in, float dt)
+{
+    if (in->closing) return 0;
+    d->backdrop(0.5f, 0.2f, 3);
+    float w = 820, x0 = (d->width - w) / 2, x1 = x0 + w, y0 = 200, y1 = 760, lx = x0 + 40;
+    d->rect(x0, y0, x1, y1, HF_RGBA(12, 14, 16, 235), C_EDGE, 2);
+    d->text(x0 + 24, y0 + 32, "AIRBORNE SETTINGS", 24, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
+    int changed = 0;
+    float y = y0 + 100;
+    if (NumRow(d, in, lx, y, "Low gravity", "m/s2 (normal 9.82, the real Moon 1.62)", &s_lowG, 0.25f, 0.5f, 9.75f, "%.2f")) { changed = 1; s_applyG = 1; }
+    y += 70;
+    d->text(lx, y, "Low gravity now", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_TEXT);
+    d->text(lx, y + 22, "this mission (Ctrl+[ too)", 13, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    if (Btn(d, in, lx + 460, y - 16, lx + 660, y + 16, g_lowG ? "ON" : "OFF")) s_toggleLowG = 1;
+    y += 70;
+    static const char* const kAuto[3] = {"NEVER", "MOON BIOME", "EVERY PLANET"};
+    d->text(lx, y, "On by itself", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_TEXT);
+    d->text(lx, y + 22, "4 s into a mission", 13, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    if (Btn(d, in, lx + 460, y - 16, lx + 660, y + 16, kAuto[s_auto])) { s_auto = (s_auto + 1) % 3; changed = 1; }
+    y += 70;
+    d->text(lx, y, "Aim-glide", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_TEXT);
+    d->text(lx, y + 22, "slow fall while aiming in the air (Ctrl+] too)", 13, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    if (Btn(d, in, lx + 460, y - 16, lx + 660, y + 16, g_glide ? "ON" : "OFF")) { g_glide = !g_glide; changed = 1; }
+    y += 70;
+    if (NumRow(d, in, lx, y, "Glide fall speed", "m/s while gliding (0 hovers)", &s_glideFall, 0.25f, 0, 20, "%.2f")) changed = 1;
+    y += 70;
+    if (NumRow(d, in, lx, y, "Dive peak", "s: a low-gravity dive still rising is stopped here (0 off)", &s_apex, 0.01f, 0, 2, "%.2f")) changed = 1;
+    y += 70;
+    if (Btn(d, in, lx, y - 16, lx + 200, y + 16, "DEFAULTS"))
+    {
+        s_lowG = 4.0f; s_auto = 1; g_glide = 1; s_glideFall = 2.0f; s_apex = 0.33f; s_applyG = 1; changed = 1;
+    }
+    d->text(x0 + 24, y1 - 24, "Saved as you change them.  F7 or Esc closes.", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    if (changed) SettingsSave();
+    return 1;
+}
+static void SettingsScreen(void)
+{
+    static int once;
+    if (once++) return;
+    if (hf->size < offsetof(HfApi, add_screen) + sizeof hf->add_screen || !hf->add_screen) { Log("this HellForge has no screens: settings from the file only"); return; }
+    HfScreen s = {sizeof s};
+    s.name = "Airborne settings";
+    s.key = VK_F7;
+    s.flags = HF_SCREEN_MODAL;
+    s.draw = DrawSettings;
+    int id = hf->add_screen(self, &s);
+    Log("settings screen: F7 (%d)", id);
+}
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
@@ -431,9 +556,11 @@ static void Tick(HfMod* mod, float dt, void* user)
     int ctrl = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000);
     int kg = ctrl && (GetAsyncKeyState(VK_OEM_4) & 0x8000), kh = ctrl && (GetAsyncKeyState(VK_OEM_6) & 0x8000);
     if (kg && !prevG) { g_lowG = !g_lowG; GravitySet(g_lowG ? LOW_G : -9.82f, g_lowG ? "Ctrl+[: low gravity" : "Ctrl+[: back to normal"); }
-    if (kh && !prevH) { g_glide = !g_glide; Log("Ctrl+]: the aim-glide %s", g_glide ? "ON" : "off"); }
+    if (kh && !prevH) { g_glide = !g_glide; Log("Ctrl+]: the aim-glide %s", g_glide ? "ON" : "off"); SettingsSave(); }
+    if (s_toggleLowG) { s_toggleLowG = 0; g_lowG = !g_lowG; GravitySet(g_lowG ? LOW_G : -9.82f, g_lowG ? "the settings screen: low gravity" : "the settings screen: back to normal"); }
     prevG = kg;
     prevH = kh;
+    if (s_applyG) { s_applyG = 0; if (g_lowG) GravitySet(LOW_G, "the settings screen"); }
     GlideFrame(dt);
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
@@ -450,6 +577,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!hf->code_matches(game + 0x827C13, "49 6b ca 78 4e 8b 8c 21 40 78 54 00 49 8b c9 49 c1 e9 0e 48 c1 e9 0d"))
     { Log("REFUSED: the avatar's state flags are not where the Stance Probe read them"); return; }
     g_ready = 1;
+    SettingsScreen();
     Log("ready: the planet is logged 1 s and 4 s into a mission; Ctrl+[ low gravity on/off; Ctrl+] the aim-glide "
         "on/off (on); the air logged while airborne%s", g_setVelocity ? "" : " (SetVelocity is off: the glide only logs)");
 }
@@ -461,8 +589,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
     self = mod;
-    if (!api || api->version < 16 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
+    if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Airborne Probe " VERSION ": research (the moon check, the gravity write, the aim-glide)");
+    SettingsLoad();
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     api->on(mod, HF_EVENT_SESSION_END, Unloading, NULL);
     int ok = api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
