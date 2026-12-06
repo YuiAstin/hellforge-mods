@@ -2502,9 +2502,9 @@ static void PistolReady(HfMod* mod, HfEvent event, void* user)
         ac->magazine_unit = PISTOL_MAG;
         Log("arsenal: her pistol's defaults are hers (magazine %08x, laser %08x, %d in all)", g_arsenalMag, g_arsenalLaser, n);
     }
-    else Log("arsenal: her pistol's WeaponCustomization record of its own was not found: the Defender's defaults stay");
+    else if (g_arsenalWeapon) Log("arsenal: her pistol's WeaponCustomization record of its own was not found: the Defender's defaults stay");
     /* the underbarrel weapons' items, for the arsenal pistol's attachments (add_attachment needs them at load) */
-    for (int u = 2; u < 5; u++)
+    for (int u = 2; u < 5 && g_arsenalWeapon; u++)
     {
         const HfWeaponCustomization* dc = (const HfWeaponCustomization*)hf->component_record("WeaponCustomizationComponentData", kUnder[u].donor, &stride);
         for (int i = 0; dc && stride >= sizeof *dc && i < 10; i++)
@@ -2823,8 +2823,8 @@ static const KbOpSkill kSkills[] = {
  * For looking at only: in hand it is the Defender. Its options are the game's
  * items her F9 options use, copied onto it (add_attachment), her silencer as a muzzle and her magazine. Item ids are the
  * game's (found by FindItems and PistolReady in play). Its unit is the laser's (its underbarrel joint 7 cm back), as the
- * P-2's own laser is its default there. */
-static void ArsenalPistol(const HfApi* api, HfMod* mod)
+ * P-2's own laser is its default there. Not added for now: it waits for a test in the armory. */
+static __attribute__((unused)) void ArsenalPistol(const HfApi* api, HfMod* mod)
 {
     static uint32_t weapon[1];
     HfWeapon w = {sizeof w};
@@ -2976,7 +2976,6 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     pistol.description = "Hoshino's pistol, for when the Iron Horus is on her back.";
     g_pistolRes = api->add_entity ? api->add_entity(mod, &pistol) : 0;
     if (!g_pistolRes || api->on(mod, HF_EVENT_ENTITIES_READY, PistolReady, NULL)) api->log(mod, "C: her pistol was not added: C draws her own sidearm");
-    ArsenalPistol(api, mod);
     api->log(mod, g_horus ? "her Iron Horus is entity %016llx" : "her Iron Horus was not added: X does nothing", (unsigned long long)g_horus);
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) &&
