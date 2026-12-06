@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.19"
+#define VERSION "0.5.20"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1285,8 +1285,8 @@ static void Detonate(Charge* ch, const char* why)
 }
 /* living: health and a navigation record (Voymastina's test; a corpse keeps health) */
 static int FoeLiving(uint32_t e) { return e && Alive(e) && Walks(e); }
-/* a grenade on its enemy: stuck to it where it landed when that is within 1.5 m of it, else on its middle; one that
- * ended more than 3 m from it, or with no enemy (or a dead one), is gone */
+/* a grenade on its enemy: stuck to it at `at` when that is within 2.5 m of its middle, else on its middle; none on a dead
+ * one */
 static void PlantOn(uint32_t foe, const float at[3])
 {
     float p[3];
@@ -1297,14 +1297,7 @@ static void PlantOn(uint32_t foe, const float at[3])
     memset(ch, 0, sizeof *ch);
     float off[3] = {at[0] - p[0], at[1] - p[1], at[2] - p[2]};
     float far2 = off[0] * off[0] + off[1] * off[1] + (off[2] - 0.8f) * (off[2] - 0.8f);
-    if (far2 > 3.0f * 3.0f)
-    {
-        /* its flight ended on something else (a wall in the way: they stuck through walls, played): gone */
-        static unsigned toldWall;
-        if (toldWall++ < 10) Log("C: a grenade hit something %.1f m short of its enemy: no charge", (double)sqrtf(far2));
-        return;
-    }
-    if (far2 > 1.5f * 1.5f) { off[0] = off[1] = 0; off[2] = 0.8f; }
+    if (far2 > 2.5f * 2.5f) { off[0] = off[1] = 0; off[2] = 0.8f; }
     ch->foe = foe;
     memcpy(ch->off, off, 12);
     for (int k = 0; k < 3; k++) ch->at[k] = p[k] + off[k];
@@ -1327,8 +1320,6 @@ static uintptr_t ShotPool(void)
     return p && ReadAt(p + 0x28, &running, 1) && running == 1 ? p : 0;
 }
 typedef struct Flight { float pos[3], vel[3], carry, gravity, f20, f24, drag, start, flown, life; } Flight;
-static uint32_t g_grenFoe[8];   /* the enemy each grenade in flight goes to, in the order they reach the pool */
-static int g_grenFoeIn, g_grenFoeOut;
 static struct { int slot; uint32_t foe; float pos[3], vel[3]; float flown, life; } g_gren[8];
 static int g_ngren;
 static uint32_t g_herRound;     /* the round of what she holds, read when she changes weapons */
@@ -1342,25 +1333,6 @@ static float SegDist2(const float a[3], const float b[3], const float p[3])
     t = t < 0 ? 0 : t > 1 ? 1 : t;
     float q[3] = {a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t};
     return Dist2(q, p);
-}
-/* where a grenade landed: its flight is last read a frame before it hits (up to a metre short at its speed: they hung
- * in the air, played), so the game's raycast along its way from there, then down from that point */
-static const float* Landing(const float pos[3], const float vel[3])
-{
-    static float at[3];
-    memcpy(at, pos, 12);
-    float sp = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
-    uint32_t me = UnitOf(atomic_load(&g_avatar));
-    if (sp > 0.1f)
-    {
-        float dir[3] = {vel[0] / sp, vel[1] / sp, vel[2] / sp}, len = sp * 0.1f + 0.5f, d = RayWith(me, pos, dir, len, 0, 0x80000009u, NULL);
-        if (d < 0) return at;
-        if (d > len) d = sp * 0.034f;   /* nothing in reach: where it would be two frames on */
-        for (int k = 0; k < 3; k++) at[k] = pos[k] + dir[k] * d;
-    }
-    float down[3] = {0, 0, -1}, g = RayWith(me, at, down, 3, 0, 0x80000009u, NULL);
-    if (g >= 0 && g <= 3) at[2] -= g;
-    return at;
 }
 static void PoolFrame(float dt)
 {
@@ -1383,7 +1355,6 @@ static void PoolFrame(float dt)
             g_gren[k].flown = f.flown; g_gren[k].life = f.life;
             continue;
         }
-        PlantOn(g_gren[k].foe, Landing(g_gren[k].pos, g_gren[k].vel));   /* on its enemy, wherever it ended */
         g_gren[k--] = g_gren[--g_ngren];
     }
     for (int s = 0; s < SLOTS && g_ngren < 8; s++)
@@ -1394,7 +1365,6 @@ static void PoolFrame(float dt)
         if (known) continue;
         g_gren[g_ngren].slot = s;
         g_gren[g_ngren].life = 0;
-        g_gren[g_ngren].foe = g_grenFoeOut != g_grenFoeIn ? g_grenFoe[g_grenFoeOut++ % 8] : 0;
         ReadAt(pool + PFLIGHT + 0x70u * s, g_gren[g_ngren].pos, 12);
         g_ngren++;
     }
@@ -1806,54 +1776,99 @@ static void CPress(void)
     g_c = C_PACKAGE;
     g_cAt = g_now + 8;
 }
-/* her grenades' enemy: the living enemy nearest the reticle (the game camera's forward, as Leva's aim_camera has it, not
- * her head's: they went where her model looked, played), within 10 degrees and 80 m, in sight (the kit base's raycast); all three on it (Yui). Living: health
- * and a navigation record (Voymastina's test: a corpse keeps health, and C's grenades stuck to corpses, played). None
- * there, no grenades. */
-static uint32_t g_cFoe[3];
-static uint64_t g_cFoeRes[3];
-static int g_nFoe;
-static int PickFoes(void)
+/* her grenades' enemy, Vector's Aim: the living enemy whose body the aim ray (the game camera's, where the reticle is)
+ * meets first, or, when it meets a part that is no enemy of its own (a big enemy's plate), the living enemy nearest that
+ * point; else the living enemy nearest the reticle within 10 degrees and 80 m, in sight. All three go on it (Yui), stuck
+ * where the reticle met it, as they are thrown: waiting for their flight to end, nothing stuck (played). Living: health
+ * and a navigation record (Voymastina's test: a corpse keeps health). None there, no grenades. */
+static uint32_t g_cFoe;
+static float g_cFoeAt[3];
+static int AimDirect(const float cam[3], const float fwd[3], float range, float at[3], uint32_t* target)
 {
-    float cam[3], fwd[3];
-    int fp = 0;
-    g_nFoe = 0;
-    if (!View(cam, fwd, &fp)) return 0;
-    float off[3] = {99, 99, 99};
-    for (int i = 0; i < FOES; i++)
+    uint32_t id;
+    if (!WorldId(&id)) return 0;
+    uint32_t me = UnitOf(atomic_load(&g_avatar));
+    uint8_t hits[16 * 44];
+    memset(hits, 0, sizeof hits);
+    uint32_t n = g_raycast(id, cam, fwd, range, 2, 1, 0, 0x80000009u, me, hits, 16);
+    if (n > 16) n = 16;
+    uint8_t used[16] = {0};
+    float part = -1;
+    for (uint32_t step = 0; step < n; step++)
     {
-        float p[3], d;
-        if (!FoeLiving(g_foe[i]) || !TargetPos(g_foe[i], g_foeRes[i], p)) continue;
-        p[2] += 0.8f;
-        float o = Off(cam, fwd, p, &d);
-        if (o > 10 || d > 80 || !InSight(cam, fwd, p, g_foe[i])) continue;   /* not through walls (played) */
-        for (int k = 0; k < 3; k++)
-            if (o < off[k])
+        int b = -1;
+        float bd = range + 1;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            float d;
+            memcpy(&d, hits + 44u * i + 24, 4);
+            if (!used[i] && isfinite(d) && d < bd) { bd = d; b = (int)i; }
+        }
+        if (b < 0) break;
+        used[b] = 1;
+        uint32_t hu = Word(hits + 44u * b + 28);
+        if (bd < 1.2f || (hu && hu == me)) continue;
+        uint32_t filt = ActorFilter(Word(hits + 44u * b + 32), hu);
+        if (filt == FILTER_FOLIAGE || (hu && (filt == 0x236122F0u || filt == 0xD5B33D56u))) continue;
+        if (!hu) break;                                        /* the world: nothing behind it counts */
+        for (int k = 0; k < FOES; k++)
+            if (g_foe[k] && UnitOf(g_foe[k]) == hu && FoeLiving(g_foe[k]))
             {
-                for (int m = 2; m > k; m--) { off[m] = off[m - 1]; g_cFoe[m] = g_cFoe[m - 1]; g_cFoeRes[m] = g_cFoeRes[m - 1]; }
-                off[k] = o; g_cFoe[k] = g_foe[i]; g_cFoeRes[k] = g_foeRes[i];
-                break;
+                *target = g_foe[k];
+                for (int j = 0; j < 3; j++) at[j] = cam[j] + fwd[j] * bd;
+                return 1;
             }
+        if (part < 0) part = bd;
     }
-    g_nFoe = off[0] < 99;
-    return g_nFoe;
+    if (part < 0) return 0;
+    float p[3], q[3], best = 12.0f * 12.0f;
+    for (int j = 0; j < 3; j++) p[j] = cam[j] + fwd[j] * part;
+    for (int k = 0; k < FOES; k++)
+    {
+        uint32_t e = g_foe[k];
+        if (!e || !TargetPos(e, g_foeRes[k], q) || Dist2(q, p) >= best || !FoeLiving(e)) continue;
+        best = Dist2(q, p); *target = e;
+    }
+    if (!*target) return 0;
+    memcpy(at, p, 12);
+    return 2;
+}
+static int PickFoe(void)
+{
+    float cam[3], fwd[3], q[3];
+    int fp = 0;
+    uint32_t t = 0;
+    g_cFoe = 0;
+    if (!View(cam, fwd, &fp)) return 0;
+    if (AimDirect(cam, fwd, 80, g_cFoeAt, &t)) { g_cFoe = t; return 1; }
+    float bestOff = 10;
+    for (int k = 0; k < FOES; k++)
+    {
+        uint32_t e = g_foe[k];
+        float d, o;
+        if (!e || !TargetPos(e, g_foeRes[k], q) || (o = Off(cam, fwd, q, &d)) >= bestOff || d > 80) continue;
+        if (!FoeLiving(e) || !InSight(cam, fwd, q, e)) continue;
+        bestOff = o; t = e; memcpy(g_cFoeAt, q, 12); g_cFoeAt[2] += 0.8f;
+    }
+    g_cFoe = t;
+    return t != 0;
 }
 static void Throw(int k)
 {
     float pos[3], aim[3], cam[3], fwd[3];
     int fp = 0;
-    if (!g_grenType || !g_nFoe || !PlayerPose(pos, aim)) return;
-    uint32_t foe = g_cFoe[k % g_nFoe];
+    if (!g_grenType || !g_cFoe || !PlayerPose(pos, aim) || !View(cam, fwd, &fp)) return;
+    float spread[3] = {0, 0.25f, -0.25f};   /* the three side by side on it */
+    float side[3] = {-fwd[1], fwd[0], 0}, sn = sqrtf(side[0] * side[0] + side[1] * side[1]);
     float t[3];
-    if (!TargetPos(foe, g_cFoeRes[k % g_nFoe], t) || !View(cam, fwd, &fp)) return;
-    t[2] += 0.8f;
+    for (int j = 0; j < 3; j++) t[j] = g_cFoeAt[j] + (sn > 0.1f ? side[j] / sn * spread[k % 3] : 0);
     float at[3] = {pos[0] + fwd[0] * 1.6f, pos[1] + fwd[1] * 1.6f, pos[2] + 1.45f}, dir[3] = {t[0] - at[0], t[1] - at[1], t[2] - at[2]};
     float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     if (!(n > 0.5f)) return;
     for (int j = 0; j < 3; j++) dir[j] /= n;
     dir[2] += 0.04f * n / 20;   /* a little over, for its drop */
-    g_grenFoe[g_grenFoeIn++ % 8] = foe;
-    Act("her grenade", hf->spawn_projectile(self, g_grenType, at, dir));
+    Act("her grenade", hf->spawn_projectile(self, g_grenType, at, dir));   /* its look; the charge is set here */
+    PlantOn(g_cFoe, t);
 }
 static void CFrame(void)
 {
@@ -1907,8 +1922,8 @@ static void CFrame(void)
             g_firstShotBlast = 1;
             g_cLeft = s_cCd;
             g_cCasts++;
-            if (!PickFoes()) { Log("C: no enemy at the reticle: no grenades"); g_c = C_IDLE; break; }
-            Log("C: three grenades at enemy %u", g_cFoe[0]);
+            if (!PickFoe()) { Log("C: no living enemy at the reticle: no grenades"); g_c = C_IDLE; break; }
+            Log("C: three grenades on enemy %u", g_cFoe);
         }
         Throw(g_cFired++);
         g_grenScanUntil = g_now + 1.5;
