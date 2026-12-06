@@ -159,13 +159,22 @@ static void ProjectilesSet(int on)
     g_projOn = on;
     Log("projectiles: %d rows' gravity x%.2f", rows, (double)k);
 }
+/* The constant is checked once (-9.81, the reviewed build's); after HellForge's write to its read-only page it may no
+ * longer read back, so putting it back does not depend on reading it */
+static int g_physChecked;
 static void PhysicsSet(int on)
 {
-    float pz = on ? -s_lowG : -9.81f, was = 0;
-    ReadAt(game + PHYS_G, &was, 4);
-    int ok = was < -0.4f && was > -9.9f && hf->write(game + PHYS_G, &pz, 4) == 0;
+    if (!g_physChecked)
+    {
+        float was = 0;
+        g_physChecked = ReadAt(game + PHYS_G, &was, 4) && was > -9.82f && was < -9.80f ? 1 : -1;
+        if (g_physChecked < 0) Log("the physics world's gravity reads %.2f, not -9.81: left alone", (double)was);
+    }
+    if (g_physChecked < 0) { g_physOn = 0; return; }
+    float pz = on ? -s_lowG : -9.81f;
+    int ok = hf->write(game + PHYS_G, &pz, 4) == 0;
     g_physOn = on;
-    Log("the physics world's gravity %.2f -> %.2f (%s): from the next mission's world", (double)was, (double)pz, ok ? "written" : "NOT written");
+    Log("the physics world's gravity set to %.2f (%s): from the next mission's world", (double)pz, ok ? "written" : "NOT written");
 }
 /* projectiles while low gravity is on. The physics world's gravity is copied in when a mission's world is made, before
  * the planet's biome can be read, so it is only set when low gravity comes on in every mission (On by itself: every
@@ -252,13 +261,6 @@ static void SettingsLoad(void)
     if (!n || n >= sizeof local) { Log("settings: no LOCALAPPDATA: the defaults, not saved"); return; }
     snprintf(g_savePath, sizeof g_savePath, "%s\\HellForgeMods\\low-gravity.ini", local);
     FILE* f = fopen(g_savePath, "r");
-    if (!f)
-    {
-        char old[MAX_PATH * 2];   /* the Airborne Probe's, if it ran here */
-        snprintf(old, sizeof old, "%s\\HellForgeMods\\airborne-probe.ini", local);
-        f = fopen(old, "r");
-        if (f) Log("settings: taken from the Airborne Probe's %s", old);
-    }
     if (!f) { Log("settings: none saved yet (%s): the defaults", g_savePath); return; }
     char line[256];
     while (fgets(line, sizeof line, f))
