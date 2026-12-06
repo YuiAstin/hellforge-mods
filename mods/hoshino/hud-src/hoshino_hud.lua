@@ -33,6 +33,35 @@ local k32 = ffi.load('kernel32')
 
 local ELECTRIC, YELLOW, INK, PANEL, TEXT, MUTED = {244, 127, 176}, {255, 214, 90}, {8, 9, 10}, {12, 14, 16}, {240, 243, 245}, {150, 156, 160}
 local NAMES = {'TACTICAL SUPPRESSION', 'STRENGTHENED DEFENSIVE STANCE', 'CONCENTRATED BREAKTHROUGH'}
+-- Her text in the game's language: Simplified (cn) or Traditional (tc) Chinese, else English. A line the game's fonts
+-- cannot draw yet stays English.
+local ZH = {
+    cn = {['TACTICAL SUPPRESSION'] = '战术压制', ['STRENGTHENED DEFENSIVE STANCE'] = '强化防御姿态',
+        ['CONCENTRATED BREAKTHROUGH'] = '集中突破', ON = '启动', SOON = '即将开放', GUARD = '防御型', ASSAULT = '攻击型',
+        BARRIER = '屏障 %d 次  %.0f秒', HE = '高爆弹 %d', SHIELD = '护盾 %.0f', PLATE = '护甲板 %d', GRENADES = '手雷 %d', SECONDS = '%.0f秒'},
+    tc = {['TACTICAL SUPPRESSION'] = '戰術壓制', ['STRENGTHENED DEFENSIVE STANCE'] = '強化防禦姿態',
+        ['CONCENTRATED BREAKTHROUGH'] = '集中突破', ON = '啟動', SOON = '即將開放', GUARD = '防禦型', ASSAULT = '攻擊型',
+        BARRIER = '屏障 %d 次  %.0f秒', HE = '高爆彈 %d', SHIELD = '護盾 %.0f', PLATE = '護甲板 %d', GRENADES = '手榴彈 %d', SECONDS = '%.0f秒'},
+}
+local EN = {ON = 'ON', SOON = 'SOON', GUARD = 'GUARD', ASSAULT = 'ASSAULT', BARRIER = 'BARRIER %d HITS  %.0fs', HE = 'HE ROUNDS %d',
+    SHIELD = 'SHIELD %.0f', PLATE = 'PLATE %d', GRENADES = 'GRENADES %d', SECONDS = '%.0fs'}
+local LANG = {code = nil, at = -1}
+local function lang_table()
+    local now = os.clock()
+    if now - LANG.at >= 1 or now < LANG.at then
+        LANG.at = now
+        local ok, code = pcall(function() return hd2.text and hd2.text.language and hd2.text.language() end)
+        LANG.code = ok and code or nil
+    end
+    return ZH[LANG.code]
+end
+-- the text for `key` (an English line, or a name in EN) in the game's language, when it can be drawn
+local function tr(d, key)
+    local zh = lang_table()
+    local t = zh and zh[key]
+    if t and (not d.can_draw or d:can_draw(t, 'title')) then return t end
+    return EN[key] or key
+end
 
 -- the kit, for the shared parts below
 local KIT = {name = 'Hoshino', id = 'hoshino', module = k32.hoshhud1_GetModuleHandleA, proc = k32.hoshhud1_GetProcAddress}
@@ -387,7 +416,7 @@ local function ability(d, i, x, y, size, alpha)
         heavy(d, SHORT[i], x + size / 2, y + size * 0.3, math.max(17 * s, size * 0.34), 'title', ready and rgba(TEXT, a) or rgba(MUTED, a), 'center')
     end
     if on then
-        heavy(d, 'ON', x + size / 2, y + size * 0.62, math.max(17 * s, size * 0.26), 'title', rgba(YELLOW, a), 'center')
+        heavy(d, tr(d, 'ON'), x + size / 2, y + size * 0.62, math.max(17 * s, size * 0.26), 'title', rgba(YELLOW, a), 'center')
     end
     if not ready then
         -- the part of the cooldown left, darkening the icon from the top
@@ -397,13 +426,13 @@ local function ability(d, i, x, y, size, alpha)
     -- the name, and the key where a stratagem shows its code
     local tx = x + size + 10 * s
     local nsize = math.max(17 * s, size * 0.36)
-    heavy(d, NAMES[i], tx, y + size * 0.02, nsize, 'title', (ready and not later) and rgba(TEXT, a) or rgba(MUTED, a))
-    local label = later and 'SOON' or X.labels[i] or ffi.string(state.key_label[i - 1])
+    heavy(d, tr(d, NAMES[i]), tx, y + size * 0.02, nsize, 'title', (ready and not later) and rgba(TEXT, a) or rgba(MUTED, a))
+    local label = later and tr(d, 'SOON') or X.labels[i] or ffi.string(state.key_label[i - 1])
     local ksize = math.max(18 * s, size * 0.4)
     heavy(d, label, tx, y + size * 0.5, ksize, 'title', (ready and not later) and rgba(YELLOW, a) or rgba(MUTED, a))
     if not ready then
         local kw = d:text_width(label, ksize, 'title') or (ksize * #label * 0.6)
-        heavy(d, string.format('%.0fs', math.ceil(left)), tx + kw + 12 * s, y + size * 0.5, ksize, 'title', rgba(TEXT, a * 0.8))
+        heavy(d, string.format(tr(d, 'SECONDS'), math.ceil(left)), tx + kw + 12 * s, y + size * 0.5, ksize, 'title', rgba(TEXT, a * 0.8))
     end
 end
 
@@ -434,18 +463,18 @@ local function status_bar(d)
     local H = d.height or (d.width * 9 / 16)
     local cx, y = d.width / 2, H - 64 * s
     local bits = {}
-    bits[#bits + 1] = state.defense ~= 0 and 'GUARD' or 'ASSAULT'
+    bits[#bits + 1] = tr(d, state.defense ~= 0 and 'GUARD' or 'ASSAULT')
     if state.x_on ~= 0 then
         local left, most = tonumber(state.x_hits), math.max(1, tonumber(state.x_hits_max))
         local bw, bh = 300 * s, 8 * s
         d:rect(cx - bw / 2, y + 20 * s, bw, bh, rgba(INK, 0.7), 1)
         d:rect(cx - bw / 2, y + 20 * s, bw * math.min(1, left / most), bh, rgba(ELECTRIC, 0.9), 2)
-        bits[#bits + 1] = ('BARRIER %d HITS  %.0fs'):format(left, math.ceil(tonumber(state.x_in)))
+        bits[#bits + 1] = tr(d, 'BARRIER'):format(left, math.ceil(tonumber(state.x_in)))
     end
-    if state.z_on ~= 0 then bits[#bits + 1] = ('HE ROUNDS %d'):format(tonumber(state.z_rounds)) end
-    if tonumber(state.z_shield) > 0 then bits[#bits + 1] = ('SHIELD %.0f'):format(tonumber(state.z_shield)) end
-    if tonumber(state.plate_hits) > 0 then bits[#bits + 1] = ('PLATE %d'):format(tonumber(state.plate_hits)) end
-    if tonumber(state.charges) > 0 then bits[#bits + 1] = ('GRENADES %d'):format(tonumber(state.charges)) end
+    if state.z_on ~= 0 then bits[#bits + 1] = tr(d, 'HE'):format(tonumber(state.z_rounds)) end
+    if tonumber(state.z_shield) > 0 then bits[#bits + 1] = tr(d, 'SHIELD'):format(tonumber(state.z_shield)) end
+    if tonumber(state.plate_hits) > 0 then bits[#bits + 1] = tr(d, 'PLATE'):format(tonumber(state.plate_hits)) end
+    if tonumber(state.charges) > 0 then bits[#bits + 1] = tr(d, 'GRENADES'):format(tonumber(state.charges)) end
     heavy(d, table.concat(bits, '   '), cx, y - 6 * s, 20 * s, 'title', rgba(YELLOW, 1), 'center')
 end
 
