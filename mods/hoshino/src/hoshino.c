@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.12"
+#define VERSION "0.5.13"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1603,7 +1603,23 @@ static void PistolHandling(HfWeaponCustomization* c)
         pw->silenced_fire_loop_start_audio_event = none ? pw->fire_loop_start_audio_event : silenced[0];
         pw->silenced_fire_loop_stop_audio_event = none ? pw->fire_loop_stop_audio_event : silenced[1];
         pw->silenced_fire_single_audio_event = none ? pw->fire_single_audio_event : silenced[2];
-        pw->silenced = s_pistolSilencer ? 1 : 0;   /* posts the silenced events: with only WeaponData's flag set, no sound (played) */
+        pw->silenced = s_pistolSilencer ? 1 : 0;
+        /* the sounds' banks: the Defender's and the AR-59's are in the mod's own package (loaded all session); the
+         * pistol's LoadoutPackage audio resource names the one she fires with (a Stalwart copy's named the Stalwart's,
+         * and neither firing sound was heard, played) */
+        {
+            uint32_t ls = 0, os = 0;
+            HfLoadoutPackage* lp = (HfLoadoutPackage*)hf->component_record("LoadoutPackageComponentData", g_pistolRes, &ls);
+            const HfLoadoutPackage* from = (const HfLoadoutPackage*)hf->component_record("LoadoutPackageComponentData",
+                s_pistolSilencer && quietPkg ? HF_ENTITY_AR59_SUPPRESSOR : HF_ENTITY_SMG37_DEFENDER, &os);
+            if (lp && ls >= sizeof *lp && from && os >= sizeof *from)
+            {
+                Log("her pistol: its audio resource %016llx, now %016llx (the %s's)", (unsigned long long)lp->audio_resource,
+                    (unsigned long long)from->audio_resource, s_pistolSilencer && quietPkg ? "AR-59" : "Defender");
+                lp->audio_resource = from->audio_resource;
+            }
+            else Log("her pistol: its or the donor's LoadoutPackage record was not found: its audio resource stays");
+        }   /* posts the silenced events: with only WeaponData's flag set, no sound (played) */
     }
     Log("her pistol: %s, %.0f rpm", s_pistolSilencer ? "silenced" : "no silencer", (double)(s_pistolRpm > 0 ? s_pistolRpm : g_rpmBase[1]));
     /* her fire modes: semi-automatic first (her default), then automatic, then the rest the Defender has (its burst).
