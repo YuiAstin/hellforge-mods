@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.25"
+#define VERSION "0.5.26"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -51,7 +51,7 @@ static int s_zAp = 5;
 static float s_cCd = 40, s_cDamage = 300, s_cRadius = 3, s_cFuse = 30;
 /* c_grace: seconds between two of her grenades going off (Yui: one shot set all three off on small enemies) */
 static float s_cGrace = 0.15f;
-static int s_cAp = 4;
+static int s_cAp = 6;
 /* passives (Blue Archive's numbers at their top level): Guard's plate, Close-Ranged Combat System, Effective Tactics;
  * Assault's Handgun Rapid Fire, Expanded Tactical Vision, Suppression Attacks */
 static float s_plateEvery = 40, s_plateCut = 0.24f, s_crcs = 0.16f, s_etChance = 0.2f, s_etMore = 0.19f, s_etSeconds = 20, s_etEvery = 5;
@@ -1616,7 +1616,7 @@ static uint64_t ItemDonor(uint32_t slot, uint32_t item, const char* what)
 }
 #define SMG_DEFENDER_PACKAGE UINT64_C(0x0601A2F91EC178A9)
 static uint64_t g_laserPkg;
-static uint64_t g_kitPkg[6];
+static uint64_t g_kitPkg[10];
 static int g_kitPkgs;
 static void KitPkg(uint64_t pkg)
 {
@@ -1775,6 +1775,11 @@ static void PistolKit(void)
          * LoadoutPackage record names another one, which HellForge does not load (played: silent shots) */
         KitPkg(SMG_DEFENDER_PACKAGE);
         KitPkg(UINT64_C(0x49F1972458F7CCEC));   /* the One-Two's (assault_rifle_grenadier): her grenades' look in flight */
+        /* her grenades' blast and Handgun Rapid Fire's are the Eagle Airstrike's and the Orbital Precision Strike's: their
+         * looks are in their stratagems' packages (eagle_airstrike, orbital_shell: HD2Runtime's attack catalogue), not loaded unless brought (Rapid
+         * Fire's blast hurt and showed nothing, played) */
+        KitPkg(UINT64_C(0x1E33CC1600FF38F3));
+        KitPkg(UINT64_C(0xDBAE525060F06D70));
     }
     if (!g_itemsLooked && (s_pistolDrum || s_pistolUnder == 1 || s_pistolSight)) FindItems();
     uint32_t d[20];
@@ -2797,7 +2802,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     chargeDamage.name = "yui/hoshino/grenade_damage";
     g_chargeDamage = api->add_damage(mod, &chargeDamage);
     HfExplosion cb = {sizeof cb};
-    cb.base = HF_EXPLOSION_GL21_GRENADE_LAUNCHER_IMPACT;
+    cb.base = HF_EXPLOSION_EAGLE_AIRSTRIKE_PAYLOAD_IMPACT;   /* its look (Yui's pick); its package loads with C's */
     cb.name = "yui/hoshino/grenade_blast";
     cb.damage = g_chargeDamage;
     cb.inner_radius = s_cRadius * 0.5f;
@@ -2808,7 +2813,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hrfDamage.name = "yui/hoshino/rapid_fire_damage";
     g_hrfDamage = api->add_damage(mod, &hrfDamage);
     HfExplosion hb = {sizeof hb};
-    hb.base = HF_EXPLOSION_ORBITAL_GATLING_BARRAGE_SHELL_IMPACT;
+    hb.base = HF_EXPLOSION_ORBITAL_PRECISION_STRIKE_SHELL_IMPACT;   /* its look (Yui's pick); its package loads with C's */
     hb.name = "yui/hoshino/rapid_fire_blast";
     hb.damage = g_hrfDamage;
     hb.inner_radius = 1.0f;
