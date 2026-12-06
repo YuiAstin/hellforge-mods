@@ -542,6 +542,145 @@ local function options_step(dt)
     log(('[Hoshino HUD] options: %d settings on the MODS tab'):format(count))
 end
 
+-- ---- her waiting grenades' markers --------------------------------------------------------------------------------
+-- A grenade from C lands and waits unseen (its round's flight ends there), so each gets a marker: a small grenade, its
+-- fuse's seconds, brighter when stuck to an enemy. Parts adapted from Chef Shared Loader by Th3chef
+-- (github.com/Th3chef/Chef-Shared-Loader, src/loader.lua), as the Alva HUD has them, with Th3chef's permission: finding
+-- the view camera (the camera nearest her view, hoshino.dll's hoshino_view) and Camera.world_to_screen.
+-- hoshino.dll's hoshino_charges gives each (5 floats: x, y, z, fuse left, 1 stuck / 0 on the ground).
+pcall(ffi.cdef, [[ typedef int (*hoshchg1)(unsigned int version, float *out, int max);
+typedef int (*hoshview1)(unsigned int version, float *out); ]])
+local MK = {fn = nil, buf = ffi.new('float[60]'), look = 0, failed = false}
+local CAM = {unit = nil, list = nil, i = 0, retry = 0}
+local VW = {fn = nil, buf = ffi.new('float[6]'), look = 0, checked = 0, told = 0}
+local mk_t = 0
+local function S() return rawget(_G, 'stingray') end
+local function her_view(t)
+    if not VW.fn then
+        if t < VW.look then return nil end
+        VW.look = t + 2
+        local module = k32.hoshhud1_GetModuleHandleA('hoshino.dll')
+        local proc = module ~= nil and k32.hoshhud1_GetProcAddress(module, 'hoshino_view') or nil
+        if proc == nil then return nil end
+        VW.fn = ffi.cast('hoshview1', proc)
+    end
+    if VW.fn(1, VW.buf) ~= 1 then return nil end
+    return VW.buf[0], VW.buf[1], VW.buf[2]
+end
+local function cam_gap(s, u, hx, hy, hz)
+    local okc, c = pcall(s.Unit.camera, u, 1)
+    if not (okc and c) then return nil end
+    local okp, p = pcall(s.Camera.world_position, c)
+    if not (okp and p) then return nil end
+    local x, y, z = s.Vector3.to_elements(p)
+    if type(x) ~= 'number' then return nil end
+    return math.sqrt((x - hx) ^ 2 + (y - hy) ^ 2 + (z - hz) ^ 2)
+end
+local function cam_unit(s, t)
+    local hx, hy, hz = her_view(t)
+    if not hx then return nil end
+    if CAM.unit then
+        local ok, alive = pcall(s.Unit.alive, CAM.unit)
+        if ok and alive == true then
+            if t < VW.checked then return CAM.unit end
+            VW.checked = t + 1
+            local gap = cam_gap(s, CAM.unit, hx, hy, hz)
+            if gap and gap < 4 then return CAM.unit end
+        end
+        CAM.unit = nil
+    end
+    if not CAM.list then
+        if t < CAM.retry then return nil end
+        local okw, w = pcall(s.Application.main_world)
+        if not (okw and w) then CAM.retry = t + 2; return nil end
+        local oku, units = pcall(s.World.units, w)
+        if not (oku and type(units) == 'table') then CAM.retry = t + 2; return nil end
+        CAM.list, CAM.i, CAM.best, CAM.gap = units, 0, nil, nil
+    end
+    local last = math.min(#CAM.list, CAM.i + 500)
+    for i = CAM.i + 1, last do
+        local u = CAM.list[i]
+        local oka, alive = pcall(s.Unit.alive, u)
+        if oka and alive == true then
+            local okn, n = pcall(s.Unit.num_cameras, u)
+            if okn and type(n) == 'number' and n > 0 then
+                local gap = cam_gap(s, u, hx, hy, hz)
+                if gap and (not CAM.gap or gap < CAM.gap) then CAM.best, CAM.gap = u, gap end
+            end
+        end
+    end
+    CAM.i = last
+    if last >= #CAM.list then
+        local found = CAM.best and CAM.gap and CAM.gap < 4
+        if VW.told < 3 then
+            VW.told = VW.told + 1
+            log(('[Hoshino HUD] camera: nearest to her view %s'):format(CAM.gap and ('%.1f m away%s'):format(CAM.gap, found and ' (taken)' or ' (too far)') or 'none'))
+        end
+        CAM.list = nil
+        if found then CAM.unit = CAM.best; VW.checked = t + 1; return CAM.unit end
+        CAM.retry = t + 2
+    end
+    return nil
+end
+local function view(d)
+    local s = S()
+    if type(s) ~= 'table' or not (s.Unit and s.Camera and s.Vector3 and s.Quaternion and s.World and s.Application) then return nil end
+    local u = cam_unit(s, mk_t)
+    if not u then return nil end
+    local c = s.Unit.camera(u, 1)
+    if not c then return nil end
+    local cx, cy, cz = s.Vector3.to_elements(s.Camera.world_position(c))
+    local fx, fy, fz = s.Vector3.to_elements(s.Quaternion.forward(s.Camera.world_rotation(c)))
+    local W, H = d.width, d.height or (d.width * 9 / 16)
+    local bw, bh = W, H
+    if s.Application.back_buffer_size then
+        local okb, a, b = pcall(s.Application.back_buffer_size)
+        if okb and type(a) == 'number' and a > 0 then bw, bh = a, b end
+    end
+    return {s = s, c = c, cx = cx, cy = cy, cz = cz, fx = fx, fy = fy, fz = fz, W = W, H = H, kx = W / bw, ky = H / bh}
+end
+local function project(v, x, y, z)
+    local ax, ay, az = x - v.cx, y - v.cy, z - v.cz
+    if ax * v.fx + ay * v.fy + az * v.fz <= 0.5 then return nil end
+    local sx, sy = v.s.Vector3.to_elements(v.s.Camera.world_to_screen(v.c, v.s.Vector3(x, y, z)))
+    if type(sx) ~= 'number' then return nil end
+    sx, sy = sx * v.kx, v.H - sy * v.ky
+    if sx <= 0 or sx >= v.W or sy <= 0 or sy >= v.H then return nil end
+    return sx, sy, math.sqrt(ax * ax + ay * ay + az * az)
+end
+local function charges_draw(d, dt)
+    mk_t = mk_t + dt
+    if MK.failed then return end
+    if not MK.fn then
+        if mk_t < MK.look then return end
+        MK.look = mk_t + 2
+        local module = k32.hoshhud1_GetModuleHandleA('hoshino.dll')
+        local proc = module ~= nil and k32.hoshhud1_GetProcAddress(module, 'hoshino_charges') or nil
+        if proc == nil then return end
+        MK.fn = ffi.cast('hoshchg1', proc)
+    end
+    local n = MK.fn(1, MK.buf, 12)
+    if n <= 0 then return end
+    local v = view(d)
+    if not v then return end
+    local sc = d.scale or 1
+    for i = 0, n - 1 do
+        local x, y, z, fuse, stuck = MK.buf[i * 5], MK.buf[i * 5 + 1], MK.buf[i * 5 + 2], MK.buf[i * 5 + 3], MK.buf[i * 5 + 4]
+        local sx, sy, dist = project(v, x, y, z + 0.25)
+        if sx and dist < 120 then
+            local col = stuck > 0.5 and rgba(ELECTRIC, 0.95) or rgba(YELLOW, 0.85)
+            local half = 6 * sc
+            local tk = math.max(1, 2 * sc)
+            -- a small grenade: its body, its cap and a diamond under it pointing at the spot
+            d:rect(sx - half, sy - half, 2 * half, tk, col, 6); d:rect(sx - half, sy + half - tk, 2 * half, tk, col, 6)
+            d:rect(sx - half, sy - half, tk, 2 * half, col, 6); d:rect(sx + half - tk, sy - half, tk, 2 * half, col, 6)
+            d:rect(sx - half * 0.4, sy - half - 3 * sc, half * 0.8, 3 * sc, col, 6)
+            d:rect(sx - tk / 2, sy + half, tk, 5 * sc, col, 6)
+            d:text(('%.0f'):format(math.ceil(fuse)), sx, sy + half + 6 * sc, {size = 13 * sc, colour = col, z = 6, align = 'center'})
+        end
+    end
+end
+
 local overlay = hd2.ui.overlay({id = 'kit', owner = OWNER})
 overlay:draw(function(d, dt)
     dt = tonumber(dt) or 0
@@ -552,6 +691,10 @@ overlay:draw(function(d, dt)
     end
     if not find(dt) then return end
     if state.in_mission == 0 then return end
+    if not MK.failed then
+        local okM, errM = pcall(charges_draw, d, dt)
+        if not okM then MK.failed = true; log('[Hoshino HUD] grenade markers failed, off for this session: ' .. tostring(errM)) end
+    end
     status_bar(d)
     local okL, box = pcall(list_box, d, dt)
     if not okL then L.on = false; log('[Hoshino HUD] following the list failed, abilities always shown: ' .. tostring(box)); box = nil end

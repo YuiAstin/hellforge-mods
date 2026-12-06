@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.14"
+#define VERSION "0.5.15"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -671,7 +671,12 @@ static int g_zs;
 static uint32_t g_zOrig, g_zSlot, g_zCopy;
 static uint64_t g_zRes;
 static double g_zAt;
+static uint64_t g_zFrame;
 static void ZOff(const char* why);
+/* frames since the mission's start: a spawned weapon is taken two frames after its spawn once it reads as its kind, 1.5 s
+ * at most (Hina's way: a flat 0.75 s showed, and a spawn reads the frame it is asked for) */
+static uint64_t g_frame;
+#define SPAWN_WAIT 1.5
 static void Gone(uint32_t e);
 static void Own(int k, uint32_t e);
 static void ZSpareBack(void);
@@ -762,7 +767,8 @@ static void ZPress(void)
     ZOff("Z again");
     g_zOrig = w; g_zSlot = (uint32_t)k + 1; g_zRes = res; g_zCopy = copy;
     g_zs = ZS_SPAWNED;
-    g_zAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+    g_zAt = g_now + SPAWN_WAIT;
+    g_zFrame = g_frame;
     g_zPool = s_zShield;
     g_zShieldUntil = g_now + s_zSeconds;
     g_zLeft = s_zCd;
@@ -778,7 +784,7 @@ static void ZCopyFrame(void)
     if (!rec || !ReadAt(rec, slots, sizeof slots)) return;
     if (g_zs == ZS_SPAWNED)
     {
-        if (g_now < g_zAt) return;
+        if (g_frame < g_zFrame + 2 || (ResOfWield(copy) != g_zRes && g_now < g_zAt)) return;
         ZSpareBack();
         if (ResOfWield(copy) != g_zRes) { ZEnd("the copy did not come"); return; }
         int inHand = g_heldEntity == g_zOrig;
@@ -1112,6 +1118,7 @@ enum { X_IDLE, X_PACKAGE, X_SPAWNED, X_MODE };
 static int g_x, g_asked;
 static uint32_t g_xNew;
 static double g_xAt, g_xLeft;
+static uint64_t g_xFrame;
 
 static void XAbort(const char* why)
 {
@@ -1146,12 +1153,13 @@ static void XFrame(void)
         if (st != HF_PACKAGE_RESIDENT) { XAbort("the Iron Horus cannot be had (its package was refused)"); break; }
         if (!(g_xNew = SpawnNear(g_horus, "her Iron Horus"))) { XAbort("no Iron Horus came"); break; }
         g_x = X_SPAWNED;
-        g_xAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+        g_xAt = g_now + SPAWN_WAIT;
+        g_xFrame = g_frame;
         break;
     }
     case X_SPAWNED:
     {
-        if (g_now < g_xAt) break;
+        if (g_frame < g_xFrame + 2 || (ResOfWield(g_xNew) != g_horus && g_now < g_xAt)) break;
         if (ResOfWield(g_xNew) != g_horus) { XAbort("the Iron Horus does not read as one"); break; }
         uint32_t old = 0;
         uintptr_t rec = InventoryRecord(me);
@@ -1253,6 +1261,7 @@ static uint32_t g_cNew;
 static int g_c, g_cFired;
 static double g_grenScanUntil;   /* her grenades may reach the pool a frame or two after they are asked for */
 static double g_cAt, g_cLeft;
+static uint64_t g_cFrame;
 static unsigned g_cCasts, g_cBlasts;
 #define CHARGES 12
 typedef struct Charge { int on; uint32_t foe; float at[3], off[3]; double until; } Charge;
@@ -1380,6 +1389,8 @@ static void PoolFrame(float dt)
         g_prevOk[s] = 1;
     }
 }
+static float g_chargeOut[CHARGES][5], g_viewOut[6];
+static volatile int g_nChargeOut, g_viewOk;
 static void ChargesFrame(void)
 {
     /* her hits: on a charge's enemy, or within 2 m of a charge */
@@ -1404,6 +1415,22 @@ static void ChargesFrame(void)
         }
         if (g_now >= ch->until) Detonate(ch, "its fuse ran out");
     }
+    /* for the HUD: each waiting grenade's place, its fuse left, stuck to an enemy or not (its round's flight ends where
+     * it lands: nothing of it is drawn, played) */
+    int n = 0;
+    for (int i = 0; i < CHARGES; i++)
+        if (g_charge[i].on)
+        {
+            float* o = g_chargeOut[n++];
+            memcpy(o, g_charge[i].at, 12);
+            o[3] = (float)fmax(0, g_charge[i].until - g_now);
+            o[4] = g_charge[i].foe ? 1.0f : 0.0f;
+        }
+    g_nChargeOut = n;
+    float c[3], f[3];
+    int fp = 0;
+    if (View(c, f, &fp)) { memcpy(g_viewOut, c, 12); memcpy(g_viewOut + 3, f, 12); g_viewOk = 1; }
+    else g_viewOk = 0;
 }
 static void ChargeFoeDied(uint32_t e)
 {
@@ -1660,6 +1687,7 @@ static void PistolKit(void)
         /* the Defender's package (packages/generated/loadout/smg_defender, in HellForge's catalogue): its sounds. Its
          * LoadoutPackage record names another one, which HellForge does not load (played: silent shots) */
         KitPkg(SMG_DEFENDER_PACKAGE);
+        KitPkg(UINT64_C(0x49F1972458F7CCEC));   /* the One-Two's (assault_rifle_grenadier): her grenades' look in flight */
     }
     if (!g_itemsLooked && (s_pistolDrum || s_pistolUnder == 1 || s_pistolSight)) FindItems();
     uint32_t d[20];
@@ -1770,11 +1798,12 @@ static void CFrame(void)
         if (st != HF_PACKAGE_RESIDENT) { CAbort("her pistol cannot be had (its package was refused)"); break; }
         if (!(g_cNew = SpawnNear(g_pistolRes, "her pistol"))) { CAbort("no pistol came"); break; }
         g_c = C_SPAWNED;
-        g_cAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+        g_cAt = g_now + SPAWN_WAIT;
+        g_cFrame = g_frame;
         break;
     }
     case C_SPAWNED:
-        if (g_now < g_cAt) break;
+        if (g_frame < g_cFrame + 2 || (ResOfWield(g_cNew) != g_pistolRes && g_now < g_cAt)) break;
         if (ResOfWield(g_cNew) != g_pistolRes) { CAbort("the pistol does not read as one"); break; }
         {
             uint32_t slots[3] = {0};
@@ -1825,6 +1854,7 @@ static int g_b;
 static uint32_t g_bSide, g_bPack;
 static int g_bSideNew;
 static double g_bAt, g_bUntil, g_bSwitch;
+static uint64_t g_bFrame;
 static void BPress(void)
 {
     if (g_b != B_IDLE || g_c != C_IDLE || (g_x != X_IDLE && g_x != X_MODE)) return;
@@ -1856,11 +1886,12 @@ static void BFrame(void)
         else if (pistol && g_oldSupRes) Log("swap: her support weapon %016llx cannot be had (%d)", (unsigned long long)g_oldSupRes, a);
         if (horus && g_oldPackRes && b == HF_PACKAGE_RESIDENT) g_bPack = SpawnNear(g_oldPackRes, "her backpack");
         g_b = B_SPAWNED;
-        g_bAt = g_now + 0.75;   /* their spawns have to finish before they are taken */
-        g_bUntil = g_now + 3;   /* and are waited for this long at most */
+        g_bFrame = g_frame;
+        g_bAt = g_now;
+        g_bUntil = g_now + SPAWN_WAIT;
         return;
     }
-    if (g_now < g_bAt) return;
+    if (g_frame < g_bFrame + 2) return;
     int sideOk = g_bSide && ResOfWield(g_bSide) == g_oldSupRes, packOk = g_bPack && ResOfWield(g_bPack) == g_oldPackRes;
     if (g_now < g_bUntil && ((pistol && g_bSide && !sideOk) || (horus && g_bPack && !packOk))) return;
     if (pistol)
@@ -1888,7 +1919,7 @@ static void BFrame(void)
         Gone(pistol);
         g_ownE[0] = 0;
         g_oldSupE = 0;
-        if (g_bSide && !sideOk) Log("swap: her support weapon (%u) did not read as one in 3 s", g_bSide);
+        if (g_bSide && !sideOk) Log("swap: her support weapon (%u) did not read as one in %.1f s", g_bSide, SPAWN_WAIT);
     }
     if (horus)
     {
@@ -2351,6 +2382,22 @@ static const KbOption kOptions[] = {
     {"rapid_fire_damage", &s_hrfDamage, NULL}, {"vision_range", &s_tvRange, NULL}, {"vision_more", &s_tvMore, NULL}, {"suppress_more", &s_supMore, NULL},
     {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"pistol_silencer", NULL, &s_pistolSilencer}, {"pistol_rpm", &s_pistolRpm, NULL}, {"fp_shield", NULL, &s_fpShield}, {"stow_drop", &s_stowDrop, NULL}, {"shield_tilt", NULL, &s_shieldTilt}, {"shield_tilt_degrees", &s_tiltDeg, NULL}, {"shield_tilt_fp", NULL, &s_tiltFp}, {"swap_key", NULL, &s_swapKey},
 };
+/* her waiting grenades, 5 floats each (x, y, z, fuse seconds left, 1 stuck to an enemy / 0 on the ground): how many */
+HF_MOD_EXPORT int hoshino_charges(unsigned version, float* out, int max)
+{
+    if (version != 1 || !out || max <= 0 || !g_inMission || !kb_kit_on) return 0;
+    int n = g_nChargeOut;
+    if (n > max) n = max;
+    memcpy(out, g_chargeOut, (size_t)n * 20);
+    return n;
+}
+/* her view: the camera's place and forward (6 floats), for the HUD to find the game's camera by */
+HF_MOD_EXPORT int hoshino_view(unsigned version, float* out)
+{
+    if (version != 1 || !out || !g_viewOk || !g_inMission) return 0;
+    memcpy(out, g_viewOut, 24);
+    return 1;
+}
 HF_MOD_EXPORT int hoshino_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int hoshino_option_set(const char* name, double value) { return OptionSet(name, value); }
 
@@ -2400,6 +2447,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         }
         prev[i] = down;
     }
+    g_frame++;
     XFrame();
     ZFrame();
     ZCopyFrame();
