@@ -2,8 +2,8 @@
   "format": 1,
   "id": "yui.arc-size-probe",
   "name": "Arc Size Probe (research)",
-  "version": "0.1.1",
-  "description": "Research for a thunderstorm stratagem: draws arc bolts (Arc Thrower, G-31 Arc) thicker. Ctrl+K: thickness x1, x5, x10, x20, x30, x40, x60, x100 in turn (Ctrl+Shift+K back). Ctrl+J: also scale the bolt's particle effect. The log says what each key set. Turn off when done.",
+  "version": "0.2.0",
+  "description": "Research for a thunderstorm stratagem: draws arc bolts (Arc Thrower, G-31 Arc) thicker. Ctrl+K: thickness x1, x5, x10, x20, x30, x40, x60, x100 in turn (Ctrl+Shift+K back). Ctrl+J: also scale the bolt's particle effect. Ctrl+I logs the arc types; Ctrl+L draws a lightning strike 20 m ahead (Ctrl+Shift+L smaller), after firing an Arc Thrower once. The log says what each key set. Turn off when done.",
   "gameplay": false,
   "code": {
     "dll": "arc_size_probe.dll",

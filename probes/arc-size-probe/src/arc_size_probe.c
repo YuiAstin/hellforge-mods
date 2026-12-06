@@ -11,7 +11,13 @@
  * look. The log says what each key set and how many bolts it touched.
  *
  * Played (0.1.1, Yui, 2026-12-07): x60 suits a few big strikes, x30 secondary lightning. The Arc Thrower's bolts have no
- * particle effect, so Ctrl+J touched nothing. */
+ * particle effect, so Ctrl+J touched nothing.
+ *
+ * 0.2.0, for the stratagem's own bolts: Ctrl+I logs every vanilla arc type's row (its damage, its effect, its bolt unit);
+ * Ctrl+L draws a lightning strike of the probe's own, without the arc system: bolt units spawned from 200 m above a spot
+ * 20 m ahead of you down to your feet's height, in 6 zigzag segments, x60 (Ctrl+Shift+L: x30), for 0.4 s. The unit is the
+ * last arc row a bolt was seen in flight with (fire an Arc Thrower once first). Each segment is turned with a quaternion
+ * from its +Y to its direction, (x, y, z, w): a bolt lying flat or pointing up says the order is another. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,14 +26,17 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
+#include "kitbase/kb_player.h"
 
 #define ARC_SYS 0x346D5B0u      /* *(game+this): the arc system */
 #define ARC_POST 0x13B5510u     /* ArcPost(sys) */
 #define WORLD_API 0x3326308u    /* *(*(game+this) + 8): the World C API table */
 #define SLOTS 256
+#define ARC_ROWS 0x37C5F90u     /* *(game+this + 8*type): an arc type's ArcSettings row */
+static volatile uint32_t g_lastType;   /* the arc type of the last bolt seen in flight */
 
 typedef void (*ArcPostFn)(void* sys);
 typedef void (*ScaleFn)(void* world, uint32_t unit, uint32_t node, const float* v);   /* World API +0x5A0 */
@@ -68,6 +77,12 @@ static void Grow(void* world, ScaleFn scale, MoveFn move, uint32_t unit, uint32_
 static void PostDetour(void* sys)
 {
     g_post(sys);
+    if ((uintptr_t)sys == Pointer(game + ARC_SYS))
+    {
+        uint8_t on[SLOTS];
+        if (ReadAt((uintptr_t)sys + 0x30, on, sizeof on))
+            for (int i = 0; i < SLOTS; i++) if (on[i]) { uint32_t t; if (ReadAt((uintptr_t)sys + 0x15130 + 4u * i, &t, 4) && t) g_lastType = t; break; }
+    }
     float k = kScales[g_scale];
     if (!g_ready || (k == 1 && !g_particles) || (uintptr_t)sys != Pointer(game + ARC_SYS)) return;
     uintptr_t a = (uintptr_t)sys;
@@ -95,19 +110,103 @@ static void Report(const char* why)
 }
 
 static double g_now;
+
+static uintptr_t Row(uint32_t type) { return type && type < 64 ? Pointer(game + ARC_ROWS + 8u * type) : 0; }
+static void LogRows(void)
+{
+    for (uint32_t t = 1; t <= 16; t++)
+    {
+        uintptr_t r = Row(t);
+        HfArcSettings a;
+        uint64_t effect = 0, unit = 0;
+        float linger = 0;
+        if (!r || !ReadAt(r, &a, sizeof a)) { Log("arc type %u: no row", t); continue; }
+        ReadAt(r + 0x30, &effect, 8); ReadAt(r + 0x38, &linger, 4); ReadAt(r + 0x50, &unit, 8);
+        Log("arc type %u: damage %u, range %.1f m, speed %.0f, chain %u, split %u, effect %016llx, linger %.2f s, bolt unit %016llx", t, a.damage,
+            (double)a.range, (double)a.velocity, a.chain_count, a.max_split, (unsigned long long)effect, (double)linger, (unsigned long long)unit);
+    }
+    Log("the last bolt in flight was arc type %u", g_lastType);
+}
+
+typedef uint32_t (*SpawnUnitFn)(void* world, uint64_t res, const float* m);   /* World API +0x40 */
+typedef void (*DestroyUnitFn)(void* world, uint32_t unit);                    /* World API +0x60 */
+typedef void (*SetVecFn)(void* world, uint32_t unit, uint32_t node, const float* v);
+#define STRIKE_UNITS 64
+static struct { uint32_t unit; double until; } g_strike[STRIKE_UNITS];
+static void* World(void) { uintptr_t sys = Pointer(game + ARC_SYS); return sys ? (void*)Pointer(sys) : NULL; }
+static float Rnd(void) { return (float)rand() / RAND_MAX * 2 - 1; }
+/* a segment of bolt unit from p to q: placed at p, its +Y turned to q, scaled (k, |q - p|, k) */
+static int Segment(void* world, uint64_t res, const float p[3], const float q[3], float k, double until)
+{
+    SpawnUnitFn spawn = (SpawnUnitFn)Api(0x40);
+    SetVecFn pos = (SetVecFn)Api(0x590), rot = (SetVecFn)Api(0x598), scale = (SetVecFn)Api(0x5A0);
+    if (!spawn || !pos || !rot || !scale) return 0;
+    float d[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]}, len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (!(len > 0.01f)) return 0;
+    for (int i = 0; i < 3; i++) d[i] /= len;
+    /* the shortest turn from +Y to d: axis Y x d = (d.z, 0, -d.x), w = 1 + d.y */
+    float quat[4] = {d[2], 0, -d[0], 1 + d[1]};
+    float n = sqrtf(quat[0] * quat[0] + quat[2] * quat[2] + quat[3] * quat[3]);
+    if (n < 1e-4f) { quat[0] = 1; quat[1] = quat[2] = quat[3] = 0; }
+    else for (int i = 0; i < 4; i++) quat[i] /= n;
+    static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    uint32_t u = spawn(world, res, identity);
+    if (!u) return 0;
+    float sv[3] = {k, len, k};
+    pos(world, u, 0, p);
+    rot(world, u, 0, quat);
+    scale(world, u, 0, sv);
+    for (int i = 0; i < STRIKE_UNITS; i++) if (!g_strike[i].unit) { g_strike[i].unit = u; g_strike[i].until = until; return 1; }
+    return 1;
+}
+static void Strike(float k)
+{
+    float me[3], aim[3];
+    void* world = World();
+    uintptr_t row = Row(g_lastType);
+    uint64_t res = 0;
+    if (!world || !PlayerPose(me, aim)) { Log("Ctrl+L: your Helldiver or the world was not found"); return; }
+    if (!row || !ReadAt(row + 0x50, &res, 8) || !res) { Log("Ctrl+L: no bolt unit yet: fire an Arc Thrower once first"); return; }
+    float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+    float ground[3] = {me[0] + (h > 0.1f ? aim[0] / h : 1) * 20, me[1] + (h > 0.1f ? aim[1] / h : 0) * 20, me[2]};
+    float pts[7][3];
+    for (int i = 0; i <= 6; i++)
+    {
+        float t = i / 6.0f, j = (i == 0 || i == 6) ? 0 : (k / 60.0f) * 12 * (1 - t * 0.5f);
+        pts[i][0] = ground[0] + Rnd() * j; pts[i][1] = ground[1] + Rnd() * j; pts[i][2] = ground[2] + 200 * (1 - t);
+    }
+    int made = 0;
+    for (int i = 0; i < 6; i++) made += Segment(world, res, pts[i], pts[i + 1], k, g_now + 0.4);
+    Log("Ctrl+L: a strike x%g at (%.1f %.1f %.1f): %d of 6 segments, unit %016llx (arc type %u)", (double)k, (double)ground[0], (double)ground[1],
+        (double)ground[2], made, (unsigned long long)res, g_lastType);
+}
+static void StrikeFrame(void)
+{
+    DestroyUnitFn destroy = (DestroyUnitFn)Api(0x60);
+    void* world = World();
+    for (int i = 0; i < STRIKE_UNITS; i++)
+        if (g_strike[i].unit && g_now >= g_strike[i].until)
+        {
+            if (destroy && world) destroy(world, g_strike[i].unit);
+            g_strike[i].unit = 0;
+        }
+}
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[2];
-    static const int keys[2] = {'K', 'J'};
+    static int prev[4];
+    static const int keys[4] = {'K', 'J', 'I', 'L'};
     g_now += dt;
     if (!g_ready) return;
-    int ctrl = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000);
-    for (int k = 0; k < 2; k++)
+    StrikeFrame();
+    int ctrl = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000), shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    for (int k = 0; k < 4; k++)
     {
         int down = ctrl && (GetAsyncKeyState(keys[k]) & 0x8000);
         int fresh = down && !prev[k];
         prev[k] = down;
         if (!fresh) continue;
+        if (k == 2) { LogRows(); continue; }
+        if (k == 3) { Strike(shift ? 30 : 60); continue; }
         if (k == 0) g_scale = (g_scale + (GetAsyncKeyState(VK_SHIFT) & 0x8000 ? NSCALES - 1 : 1)) % NSCALES;
         else g_particles = !g_particles;
         Report(k == 0 ? "Ctrl+K" : "Ctrl+J");
@@ -135,7 +234,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (hf->hook(self, g + ARC_POST, (void*)PostDetour, (void**)&g_post) || !g_post) { Log("off: ArcPost could not be hooked"); return; }
     g_ready = 1;
     Log("ready: fire an Arc Thrower (or throw a G-31 Arc). Ctrl+K: bolt thickness x1, x5, x10, x20, x30, x40, x60, x100 in turn (Ctrl+Shift+K back). Ctrl+J: scale the bolt's "
-        "particle effect by the same amount (about the bolt's start) on or off");
+        "particle effect by the same amount (about the bolt's start) on or off. Ctrl+I: log the arc types. Ctrl+L: a strike of the probe's own "
+        "20 m ahead (x60; Ctrl+Shift+L x30), after firing an Arc Thrower once");
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -145,6 +245,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 17 || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Arc Size Probe " VERSION);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    if (!api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0)) Log("the weapon event is unavailable: Ctrl+L cannot find your Helldiver");
     if (!api->on_game_thread(mod, Tick, NULL)) Log("the game thread is unavailable: the keys do nothing");
     return 0;
 }
