@@ -32,7 +32,7 @@ void *hoshhud1_GetProcAddress(void *module, const char *name) __asm__("GetProcAd
 local k32 = ffi.load('kernel32')
 
 local ELECTRIC, YELLOW, INK, PANEL, TEXT, MUTED = {244, 127, 176}, {255, 214, 90}, {8, 9, 10}, {12, 14, 16}, {240, 243, 245}, {150, 156, 160}
-local NAMES = {'TACTICAL RELOAD', 'STRENGTHENED DEFENSIVE STANCE', 'CONCENTRATED BREAKTHROUGH'}
+local NAMES = {'TACTICAL SUPPRESSION', 'STRENGTHENED DEFENSIVE STANCE', 'CONCENTRATED BREAKTHROUGH'}
 
 -- the kit, for the shared parts below
 local KIT = {name = 'Hoshino', id = 'hoshino', module = k32.hoshhud1_GetModuleHandleA, proc = k32.hoshhud1_GetProcAddress}
@@ -454,11 +454,11 @@ end
 -- from and written to hoshino.dll (hoshino_option_get / hoshino_option_set, the hoshino.ini names). The menu keeps what
 -- the player applies; until then a row starts from hoshino.ini. Keys stay in hoshino.ini.
 local OPTIONS = {
-    {'z_cooldown', 'slider', 'Tactical Reload: Cooldown', 0, 180, 1, 'Seconds from Tactical Reload until it can be used again.', true},
-    {'z_damage', 'slider', 'Tactical Reload: Blast Damage', 0, 1000, 10, 'Damage of each round\'s blast.'},
-    {'z_ap', 'slider', 'Tactical Reload: Armour Penetration', 0, 10, 1, 'Armour her rounds and their blasts pierce (5: anti-tank).'},
-    {'z_shield', 'slider', 'Tactical Reload: Shield', 0, 1000, 10, 'Damage her shield takes before it breaks.'},
-    {'z_shield_seconds', 'slider', 'Tactical Reload: Shield Time', 1, 120, 1, 'Seconds her shield lasts at most.'},
+    {'z_cooldown', 'slider', 'Tactical Suppression: Cooldown', 0, 180, 1, 'Seconds from Tactical Suppression until it can be used again.', true},
+    {'z_damage', 'slider', 'Tactical Suppression: Blast Damage', 0, 1000, 10, 'Damage of each round\'s blast.'},
+    {'z_ap', 'slider', 'Tactical Suppression: Armour Penetration', 0, 10, 1, 'Armour her rounds and their blasts pierce (5: anti-tank).'},
+    {'z_shield', 'slider', 'Tactical Suppression: Shield', 0, 1000, 10, 'Damage her shield takes before it breaks.'},
+    {'z_shield_seconds', 'slider', 'Tactical Suppression: Shield Time', 1, 120, 1, 'Seconds her shield lasts at most.'},
     {'x_cooldown', 'slider', 'Defensive Stance: Cooldown', 0, 180, 1, 'Seconds from the barrier until it can be raised again.', true},
     {'bubble_hits', 'slider', 'Defensive Stance: Hits', 1, 100, 1, 'Hits the barrier takes before it breaks.'},
     {'bubble_seconds', 'slider', 'Defensive Stance: Time', 1, 60, 1, 'Seconds the barrier lasts at most.'},

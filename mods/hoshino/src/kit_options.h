@@ -1,14 +1,14 @@
 /* hoshino: the options screen's rows. Written by tools/optgen.py from hud-src/hoshino_hud.lua (OPTIONS) and options.json: edit those, then run it. */
 static const OpRow kOpRows[] = {
-    {"z_cooldown", "Tactical Reload", "Cooldown", OP_FIELD, 0, 180, 1,
-     "Seconds from Tactical Reload until it can be used again."},
-    {"z_damage", "Tactical Reload", "Blast Damage", OP_FIELD, 0, 1000, 10,
+    {"z_cooldown", "Tactical Suppression", "Cooldown", OP_FIELD, 0, 180, 1,
+     "Seconds from Tactical Suppression until it can be used again."},
+    {"z_damage", "Tactical Suppression", "Blast Damage", OP_FIELD, 0, 1000, 10,
      "Damage of each round's blast."},
-    {"z_ap", "Tactical Reload", "Armour Penetration", OP_SLIDER, 0, 10, 1,
+    {"z_ap", "Tactical Suppression", "Armour Penetration", OP_SLIDER, 0, 10, 1,
      "Armour her rounds and their blasts pierce (5: anti-tank)."},
-    {"z_shield", "Tactical Reload", "Shield", OP_FIELD, 0, 1000, 10,
+    {"z_shield", "Tactical Suppression", "Shield", OP_FIELD, 0, 1000, 10,
      "Damage her shield takes before it breaks."},
-    {"z_shield_seconds", "Tactical Reload", "Shield Time", OP_FIELD, 1, 120, 1,
+    {"z_shield_seconds", "Tactical Suppression", "Shield Time", OP_FIELD, 1, 120, 1,
      "Seconds her shield lasts at most."},
     {"x_cooldown", "Defensive Stance", "Cooldown", OP_FIELD, 0, 180, 1,
      "Seconds from the barrier until it can be raised again."},
@@ -56,7 +56,7 @@ static const OpRow kOpRows[] = {
      "A silencer on her pistol, from the next pistol Concentrated Breakthrough gives her."},
     {"pistol_rpm", "Her Pistol", "Fire Rate", OP_FIELD, 0, 3000, 50,
      "Rounds a minute, as fast as she can pull the trigger (0: the P-2's own)."},
-    {"z_radius", "Tactical Reload", "Blast Radius", OP_SLIDER, 0.5f, 10, 0.1f,
+    {"z_radius", "Tactical Suppression", "Blast Radius", OP_SLIDER, 0.5f, 10, 0.1f,
      "Metres each round's blast reaches.", NULL, 1, OP_LIVE},
     {"bubble_grace", "Iron Horus: Guard", "Barrier Grace", OP_SLIDER, 0, 10, 0.1f,
      "Seconds after a hit counts on her barrier before another can; the hits between are taken all the same.", NULL, 1, OP_LIVE},
@@ -91,4 +91,4 @@ static const OpRow kOpRows[] = {
     {"fp_sight_back", "Her Pistol", "First Person View Back", OP_SLIDER, -0.5f, 0.5f, 0.01f,
      "Metres her first-person view moves back (negative: forward) from behind the window.", NULL, 1, OP_LIVE},
 };
-static const char* const kOpKeyLabels[3] = {"Tactical Reload", "Strengthened Defensive Stance", "Concentrated Breakthrough"};
+static const char* const kOpKeyLabels[3] = {"Tactical Suppression", "Strengthened Defensive Stance", "Concentrated Breakthrough"};

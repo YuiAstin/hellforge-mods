@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.26"
+#define VERSION "0.5.27"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2660,7 +2660,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 /* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
 static const KbOpSkill kSkills[] = {
-    {0, "TACTICAL RELOAD", "Refills the magazine of the weapon in her hands. Until she reloads, every round of it lands as a "
+    {0, "TACTICAL SUPPRESSION", "Refills the magazine of the weapon in her hands. Until she reloads, every round of it lands as a "
         "high-explosive blast ({z_damage} damage), hit or miss, and her hits pierce armour {z_ap}. With it, a shield on her that "
         "takes {z_shield} damage, for {z_shield_seconds} s at most. Cooldown {z_cooldown} s."},
     {1, "STRENGTHENED DEFENSIVE STANCE", "Gives her the Iron Horus on her back if she does not have it and draws a weapon, so the "
