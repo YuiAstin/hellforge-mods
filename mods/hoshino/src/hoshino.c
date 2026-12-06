@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.21"
+#define VERSION "0.5.22"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -43,6 +43,9 @@ KB_OPTIONS_EXPORTS(hoshino)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_xCd = 40, s_bubbleSeconds = 15, s_bubbleRadius = 6.5f, s_bubbleShow = 0.8f, s_bubbleFade = 0.5f;
 static int s_bubbleHits = 25;
+/* bubble_grace: seconds after a hit counts on the barrier before another can (Destroyer's layers' grace): the hits
+ * between are taken all the same */
+static float s_bubbleGrace = 1;
 static float s_zCd = 30, s_zShield = 300, s_zSeconds = 30, s_zDamage = 150, s_zRadius = 1.5f;
 static int s_zAp = 5;
 static float s_cCd = 40, s_cDamage = 300, s_cRadius = 3, s_cFuse = 30;
@@ -64,7 +67,7 @@ static int s_tiltFp = 0;       /* shield_tilt_fp: 1 slants in first person too (
 static float s_pistolRpm = 1100;   /* the Beretta 93R's burst rate; 0: the Defender's own */   /* swap_key: B */   /* her pistol's underbarrel (0 none .. 4) and magazine (0 her own, 1 the Liberator's drum) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
-    KB_F("x_cooldown", s_xCd, 0, 600), KB_I("bubble_hits", s_bubbleHits, 1, 1000), KB_F("bubble_seconds", s_bubbleSeconds, 1, 120),
+    KB_F("x_cooldown", s_xCd, 0, 600), KB_I("bubble_hits", s_bubbleHits, 1, 1000), KB_F("bubble_seconds", s_bubbleSeconds, 1, 120), KB_F("bubble_grace", s_bubbleGrace, 0, 10),
     KB_F("bubble_radius", s_bubbleRadius, 1, 10), KB_F("bubble_show", s_bubbleShow, 0, 5), KB_F("bubble_fade", s_bubbleFade, 0.05f, 5),
     KB_F("z_cooldown", s_zCd, 0, 600), KB_F("z_shield", s_zShield, 0, 100000), KB_F("z_shield_seconds", s_zSeconds, 1, 600),
     KB_F("z_damage", s_zDamage, 0, 100000), KB_F("z_radius", s_zRadius, 0.5f, 10), KB_I("z_ap", s_zAp, 0, 10),
@@ -87,8 +90,9 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; combo (Shift+Q), or Shift, Ctrl or Alt alone. The game still sees the keys too, so pick ones it leaves alone.\n"
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
                "; X: the Iron Horus onto her back, her one-handed weapon drawn, then her barrier: it takes every hit on her\n"
-               "; until it has taken bubble_hits or bubble_seconds s pass. Cooldown x_cooldown s.\n"
-               "x_cooldown = %g\nbubble_hits = %d\nbubble_seconds = %g\n"
+               "; until it has taken bubble_hits or bubble_seconds s pass. Cooldown x_cooldown s. A hit counts at most once in\n"
+               "; bubble_grace s: the hits between are taken all the same.\n"
+               "x_cooldown = %g\nbubble_hits = %d\nbubble_seconds = %g\nbubble_grace = %g\n"
                "; How the barrier shows: a bubble of radius bubble_radius m round her, shown bubble_show s, then shrinking away over\n"
                "; bubble_fade s.\n"
                "bubble_radius = %g\nbubble_show = %g\nbubble_fade = %g\n"
@@ -131,7 +135,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; swap_key: the key (a Windows key code; 66: B, 0: none) that puts the Iron Horus and her pistol away and gives\n"
                "; her own support weapon and backpack back.\nswap_key = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
-        VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_xCd, s_bubbleHits, (double)s_bubbleSeconds,
+        VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_xCd, s_bubbleHits, (double)s_bubbleSeconds, (double)s_bubbleGrace,
         (double)s_bubbleRadius, (double)s_bubbleShow, (double)s_bubbleFade, (double)s_zCd, (double)s_zShield, (double)s_zSeconds,
         (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp,
         (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
@@ -381,6 +385,7 @@ static void BandsFrame(void)
 static uint32_t g_bubble;
 static atomic_int g_up;           /* read by the hit hooks on other threads */
 static atomic_int g_soaked;
+static atomic_ullong g_soakAt;   /* when a hit last counted on the barrier (GetTickCount64), 0 none yet */
 static double g_raisedAt, g_popAt;   /* g_popAt: when it broke (its burst plays), 0 none */
 static unsigned g_raises, g_broken;
 
@@ -399,6 +404,7 @@ static int Raise(void)
     if (!me) { Log("barrier: her Helldiver's unit was not found"); return 0; }
     if (!g_bubble && !(g_bubble = UnitSpawn(BUBBLE, me, "the barrier's bubble"))) return 0;
     atomic_store(&g_soaked, 0);
+    atomic_store(&g_soakAt, 0);
     atomic_store(&g_shieldHits, 0);
     g_raisedAt = g_now;
     g_popAt = 0;
@@ -475,6 +481,14 @@ static void CarriedTaken(const uint8_t* h, void* result, unsigned long long now)
 static void ZShieldTakes(HfDamagePreEvent* e, HfDamageEvent* d);
 static void GuardTakes(HfDamageEvent* d);
 static void HerHit(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me);
+/* a hit on the barrier counts unless one counted less than bubble_grace s ago (hits come on the game's threads: the
+ * time in milliseconds, kept atomically) */
+static void Soak(void)
+{
+    unsigned long long now = GetTickCount64(), was = atomic_load(&g_soakAt);
+    if (was && now - was < (unsigned long long)(s_bubbleGrace * 1000)) return;
+    if (atomic_compare_exchange_strong(&g_soakAt, &was, now)) atomic_fetch_add(&g_soaked, 1);
+}
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
     (void)me;
@@ -483,7 +497,7 @@ static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     {
         e->cancel = 1;
         d->amount = 0;   /* both: the bubble probe found a cancel alone let hits through */
-        atomic_fetch_add(&g_soaked, 1);
+        Soak();
         return;
     }
     ZShieldTakes(e, d);
@@ -496,7 +510,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     if (!atomic_load(&g_up) || !shield || d->target != shield) { HerHit(e, d, me); return; }
     e->cancel = 1;
     d->amount = 0;
-    atomic_fetch_add(&g_soaked, 1);
+    Soak();
     atomic_fetch_add(&g_shieldHits, 1);
 }
 
@@ -2511,7 +2525,7 @@ HF_MOD_EXPORT int hoshino_key(unsigned version, int skill, int* vk, int* mods)
 
 /* ---- settings read and set by name (the options screen, the Mod Options Menu) ------------------------------------- */
 static const KbOption kOptions[] = {
-    {"x_cooldown", &s_xCd, NULL}, {"bubble_hits", NULL, &s_bubbleHits}, {"bubble_seconds", &s_bubbleSeconds, NULL},
+    {"x_cooldown", &s_xCd, NULL}, {"bubble_hits", NULL, &s_bubbleHits}, {"bubble_seconds", &s_bubbleSeconds, NULL}, {"bubble_grace", &s_bubbleGrace, NULL},
     {"bubble_radius", &s_bubbleRadius, NULL}, {"bubble_show", &s_bubbleShow, NULL}, {"bubble_fade", &s_bubbleFade, NULL},
     {"z_cooldown", &s_zCd, NULL}, {"z_shield", &s_zShield, NULL}, {"z_shield_seconds", &s_zSeconds, NULL},
     {"z_damage", &s_zDamage, NULL}, {"z_radius", &s_zRadius, NULL}, {"z_ap", NULL, &s_zAp},
@@ -2622,7 +2636,7 @@ static const KbOpSkill kSkills[] = {
         "takes {z_shield} damage, for {z_shield_seconds} s at most. Cooldown {z_cooldown} s."},
     {1, "STRENGTHENED DEFENSIVE STANCE", "Gives her the Iron Horus on her back if she does not have it and draws a weapon, so the "
         "shield comes up, then raises her barrier: no damage, stagger, flinch, knockdown or harmful status reaches her or "
-        "her shield until it has taken {bubble_hits} hits or {bubble_seconds} s pass. Cooldown {x_cooldown} s."},
+        "her shield until it has taken {bubble_hits} hits (one every {bubble_grace} s at most) or {bubble_seconds} s pass. Cooldown {x_cooldown} s."},
     {2, "CONCENTRATED BREAKTHROUGH", "Her pistol in hand, the shield stowed, then three grenades. Each waits where it lands, stuck "
         "to an enemy it lands on, and goes off ({c_damage} damage) when she shoots it, when that enemy dies, or after "
         "{c_fuse} s. Cooldown {c_cooldown} s."},

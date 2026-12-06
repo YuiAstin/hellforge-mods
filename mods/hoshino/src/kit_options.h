@@ -58,6 +58,8 @@ static const OpRow kOpRows[] = {
      "Rounds a minute, as fast as she can pull the trigger (0: the P-2's own)."},
     {"z_radius", "Tactical Reload", "Blast Radius", OP_SLIDER, 0.5f, 10, 0.1f,
      "Metres each round's blast reaches.", NULL, 1, OP_LIVE},
+    {"bubble_grace", "Iron Horus: Guard", "Barrier Grace", OP_SLIDER, 0, 10, 0.1f,
+     "Seconds after a hit counts on her barrier before another can; the hits between are taken all the same.", NULL, 1, OP_LIVE},
     {"bubble_radius", "Iron Horus: Guard", "Bubble Size", OP_SLIDER, 1, 10, 0.5f,
      "Metres from her to the bubble that shows as the barrier rises.", NULL, 1, OP_LIVE},
     {"bubble_show", "Iron Horus: Guard", "Bubble Shown", OP_SLIDER, 0, 5, 0.1f,
