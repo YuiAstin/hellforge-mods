@@ -12,6 +12,11 @@
  * secondary; Arc Size Probe 0.2.0), and removed after `flash` seconds. The unit is in the Arc Thrower's package, which
  * the mod holds loaded in missions; nothing is drawn until it is resident.
  *
+ * While the storm lasts the sky goes dark on each machine running the mod (Night Probe's way: the sun/moon light off and
+ * the sky, direct and ambient shading terms held down through the game's one shading-variable setter); each main bolt
+ * lifts the darkness for a moment. Each bolt's thunder is a WAV of the mod's sounds folder, played through Windows at
+ * the game's Master x SFX volume, as Ascalon's parry: a Wwise bank of a mod's own never reached the sound engine.
+ *
  * Bolts are host-only (spawn_projectile): solo or host. Settings in thunderstorm.ini (read at game start). */
 #include <math.h>
 #include <stdarg.h>
@@ -20,11 +25,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+#include <mmsystem.h>
 #include "hellforge_mod.h"
 #include "hellforge_components.h"
 #include "hellforge_content.h"
+#include "hellforge_functions.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 
 static const HfApi* hf;
@@ -51,6 +58,8 @@ static float Uniform(void) { return (float)rand() / RAND_MAX; }
 static char g_code[16] = "LRLRDUDU";
 static float g_cooldown = 300, g_radius = 40, g_duration = 30, g_delay = 3, g_height = 80, g_flash = 0.35f;
 static int g_uses = 1, g_big = 10, g_small = 30, g_bigDamage = 3000, g_smallDamage = 1000, g_bigArc = 400, g_smallArc = 200;
+static float g_darkness = 0.05f, g_bigVolume = 1, g_smallVolume = 0.7f;
+static int g_darken = 1;
 static float g_bigBlast = 6, g_smallBlast = 4, g_bigReach = 20, g_smallReach = 12, g_bigScale = 60, g_smallScale = 30;
 
 static FILE* OpenUtf8(const char* path)
@@ -104,6 +113,10 @@ static void LoadSettings(void)
         else if (!strcmp(line, "small_thickness")) g_smallScale = Clamp(v, 1, 200);
         else if (!strcmp(line, "flash")) g_flash = Clamp(v, 0.05, 3);
         else if (!strcmp(line, "drop_height")) g_height = Clamp(v, 10, 300);
+        else if (!strcmp(line, "darken")) g_darken = v != 0;
+        else if (!strcmp(line, "darkness")) g_darkness = Clamp(v, 0, 1);
+        else if (!strcmp(line, "big_thunder_volume")) g_bigVolume = Clamp(v, 0, 2);
+        else if (!strcmp(line, "small_thunder_volume")) g_smallVolume = Clamp(v, 0, 2);
     }
     fclose(f);
 }
@@ -227,6 +240,7 @@ static void Queue(double at, int size, const float spot[3])
 
 /* bursts: the storm split into as many bursts as there are main bolts (at least 6), each burst a main bolt or none and
  * its share of the secondaries, a little apart */
+static double g_darkFrom, g_darkUntil, g_flashUntil;
 static void Storm(const float spot[3])
 {
     g_storms++;
@@ -239,6 +253,9 @@ static void Storm(const float spot[3])
         int from = i * g_small / bursts, to = (i + 1) * g_small / bursts;
         for (int k = from; k < to; k++) Queue(start + Uniform() * step * 0.6, SMALL, spot);
     }
+    double from = g_clock + g_delay - 1.5, until = g_clock + g_delay + g_duration + 3;
+    if (g_darkUntil < g_clock) g_darkFrom = from < g_clock ? g_clock : from;
+    if (until > g_darkUntil) g_darkUntil = until;
     Log("storm %u on (%.0f, %.0f, %.0f): %d main and %d secondary bolts over %.0f s in %d bursts, %.0f m radius", g_storms, (double)spot[0],
         (double)spot[1], (double)spot[2], g_big, g_small, (double)g_duration, bursts, (double)g_radius);
 }
@@ -291,8 +308,11 @@ static int Segment(void* world, const float p[3], const float q[3], float k, dou
 }
 static float Jitter(void) { return Uniform() * 2 - 1; }
 /* a zigzag from 200 m above down to the ground; a main bolt also forks once halfway */
+static void Thunder(int size);
 static void Draw(const Flash* f)
 {
+    Thunder(f->size);
+    if (f->size == BIG) g_flashUntil = g_clock + 0.12 + Uniform() * 0.1;
     void* world = World();
     if (!world || !g_drawOk) return;
     float k = f->size == BIG ? g_bigScale : g_smallScale, sway = f->size == BIG ? 14.0f : 9.0f;
@@ -329,6 +349,281 @@ static void Undraw(int all)
         }
 }
 
+
+/* ---- the dark sky (Night Probe 0.1.1's way, docs/research/night-lighting.md on the night-research branch) -------- */
+#define SETTER 0x100A720u       /* SetShadingVar: (owner, value[4], count 1 or 3, handle, name id, world), every variable every frame */
+#define GAME_PTR 0x3326340u
+#define SUN_UNIT 0x78AE980u     /* Game+this: the light_source unit holding the sun/moon light */
+typedef void (*SetterFn)(void* owner, const float* value, uint32_t count, uint64_t handle, uint32_t name, void* world);
+typedef uint32_t (*NameIdFn)(const char* name);
+static SetterFn g_setter;
+static HfFn_LightSetEnabled g_lightSet;
+static HfFn_UnitNumLights g_numLights;
+static uintptr_t exe;
+static size_t g_exeSize;
+static volatile int g_dark;         /* 1: held down; 2: a main bolt's flash (the ambient light let through) */
+static void* g_sunOff;
+enum { K_SKY = 1, K_STARS, K_AMBIENT };
+typedef struct Var { const char* name; int kind; uint32_t id; } Var;
+static Var kVars[] = {
+    {"sun_light_color.rgb", K_SKY}, {"sun_light_color.intensity", K_SKY}, {"atmosphere_light_color.intensity", K_SKY},
+    {"high_altitude_atmosphere_light_color.intensity", K_SKY}, {"space_sun_light_color.intensity", K_SKY},
+    {"fake_space_light_color.intensity", K_SKY}, {"fog_sun_intensity", K_SKY}, {"atmosphere_minimum_light", K_SKY},
+    {"fog_light_pollution.intensity", K_SKY}, {"skybox_effect_intensity", K_SKY}, {"star_intensity", K_STARS},
+    {"ambient_diffuse_tint.intensity", K_AMBIENT}, {"ambient_diffuse_ground_bounce_tint.intensity", K_AMBIENT},
+    {"fog_ambient_tint.intensity", K_AMBIENT}, {"fog_ambient_ground_bounce_tint.intensity", K_AMBIENT},
+    {"fog_light_ambient_intensity", K_AMBIENT}, {"fog_ambient_during_transition_color_boost.intensity", K_AMBIENT},
+};
+#define NVARS (sizeof kVars / sizeof kVars[0])
+static int g_idsDone;
+/* the engine's own name-to-id function, as the sky writer (0x10185F0) calls it: [[game.dll+0x3326308]+0xC0]+0x28 */
+static void NameIds(void)
+{
+    g_idsDone = 1;
+    uintptr_t api = Pointer(game + 0x3326308), tab = api ? Pointer(api + 0xC0) : 0, fn = tab ? Pointer(tab + 0x28) : 0;
+    if (!fn || fn < exe || fn >= exe + g_exeSize) { Log("dark sky: the engine's name-to-id function is not there: the sky stays lit"); return; }
+    for (size_t i = 0; i < NVARS; i++) kVars[i].id = ((NameIdFn)fn)(kVars[i].name);
+}
+static void SetterDetour(void* owner, const float* value, uint32_t count, uint64_t handle, uint32_t name, void* world)
+{
+    int dark = g_dark;
+    if (dark && value && (count == 1 || count == 3) && name)
+        for (size_t i = 0; i < NVARS; i++)
+        {
+            if (kVars[i].id != name) continue;
+            float out[4] = {0, 0, 0, 0};
+            if (kVars[i].kind == K_STARS) { ReadAt((uintptr_t)value, out, 4); out[0] *= 0.1f; }
+            else if (kVars[i].kind == K_AMBIENT)
+            {
+                if (dark == 2) break;   /* the flash: the ambient light as the game has it */
+                out[0] = out[1] = out[2] = g_darkness;
+            }
+            g_setter(owner, out, count, handle, name, world);
+            return;
+        }
+    g_setter(owner, value, count, handle, name, world);
+}
+static void* SunLight(void)
+{
+    uintptr_t g = Pointer(game + GAME_PTR), api = Pointer(game + 0x3326308), units = api ? Pointer(api + 0x18) : 0;
+    uint32_t unit = 0;
+    if (!g || !units || !ReadAt(g + SUN_UNIT, &unit, 4) || !unit) return NULL;
+    typedef void* (*LightFn)(uint32_t unit, uint32_t index);
+    LightFn light = (LightFn)Pointer(units + 0x590);
+    if (!light || (g_numLights && g_numLights(unit) == 0)) return NULL;
+    return light(unit, 0);
+}
+/* each frame: dark while a storm lasts, the sun/moon light off with it; a main bolt's flash lets the light through */
+static void SkyFrame(void)
+{
+    static int told;
+    int want = g_darken && g_setter && g_inMission && g_clock >= g_darkFrom && g_clock < g_darkUntil;
+    if (want && !g_idsDone) NameIds();
+    int flash = want && g_clock < g_flashUntil;
+    g_dark = want ? (flash ? 2 : 1) : 0;
+    if (want && !told++) Log("dark sky: on for the storm (ambient light at %.2f)", (double)g_darkness);
+    if (!want && told) { told = 0; Log("dark sky: off"); }
+    void* light = g_lightSet && (want || g_sunOff) ? SunLight() : NULL;
+    if (!light) return;
+    uint32_t flags = 0;
+    ReadAt((uintptr_t)light + 0x60, &flags, 4);
+    int off = want && !flash;
+    if (off && !(flags & 2)) { g_lightSet(light, 0); g_sunOff = light; }
+    else if (!off && g_sunOff == light && (flags & 2)) { g_lightSet(light, 1); g_sunOff = NULL; }
+}
+static void SkyHook(void)
+{
+    size_t xs = 0;
+    exe = hf->module_base("helldivers2.exe", &xs);
+    g_exeSize = xs;
+    if (!exe || xs != 60719104u || !hf->code_matches(game + SETTER, "48 81 EC 88 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4"))
+    { Log("dark sky: the shading code is not the reviewed code: the sky stays lit"); return; }
+    if (hf->hook(self, game + SETTER, (void*)SetterDetour, (void**)&g_setter) || !g_setter) { g_setter = NULL; Log("dark sky: the shading setter could not be hooked"); return; }
+    g_lightSet = hf_fn_LightSetEnabled(self);
+    if (!g_lightSet && hf->code_matches(exe + 0x50BE10, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 83 61 60 FD 48 8B F9 0F B6 F2 8B C6 83 F0 01 03 C0"))
+        g_lightSet = (HfFn_LightSetEnabled)(exe + 0x50BE10);
+    g_numLights = hf_fn_UnitNumLights(self);
+    if (!g_numLights && hf->code_matches(exe + 0x204CF0, "48 83 EC 28 E8 ?? ?? ?? ?? 48 8B C8 48 8B 10 48 83 C4 28 48 FF A2 78 01 00 00"))
+        g_numLights = (HfFn_UnitNumLights)(exe + 0x204CF0);
+    if (!g_lightSet) Log("dark sky: LightSetEnabled not found: the sun/moon light stays on (the sky terms still go dark)");
+}
+
+/* ---- thunder: the mod's WAVs through Windows (waveOut, a few voices so thunder can overlap) ---------------------- */
+typedef struct Wav { uint8_t* pcm; uint32_t bytes; WAVEFORMATEX fmt; } Wav;
+static Wav g_wav[SIZES];
+#define VOICES 6
+typedef struct Voice { HWAVEOUT out; WAVEHDR hdr; WAVEFORMATEX fmt; int16_t* buf; double started; } Voice;
+static Voice g_voice[VOICES];
+/* winmm's waveOut, found at run time so nothing new is linked */
+static struct
+{
+    MMRESULT (WINAPI* open)(LPHWAVEOUT, UINT, LPCWAVEFORMATEX, DWORD_PTR, DWORD_PTR, DWORD);
+    MMRESULT (WINAPI* prepare)(HWAVEOUT, LPWAVEHDR, UINT);
+    MMRESULT (WINAPI* unprepare)(HWAVEOUT, LPWAVEHDR, UINT);
+    MMRESULT (WINAPI* write)(HWAVEOUT, LPWAVEHDR, UINT);
+    MMRESULT (WINAPI* reset)(HWAVEOUT);
+    MMRESULT (WINAPI* close)(HWAVEOUT);
+} wo;
+static char g_userSettings[MAX_PATH];
+static uint32_t Le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static int LoadWav(Wav* w, const char* file)
+{
+    char path[MAX_PATH * 2];
+    snprintf(path, sizeof path, "%s\\sounds\\%s", hf->mod_folder(self), file);
+    FILE* f = fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t* b = size > 44 && size < (32 << 20) ? malloc((size_t)size) : NULL;
+    int ok = 0;
+    if (b && fread(b, 1, (size_t)size, f) == (size_t)size && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WAVE", 4))
+    {
+        uint32_t at = 12, pcm16 = 0;
+        while (at + 8 <= (uint32_t)size)
+        {
+            uint32_t len = Le32(b + at + 4);
+            if (!memcmp(b + at, "fmt ", 4) && len >= 16)
+            {
+                pcm16 = b[at + 8] == 1 && b[at + 22] == 16;
+                w->fmt.wFormatTag = WAVE_FORMAT_PCM;
+                w->fmt.nChannels = (WORD)(b[at + 10] | b[at + 11] << 8);
+                w->fmt.nSamplesPerSec = Le32(b + at + 12);
+                w->fmt.wBitsPerSample = 16;
+                w->fmt.nBlockAlign = (WORD)(w->fmt.nChannels * 2);
+                w->fmt.nAvgBytesPerSec = w->fmt.nSamplesPerSec * w->fmt.nBlockAlign;
+            }
+            if (!memcmp(b + at, "data", 4) && pcm16)
+            {
+                uint32_t n = len <= (uint32_t)size - (at + 8) ? len : (uint32_t)size - (at + 8);
+                w->pcm = malloc(n);
+                if (w->pcm) { memcpy(w->pcm, b + at + 8, n); w->bytes = n & ~3u; ok = 1; }
+                break;
+            }
+            at += 8 + len + (len & 1);
+        }
+    }
+    free(b);
+    fclose(f);
+    return ok;
+}
+/* the newest user_settings.config of HellForge's profiles (<installation>\userdata\profiles\<profile>\), as Ascalon's */
+static void FindUserSettings(void)
+{
+    char pattern[MAX_PATH], best[MAX_PATH] = "";
+    FILETIME newest = {0, 0};
+    WIN32_FIND_DATAA fd;
+    snprintf(pattern, sizeof pattern, "%s\\..\\..\\userdata\\profiles\\*", hf->mod_folder(self));
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do
+    {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == '.') continue;
+        char path[MAX_PATH];
+        WIN32_FILE_ATTRIBUTE_DATA a;
+        snprintf(path, sizeof path, "%s\\..\\..\\userdata\\profiles\\%s\\user_settings.config", hf->mod_folder(self), fd.cFileName);
+        if (GetFileAttributesExA(path, GetFileExInfoStandard, &a) && CompareFileTime(&a.ftLastWriteTime, &newest) > 0) { newest = a.ftLastWriteTime; memcpy(best, path, sizeof best); }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    memcpy(g_userSettings, best, sizeof best);
+}
+/* the game's Master times SFX volume as last saved, 0 to 1; 1 when it cannot be read */
+static float GameVolume(void)
+{
+    static char text[16384];
+    float master = 1, sfx = 1;
+    FILE* f = g_userSettings[0] ? fopen(g_userSettings, "rb") : NULL;
+    if (!f) return 1;
+    size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[n] = 0;
+    for (char* line = text; line && *line; line = strchr(line, '\n'), line = line ? line + 1 : NULL)
+    {
+        float v;
+        if (sscanf(line, "audio_volume = %f", &v) == 1) master = v;
+        else if (sscanf(line, "sfx_volume = %f", &v) == 1) sfx = v;
+    }
+    if (master > 1.5f) master /= 100;
+    if (sfx > 1.5f) sfx /= 100;
+    float v = master * sfx;
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+/* A voice's device stays open for the session (opening one costs a frame); a voice is busy while its buffer plays. */
+static int Busy(const Voice* v) { return v->out && (v->hdr.dwFlags & WHDR_PREPARED) && !(v->hdr.dwFlags & WHDR_DONE); }
+static void VoiceStop(Voice* v)
+{
+    if (!v->out || !(v->hdr.dwFlags & WHDR_PREPARED)) return;
+    if (!(v->hdr.dwFlags & WHDR_DONE)) wo.reset(v->out);
+    wo.unprepare(v->out, &v->hdr, sizeof v->hdr);
+}
+/* finished buffers given back (polled each frame: waveOut must not be called from its own callback) */
+static void Voices(void)
+{
+    for (int i = 0; i < VOICES; i++)
+        if (g_voice[i].out && (g_voice[i].hdr.dwFlags & WHDR_DONE)) VoiceStop(&g_voice[i]);
+}
+static void Thunder(int size)
+{
+    static unsigned told;
+    static float volume = -1;
+    static double volumeAt = -100;
+    Wav* w = &g_wav[size];
+    float gain = size == BIG ? g_bigVolume : g_smallVolume;
+    if (!w->pcm || gain <= 0 || !wo.open) return;
+    if (g_clock - volumeAt > 10) { volume = GameVolume(); volumeAt = g_clock; }   /* re-read now and then: the player may change it */
+    gain *= volume * (0.8f + Uniform() * 0.25f);
+    if (gain <= 0.001f) return;
+    /* a free voice; else a main bolt takes the oldest, a secondary is not heard */
+    Voice* v = NULL;
+    for (int i = 0; i < VOICES && !v; i++) if (!Busy(&g_voice[i])) v = &g_voice[i];
+    if (!v && size == BIG)
+    {
+        v = &g_voice[0];
+        for (int i = 1; i < VOICES; i++) if (g_voice[i].started < v->started) v = &g_voice[i];
+    }
+    if (!v) return;
+    VoiceStop(v);
+    if (!v->buf) v->buf = malloc(g_wav[BIG].bytes > g_wav[SMALL].bytes ? g_wav[BIG].bytes : g_wav[SMALL].bytes);
+    if (!v->buf) return;
+    if (v->out && memcmp(&v->fmt, &w->fmt, sizeof v->fmt)) { wo.close(v->out); v->out = NULL; }
+    if (!v->out)
+    {
+        if (wo.open(&v->out, WAVE_MAPPER, &w->fmt, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) { v->out = NULL; if (!told++) Log("thunder: Windows would not open a sound device"); return; }
+        v->fmt = w->fmt;
+    }
+    const int16_t* src = (const int16_t*)w->pcm;
+    for (uint32_t i = 0, n = w->bytes / 2; i < n; i++)
+    {
+        float x = src[i] * gain;
+        v->buf[i] = (int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+    }
+    memset(&v->hdr, 0, sizeof v->hdr);
+    v->hdr.lpData = (LPSTR)v->buf;
+    v->hdr.dwBufferLength = w->bytes;
+    v->started = g_clock;
+    if (wo.prepare(v->out, &v->hdr, sizeof v->hdr) != MMSYSERR_NOERROR) return;
+    if (wo.write(v->out, &v->hdr, sizeof v->hdr) != MMSYSERR_NOERROR) wo.unprepare(v->out, &v->hdr, sizeof v->hdr);
+}
+static void ThunderInit(void)
+{
+    HMODULE winmm = LoadLibraryA("winmm.dll");
+    if (winmm)
+    {
+        wo.prepare = (void*)GetProcAddress(winmm, "waveOutPrepareHeader");
+        wo.unprepare = (void*)GetProcAddress(winmm, "waveOutUnprepareHeader");
+        wo.write = (void*)GetProcAddress(winmm, "waveOutWrite");
+        wo.reset = (void*)GetProcAddress(winmm, "waveOutReset");
+        wo.close = (void*)GetProcAddress(winmm, "waveOutClose");
+        wo.open = (void*)GetProcAddress(winmm, "waveOutOpen");
+        if (!wo.prepare || !wo.unprepare || !wo.write || !wo.reset || !wo.close) wo.open = NULL;
+    }
+    if (!wo.open) { Log("thunder: winmm's waveOut not found: no thunder"); return; }
+    int big = LoadWav(&g_wav[BIG], "thunder_big.wav"), small = LoadWav(&g_wav[SMALL], "thunder_small.wav");
+    FindUserSettings();
+    Log("thunder: %s, %s; the game's volume (Master x SFX) reads %.2f", big ? "thunder_big.wav" : "no thunder_big.wav",
+        small ? "thunder_small.wav" : "no thunder_small.wav", (double)GameVolume());
+}
+
 /* ---- events --------------------------------------------------------------------------------------------------- */
 static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -353,6 +648,9 @@ static void OnMission(HfMod* mod, const HfEventInfo* info, void* user)
     g_nbolts = 0;
     g_nflashes = 0;
     Undraw(1);   /* the mission's world and its units are gone */
+    g_darkFrom = g_darkUntil = g_flashUntil = 0;
+    g_dark = 0;
+    g_sunOff = NULL;
     g_storms = g_dropped = g_drawn = 0;
 }
 
@@ -378,6 +676,8 @@ static void Tick(HfMod* mod, float dt, void* user)
 {
     static const float down[3] = {0.0f, 0.0f, -1.0f};
     g_clock += dt;
+    Voices();
+    SkyFrame();
     if (!g_inMission) return;
     Packages();
     LONG n = g_nflashes;
@@ -450,6 +750,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         return;
     }
     game = g;
+    SkyHook();
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -459,6 +760,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     self = mod;
     LoadSettings();
     srand(GetTickCount());
+    ThunderInit();
     HfDamage none = {sizeof none};
     none.base = HF_DAMAGE_ORBITAL_AIRBURST_STRIKE_AND_3_OTHERS;
     none.name = "yui/thunderstorm/no_damage";

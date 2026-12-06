@@ -20,7 +20,7 @@ Code mods for HellForge (offline Helldivers 2). Each folder under `mods/` is one
 | Lost Contact | `mods/lost-contact` | Enemies that lose sight of you stop tracking you and search where they last saw you; patrols walk between their outposts instead of straight at you. On / observe / off, in lost-contact.ini, on keys or on the MODS tab; a kit can limit them (Lemuen: patrols only). |
 | Veterancy System | `mods/field-promotions` | Per-mission gear progression: your gear levels up as you use it, for that mission only. |
 | Fire Mission | `mods/fire-mission` | A stratagem that calls mortar sentries onto a spot. |
-| Orbital Thunderstorm | `mods/thunderstorm` | A stratagem that calls a 30-second lightning storm over 40 m: main and secondary bolts at random spots, each blast chaining lightning. Not played yet (branch `thunderstorm`). |
+| Orbital Thunderstorm | `mods/thunderstorm` | A stratagem that calls a 30-second lightning storm over 40 m: main and secondary bolts at random spots, each blast chaining lightning, with thunder and a dark sky. Not played yet (branch `thunderstorm`). |
 | Primed Sure Footed | `mods/primed-sure-footed` | No knockdown or ragdoll on your Helldiver; flinch and push stay. |
 | Stat Tuner | `mods/stat-tuner` | Per-item stat sliders on the in-game MODS tab, with presets. |
 | Commando Plus | `mods/commando-plus` | Commando missions a little more forgiving: no mission timer, extra Super Destroyer call-ins, cleared outposts bank ammo boxes called in by the Outpost Cache, and a Super Destroyer window that grows with every base cleared (each an ini setting). |

@@ -3,8 +3,8 @@
   "id": "yui.thunderstorm",
   "name": "Orbital Thunderstorm",
   "icon": "icon.png",
-  "version": "0.1.0",
-  "description": "A new stratagem, Orbital Thunderstorm (call code Left, Right, Left, Right, Down, Up, Down, Up): a lightning storm over 40 m for 30 seconds, ten main bolts and thirty smaller ones at random spots, each blast chaining lightning to what stands near. One use per mission; it hurts Helldivers too. Settings in thunderstorm.ini. Solo or host.",
+  "version": "0.1.1",
+  "description": "A new stratagem, Orbital Thunderstorm (call code Left, Right, Left, Right, Down, Up, Down, Up): a lightning storm over 40 m for 30 seconds, ten main bolts and thirty smaller ones at random spots, each blast chaining lightning to what stands near, with thunder, and the sky going dark while it lasts. One use per mission; it hurts Helldivers too. Settings in thunderstorm.ini. Solo or host.",
   "gameplay": true,
   "code": {
     "dll": "thunderstorm.dll",
