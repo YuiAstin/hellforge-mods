@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.18"
+#define VERSION "0.5.19"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1285,8 +1285,8 @@ static void Detonate(Charge* ch, const char* why)
 }
 /* living: health and a navigation record (Voymastina's test; a corpse keeps health) */
 static int FoeLiving(uint32_t e) { return e && Alive(e) && Walks(e); }
-/* a grenade on its enemy: stuck to it where it landed when that is within 1.5 m of it, else on its middle; one with no
- * enemy (or one dead) is gone */
+/* a grenade on its enemy: stuck to it where it landed when that is within 1.5 m of it, else on its middle; one that
+ * ended more than 3 m from it, or with no enemy (or a dead one), is gone */
 static void PlantOn(uint32_t foe, const float at[3])
 {
     float p[3];
@@ -1296,7 +1296,15 @@ static void PlantOn(uint32_t foe, const float at[3])
     if (!ch) return;
     memset(ch, 0, sizeof *ch);
     float off[3] = {at[0] - p[0], at[1] - p[1], at[2] - p[2]};
-    if (off[0] * off[0] + off[1] * off[1] + (off[2] - 0.8f) * (off[2] - 0.8f) > 1.5f * 1.5f) { off[0] = off[1] = 0; off[2] = 0.8f; }
+    float far2 = off[0] * off[0] + off[1] * off[1] + (off[2] - 0.8f) * (off[2] - 0.8f);
+    if (far2 > 3.0f * 3.0f)
+    {
+        /* its flight ended on something else (a wall in the way: they stuck through walls, played): gone */
+        static unsigned toldWall;
+        if (toldWall++ < 10) Log("C: a grenade hit something %.1f m short of its enemy: no charge", (double)sqrtf(far2));
+        return;
+    }
+    if (far2 > 1.5f * 1.5f) { off[0] = off[1] = 0; off[2] = 0.8f; }
     ch->foe = foe;
     memcpy(ch->off, off, 12);
     for (int k = 0; k < 3; k++) ch->at[k] = p[k] + off[k];
@@ -1799,7 +1807,7 @@ static void CPress(void)
     g_cAt = g_now + 8;
 }
 /* her grenades' enemy: the living enemy nearest the reticle (the game camera's forward, as Leva's aim_camera has it, not
- * her head's: they went where her model looked, played), within 10 degrees and 80 m; all three on it (Yui). Living: health
+ * her head's: they went where her model looked, played), within 10 degrees and 80 m, in sight (the kit base's raycast); all three on it (Yui). Living: health
  * and a navigation record (Voymastina's test: a corpse keeps health, and C's grenades stuck to corpses, played). None
  * there, no grenades. */
 static uint32_t g_cFoe[3];
@@ -1818,7 +1826,7 @@ static int PickFoes(void)
         if (!FoeLiving(g_foe[i]) || !TargetPos(g_foe[i], g_foeRes[i], p)) continue;
         p[2] += 0.8f;
         float o = Off(cam, fwd, p, &d);
-        if (o > 10 || d > 80) continue;
+        if (o > 10 || d > 80 || !InSight(cam, fwd, p, g_foe[i])) continue;   /* not through walls (played) */
         for (int k = 0; k < 3; k++)
             if (o < off[k])
             {
