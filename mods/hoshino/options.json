@@ -47,6 +47,15 @@
    }
   ],
   [
+   "c_grace",
+   "Concentrated Breakthrough",
+   "Grenade Gap",
+   "Seconds between two of her grenades going off: one shot or a kill sets them off one after another.",
+   {
+    "step": 0.05
+   }
+  ],
+  [
    "c_radius",
    "Concentrated Breakthrough",
    "Blast Radius",

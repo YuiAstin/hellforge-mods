@@ -66,6 +66,8 @@ static const OpRow kOpRows[] = {
      "Seconds the bubble shows at full size.", NULL, 1, OP_LIVE},
     {"bubble_fade", "Iron Horus: Guard", "Bubble Fade", OP_SLIDER, 0.05f, 5, 0.1f,
      "Seconds it takes to shrink away.", NULL, 1, OP_LIVE},
+    {"c_grace", "Concentrated Breakthrough", "Grenade Gap", OP_SLIDER, 0, 2, 0.05f,
+     "Seconds between two of her grenades going off: one shot or a kill sets them off one after another.", NULL, 1, OP_LIVE},
     {"c_radius", "Concentrated Breakthrough", "Blast Radius", OP_SLIDER, 0.5f, 15, 0.5f,
      "Metres each grenade's blast reaches.", NULL, 1, OP_LIVE},
     {"c_ap", "Concentrated Breakthrough", "Armour Penetration", OP_SLIDER, 0, 10, 1,

@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.24"
+#define VERSION "0.5.25"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -49,6 +49,8 @@ static float s_bubbleGrace = 1;
 static float s_zCd = 30, s_zShield = 300, s_zSeconds = 30, s_zDamage = 150, s_zRadius = 1.5f;
 static int s_zAp = 5;
 static float s_cCd = 40, s_cDamage = 300, s_cRadius = 3, s_cFuse = 30;
+/* c_grace: seconds between two of her grenades going off (Yui: one shot set all three off on small enemies) */
+static float s_cGrace = 0.15f;
 static int s_cAp = 4;
 /* passives (Blue Archive's numbers at their top level): Guard's plate, Close-Ranged Combat System, Effective Tactics;
  * Assault's Handgun Rapid Fire, Expanded Tactical Vision, Suppression Attacks */
@@ -71,7 +73,7 @@ static const KbSetting kSettings[] = {
     KB_F("bubble_radius", s_bubbleRadius, 1, 10), KB_F("bubble_show", s_bubbleShow, 0, 5), KB_F("bubble_fade", s_bubbleFade, 0.05f, 5),
     KB_F("z_cooldown", s_zCd, 0, 600), KB_F("z_shield", s_zShield, 0, 100000), KB_F("z_shield_seconds", s_zSeconds, 1, 600),
     KB_F("z_damage", s_zDamage, 0, 100000), KB_F("z_radius", s_zRadius, 0.5f, 10), KB_I("z_ap", s_zAp, 0, 10),
-    KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_damage", s_cDamage, 0, 100000), KB_F("c_radius", s_cRadius, 0.5f, 15), KB_F("c_fuse", s_cFuse, 1, 300),
+    KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_damage", s_cDamage, 0, 100000), KB_F("c_radius", s_cRadius, 0.5f, 15), KB_F("c_fuse", s_cFuse, 1, 300), KB_F("c_grace", s_cGrace, 0, 2),
     KB_I("c_ap", s_cAp, 0, 10),
     KB_F("plate_every", s_plateEvery, 1, 600), KB_I("plate_hits", s_plateHits, 1, 1000), KB_F("plate_cut", s_plateCut, 0, 0.95f),
     KB_F("close_combat", s_crcs, 0, 3), KB_F("tactics_chance", s_etChance, 0, 1), KB_F("tactics_more", s_etMore, 0, 3),
@@ -103,8 +105,8 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; C: her pistol in hand, in her support slot (held two-handed, the shield stowed; her support weapon drops), then\n"
                "; three grenades at the living enemy nearest her reticle (none there: no grenades): they stick to it and\n"
                "; goes off (c_damage damage, armour penetration c_ap, c_radius m) when she shoots it or that\n"
-               "; enemy dies, or after c_fuse s. Cooldown c_cooldown s.\n"
-               "c_cooldown = %g\nc_damage = %g\nc_radius = %g\nc_fuse = %g\nc_ap = %d\n"
+               "; enemy dies, or after c_fuse s, one every c_grace s at most. Cooldown c_cooldown s.\n"
+               "c_cooldown = %g\nc_damage = %g\nc_radius = %g\nc_fuse = %g\nc_ap = %d\nc_grace = %g\n"
                "; Guard (the Iron Horus held up): Plate Replacement, every plate_every s a plate that cuts the damage she takes by\n"
                "; plate_cut for plate_hits hits; Close-Ranged Combat System, close_combat more damage dealt and less taken;\n"
                "; Effective Tactics, a hit has tactics_chance to mark an enemy (once every tactics_every s) for tactics_seconds s:\n"
@@ -137,7 +139,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_xCd, s_bubbleHits, (double)s_bubbleSeconds, (double)s_bubbleGrace,
         (double)s_bubbleRadius, (double)s_bubbleShow, (double)s_bubbleFade, (double)s_zCd, (double)s_zShield, (double)s_zSeconds,
-        (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp,
+        (double)s_zDamage, (double)s_zRadius, s_zAp, (double)s_cCd, (double)s_cDamage, (double)s_cRadius, (double)s_cFuse, s_cAp, (double)s_cGrace,
         (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
         (double)s_etEvery, (double)s_hrfDamage, (double)s_tvRange, (double)s_tvMore, (double)s_supMore, s_supAp, s_oneHand, s_oneHandGrip,
         s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_fpShield, (double)s_stowDrop, (double)s_fpSightUp, (double)s_fpSightBack, s_shieldTilt, (double)s_tiltDeg, s_tiltFp, s_swapKey, s_optionsKey);
@@ -1284,7 +1286,7 @@ static double g_cAt, g_cLeft;
 static uint64_t g_cFrame;
 static unsigned g_cCasts, g_cBlasts;
 #define CHARGES 12
-typedef struct Charge { int on; uint32_t foe, unit; int node; float at[3], off[3]; double until; } Charge;
+typedef struct Charge { int on; uint32_t foe, unit; int node; float at[3], off[3]; double until, boomAt; const char* why; } Charge;
 /* a node's place in the world: its unit object's +0x88 world poses, 64 bytes each, the place at float 12 */
 static int NodeAt(uint32_t unit, int node, float out[3])
 {
@@ -1325,7 +1327,17 @@ static void ChargeCount(void)
     for (int i = 0; i < CHARGES; i++) n += g_charge[i].on;
     atomic_store(&g_charged, n);
 }
+/* one goes off at most every c_grace s: the next waits its turn where it is (its enemy dead, it stays at its last place) */
+static double g_nextBoom;
+static void Boom(Charge* ch, const char* why);
 static void Detonate(Charge* ch, const char* why)
+{
+    if (!ch->on || ch->boomAt > 0) return;
+    if (g_now < g_nextBoom) { ch->boomAt = g_nextBoom; ch->why = why; g_nextBoom += s_cGrace; return; }
+    g_nextBoom = g_now + s_cGrace;
+    Boom(ch, why);
+}
+static void Boom(Charge* ch, const char* why)
 {
     if (!ch->on) return;
     ch->on = 0;
@@ -1481,6 +1493,7 @@ static void ChargesFrame(void)
     {
         Charge* ch = &g_charge[i];
         if (!ch->on) continue;
+        if (ch->boomAt > 0) { if (g_now >= ch->boomAt) Boom(ch, ch->why); continue; }
         if (ch->foe)
         {
             float p[3];
@@ -2540,7 +2553,7 @@ static const KbOption kOptions[] = {
     {"bubble_radius", &s_bubbleRadius, NULL}, {"bubble_show", &s_bubbleShow, NULL}, {"bubble_fade", &s_bubbleFade, NULL},
     {"z_cooldown", &s_zCd, NULL}, {"z_shield", &s_zShield, NULL}, {"z_shield_seconds", &s_zSeconds, NULL},
     {"z_damage", &s_zDamage, NULL}, {"z_radius", &s_zRadius, NULL}, {"z_ap", NULL, &s_zAp},
-    {"c_cooldown", &s_cCd, NULL}, {"c_damage", &s_cDamage, NULL}, {"c_radius", &s_cRadius, NULL}, {"c_fuse", &s_cFuse, NULL}, {"c_ap", NULL, &s_cAp},
+    {"c_cooldown", &s_cCd, NULL}, {"c_damage", &s_cDamage, NULL}, {"c_radius", &s_cRadius, NULL}, {"c_fuse", &s_cFuse, NULL}, {"c_grace", &s_cGrace, NULL}, {"c_ap", NULL, &s_cAp},
     {"plate_every", &s_plateEvery, NULL}, {"plate_hits", NULL, &s_plateHits}, {"plate_cut", &s_plateCut, NULL}, {"close_combat", &s_crcs, NULL},
     {"tactics_chance", &s_etChance, NULL}, {"tactics_more", &s_etMore, NULL}, {"tactics_seconds", &s_etSeconds, NULL}, {"tactics_every", &s_etEvery, NULL},
     {"rapid_fire_damage", &s_hrfDamage, NULL}, {"vision_range", &s_tvRange, NULL}, {"vision_more", &s_tvMore, NULL}, {"suppress_more", &s_supMore, NULL},
