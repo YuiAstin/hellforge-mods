@@ -31,6 +31,10 @@ A function-by-function comparison of the four kit sources (Voymastina 0.4.0, Lev
    results afterwards, and never an edit of the vanilla row, which would change it for every use and every player.
    Why: W's D12 raised each hit's demolition to 60 on the explosion hook and an Illuminate spawner still stood; a copy of
    the dynamite's damage type with demolition 60 broke it, because the game reads the force from the damage row.
+7. **Load before you spawn.** Every entity a kit spawns (a weapon, a backpack, a copy of either) has its package asked
+   for with `EntityReady` until it is not `HF_PACKAGE_LOADING`, and is not spawned when it returns 0. `SpawnAt` and
+   `SpawnNear` refuse an entity whose unit the game does not have. `spawn_explosion` and `spawn_projectile` load their
+   own packages. Why: Hoshino's P-2 was spawned with its package refused, and the game crashed when it came to hand.
 
 ## Layout
 
@@ -133,7 +137,8 @@ between blocks.
 3. **Damage dispatcher, part 1: the hit hooks (done, on branch `kitbase-damage`, needs its in-game check).**
    `kb_hits.h` owns the three hooks, their code pins and one pipeline (see its header comment). Kits plug in with
    `kb_hit_before` / `kb_hit_after` (Faelynn's Shred; Voymastina's hand and Shred) and `kb_hit_taken` (Voymastina's
-   attacker record, Hellbomb pass-through and Predation armour). Defaults per kit: `KB_OWN_SLOTS` (Leva 64,
+   attacker record, Hellbomb pass-through and Predation armour). `kb_carried_taken` gets hits on what she carries
+   (`KbHers`) at all three hooks (Hoshino's barrier on her Iron Horus). Defaults per kit: `KB_OWN_SLOTS` (Leva 64,
    Voymastina 16), `KB_STEADY` (Faelynn, Voymastina 1), `KB_UNSHAKEN` (Voymastina 1).
    **Part 2: the damage event (done, on branch `kitbase-damage-event`, needs its in-game check).** `kb_damage.h`
    routes HellForge's damage event to `kb_damage_taken` (a hit on her), `kb_damage_dealt` (any other) and

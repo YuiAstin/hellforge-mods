@@ -1,0 +1,278 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/hoshino",
+      "load": "session",
+      "resources": [
+        {
+          "texture": "textures/iron_horus_albedo.png",
+          "name": "yui/hoshino/albedo",
+          "format": "bc1"
+        },
+        {
+          "texture": "textures/flat_normal.png",
+          "name": "yui/hoshino/normal",
+          "format": "bc5"
+        },
+        {
+          "type": "material",
+          "copy": "0x7CFCE6C5BD563D9A",
+          "name": "yui/hoshino/m_shield",
+          "textures": {
+            "color_map": "yui/hoshino/albedo",
+            "normal_map": "yui/hoshino/normal"
+          }
+        },
+        {
+          "model": "models/band_top.glb",
+          "name": "yui/hoshino/band_top",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/band_mid.glb",
+          "name": "yui/hoshino/band_mid",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/band_window.glb",
+          "name": "yui/hoshino/band_window",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/band_bot.glb",
+          "name": "yui/hoshino/band_bot",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "lods": [
+            100
+          ]
+        },
+        {
+          "model": "models/rig.glb",
+          "name": "yui/hoshino/rig",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "lods": [
+            100
+          ],
+          "physics": "0x967ED15E0BAE363B",
+          "animationsFrom": "0x967ED15E0BAE363B"
+        },
+        {
+          "model": "models/pistol.glb",
+          "name": "yui/hoshino/pistol",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "physics": "0x05E4E5C2DB6E44A2"
+        },
+        {
+          "model": "models/pistol_silencer.glb",
+          "name": "yui/hoshino/pistol_silencer",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          }
+        },
+        {
+          "model": "models/pistol_mag.glb",
+          "name": "yui/hoshino/pistol_mag",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          }
+        },
+        {
+          "animations": "animations/pistol.json",
+          "unit": "yui/hoshino/pistol"
+        },
+        {
+          "model": "models/pistol_laser.glb",
+          "name": "yui/hoshino/pistol_laser",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "physics": "0x05E4E5C2DB6E44A2"
+        },
+        {
+          "animations": "animations/pistol.json",
+          "unit": "yui/hoshino/pistol_laser"
+        },
+        {
+          "model": "models/pistol_flamer.glb",
+          "name": "yui/hoshino/pistol_flamer",
+          "materials": {
+            "iron_horus": "yui/hoshino/m_shield"
+          },
+          "physics": "0x05E4E5C2DB6E44A2"
+        },
+        {
+          "animations": "animations/pistol.json",
+          "unit": "yui/hoshino/pistol_flamer"
+        },
+        {
+          "type": "texture",
+          "include": [
+            "0xC63313CFB9807732",
+            "0xCF09834590C7A89B",
+            "0xE478C9D8E259F027"
+          ]
+        },
+        {
+          "texture": "textures/pistol_base_data.png",
+          "name": "yui/hoshino/pistol/base_data",
+          "format": "bc3"
+        },
+        {
+          "texture": [
+            "textures/pistol_zones_0.png",
+            "textures/pistol_zones_1.png"
+          ],
+          "name": "yui/hoshino/pistol/id_masks",
+          "format": "rgba8"
+        },
+        {
+          "type": "texture",
+          "copy": "0xBABD338977FAA2FF",
+          "name": "yui/hoshino/pistol/lut",
+          "lut": {
+            "zonesFrom": 6,
+            "rows": {
+              "0": {
+                "0": [
+                  0.0429,
+                  0.0456,
+                  0.0592
+                ]
+              },
+              "1": {
+                "0": [
+                  0.1227,
+                  0.1328,
+                  0.1807
+                ]
+              },
+              "2": {
+                "0": [
+                  0.0682,
+                  0.0732,
+                  0.0957
+                ]
+              },
+              "3": {
+                "0": [
+                  0.0805,
+                  0.0859,
+                  0.1161
+                ]
+              },
+              "4": {
+                "0": [
+                  0.078,
+                  0.0849,
+                  0.1127
+                ]
+              },
+              "5": {
+                "0": [
+                  0.2616,
+                  0.2829,
+                  0.333
+                ]
+              },
+              "6": {
+                "0": [
+                  0.1051,
+                  0.1144,
+                  0.1545
+                ]
+              },
+              "7": {
+                "0": [
+                  0.0918,
+                  0.0986,
+                  0.1321
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "material",
+          "copy": "0xDB06A03F173FD2FC",
+          "name": "yui/hoshino/pistol/m_pistol",
+          "textures": {
+            "base_data": "yui/hoshino/pistol/base_data",
+            "id_masks_array": "yui/hoshino/pistol/id_masks",
+            "material_lut": "yui/hoshino/pistol/lut"
+          }
+        },
+        {
+          "model": "models/pistol_laser.glb",
+          "name": "yui/hoshino/pistol_arsenal",
+          "materials": {
+            "iron_horus": "yui/hoshino/pistol/m_pistol"
+          },
+          "physics": "0x05E4E5C2DB6E44A2"
+        },
+        {
+          "animations": "animations/pistol.json",
+          "unit": "yui/hoshino/pistol_arsenal"
+        },
+        {
+          "type": "unit",
+          "copy": "0xC6E942A840EF3E09",
+          "name": "yui/hoshino/bubble"
+        },
+        {
+          "type": "material",
+          "include": [
+            "0xBF6C75E150316E2A",
+            "0x125D585889A0CFBA"
+          ]
+        },
+        {
+          "type": "texture",
+          "include": [
+            "0xADE577895418CA9B",
+            "0x2342A389F1904C56",
+            "0x01E3747D9C4356FE",
+            "0x3AA72086426BFC3C",
+            "0x9C5191FB9EEA4BF7",
+            "0xF37A4E756300AB32"
+          ]
+        },
+        {
+          "type": "wwise_bank",
+          "include": [
+            "0x4F47482DD155A60B",
+            "0x39B9B0ED507F8944"
+          ]
+        },
+        {
+          "type": "wwise_dep",
+          "include": [
+            "0x4F47482DD155A60B",
+            "0x39B9B0ED507F8944"
+          ]
+        }
+      ]
+    }
+  ]
+}

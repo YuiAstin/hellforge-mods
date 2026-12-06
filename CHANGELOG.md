@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-06: Hoshino 0.5.35 (first release, for HellForge 0.5)
+
+- First release: Takanashi Hoshino's kit from Blue Archive for your Helldiver, the Abydos Foreclosure Task Force's president. Solo or host; no character model included. It needs HellForge 0.5.
+- The Iron Horus: a folding shield on her back that comes up whenever she holds a one-handed weapon, and she holds every weapon in one hand. It folds onto her back when stowed.
+- Tactical Suppression (Z): her magazine refilled and every round high explosive until she reloads (150 damage, armour penetration 5), with a 300 shield for up to 30 s. Not on sidearms. Cooldown 30 s.
+- Strengthened Defensive Stance (X): the Iron Horus up, then her barrier: no damage, stagger or flinch until it has taken 25 hits or 15 s pass. Cooldown 40 s.
+- Concentrated Breakthrough (C): her pistol in her support slot, then three grenades stuck to the enemy she aims at, each going off when she shoots it or the enemy dies (300 damage, armour penetration 6). B gives her support weapon back. Cooldown 40 s.
+- Guard passives with the shield up (Plate Replacement, Close-Ranged Combat System, Effective Tactics, whose mark shows as an enemy ping); Assault passives without it (Handgun Rapid Fire, Expanded Tactical Vision, Suppression Attacks).
+- HUD: her skills beside the stratagem list, her mode and barrier at the bottom, a marker on each grenade; in Chinese when the game is. Her numbers, keys, pistol attachments and a SKILLS view are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
 ## 2026-12-06: Low Gravity 1.0.0 (first release, for HellForge 0.5)
 
 - First release. Moon-biome worlds now have low gravity (2 m/s² by default, about a fifth of normal). It comes on by itself 4 s into the mission. Everything that walks, jumps or falls floats, enemies included.
