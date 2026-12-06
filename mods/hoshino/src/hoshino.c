@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.22"
+#define VERSION "0.5.23"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -582,6 +582,7 @@ static void StatusInstall(void)
 static uint32_t g_heBlast;               /* the blast: a copy of the Orbital Gatling Barrage shell's, its own damage */
 static uint32_t g_grenType;              /* C's grenade (its row is set with Z's rows) */
 static atomic_uint g_zWeapon;            /* the weapon Z filled (0: off) */
+static uint64_t g_zWeaponRes;            /* its kind, to tell it is still there */
 static uint32_t g_zRound;                /* the round whose row carries the blast (0: blasts at her hits) */
 static atomic_uint g_zImpacts;          /* her blasts, from the explosion event */
 static int g_zLast;                      /* its magazine a frame ago: more rounds than this is a reload */
@@ -854,6 +855,7 @@ static void ZRounds(uint32_t w)
             Log("Z: round %u still bounces (its arming or ricochet could not be set)", g_zRound);
     }
     atomic_store(&g_zShots, 0);
+    g_zWeaponRes = ResOfWield(w);
     atomic_store(&g_zWeapon, w);
     Log("Z: %d rounds of high explosive in the copy (weapon %u, round %u)", g_zLast, w, g_zRound);
 }
@@ -872,6 +874,9 @@ static void ZFrame(void)
     }
     if (g_zPool > 0 && g_now > g_zShieldUntil) { g_zPool = 0; Log("Z: her barrier ran out"); }
     if (!w) return;
+    /* the game's rounds read crashes on a removed weapon (played: the swap key removed Z's copy of her pistol and the
+     * next read crashed at game.dll+0x198B7B1): its kind read first, which only reads memory */
+    if (ResOfWield(w) != g_zWeaponRes) { ZOff("the weapon is gone"); return; }
     int n = MagRounds(w);
     if (n < 0) { ZOff("the weapon is gone"); return; }
     if (n > g_zLast) { ZOff("she reloaded"); return; }
@@ -2067,6 +2072,7 @@ static void BFrame(void)
     {
         if (sideOk) { WieldTake(me, g_bSide, KB_SLOT_SUPPORT); if (g_bSideNew) FillUp(g_bSide); }
         else WieldDrop(me, pistol, 0x8);
+        if (atomic_load(&g_zWeapon) == pistol) ZOff("her pistol is put away");
         Log("swap: her pistol (%u) goes; in hand now: %u", pistol, g_heldEntity);
         Gone(pistol);
         g_ownE[0] = 0;
