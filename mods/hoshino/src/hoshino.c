@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.13"
+#define VERSION "0.5.14"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1599,23 +1599,38 @@ static void PistolHandling(HfWeaponCustomization* c)
                 pw->fire_loop_stop_audio_event, pw->fire_single_audio_event, silenced[0], silenced[1], silenced[2], from);
         }
         if (s_pistolSilencer) KitPkg(quietPkg);
+        /* unsilenced, the P-2's firing sounds (Yui's pick; the Defender's were not heard): the members HellForge's
+         * sound_from copies, as Mostima's wand takes the Scorcher's (MIDI flag +0xED, +0xF0..+0x11B) */
+        {
+            static uint8_t p2[2][44];
+            static int got = -1;
+            if (got < 0)
+            {
+                uint32_t qs = 0;
+                const uint8_t* q = (const uint8_t*)hf->component_record("ProjectileWeaponComponentData", HF_ENTITY_P2_PEACEMAKER, &qs);
+                got = q && qs == ps;
+                if (got) { p2[0][0] = q[237]; memcpy(p2[1], q + 240, 44); }
+                Log("her pistol: the P-2's firing sounds %s", got ? "taken" : "not found: the Defender's stay");
+            }
+            if (got) { ((uint8_t*)pw)[237] = p2[0][0]; memcpy((uint8_t*)pw + 240, p2[1], 44); }
+        }
         int none = !silenced[2];
         pw->silenced_fire_loop_start_audio_event = none ? pw->fire_loop_start_audio_event : silenced[0];
         pw->silenced_fire_loop_stop_audio_event = none ? pw->fire_loop_stop_audio_event : silenced[1];
         pw->silenced_fire_single_audio_event = none ? pw->fire_single_audio_event : silenced[2];
         pw->silenced = s_pistolSilencer ? 1 : 0;
-        /* the sounds' banks: the Defender's and the AR-59's are in the mod's own package (loaded all session); the
-         * pistol's LoadoutPackage audio resource names the one she fires with (a Stalwart copy's named the Stalwart's,
-         * and neither firing sound was heard, played) */
+        /* the sounds' banks: the P-2's and the AR-59's are in the mod's own package (loaded all session); the pistol's
+         * LoadoutPackage audio resource names the one she fires with (a Stalwart copy's named the Stalwart's, and neither
+         * firing sound was heard; with the AR-59's named, its was, played) */
         {
             uint32_t ls = 0, os = 0;
             HfLoadoutPackage* lp = (HfLoadoutPackage*)hf->component_record("LoadoutPackageComponentData", g_pistolRes, &ls);
             const HfLoadoutPackage* from = (const HfLoadoutPackage*)hf->component_record("LoadoutPackageComponentData",
-                s_pistolSilencer && quietPkg ? HF_ENTITY_AR59_SUPPRESSOR : HF_ENTITY_SMG37_DEFENDER, &os);
+                s_pistolSilencer && quietPkg ? HF_ENTITY_AR59_SUPPRESSOR : HF_ENTITY_P2_PEACEMAKER, &os);
             if (lp && ls >= sizeof *lp && from && os >= sizeof *from)
             {
                 Log("her pistol: its audio resource %016llx, now %016llx (the %s's)", (unsigned long long)lp->audio_resource,
-                    (unsigned long long)from->audio_resource, s_pistolSilencer && quietPkg ? "AR-59" : "Defender");
+                    (unsigned long long)from->audio_resource, s_pistolSilencer && quietPkg ? "AR-59" : "P-2");
                 lp->audio_resource = from->audio_resource;
             }
             else Log("her pistol: its or the donor's LoadoutPackage record was not found: its audio resource stays");

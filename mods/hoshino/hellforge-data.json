@@ -261,14 +261,14 @@
         {
           "type": "wwise_bank",
           "include": [
-            "0xA5706B65A98BDC5B",
+            "0x4F47482DD155A60B",
             "0x39B9B0ED507F8944"
           ]
         },
         {
           "type": "wwise_dep",
           "include": [
-            "0xA5706B65A98BDC5B",
+            "0x4F47482DD155A60B",
             "0x39B9B0ED507F8944"
           ]
         }
