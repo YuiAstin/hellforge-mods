@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.11"
+#define VERSION "0.5.12"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -55,9 +55,9 @@ static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
 static int s_pistolUnder = 0, s_pistolDrum = 0, s_pistolSight = 0, s_pistolSilencer = 0, s_swapKey = 0x42;
 static int s_fpShield = 1;   /* fp_shield: 0 never hidden, 1 its window while she aims in first person, 2 all of it in first person */
 static float s_stowDrop = 0.15f;
-/* fp_sight_up, fp_sight_back: metres her pistol's sight joint (where the first-person camera sits) moves while she holds
- * it one-handed with the Iron Horus up, to the game's weapons' place behind its window */
-static float s_fpSightUp = 0.10f, s_fpSightBack = 0;
+/* fp_sight_up, fp_sight_back: metres the Iron Horus's look_hole (where the first-person view looks through it) moves from
+ * its window's centre */
+static float s_fpSightUp = 0, s_fpSightBack = 0;
 static int s_shieldTilt = 1;   /* shield_tilt: 1 the Iron Horus on the slant while she aims */
 static float s_tiltDeg = 55;   /* shield_tilt_degrees: how far, top towards her right (negative: her left) */
 static int s_tiltFp = 0;       /* shield_tilt_fp: 1 slants in first person too (the window then sits off her sights) */   /* stow_drop: metres lower on her back when stowed */
@@ -122,8 +122,8 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; pistol_rpm: her pistol's rounds a minute, as fast as she can pull the trigger (0: the Defender's own).\n"
                "; fp_shield: in first person, 0 the Iron Horus always shows, 1 its window hides while she aims, 2 all of it hides.\n"
                "; stow_drop: metres the Iron Horus sits lower on her back when stowed (0: the SH-20's place).\n"
-               "; fp_sight_up, fp_sight_back: in first person, with her pistol one-handed and the Iron Horus up, her view moves\n"
-               "; this many metres up and back (negative: down, forward), to sit behind its window as with other guns.\n"
+               "; fp_sight_up, fp_sight_back: in first person with the Iron Horus up, her view moves this many metres up and\n"
+               "; back (negative: down, forward) from behind its window.\n"
                "; shield_tilt 1: while she aims, the Iron Horus on the slant, shield_tilt_degrees (top to her right; negative: her\n"
                "; left). shield_tilt_fp 1:\n"
                "; in first person too (else upright there, for the window).\n"
@@ -1023,46 +1023,39 @@ static int Aiming(void)
     }
     return -1;
 }
-/* Her pistol's sight joint (the first-person camera's place when she aims) moved up and back while she holds it
- * one-handed with the Iron Horus up, in first person: the game brings its own weapons up behind the shield's window
- * there, and hers stayed low, the camera right behind it (played). Its joint's own pose otherwise. */
-#define SIGHT_NODE 0x527C9C73u   /* "sight" */
-static void SightFrame(int firstPerson)
+/* The Iron Horus's look_hole (the joint the game's first-person view looks through with the shield up: the camera sat
+ * right behind it, played) moved fp_sight_up m up and fp_sight_back m back from where the model puts it, live from the
+ * options screen */
+#define SIGHT_NODE 0x527C9C73u       /* "sight" */
+#define LOOK_HOLE_NODE 0x52F1E4A0u   /* "look_hole" */
+static void LookHoleFrame(void)
 {
     static uint32_t unit;
     static int32_t node = -1;
-    static float base[15];
-    static int moved;
-    HfFn_UnitHasNode has = s_has;
-    HfFn_UnitNode find = s_node;
-    HfFn_UnitLocalPose local = s_lpose;
-    uint32_t e = g_pistolRes && g_heldRes == g_pistolRes ? g_heldEntity : 0, u = e ? UnitOf(e) : 0;
-    if (!u || !has || !find || !local || !s_setPose) return;
-    if (u != unit)
+    static float base[15], up, back;
+    if (!g_rig || !s_has || !s_node || !s_lpose || !s_setPose) return;
+    if (g_rig != unit)
     {
         const float* l;
-        unit = u;
-        moved = 0;
-        node = has(u, SIGHT_NODE) ? (int32_t)find(u, SIGHT_NODE) : -1;
-        if (node >= 0 && (l = local(u, node))) memcpy(base, l, sizeof base);
+        unit = g_rig;
+        node = s_has(g_rig, LOOK_HOLE_NODE) ? (int32_t)s_node(g_rig, LOOK_HOLE_NODE) : -1;
+        if (node >= 0 && (l = s_lpose(g_rig, node))) memcpy(base, l, sizeof base);
         else node = -1;
-        Log("her pistol: its sight joint %d", node);
+        up = back = 0;
+        Log("the Iron Horus: its look_hole joint %d", node);
     }
-    if (node < 0) return;
-    int want = firstPerson && Defense();
-    if (!want && !moved) return;
+    if (node < 0 || (up == s_fpSightUp && back == s_fpSightBack)) return;
+    up = s_fpSightUp;
+    back = s_fpSightBack;
     float pose[16];
     memcpy(pose, base, sizeof base);
     pose[15] = 0;
-    if (want)
-        for (int j = 0; j < 3; j++) pose[9 + j] += s_fpSightUp * base[6 + j] - s_fpSightBack * base[3 + j];
-    s_setPose(u, node, pose);
-    moved = want;
+    for (int j = 0; j < 3; j++) pose[9 + j] += up * base[6 + j] - back * base[3 + j];
+    s_setPose(g_rig, node, pose);
 }
 /* While she aims in first person with the Iron Horus up, once a second per weapon: the camera, the held weapon's sight
  * joint and the Iron Horus's look_hole and window, in the camera's frame (right, forward, up; metres), to compare her
  * pistol with the game's weapons */
-#define LOOK_HOLE_NODE 0x52F1E4A0u   /* "look_hole" */
 static void ViewLog(void)
 {
     static double next;
@@ -1110,7 +1103,7 @@ static void FirstPersonFrame(void)
     int fpAim = AimingFirstPerson();
     g_windowOff = on && s_fpShield == 1 && fpAim;
     g_tiltWant = on && s_shieldTilt && (s_tiltFp || !fpAim) && Aiming() == 1 ? s_tiltDeg : 0;
-    SightFrame(view && fp);
+    LookHoleFrame();
     ViewLog();
 }
 
@@ -1610,6 +1603,7 @@ static void PistolHandling(HfWeaponCustomization* c)
         pw->silenced_fire_loop_start_audio_event = none ? pw->fire_loop_start_audio_event : silenced[0];
         pw->silenced_fire_loop_stop_audio_event = none ? pw->fire_loop_stop_audio_event : silenced[1];
         pw->silenced_fire_single_audio_event = none ? pw->fire_single_audio_event : silenced[2];
+        pw->silenced = s_pistolSilencer ? 1 : 0;   /* posts the silenced events: with only WeaponData's flag set, no sound (played) */
     }
     Log("her pistol: %s, %.0f rpm", s_pistolSilencer ? "silenced" : "no silencer", (double)(s_pistolRpm > 0 ? s_pistolRpm : g_rpmBase[1]));
     /* her fire modes: semi-automatic first (her default), then automatic, then the rest the Defender has (its burst).
@@ -1799,7 +1793,7 @@ enum { B_IDLE, B_PACKAGE, B_SPAWNED };
 static int g_b;
 static uint32_t g_bSide, g_bPack;
 static int g_bSideNew;
-static double g_bAt, g_bUntil;
+static double g_bAt, g_bUntil, g_bSwitch;
 static void BPress(void)
 {
     if (g_b != B_IDLE || g_c != C_IDLE || (g_x != X_IDLE && g_x != X_MODE)) return;
@@ -1809,6 +1803,7 @@ static void BPress(void)
     if (pack) Drop(0, "the Iron Horus is put away");
     g_bSide = g_bPack = 0;
     g_bSideNew = 0;
+    g_bSwitch = 0;
     g_b = B_PACKAGE;
     g_bAt = g_now + 8;
 }
@@ -1837,14 +1832,21 @@ static void BFrame(void)
     if (g_now < g_bAt) return;
     int sideOk = g_bSide && ResOfWield(g_bSide) == g_oldSupRes, packOk = g_bPack && ResOfWield(g_bPack) == g_oldPackRes;
     if (g_now < g_bUntil && ((pistol && g_bSide && !sideOk) || (horus && g_bPack && !packOk))) return;
+    if (pistol && g_heldEntity == pistol)
+    {
+        /* out of her hands first: a gun removed while in her hand crashes the game (played, at game.dll+0x198B7B1) */
+        if (!g_bSwitch) { g_bSwitch = g_now; WieldAsk(KB_SLOT_PRIMARY, "her primary, her pistol put away"); }
+        if (g_now < g_bSwitch + 3) return;
+        Log("swap: her pistol stays (still in her hand after 3 s: no primary to draw?)");
+        pistol = 0;
+    }
     if (pistol)
     {
         if (sideOk) { WieldTake(me, g_bSide, KB_SLOT_SUPPORT); if (g_bSideNew) FillUp(g_bSide); }
-        else { WieldDrop(me, pistol, 0x8); if (g_heldEntity == pistol) WieldAsk(KB_SLOT_PRIMARY, "her primary, her pistol gone"); }
+        else WieldDrop(me, pistol, 0x8);
         Gone(pistol);
         g_ownE[0] = 0;
         g_oldSupE = 0;
-        if (sideOk && IsPistol(g_heldRes)) WieldAsk(KB_SLOT_SUPPORT, "her own support weapon in hand");
         if (g_bSide && !sideOk) Log("swap: her support weapon (%u) did not read as one in 3 s", g_bSide);
     }
     if (horus)

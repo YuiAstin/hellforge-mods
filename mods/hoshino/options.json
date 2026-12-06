@@ -100,8 +100,8 @@
   [
    "fp_sight_up",
    "Her Pistol",
-   "First Person Sight Up",
-   "Metres her first-person view moves up while she holds her pistol one-handed with the Iron Horus up.",
+   "First Person View Up",
+   "Metres her first-person view moves up from behind the Iron Horus's window, with it up.",
    {
     "step": 0.01
    }
@@ -109,8 +109,8 @@
   [
    "fp_sight_back",
    "Her Pistol",
-   "First Person Sight Back",
-   "Metres her first-person view moves back (negative: forward) in the same hold.",
+   "First Person View Back",
+   "Metres her first-person view moves back (negative: forward) from behind the window.",
    {
     "step": 0.01
    }
