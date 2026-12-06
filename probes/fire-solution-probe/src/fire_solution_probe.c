@@ -27,7 +27,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -164,6 +164,7 @@ static float s_shift = 30;
 static const char* const kShift[3] = {"off", "further along your throw", "to the right of your throw"};
 static const double kHold[3] = {1.5, 6, 20};
 static int s_hold;
+static int s_angle;                    /* 0.1.4: PageUp: an eagle comes from the north (the thrower faked 150 m north of the target) */
 #define BALL UINT64_C(0x16F397CA5F51F271)
 #define EXTRACTION 7u
 static uint32_t g_balls[16];
@@ -226,7 +227,21 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     }
     float sent[3];
     memcpy(sent, to, 12);
+    /* 0.1.4: the attack angle. The eagle flies from the thrower to the target; for the call only, the local Helldiver's
+     * scene-graph position is put 150 m north of the target (so the run should head 270 deg, southward), then put back. */
+    uintptr_t avNode = 0;
+    float saved[3];
+    int faked = 0;
+    if (s_angle && IsEagle(type) && av && (avNode = NodeOf(av)) && ReadAt(avNode + 48, saved, 12))
+    {
+        float fake[3] = {to[0], to[1] + 150, saved[2]};
+        if (hf->write(avNode + 48, fake, 12) == 0) faked = 1;
+        Log("  attack angle: your position %.1f %.1f %.1f shown to the game as %.1f %.1f %.1f for the call (%s): the run should head 270 deg",
+            saved[0], saved[1], saved[2], fake[0], fake[1], fake[2], faked ? "written" : "NOT written");
+        if (IsEagle(type)) g_eagle.throwDeg = 270;
+    }
     uint64_t r = g_orig(manager, element, thrower, sent, record, type, s7, s8, s9, s10);
+    if (faked) hf->write(avNode + 48, saved, 12);
     Log("  the game was given %.1f %.1f %.1f (%.0f m %s) -> %llx", sent[0], sent[1], sent[2], s_shift, kShift[s_shiftMode], (unsigned long long)r);
     AddWatch(to, "the new place");
     if (IsEagle(type)) memcpy(g_eagle.to, to, 12);
@@ -350,7 +365,7 @@ static void Flights(void)
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[2];
+    static int prev[3];
     g_now += dt > 0 && dt < 1 ? dt : 0;
     if (g_ready != 1) return;
     int m = hf->game_state(self) == HF_STATE_MISSION;
@@ -368,10 +383,11 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     if (!m) return;
     int f = Focused();
-    int k[2] = {f && (GetAsyncKeyState(VK_INSERT) & 0x8000), f && (GetAsyncKeyState(VK_HOME) & 0x8000)};
+    int k[3] = {f && (GetAsyncKeyState(VK_INSERT) & 0x8000), f && (GetAsyncKeyState(VK_HOME) & 0x8000), f && (GetAsyncKeyState(VK_PRIOR) & 0x8000)};
     if (k[0] && !prev[0]) { s_shiftMode = (s_shiftMode + 1) % 3; Log("Insert: the shift is now %s", kShift[s_shiftMode]); }
     if (k[1] && !prev[1]) { s_hold = (s_hold + 1) % 3; Log("Home: the ball is now held %.1f s", kHold[s_hold]); }
-    prev[0] = k[0]; prev[1] = k[1];
+    if (k[2] && !prev[2]) { s_angle = !s_angle; Log("PageUp: eagles %s", s_angle ? "come from the north (your position faked for the call)" : "come from you (as the game does)"); }
+    prev[0] = k[0]; prev[1] = k[1]; prev[2] = k[2];
     NewSpawns();
     Follow();
     Moves();
