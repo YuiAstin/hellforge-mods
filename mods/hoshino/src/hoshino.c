@@ -1575,9 +1575,11 @@ static void PistolHandling(HfWeaponCustomization* c)
     if (pw && ps >= sizeof *pw)
     {
         /* her silencer: a suppressed weapon posts only its silenced firing sounds, and the Defender's record names none:
-         * her shots were silent (played). A suppressed gun's sounds from the first of these whose record names them (its
-         * package loaded with hers), else her own unsilenced ones */
+         * her shots were silent (played). The AR-59 Suppressor's sound (Yui's pick; packages/generated/loadout/
+         * assault_rifle_whisper, loaded with hers), else the first of the others whose record names silenced sounds,
+         * else her own unsilenced ones */
         static const struct { uint64_t res, pkg; const char* name; } kQuiet[] = {
+            {HF_ENTITY_AR59_SUPPRESSOR, UINT64_C(0x4709331E1A3C3AC9), "the AR-59 Suppressor"},
             {HF_ENTITY_SMG37_DEFENDER, SMG_DEFENDER_PACKAGE, "the Defender"}, {HF_ENTITY_AR23_LIBERATOR, LIBERATOR_PACKAGE, "the Liberator"}};
         static uint32_t silenced[3];
         static uint64_t quietPkg;
@@ -1589,10 +1591,14 @@ static void PistolHandling(HfWeaponCustomization* c)
             {
                 uint32_t qs = 0;
                 const HfProjectileWeapon* q = (const HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", kQuiet[i].res, &qs);
-                if (!q || qs < sizeof *q || !q->silenced_fire_single_audio_event) continue;
-                silenced[0] = q->silenced_fire_loop_start_audio_event;
-                silenced[1] = q->silenced_fire_loop_stop_audio_event;
-                silenced[2] = q->silenced_fire_single_audio_event;
+                if (!q || qs < sizeof *q) continue;
+                /* the AR-59 is suppressed through and through: its own firing sounds, where it names no silenced ones */
+                int own = i == 0 && !q->silenced_fire_single_audio_event;
+                if (!own && !q->silenced_fire_single_audio_event) continue;
+                silenced[0] = own ? q->fire_loop_start_audio_event : q->silenced_fire_loop_start_audio_event;
+                silenced[1] = own ? q->fire_loop_stop_audio_event : q->silenced_fire_loop_stop_audio_event;
+                silenced[2] = own ? q->fire_single_audio_event : q->silenced_fire_single_audio_event;
+                if (!silenced[2]) continue;
                 quietPkg = kQuiet[i].pkg;
                 from = kQuiet[i].name;
             }
