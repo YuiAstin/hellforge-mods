@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.15"
+#define VERSION "0.5.16"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1332,6 +1332,25 @@ static float SegDist2(const float a[3], const float b[3], const float p[3])
     float q[3] = {a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t};
     return Dist2(q, p);
 }
+/* where a grenade landed: its flight is last read a frame before it hits (up to a metre short at its speed: they hung
+ * in the air, played), so the game's raycast along its way from there, then down from that point */
+static const float* Landing(const float pos[3], const float vel[3])
+{
+    static float at[3];
+    memcpy(at, pos, 12);
+    float sp = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
+    uint32_t me = UnitOf(atomic_load(&g_avatar));
+    if (sp > 0.1f)
+    {
+        float dir[3] = {vel[0] / sp, vel[1] / sp, vel[2] / sp}, len = sp * 0.1f + 0.5f, d = RayWith(me, pos, dir, len, 0, 0x80000009u, NULL);
+        if (d < 0) return at;
+        if (d > len) d = sp * 0.034f;   /* nothing in reach: where it would be two frames on */
+        for (int k = 0; k < 3; k++) at[k] = pos[k] + dir[k] * d;
+    }
+    float down[3] = {0, 0, -1}, g = RayWith(me, at, down, 3, 0, 0x80000009u, NULL);
+    if (g >= 0 && g <= 3) at[2] -= g;
+    return at;
+}
 static void PoolFrame(float dt)
 {
     uintptr_t pool = ShotPool();
@@ -1353,7 +1372,7 @@ static void PoolFrame(float dt)
             g_gren[k].flown = f.flown; g_gren[k].life = f.life;
             continue;
         }
-        if (!(g_gren[k].life > 0 && g_gren[k].flown >= g_gren[k].life - 0.05f)) Plant(g_gren[k].pos);   /* (one that flew its life out is gone) */
+        if (!(g_gren[k].life > 0 && g_gren[k].flown >= g_gren[k].life - 0.05f)) Plant(Landing(g_gren[k].pos, g_gren[k].vel));   /* (one that flew its life out is gone) */
         g_gren[k--] = g_gren[--g_ngren];
     }
     for (int s = 0; s < SLOTS && g_ngren < 8; s++)
@@ -1781,7 +1800,8 @@ static void Throw(int k)
     if (!g_grenType || !PlayerPose(pos, aim)) return;
     float yaw = (k - 1) * 0.07f, c = cosf(yaw), sn = sinf(yaw);
     float dir[3] = {aim[0] * c - aim[1] * sn, aim[0] * sn + aim[1] * c, aim[2] + 0.06f};
-    float at[3] = {pos[0] + aim[0] * 0.8f, pos[1] + aim[1] * 0.8f, pos[2] + 1.45f};
+    /* 1.6 m out: thrown from 0.8 m, they ended their flight right in front of her (on the Iron Horus, played) */
+    float at[3] = {pos[0] + aim[0] * 1.6f, pos[1] + aim[1] * 1.6f, pos[2] + 1.45f};
     Act("her grenade", hf->spawn_projectile(self, g_grenType, at, dir));
 }
 static void CFrame(void)
@@ -2305,6 +2325,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     /* not mapped in every HellForge: found by their code (the pistol probe's) */
     s_has = (HfFn_UnitHasNode)Fn("UnitHasNode", 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10");
     s_lpose = (HfFn_UnitLocalPose)Fn("UnitLocalPose", 0x1FC520, "40 53 48 83 EC 20 48 63 DA E8 92 13 EA FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1");
+    KbWorldInstall();   /* the game's raycast: where her grenades land */
     s_ready = s_spawn && s_world && s_vis && s_wpose && s_setPose && s_can && s_node;
     Log(s_ready ? "ready: her Iron Horus and barrier on %s" : "off: an engine function is missing (see above); %s does nothing", s_keys[1].label);
 }
