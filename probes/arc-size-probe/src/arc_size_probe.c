@@ -8,7 +8,10 @@
  *   - with particle scaling on, the effect's pose becomes a scale of k about the bolt's start (World API +0x330). Whether
  *     the particles' sizes follow a pose's scale is what this tests: they may grow, or only the bolt may get longer.
  * Ctrl+K: k = 1, 5, 10, 20, 30, 40, 60, 100 in turn (Ctrl+Shift+K back; 0.1.0 played: thicker works, x5 is too thin). Ctrl+J: particle scaling on or off. Fire an Arc Thrower (or throw a G-31 Arc) and
- * look. The log says what each key set and how many bolts it touched. */
+ * look. The log says what each key set and how many bolts it touched.
+ *
+ * Played (0.1.1, Yui, 2026-12-07): x60 suits a few big strikes, x30 secondary lightning. The Arc Thrower's bolts have no
+ * particle effect, so Ctrl+J touched nothing. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
