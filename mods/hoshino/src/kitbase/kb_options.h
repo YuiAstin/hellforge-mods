@@ -106,6 +106,10 @@ KB_VAR const char* kb_op_role;         /* one line under her name, or NULL */
 KB_VAR const unsigned char* kb_op_portrait;
 KB_VAR int kb_op_portrait_size;
 KB_VAR int g_opInfo;                   /* the SKILLS view is shown */
+/* A kit's choices it does not offer this player (a row's name and a choice's index: 1 leaves its button out), such as
+ * premium content the profile does not own. NULL: every choice is offered. */
+KB_VAR int (*kb_op_choice_off)(const char* row, int choice);
+KB_FN int OpChoiceOn(const OpRow* r, int c) { return !kb_op_choice_off || !kb_op_choice_off(r->name, c); }
 KB_VAR float g_opInfoScroll;
 KB_VAR HfImage* g_opPortraitImg;
 KB_VAR const unsigned char* g_opPortraitOf;
@@ -685,7 +689,16 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
         if ((key == VK_RETURN || key == VK_SPACE) && g_opSel >= 0)
         {
             if (rows[g_opSel].kind == OP_TOGGLE) OpAsk(g_opSel, OpShown(g_opSel) == 0);
-            else if (rows[g_opSel].kind == OP_CHOICE) OpAsk(g_opSel, OpShown(g_opSel) >= rows[g_opSel].hi ? 0 : OpShown(g_opSel) + 1);
+            else if (rows[g_opSel].kind == OP_CHOICE)
+            {
+                int c = (int)OpShown(g_opSel);
+                for (int k = 0; k <= (int)rows[g_opSel].hi; k++)
+                {
+                    c = c >= rows[g_opSel].hi ? 0 : c + 1;
+                    if (OpChoiceOn(&rows[g_opSel], c)) break;
+                }
+                OpAsk(g_opSel, c);
+            }
             else if (rows[g_opSel].kind == OP_FIELD) { g_opEdit = g_opSel; g_opText[0] = 0; }
         }
         if ((key == VK_BACK || key == VK_DELETE) && g_opSel >= 0) OpAsk(g_opSel, g_opIni[g_opSel]);
@@ -808,6 +821,7 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
                 float bx1 = vx;
                 for (int c = (int)r->hi; c >= 0; c--)
                 {
+                    if (!OpChoiceOn(r, c)) continue;
                     char name[48];
                     OpChoice(r->choices, c, name, sizeof name);
                     float w = d->text_width(name, 19, HF_FACE_TITLE) + 28, bx0 = bx1 - w;

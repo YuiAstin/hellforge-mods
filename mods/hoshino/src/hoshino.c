@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.34"
+#define VERSION "0.5.35"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1714,6 +1714,12 @@ static void PremiumFrame(void)
     Log("premium: owned One-Two %d, Arbitrator %d, Stoker %d, AR-59 Suppressor %d (1 yes); not owned: left out", g_own[0], g_own[1], g_own[2], g_own[3]);
 }
 static int Owns(int i) { return g_own[i] == 1; }
+/* her options screen offers the premium underbarrels only to a profile that owns them (kb_op_choice_off) */
+static int ChoiceOff(const char* row, int c)
+{
+    static const int kUnderOwn[5] = {-1, -1, OWN_ONETWO, OWN_ARBITRATOR, OWN_STOKER};
+    return !strcmp(row, "pistol_underbarrel") && c >= 0 && c < 5 && kUnderOwn[c] >= 0 && !Owns(kUnderOwn[c]);
+}
 static const struct { uint64_t donor, package; const char* name; } kUnder[5] = {
     {0, 0, "none"},
     {HF_ENTITY_AR23_LIBERATOR, UINT64_C(0xDBD9381F9EA9788F), "laser sight"},
@@ -2784,9 +2790,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_now += dt;
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
+    if (game) PremiumFrame();   /* on the ship too: her options screen asks */
     if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
     MyItems();
-    PremiumFrame();
     g_defense = s_ready && Defense();
     atomic_store(&g_assault, !g_defense);
     g_xLeft = fmax(0, g_xLeft - dt);
@@ -2948,6 +2954,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     KB_OPTIONS(kOptions);
     LoadSettings();
     kb_op_skills = kSkills;
+    kb_op_choice_off = ChoiceOff;
     kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
     kb_op_role = "Blue Archive's Abydos Foreclosure Task Force president: holds the line behind her Iron Horus.";
     kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
