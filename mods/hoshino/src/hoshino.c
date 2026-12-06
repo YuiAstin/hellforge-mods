@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.20"
+#define VERSION "0.5.21"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1262,7 +1262,40 @@ static double g_cAt, g_cLeft;
 static uint64_t g_cFrame;
 static unsigned g_cCasts, g_cBlasts;
 #define CHARGES 12
-typedef struct Charge { int on; uint32_t foe; float at[3], off[3]; double until; } Charge;
+typedef struct Charge { int on; uint32_t foe, unit; int node; float at[3], off[3]; double until; } Charge;
+/* a node's place in the world: its unit object's +0x88 world poses, 64 bytes each, the place at float 12 */
+static int NodeAt(uint32_t unit, int node, float out[3])
+{
+    uintptr_t object = UnitObject(unit), nodes;
+    uint32_t count = 0;
+    float t[3];
+    if (node < 0 || !object || !ReadAt(object + 0x70, &count, 4) || (uint32_t)node >= count || count > 4096 || !(nodes = Pointer(object + 0x88)) ||
+        !ReadAt(nodes + 64u * (uint32_t)node + 48, t, 12) || !isfinite(t[0]) || !isfinite(t[1]) || !isfinite(t[2]))
+        return 0;
+    memcpy(out, t, 12);
+    return 1;
+}
+/* a random node of its body (Yui: the three on one spot went off at once): within 2.5 m across its root, from 0.3 m over
+ * it to 3 m, not one already taken; -1 none */
+static int RandomNode(uint32_t unit, const float root[3], const int* taken, int ntaken)
+{
+    uintptr_t object = UnitObject(unit), nodes;
+    uint32_t count = 0;
+    static float m[256 * 16];
+    int pick[256], n = 0;
+    if (!object || !ReadAt(object + 0x70, &count, 4) || !count || count > 4096 || !(nodes = Pointer(object + 0x88))) return -1;
+    if (count > 256) count = 256;
+    if (!ReadAt(nodes, m, (size_t)count * 64)) return -1;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const float* t = m + 16 * i + 12;
+        int dup = 0;
+        for (int k = 0; k < ntaken; k++) dup |= taken[k] == (int)i;
+        if (dup || !isfinite(t[0]) || fabsf(t[0] - root[0]) > 2.5f || fabsf(t[1] - root[1]) > 2.5f || t[2] < root[2] + 0.3f || t[2] > root[2] + 3) continue;
+        pick[n++] = (int)i;
+    }
+    return n ? pick[rand() % n] : -1;
+}
 static Charge g_charge[CHARGES];
 static void ChargeCount(void)
 {
@@ -1301,6 +1334,13 @@ static void PlantOn(uint32_t foe, const float at[3])
     ch->foe = foe;
     memcpy(ch->off, off, 12);
     for (int k = 0; k < 3; k++) ch->at[k] = p[k] + off[k];
+    {
+        int taken[CHARGES], nt = 0;
+        for (int i = 0; i < CHARGES; i++) if (g_charge[i].on && g_charge[i].foe == foe) taken[nt++] = g_charge[i].node;
+        ch->unit = UnitOf(foe);
+        ch->node = ch->unit ? RandomNode(ch->unit, p, taken, nt) : -1;
+        if (ch->node >= 0) NodeAt(ch->unit, ch->node, ch->at);
+    }
     ch->until = g_now + s_cFuse;
     ch->on = 1;
     static unsigned told;
@@ -1401,8 +1441,19 @@ static void ChargesFrame(void)
         uint32_t t = g_hitT[g_hitOut % HITQ];
         float* at = g_hitP[g_hitOut % HITQ];
         if (g_firstShotBlast && g_heBlast) { g_firstShotBlast = 0; KbOwn(at); Act("Suppression Attacks' blast", hf->spawn_explosion(self, g_heBlast, at)); }
+        /* one hit sets off one: the one nearest it, on the enemy she hit or within 2 m (all three at once on one hit,
+         * played) */
+        int best = -1;
+        float bd = 1e9f;
         for (int i = 0; i < CHARGES; i++)
-            if (g_charge[i].on && ((g_charge[i].foe && g_charge[i].foe == t) || Dist2(at, g_charge[i].at) < 4)) Detonate(&g_charge[i], "she shot it");
+        {
+            float d2 = g_charge[i].on ? Dist2(at, g_charge[i].at) : 1e9f;
+            if (g_charge[i].on && ((g_charge[i].foe && g_charge[i].foe == t) || d2 < 4) && d2 < bd) { bd = d2; best = i; }
+        }
+        /* a grenade's own blast is her hit too: hits for 0.2 s after one goes off set off no other (or one shot chains
+         * all three) */
+        static double quietUntil;
+        if (best >= 0 && g_now >= quietUntil) { Detonate(&g_charge[best], "she shot it"); quietUntil = g_now + 0.2; }
     }
     for (int i = 0; i < CHARGES; i++)
     {
@@ -1411,7 +1462,7 @@ static void ChargesFrame(void)
         if (ch->foe)
         {
             float p[3];
-            if (TargetPos(ch->foe, 0, p)) for (int k = 0; k < 3; k++) ch->at[k] = p[k] + ch->off[k];
+            if (!(ch->node >= 0 && NodeAt(ch->unit, ch->node, ch->at)) && TargetPos(ch->foe, 0, p)) for (int k = 0; k < 3; k++) ch->at[k] = p[k] + ch->off[k];
             if (!FoeLiving(ch->foe)) { Detonate(ch, "its enemy died"); continue; }
         }
         if (g_now >= ch->until) Detonate(ch, "its fuse ran out");
