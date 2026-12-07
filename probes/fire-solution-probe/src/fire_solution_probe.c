@@ -27,7 +27,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -215,6 +215,13 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
         g_eagle.throwDeg = Heading(dir[0], dir[1]);
         memset(g_fly, 0, sizeof g_fly); g_nfly = 0;
         Log("  an eagle (type %u): your throw heads %.0f deg (x east = 0, counter-clockwise); its flight is followed for 20 s", type, g_eagle.throwDeg);
+        /* 0.1.5: is the run's heading where the Helldiver faces at the call? (PageUp's faked position did not turn it,
+         * and across six calls the heading was 0 to 90 deg off the throw) - the body's axes from its node's matrix */
+        uintptr_t an = av ? NodeOf(av) : 0;
+        float m[12];
+        if (an && ReadAt(an, m, sizeof m))
+            Log("  your body at the call: x axis heads %.0f deg, y axis %.0f deg, z axis %.0f deg (flat)", Heading(m[0], m[1]), Heading(m[4], m[5]), Heading(m[8], m[9]));
+        else Log("  your body's axes could not be read");
     }
     static float to[3];
     memcpy(to, p, 12);

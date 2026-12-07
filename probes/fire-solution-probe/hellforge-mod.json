@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.fire-solution-probe",
   "name": "Fire Solution Probe (research)",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Research only, for a 'work out your own firing solution' stratagem mod: can every stratagem be sent somewhere other than where its beacon landed? Every stratagem you call (Extraction excepted) has its beacon ball moved 30 m further along your throw (fire-solution-probe.ini: shift). In a mission: Insert cycles the shift (off / further / to the right), Home how long the ball is held there (1.5 / 6 / 20 s), PageUp makes eagles come from the north. Logs where the ball and everything the stratagem brings ends up. Turn off when done.",
   "gameplay": true,
   "code": {
