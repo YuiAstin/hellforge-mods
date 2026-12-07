@@ -28,7 +28,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -239,6 +239,8 @@ typedef struct
     uint32_t ball;
     double at;
     Sheet sheet;            /* the sheet when the beacon landed: the drift is worked out from it */
+    uintptr_t elem;         /* 0.2.1: the beacon's element in the manager, its countdown frozen while the sheet is open */
+    float countdown, threshold;
 } Held;
 static Held g_held;
 static volatile int g_pending;          /* 1 waiting for an answer, 2 answered (the game thread fires it) */
@@ -307,6 +309,18 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     h.at = g_now;
     if (!g_sheet.level) { int lv = LevelNow(); if (lv) { SheetNew(lv); } }
     h.sheet = g_sheet;
+    /* 0.2.1 (Yui: the 25 s were not 25 s, the shell was already on its way): the element's countdown (+0x00) runs from
+     * threshold + call-in down to 0; activation (this call) is when it crosses the threshold (+0x04), and the rest is the
+     * shell's travel, delivery and linger. Held at its value here until the answer, so the strike flies only after it.
+     * Elements: [manager + 0x78] + index x 0x40, +0x0C the type (extraction-research.md, from the manager update). */
+    {
+        uintptr_t arr = Pointer((uintptr_t)manager + 0x78), e = arr && element >= 0 && element < 4096 ? arr + 0x40u * (uint32_t)element : 0;
+        uint32_t et = 0;
+        float cd[2];
+        if (e && ReadAt(e + 0x0C, &et, 4) && et == type && ReadAt(e, cd, 8) && isfinite(cd[0]) && isfinite(cd[1]))
+        { h.elem = e; h.countdown = cd[0]; h.threshold = cd[1]; }
+        else Log("type %u: its beacon element was not found (index %d, type there %u): the strike's flight is not held", type, element, et);
+    }
     uintptr_t sp = (uintptr_t)&h;
     int stack = OnStack((uint64_t)(uintptr_t)manager, sp) || OnStack((uint64_t)(uintptr_t)record, sp) ||
                 OnStack(s7, sp) || OnStack(s8, sp) || OnStack(s9, sp) || OnStack(s10, sp);
@@ -321,9 +335,8 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     g_held = h;
     g_aimE = 0; g_aimN = 0; g_answerHow = 0;
     g_pending = 1;
-    Log("type %u at %.1f %.1f %.1f: held for the fire solution (args %p %d %u %p %llx %llx %llx %llx)", type, (double)h.beacon[0], (double)h.beacon[1],
-        (double)h.beacon[2], manager, element, thrower, record, (unsigned long long)s7, (unsigned long long)s8, (unsigned long long)s9,
-        (unsigned long long)s10);
+    Log("type %u at %.1f %.1f %.1f: held for the fire solution (countdown %.2f, threshold %.2f%s)", type, (double)h.beacon[0], (double)h.beacon[1],
+        (double)h.beacon[2], (double)h.countdown, (double)h.threshold, h.elem ? ", frozen" : ", not found");
     return g_lastReturn;
 }
 
@@ -473,6 +486,12 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     if (m) WindTick(dt > 0 && dt < 1 ? dt : 0);
     static int shown;
+    if (g_pending == 1 && g_held.elem)
+    {
+        uint32_t et = 0;
+        if (ReadAt(g_held.elem + 0x0C, &et, 4) && et == g_held.type) hf->write(g_held.elem, &g_held.countdown, 4);
+        else { Log("the held beacon's element changed (type %u): no longer frozen", et); g_held.elem = 0; }
+    }
     if (g_pending == 1)
     {
         if (!shown && g_screen >= 0) { FieldsReset(); hf->screen_show(self, g_screen, 1); shown = 1; }
