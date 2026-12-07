@@ -28,7 +28,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.3"
+#define VERSION "0.2.4"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -241,6 +241,7 @@ typedef struct
     Sheet sheet;            /* the sheet when the beacon landed: the drift is worked out from it */
     uintptr_t elem;         /* 0.2.1: the beacon's element in the manager, its countdown frozen while the sheet is open */
     float countdown, threshold;
+    float hintE, hintN;     /* 0.2.4: difficulty 1-4's given coordinates: the solution plus a random point within 20 m */
 } Held;
 static Held g_held;
 /* 0.2.2 (Yui: a fast typist calls several stratagems at once and the later ones were fired uncorrected): a queue. Each
@@ -314,6 +315,12 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     h.at = g_now;
     if (!g_sheet.level) { int lv = LevelNow(); if (lv) { SheetNew(lv); } }
     h.sheet = g_sheet;
+    {
+        float de, dn, a = Rand(0, 6.2831853f), r = 20 * sqrtf(Rand(0, 1));   /* uniform over the 20 m disc */
+        Drift(&h.sheet, &de, &dn, NULL);
+        h.hintE = R(-de + r * sinf(a), 1);
+        h.hintN = R(-dn + r * cosf(a), 1);
+    }
     /* 0.2.1 (Yui: the 25 s were not 25 s, the shell was already on its way): the element's countdown (+0x00) runs from
      * threshold + call-in down to 0; activation (this call) is when it crosses the threshold (+0x04), and the rest is the
      * shell's travel, delivery and linger. Held at its value here until the answer, so the strike flies only after it.
@@ -445,13 +452,12 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
         float e, n;
         Drift(sh, &e, &n, NULL);
         float dist = sqrtf(e * e + n * n);
-        /* 0.2.3: Yui read "20 m toward 248" as a range of 20 to 248 m: spelled out, with the answer to type */
-        snprintf(buf, sizeof buf, "PREDICTED: the strike drifts %.0f m, %.1f m %s and %.1f m %s of your beacon", (double)dist,
-                 (double)fabsf(e), e < 0 ? "west" : "east", (double)fabsf(n), n < 0 ? "south" : "north");
+        /* 0.2.4 (Yui): the mod gives the coordinates, but they land somewhere within 20 m of the beacon, not on it */
+        (void)e; (void)n; (void)dist;
+        snprintf(buf, sizeof buf, "FIRE CONTROL SUGGESTS:  East %+.0f,  North %+.0f", (double)g_held.hintE, (double)g_held.hintN);
         d->text(lx, y, buf, 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
         y += 26;
-        snprintf(buf, sizeof buf, "To hit your beacon, aim the other way:  East %+.1f,  North %+.1f", (double)-e, (double)-n);
-        d->text(lx, y, buf, 17, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
+        d->text(lx, y, "Lands within 20 m of your beacon. Work out the drift yourself to land on it.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
         y += 30;
     }
     d->text(lx, y, "AIM POINT  (metres from your beacon)", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
