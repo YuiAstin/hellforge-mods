@@ -31,7 +31,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 
 static const HfApi* hf;
@@ -279,7 +279,24 @@ typedef struct Flash { int size; float pos[3]; } Flash;
 static Flash g_flashes[32];
 static volatile LONG g_nflashes;
 
-/* a segment of bolt from p to q: placed at p, its +Y turned to q, scaled (k, |q - p|, k) */
+/* a bolt unit from p to q: placed at p, its +Y turned to q, scaled (k, |q - p|, k) */
+static void Place(void* world, uint32_t u, const float p[3], const float q[3], float k)
+{
+    SetVecFn pos = (SetVecFn)Api(0x590), rot = (SetVecFn)Api(0x598), scale = (SetVecFn)Api(0x5A0);
+    float d[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]}, len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (!pos || !rot || !scale || !(len > 0.001f)) return;
+    for (int i = 0; i < 3; i++) d[i] /= len;
+    /* the shortest turn from +Y to d, (x, y, z, w): axis Y x d = (d.z, 0, -d.x), w = 1 + d.y */
+    float quat[4] = {d[2], 0, -d[0], 1 + d[1]};
+    float n = sqrtf(quat[0] * quat[0] + quat[2] * quat[2] + quat[3] * quat[3]);
+    if (n < 1e-4f) { quat[0] = 1; quat[1] = quat[2] = quat[3] = 0; }
+    else for (int i = 0; i < 4; i++) quat[i] /= n;
+    float sv[3] = {k, len, k};
+    pos(world, u, 0, p);
+    rot(world, u, 0, quat);
+    scale(world, u, 0, sv);
+}
+/* a segment of bolt from p to q */
 static int Segment(void* world, const float p[3], const float q[3], float k, double until)
 {
     SpawnUnitFn spawn = (SpawnUnitFn)Api(0x40);
@@ -289,19 +306,10 @@ static int Segment(void* world, const float p[3], const float q[3], float k, dou
     if (!spawn || !pos || !rot || !scale || slot < 0) return 0;
     float d[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]}, len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     if (!(len > 0.01f)) return 0;
-    for (int i = 0; i < 3; i++) d[i] /= len;
-    /* the shortest turn from +Y to d, (x, y, z, w): axis Y x d = (d.z, 0, -d.x), w = 1 + d.y */
-    float quat[4] = {d[2], 0, -d[0], 1 + d[1]};
-    float n = sqrtf(quat[0] * quat[0] + quat[2] * quat[2] + quat[3] * quat[3]);
-    if (n < 1e-4f) { quat[0] = 1; quat[1] = quat[2] = quat[3] = 0; }
-    else for (int i = 0; i < 4; i++) quat[i] /= n;
     static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     uint32_t u = spawn(world, BOLT_UNIT, identity);
     if (!u) return 0;
-    float sv[3] = {k, len, k};
-    pos(world, u, 0, p);
-    rot(world, u, 0, quat);
-    scale(world, u, 0, sv);
+    Place(world, u, p, q, k);
     g_drawnUnits[slot].unit = u;
     g_drawnUnits[slot].until = until;
     return 1;
@@ -451,7 +459,7 @@ static void SkyHook(void)
 /* ---- thunder: the mod's WAVs through Windows (waveOut, a few voices so thunder can overlap) ---------------------- */
 typedef struct Wav { uint8_t* pcm; uint32_t bytes; WAVEFORMATEX fmt; } Wav;
 static Wav g_wav[SIZES];
-#define VOICES 6
+#define VOICES 12
 typedef struct Voice { HWAVEOUT out; WAVEHDR hdr; WAVEFORMATEX fmt; int16_t* buf; double started; } Voice;
 static Voice g_voice[VOICES];
 /* winmm's waveOut, found at run time so nothing new is linked */
@@ -465,6 +473,7 @@ static struct
     MMRESULT (WINAPI* close)(HWAVEOUT);
 } wo;
 static char g_userSettings[MAX_PATH];
+static unsigned g_thunders, g_thunderCut;
 static uint32_t Le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static int LoadWav(Wav* w, const char* file)
 {
@@ -573,15 +582,16 @@ static void Thunder(int size)
     if (g_clock - volumeAt > 10) { volume = GameVolume(); volumeAt = g_clock; }   /* re-read now and then: the player may change it */
     gain *= volume * (0.8f + Uniform() * 0.25f);
     if (gain <= 0.001f) return;
-    /* a free voice; else a main bolt takes the oldest, a secondary is not heard */
+    /* a free voice, else the oldest: every bolt is heard when it lands, an old thunder's tail is cut */
     Voice* v = NULL;
     for (int i = 0; i < VOICES && !v; i++) if (!Busy(&g_voice[i])) v = &g_voice[i];
-    if (!v && size == BIG)
+    if (!v)
     {
         v = &g_voice[0];
         for (int i = 1; i < VOICES; i++) if (g_voice[i].started < v->started) v = &g_voice[i];
+        g_thunderCut++;
     }
-    if (!v) return;
+    g_thunders++;
     VoiceStop(v);
     if (!v->buf) v->buf = malloc(g_wav[BIG].bytes > g_wav[SMALL].bytes ? g_wav[BIG].bytes : g_wav[SMALL].bytes);
     if (!v->buf) return;
@@ -620,8 +630,135 @@ static void ThunderInit(void)
     if (!wo.open) { Log("thunder: winmm's waveOut not found: no thunder"); return; }
     int big = LoadWav(&g_wav[BIG], "thunder_big.wav"), small = LoadWav(&g_wav[SMALL], "thunder_small.wav");
     FindUserSettings();
+    /* every voice's device opened now: opening one when a bolt lands would hold the game up and the thunder late */
+    int opened = 0;
+    if (big || small)
+    {
+        const WAVEFORMATEX* fmt = big ? &g_wav[BIG].fmt : &g_wav[SMALL].fmt;
+        uint32_t most = g_wav[BIG].bytes > g_wav[SMALL].bytes ? g_wav[BIG].bytes : g_wav[SMALL].bytes;
+        for (int i = 0; i < VOICES; i++)
+        {
+            Voice* v = &g_voice[i];
+            v->buf = malloc(most);
+            if (v->buf && wo.open(&v->out, WAVE_MAPPER, fmt, 0, 0, CALLBACK_NULL) == MMSYSERR_NOERROR) { v->fmt = *fmt; opened++; }
+            else v->out = NULL;
+        }
+    }
+    Log("thunder: %d of %d voices open", opened, VOICES);
     Log("thunder: %s, %s; the game's volume (Master x SFX) reads %.2f", big ? "thunder_big.wav" : "no thunder_big.wav",
         small ? "thunder_small.wav" : "no thunder_small.wav", (double)GameVolume());
+}
+
+/* ---- the chained arcs drawn from their blast ---------------------------------------------------------------------
+ * The game draws an arc's bolt from its source to its head, and takes the source again every frame from the shooter
+ * (docs/research/arc-freeze.md: R+0x38 the entity, R+0x40 the unit). The blasts are credited to the local Helldiver, so
+ * each chained arc was drawn from the player (played 0.1.1). The arc itself travels straight from the blast: its true
+ * start is its head less the distance travelled along its velocity. After ArcPost, the storm's arcs (its two arc types)
+ * get that start back: written into the record and the bolt unit placed again; the lingering visual of the same slot
+ * (V, which ArcEnd copies from R and which also takes its start from the source) likewise. */
+#define ARC_POST 0x13B5510u
+#define SLOTS 256
+typedef void (*ArcPostFn)(void* sys);
+static ArcPostFn g_post;
+static unsigned g_arcsMoved;
+static struct { uint8_t ours; float start[3], end[3]; } g_arcSlot[SLOTS];
+/* the storm's recent blasts (from HF_ON_EXPLOSION), each given to the first arc that starts after it */
+static struct { float pos[3]; double at; int used; } g_blast[16];
+static int g_blastNext;
+static unsigned g_arcNotes;
+static void Blast(const float pos[3])
+{
+    memcpy(g_blast[g_blastNext].pos, pos, 12);
+    g_blast[g_blastNext].at = g_clock;
+    g_blast[g_blastNext].used = 0;
+    g_blastNext = (g_blastNext + 1) % 16;
+}
+static const float* NextBlast(void)
+{
+    int best = -1;
+    for (int i = 0; i < 16; i++)
+        if (!g_blast[i].used && g_clock - g_blast[i].at < 0.5 && (best < 0 || g_blast[i].at < g_blast[best].at)) best = i;
+    if (best < 0) return NULL;
+    g_blast[best].used = 1;
+    return g_blast[best].pos;
+}
+static float Dist(const float* a, const float* b) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return sqrtf(x * x + y * y + z * z); }
+static int Ours(uint32_t type) { return type && (type == g_size[BIG].arc || type == g_size[SMALL].arc); }
+static void PostDetour(void* sys)
+{
+    g_post(sys);
+    uintptr_t a = (uintptr_t)sys;
+    if (!game || a != Pointer(game + ARC_SYS)) return;
+    void* world = (void*)Pointer(a);
+    uint8_t active[SLOTS];
+    if (!world || !ReadAt(a + 0x30, active, sizeof active)) return;
+    for (int i = 0; i < SLOTS; i++)
+    {
+        uint32_t type = 0;
+        if (active[i] && ReadAt(a + 0x15130 + 4u * i, &type, 4) && Ours(type))
+        {
+            uintptr_t r = a + 0x130 + 0x118u * i;
+            float head[3], vel[3], travelled = 0;
+            uint32_t unit = 0;
+            if (!ReadAt(r + 0x0C, head, 12) || !ReadAt(r + 0x18, vel, 12) || !ReadAt(r + 0x34, &travelled, 4) || !ReadAt(r + 0xEC, &unit, 4)) continue;
+            float v = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
+            if (!(v > 0.01f) || !(travelled >= 0 && travelled < 1000)) continue;
+            float start[3];
+            for (int k = 0; k < 3; k++) start[k] = head[k] - vel[k] / v * travelled;
+            uint32_t hop = 0;
+            ReadAt(r + 0x2C, &hop, 4);
+            if (!g_arcSlot[i].ours && hop == 0)
+            {
+                /* a new chain: if it did not start at its blast (it started at the shooter), it is moved there, its
+                 * head as far from the blast as it has come */
+                const float* blast = NextBlast();
+                float drawn[3] = {0, 0, 0};
+                ReadAt(r, drawn, 12);
+                if (g_arcNotes < 4)
+                {
+                    g_arcNotes++;
+                    Log("arc %u: drawn from (%.1f %.1f %.1f), head (%.1f %.1f %.1f), %.1f m travelled, so it began at (%.1f %.1f %.1f); its blast %s%.1f m from there",
+                        g_arcNotes, (double)drawn[0], (double)drawn[1], (double)drawn[2], (double)head[0], (double)head[1], (double)head[2], (double)travelled,
+                        (double)start[0], (double)start[1], (double)start[2], blast ? "" : "(none recent) ", blast ? (double)Dist(blast, start) : 0.0);
+                }
+                if (blast && Dist(blast, start) > 3)
+                {
+                    for (int k = 0; k < 3; k++) { head[k] += blast[k] - start[k]; start[k] = blast[k]; }
+                    hf->write(r + 0x0C, head, sizeof head);
+                }
+            }
+            if (!g_arcSlot[i].ours) g_arcsMoved++;
+            g_arcSlot[i].ours = 1;
+            memcpy(g_arcSlot[i].start, start, sizeof start);
+            memcpy(g_arcSlot[i].end, head, sizeof head);
+            hf->write(r, start, sizeof start);
+            if (unit) Place(world, unit, start, head, 1);
+        }
+        else if (g_arcSlot[i].ours)
+        {
+            /* the slot's arc has ended (or another took the slot): its lingering visual, while it is the same bolt */
+            uintptr_t v = a + 0x11930 + 0x38u * i;
+            float end[3];
+            uint32_t unit = 0;
+            if (!ReadAt(v + 0x18, end, 12) || !ReadAt(v + 0x34, &unit, 4) || !unit || active[i] ||
+                fabsf(end[0] - g_arcSlot[i].end[0]) + fabsf(end[1] - g_arcSlot[i].end[1]) + fabsf(end[2] - g_arcSlot[i].end[2]) > 8)
+            { g_arcSlot[i].ours = 0; continue; }
+            float start[3];
+            if (!ReadAt(v + 0x0C, start, 12)) continue;
+            /* while it lingers the game puts its start back on the shooter; once it shrinks, start moves to the end */
+            float d0 = fabsf(start[0] - end[0]) + fabsf(start[1] - end[1]) + fabsf(start[2] - end[2]);
+            float d1 = fabsf(g_arcSlot[i].start[0] - end[0]) + fabsf(g_arcSlot[i].start[1] - end[1]) + fabsf(g_arcSlot[i].start[2] - end[2]);
+            if (d0 > d1) { hf->write(v + 0x0C, g_arcSlot[i].start, 12); memcpy(start, g_arcSlot[i].start, 12); }
+            else memcpy(g_arcSlot[i].start, start, 12);
+            Place(world, unit, start, end, 1);
+        }
+    }
+}
+static void ArcHook(void)
+{
+    if (!hf->code_matches(game + ARC_POST, "48 8B C4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 54 41 55 41 56 41 57 48 8D A8 68 FA FF FF 48"))
+    { Log("arcs: ArcPost is not the reviewed code: the chained arcs are drawn from the player"); return; }
+    if (hf->hook(self, game + ARC_POST, (void*)PostDetour, (void**)&g_post) || !g_post) { g_post = NULL; Log("arcs: ArcPost could not be hooked"); }
 }
 
 /* ---- events --------------------------------------------------------------------------------------------------- */
@@ -636,6 +773,7 @@ static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
     int size = !e->type ? -1 : e->type == g_size[BIG].explosion ? BIG : e->type == g_size[SMALL].explosion ? SMALL : -1;
     LONG n = g_nflashes;
     if (size < 0 || n >= (LONG)(sizeof g_flashes / sizeof g_flashes[0])) return;
+    Blast(e->position);
     g_flashes[n].size = size;
     memcpy(g_flashes[n].pos, e->position, sizeof g_flashes[n].pos);
     g_nflashes = n + 1;
@@ -643,7 +781,8 @@ static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
 static void OnMission(HfMod* mod, const HfEventInfo* info, void* user)
 {
     int start = info->kind == HF_ON_MISSION_START;
-    if (!start && g_storms) Log("mission end: %u storms, %u bolts dropped, %u drawn", g_storms, g_dropped, g_drawn);
+    if (!start && g_storms) Log("mission end: %u storms, %u bolts dropped, %u drawn, %u thunders (%u cut an older one short), %u arcs moved to their blast",
+        g_storms, g_dropped, g_drawn, g_thunders, g_thunderCut, g_arcsMoved);
     g_inMission = start;
     g_nbolts = 0;
     g_nflashes = 0;
@@ -651,7 +790,7 @@ static void OnMission(HfMod* mod, const HfEventInfo* info, void* user)
     g_darkFrom = g_darkUntil = g_flashUntil = 0;
     g_dark = 0;
     g_sunOff = NULL;
-    g_storms = g_dropped = g_drawn = 0;
+    g_storms = g_dropped = g_drawn = g_thunders = g_thunderCut = g_arcsMoved = 0;
 }
 
 /* the packages the storm needs, held while in a mission (asked again each second until resident) */
@@ -751,6 +890,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     }
     game = g;
     SkyHook();
+    ArcHook();
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
