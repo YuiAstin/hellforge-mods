@@ -29,6 +29,12 @@
    }
   ],
   [
+   "heal_limbs",
+   "Taking Damage Heals",
+   "Heals Mend Limbs",
+   "On: each of her heals also mends her injured limbs in full, as a stim does."
+  ],
+  [
    "arc_explosion",
    "Simplified Decision",
    "Arc Explosion",

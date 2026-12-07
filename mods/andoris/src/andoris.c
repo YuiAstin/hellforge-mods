@@ -53,7 +53,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.4.1"
+#define VERSION "0.4.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -80,6 +80,7 @@ static float s_ecSeconds = 10, s_ecHeal = 0.2f, s_ecMult = 0.15f, s_ecSpread = 5
 static float s_srArm = 30, s_srHealth = 0.6f;
 static int s_srOn = 1, s_dullMax = 8;
 static float s_dullPer = 0.03f, s_dullDecay = 2, s_hurtHeal = 0.05f, s_hurtEvery = 1;
+static int s_healLimbs = 1;   /* heal_limbs: each heal also mends her injured limbs */
 static float s_rpCd = 60, s_rpHeal = 0.2f, s_rpShed = 2, s_rpSeconds = 10, s_rpDr = 0.2f, s_rpDrEc = 0.35f, s_pcSeconds = 15, s_pcRadius = 30,
              s_pcHeal = 0.04f, s_pcHealNear = 0.05f, s_pcNear = 3, s_pcMult = 0.2f, s_pcNeg = 0.35f, s_pcSpeed = 1.15f, s_ncHeal = 0.2f, s_ncHealEvery = 3;
 static float s_bugCatchup = 15, s_ncEvery = 1, s_toCd = 20, s_toRefund = 10, s_bugFollow = 5, s_msRange = 25, s_msMult = 1, s_ncSeconds = 10, s_tauntEvery = 3, s_tauntRadius = 40;
@@ -90,7 +91,7 @@ static const KbSetting kSettings[] = {
     KB_F("ec_seconds", s_ecSeconds, 0, 120), KB_F("ec_heal", s_ecHeal, 0, 5), KB_F("ec_mult", s_ecMult, 0, 5), KB_F("ec_spread", s_ecSpread, 0.5, 60),
     KB_F("ec_radius", s_ecRadius, 0, 30), KB_I("sr_on", s_srOn, 0, 1), KB_F("sr_arm", s_srArm, 0, 600), KB_F("sr_health", s_srHealth, 0.05, 1),
     KB_I("dull_max", s_dullMax, 0, 50), KB_F("dull_per", s_dullPer, 0, 0.2), KB_F("dull_decay", s_dullDecay, 0.1, 60),
-    KB_F("hurt_heal", s_hurtHeal, 0, 1), KB_F("hurt_every", s_hurtEvery, 0, 60),
+    KB_F("hurt_heal", s_hurtHeal, 0, 1), KB_F("hurt_every", s_hurtEvery, 0, 60), KB_I("heal_limbs", s_healLimbs, 0, 1),
     KB_F("to_cooldown", s_toCd, 0, 600), KB_I("to_max", s_toMax, 1, 3), KB_F("to_refund", s_toRefund, 0, 600), KB_I("bug_health", s_bugHealth, 1, 100000),
     KB_I("bug_armour", s_bugArmour, 0, 10), KB_F("bug_follow", s_bugFollow, 2, 50), KB_F("bug_catchup", s_bugCatchup, 0, 200), KB_I("bug_model", s_bugModel, 0, 1), KB_F("taunt_every", s_tauntEvery, 0, 60), KB_F("taunt_radius", s_tauntRadius, 0, 200),
     KB_F("ms_range", s_msRange, 0, 200), KB_F("ms_mult", s_msMult, 0, 20), KB_F("nc_seconds", s_ncSeconds, 0, 120), KB_I("nc_arcs", s_ncArcs, 0, 1), KB_F("nc_every", s_ncEvery, 0, 60), KB_F("nc_heal", s_ncHeal, 0, 1), KB_F("nc_heal_every", s_ncHealEvery, 0, 60),
@@ -119,6 +120,8 @@ fprintf(f, "; Andoris %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; Dullness: a stack for each hit on her (dull_max at most), each dull_per less damage taken; one lost every\n"
                "; dull_decay s without a hit. Taking damage heals: hurt_heal of her health after a hit, once each hurt_every s.\n"
                "dull_max = %d\ndull_per = %g\ndull_decay = %g\nhurt_heal = %g\nhurt_every = %g\n"
+               "; heal_limbs 1: each of her heals (these, Electrocharge's, Negative Charge's, Positive Charge's, Self-Repair's) also\n"
+               "; mends her injured limbs in full, as a stim does: a broken leg or arm, its bleeding.\nheal_limbs = %d\n"
                "; Tender Offensive: a stick bug beside her that walks with her (to_max at most: one more takes the oldest away);\n"
                "; cooldown to_cooldown s, cut by to_refund s when one is destroyed. Its body: bug_health health, armour bug_armour\n"
                "; (from the next start of the game). It is sent to her when more than bug_follow m away. Every taunt_every s the\n"
@@ -147,7 +150,7 @@ fprintf(f, "; Andoris %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sdCd, (double)s_sdMult, s_arcRow,
         (double)s_ecSeconds, (double)s_ecHeal, (double)s_ecMult, (double)s_ecSpread, (double)s_ecRadius,
-        s_srOn, (double)s_srArm, (double)s_srHealth, s_dullMax, (double)s_dullPer, (double)s_dullDecay, (double)s_hurtHeal, (double)s_hurtEvery,
+        s_srOn, (double)s_srArm, (double)s_srHealth, s_dullMax, (double)s_dullPer, (double)s_dullDecay, (double)s_hurtHeal, (double)s_hurtEvery, s_healLimbs,
         (double)s_toCd, s_toMax, (double)s_toRefund, s_bugHealth, s_bugArmour, (double)s_bugFollow, (double)s_bugCatchup, s_bugModel, (double)s_tauntEvery, (double)s_tauntRadius,
         (double)s_msRange, (double)s_msMult, (double)s_ncSeconds, s_ncArcs, (double)s_ncEvery, (double)s_ncHeal, (double)s_ncHealEvery,
         (double)s_rpCd, (double)s_rpHeal, (double)s_rpShed, (double)s_rpSeconds, (double)s_rpDr, (double)s_rpDrEc, (double)s_pcSeconds, (double)s_pcRadius,
@@ -557,13 +560,43 @@ static void BugNumbers(HfMod* mod, HfEvent event, void* user)
 
 /* ---- her health ------------------------------------------------------------------------------------------------- */
 static int32_t HpNow(void) { int32_t hp = 0; uint32_t life = 0; return HealthOf(atomic_load(&g_avatar), &hp, &life) && life == 0 ? hp : -1; }
+/* A heal of the health pool leaves her injured limbs as they were (played 0.4.1: healed on the bar only, a broken leg
+ * still broken): each heal also mends every injured limb in full, as Executor's does (HellForge's limb_state and
+ * heal_limb). At most twice a second. */
+static unsigned g_limbsMended;
+static void MendLimbs(void)
+{
+    static double next;
+    uint32_t me = atomic_load(&g_avatar);
+    if (!s_healLimbs || !me || g_now < next || hf->size < offsetof(HfApi, limb_state) + sizeof hf->limb_state || !hf->limb_state || !hf->heal_limb) return;
+    next = g_now + 0.5;
+    for (uint32_t l = HF_LIMB_HEAD; l <= HF_LIMB_RIGHT_LEG; l++)
+    {
+        HfLimbState st;
+        memset(&st, 0, sizeof st);
+        if (!hf->limb_state(self, me, l, &st) || !st.injured) continue;
+        if (Act("a limb mended", hf->heal_limb(self, l)))
+        {
+            static unsigned told;
+            if (told++ < 12) Log("her limb %u (injured) mended with a heal", l);
+            g_limbsMended++;
+        }
+    }
+}
 static void Mend(double amount, unsigned* count)
 {
     /* no more than she is missing (the log counted what was asked: 35843 health in a mission at 188 most) */
     int32_t hp = HpNow();
     if (hp > 0 && g_hpMax > 0 && amount > g_hpMax - hp) amount = g_hpMax - hp;
-    if (amount < 1 || !hf->heal) return;
-    if (Act("a heal", hf->heal(self, (float)amount))) { g_healed += amount; if (count) (*count)++; }
+    if (amount >= 1 && hf->heal && Act("a heal", hf->heal(self, (float)amount)))
+    {
+        g_healed += amount;
+        if (count) (*count)++;
+        /* whether the heal is real: her health record before and right after (Yui: "it just healed visually") */
+        static unsigned told;
+        if (told++ < 8) Log("a heal of %.0f: her health %d before, %d after (of %d)", amount, hp, HpNow(), g_hpMax);
+    }
+    MendLimbs();
 }
 
 /* ---- C: Reinforced Program ------------------------------------------------------------------------------------------ */
@@ -1082,7 +1115,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 static const KbOption kOptions[] = {
     {"sd_cooldown", &s_sdCd, NULL}, {"sd_mult", &s_sdMult, NULL}, {"ec_seconds", &s_ecSeconds, NULL}, {"ec_heal", &s_ecHeal, NULL}, {"ec_mult", &s_ecMult, NULL},
     {"ec_spread", &s_ecSpread, NULL}, {"ec_radius", &s_ecRadius, NULL}, {"sr_on", NULL, &s_srOn}, {"sr_arm", &s_srArm, NULL}, {"sr_health", &s_srHealth, NULL},
-    {"dull_max", NULL, &s_dullMax}, {"dull_per", &s_dullPer, NULL}, {"dull_decay", &s_dullDecay, NULL}, {"hurt_heal", &s_hurtHeal, NULL}, {"hurt_every", &s_hurtEvery, NULL},
+    {"dull_max", NULL, &s_dullMax}, {"dull_per", &s_dullPer, NULL}, {"dull_decay", &s_dullDecay, NULL}, {"hurt_heal", &s_hurtHeal, NULL}, {"hurt_every", &s_hurtEvery, NULL}, {"heal_limbs", NULL, &s_healLimbs},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL}, {"hellbomb_on_exhaustion", NULL, &s_hellbomb},
     {"to_cooldown", &s_toCd, NULL}, {"to_max", NULL, &s_toMax}, {"to_refund", &s_toRefund, NULL}, {"bug_health", NULL, &s_bugHealth}, {"bug_armour", NULL, &s_bugArmour},
     {"bug_follow", &s_bugFollow, NULL}, {"bug_catchup", &s_bugCatchup, NULL}, {"bug_model", NULL, &s_bugModel}, {"taunt_every", &s_tauntEvery, NULL}, {"taunt_radius", &s_tauntRadius, NULL}, {"ms_range", &s_msRange, NULL},
