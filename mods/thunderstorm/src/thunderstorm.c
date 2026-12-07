@@ -31,7 +31,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 
 static const HfApi* hf;
@@ -683,6 +683,29 @@ static const float* NextBlast(void)
     return g_blast[best].pos;
 }
 static float Dist(const float* a, const float* b) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return sqrtf(x * x + y * y + z * z); }
+typedef struct Recent { float start[3], end[3]; double at; } Recent;
+static Recent g_recent[64];
+static int g_recentNext;
+static unsigned g_vNotes, g_lingerMoved;
+static double g_arcsUntil;
+/* the storm's arcs this frame and the last two seconds, by where they end */
+static void Remember(const float start[3], const float end[3])
+{
+    for (int i = 0; i < 64; i++)
+        if (g_clock - g_recent[i].at < 2 && Dist(g_recent[i].start, start) < 0.5f && Dist(g_recent[i].end, end) < 15)
+        { memcpy(g_recent[i].end, end, 12); g_recent[i].at = g_clock; return; }   /* the same bolt, its head moved on */
+    Recent* r = &g_recent[g_recentNext];
+    g_recentNext = (g_recentNext + 1) % 64;
+    memcpy(r->start, start, 12);
+    memcpy(r->end, end, 12);
+    r->at = g_clock;
+}
+static const Recent* Match(const float end[3])
+{
+    for (int i = 0; i < 64; i++)
+        if (g_recent[i].at && g_clock - g_recent[i].at < 2 && Dist(g_recent[i].end, end) < 1.0f) return &g_recent[i];
+    return NULL;
+}
 static int Ours(uint32_t type) { return type && (type == g_size[BIG].arc || type == g_size[SMALL].arc); }
 static void PostDetour(void* sys)
 {
@@ -692,9 +715,29 @@ static void PostDetour(void* sys)
     void* world = (void*)Pointer(a);
     uint8_t active[SLOTS];
     if (!world || !ReadAt(a + 0x30, active, sizeof active)) return;
+    static uint8_t seen[SLOTS];
+    static unsigned notes;
+    int storm = g_clock < g_darkUntil + 3;
     for (int i = 0; i < SLOTS; i++)
     {
         uint32_t type = 0;
+        if (!active[i]) seen[i] = 0;
+        /* while a storm lasts, the first arcs of any type are logged as they start (which hops are whose) */
+        if (active[i] && !seen[i] && storm && notes < 16 && ReadAt(a + 0x15130 + 4u * i, &type, 4))
+        {
+            uintptr_t r = a + 0x130 + 0x118u * i;
+            float at[6] = {0};
+            uint32_t hop = 0, ids[3] = {0};
+            float travelled = 0;
+            ReadAt(r, at, 24);
+            ReadAt(r + 0x2C, &hop, 4);
+            ReadAt(r + 0x34, &travelled, 4);
+            ReadAt(r + 0x38, ids, 12);
+            notes++;
+            Log("new arc in slot %d: type %u, hop %u, start (%.1f %.1f %.1f), head (%.1f %.1f %.1f), %.1f m travelled, shooter %08x, other %08x, unit %08x",
+                i, type, hop, (double)at[0], (double)at[1], (double)at[2], (double)at[3], (double)at[4], (double)at[5], (double)travelled, ids[0], ids[1], ids[2]);
+        }
+        if (active[i]) seen[i] = 1;
         if (active[i] && ReadAt(a + 0x15130 + 4u * i, &type, 4) && Ours(type))
         {
             uintptr_t r = a + 0x130 + 0x118u * i;
@@ -733,24 +776,41 @@ static void PostDetour(void* sys)
             memcpy(g_arcSlot[i].end, head, sizeof head);
             hf->write(r, start, sizeof start);
             if (unit) Place(world, unit, start, head, 1);
+            Remember(start, head);
+            g_arcsUntil = g_clock + 2;
         }
-        else if (g_arcSlot[i].ours)
+        else g_arcSlot[i].ours = 0;
+    }
+    /* the lingering visuals: ArcEnd copies a bolt into a V record (not necessarily of its own slot), whose start the
+     * game takes from the shooter again while it lingers; a V record ending where one of the storm's arcs ended is
+     * given that arc's start */
+    if (g_clock > g_darkUntil + 5 && g_clock > g_arcsUntil) return;
+    for (int i = 0; i < SLOTS; i++)
+    {
+        uintptr_t v = a + 0x11930 + 0x38u * i;
+        uint8_t rec[0x38];
+        if (!ReadAt(v, rec, sizeof rec)) continue;
+        uint32_t unit, effect;
+        memcpy(&unit, rec + 0x34, 4);
+        memcpy(&effect, rec, 4);
+        if (!unit && !effect) continue;
+        const float* start = (const float*)(rec + 0x0C);
+        const float* end = (const float*)(rec + 0x18);
+        const Recent* m = Match(end);
+        if (!m) continue;
+        /* while it lingers the game puts its start back on the shooter; once it shrinks, start moves to the end */
+        if (Dist(start, end) > Dist(m->start, end) + 0.5f)
         {
-            /* the slot's arc has ended (or another took the slot): its lingering visual, while it is the same bolt */
-            uintptr_t v = a + 0x11930 + 0x38u * i;
-            float end[3];
-            uint32_t unit = 0;
-            if (!ReadAt(v + 0x18, end, 12) || !ReadAt(v + 0x34, &unit, 4) || !unit || active[i] ||
-                fabsf(end[0] - g_arcSlot[i].end[0]) + fabsf(end[1] - g_arcSlot[i].end[1]) + fabsf(end[2] - g_arcSlot[i].end[2]) > 8)
-            { g_arcSlot[i].ours = 0; continue; }
-            float start[3];
-            if (!ReadAt(v + 0x0C, start, 12)) continue;
-            /* while it lingers the game puts its start back on the shooter; once it shrinks, start moves to the end */
-            float d0 = fabsf(start[0] - end[0]) + fabsf(start[1] - end[1]) + fabsf(start[2] - end[2]);
-            float d1 = fabsf(g_arcSlot[i].start[0] - end[0]) + fabsf(g_arcSlot[i].start[1] - end[1]) + fabsf(g_arcSlot[i].start[2] - end[2]);
-            if (d0 > d1) { hf->write(v + 0x0C, g_arcSlot[i].start, 12); memcpy(start, g_arcSlot[i].start, 12); }
-            else memcpy(g_arcSlot[i].start, start, 12);
-            Place(world, unit, start, end, 1);
+            if (g_vNotes < 4)
+            {
+                g_vNotes++;
+                Log("lingering arc %u: the game drew it from (%.1f %.1f %.1f) to (%.1f %.1f %.1f); moved to start at (%.1f %.1f %.1f)", g_vNotes,
+                    (double)start[0], (double)start[1], (double)start[2], (double)end[0], (double)end[1], (double)end[2], (double)m->start[0],
+                    (double)m->start[1], (double)m->start[2]);
+            }
+            hf->write(v + 0x0C, m->start, 12);
+            if (unit) Place(world, unit, m->start, end, 1);
+            g_lingerMoved++;
         }
     }
 }
@@ -781,8 +841,8 @@ static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
 static void OnMission(HfMod* mod, const HfEventInfo* info, void* user)
 {
     int start = info->kind == HF_ON_MISSION_START;
-    if (!start && g_storms) Log("mission end: %u storms, %u bolts dropped, %u drawn, %u thunders (%u cut an older one short), %u arcs moved to their blast",
-        g_storms, g_dropped, g_drawn, g_thunders, g_thunderCut, g_arcsMoved);
+    if (!start && g_storms) Log("mission end: %u storms, %u bolts dropped, %u drawn, %u thunders (%u cut an older one short), %u arcs and %u lingering arcs drawn from their blast",
+        g_storms, g_dropped, g_drawn, g_thunders, g_thunderCut, g_arcsMoved, g_lingerMoved);
     g_inMission = start;
     g_nbolts = 0;
     g_nflashes = 0;
@@ -790,7 +850,7 @@ static void OnMission(HfMod* mod, const HfEventInfo* info, void* user)
     g_darkFrom = g_darkUntil = g_flashUntil = 0;
     g_dark = 0;
     g_sunOff = NULL;
-    g_storms = g_dropped = g_drawn = g_thunders = g_thunderCut = g_arcsMoved = 0;
+    g_storms = g_dropped = g_drawn = g_thunders = g_thunderCut = g_arcsMoved = g_lingerMoved = 0;
 }
 
 /* the packages the storm needs, held while in a mission (asked again each second until resident) */
