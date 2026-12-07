@@ -28,7 +28,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -195,8 +195,15 @@ static int OnStack(uint64_t v, uintptr_t sp)
 {
     return v >= sp - 0x10000 && v < sp + 0x100000;      /* this thread's stack, near where the call is */
 }
+#define AIM_MAX 300.0f   /* 0.1.1: Yui's tries of 1111 and 21312 m sent orbitals a kilometre and 21 km off */
 static uint64_t Fire(const Held* h, float aimE, float aimN, const char* how)
 {
+    if (!isfinite(aimE)) aimE = 0;
+    if (!isfinite(aimN)) aimN = 0;
+    if (aimE > AIM_MAX) aimE = AIM_MAX;
+    if (aimE < -AIM_MAX) aimE = -AIM_MAX;
+    if (aimN > AIM_MAX) aimN = AIM_MAX;
+    if (aimN < -AIM_MAX) aimN = -AIM_MAX;
     float to[3] = {h->beacon[0] + aimE + g_sheet.driftE, h->beacon[1] + aimN + g_sheet.driftN, h->beacon[2]};
     uint64_t r = g_orig(h->manager, h->element, h->thrower, to, h->record, h->type, h->s[0], h->s[1], h->s[2], h->s[3]);
     float miss = Flat(to, h->beacon);
@@ -263,7 +270,7 @@ static void Type(uint32_t vk)
     else if (vk == VK_OEM_PERIOD || vk == VK_DECIMAL) { if (!strchr(f, '.')) c = '.'; }
     else if (vk == VK_BACK) { if (n) f[n - 1] = 0; return; }
     else if (vk == VK_TAB || vk == VK_UP || vk == VK_DOWN) { g_focus = !g_focus; return; }
-    if (c && n < sizeof g_field[0] - 1) { f[n] = c; f[n + 1] = 0; }
+    if (c && n < 7) { f[n] = c; f[n + 1] = 0; }
 }
 static int Btn(const HfDraw* d, const HfInput* in, float x0, float y0, float x1, float y1, const char* label, int lit)
 {
@@ -322,7 +329,7 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
         d->rect(fx0, y - 20, fx1, y + 20, HF_RGBA(24, 24, 24, 240), g_focus == i ? C_EDGE : C_DIM, g_focus == i ? 2.5f : 1);
         snprintf(buf, sizeof buf, "%s%s", g_field[i], g_focus == i && ((int)(g_now * 2) & 1) ? "_" : "");
         d->text(fx0 + 12, y, buf[0] ? buf : (g_focus == i ? "" : "0"), 20, HF_FACE_TITLE, HF_ALIGN_LEFT, C_TEXT);
-        d->text(fx1 + 14, y, i == 0 ? "(west: minus)" : "(south: minus)", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        d->text(fx1 + 14, y, i == 0 ? "(west: minus, up to 300)" : "(south: minus, up to 300)", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
         y += 58;
     }
     for (uint32_t k = 0; k < in->key_count && k < 16; k++)
