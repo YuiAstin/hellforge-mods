@@ -24,7 +24,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -141,12 +141,14 @@ static void OnWeapon(HfMod* mod, const HfEventInfo* info, void* user)
     const HfWeaponEvent* w = (const HfWeaponEvent*)info;
     if (w->avatar) atomic_store(&g_avatar, w->avatar);
 }
-static int s_on = 1, s_axis = 0;   /* 0 +Z, 1 -Z, 2 +X, 3 -X, 4 +Y, 5 -Y */
+static int s_on = 1, s_axis = 0;   /* 0.1.3: always +Z (0.1.0: the head's +Z is its up); Insert now picks linked or followed */
+static int s_follow;
 static float s_lift = 0.35f;       /* metres above the head node along the chosen axis (0.1.0 played: 0.24 on a modded head, 0.34-0.36 on a vanilla helmet) */
 static int g_linked;
 static const char* const kAxis[6] = {"+Z", "-Z", "+X", "-X", "+Y", "-Y"};
 static uint32_t g_hat, g_wearer, g_headNode;
 static int g_tries;
+static double g_onAt = -1;   /* 0.1.3: when the hat went on, for a log a second later */
 
 /* the hat's pose from the head's world matrix (rows: x, y, z axes, position): the hat's own z (its up, after HellForge's
  * import of the glb's y-up) along the chosen head axis, its x and y the head's other two */
@@ -187,6 +189,15 @@ static void LogAxes(const char* why)
         (double)h[8], (double)h[9], (double)h[10], kAxis[s_axis], (double)s_lift);
     /* 0.1.2 (Yui: HD2 has two body types): the head node's height above the unit's root, along the root's up (z);
      * the two bodies should give two different numbers when standing still, so the fits can be told apart */
+    const float* hp = g_hat ? e_wpose(g_hat, 0) : NULL;
+    if (hp)
+    {
+        float o[3] = {hp[12] - h[12], hp[13] - h[13], hp[14] - h[14]};
+        Log("%s: HAT from the head node along the head's x %.3f, y %.3f, z %.3f m (should be 0, 0, %.2f); the hat's up %.2f %.2f %.2f, the head's %.2f %.2f %.2f",
+            why, (double)(o[0] * h[0] + o[1] * h[1] + o[2] * h[2]), (double)(o[0] * h[4] + o[1] * h[5] + o[2] * h[6]),
+            (double)(o[0] * h[8] + o[1] * h[9] + o[2] * h[10]), (double)s_lift, (double)hp[8], (double)hp[9], (double)hp[10],
+            (double)h[8], (double)h[9], (double)h[10]);
+    }
     const float* r = e_wpose(g_wearer, 0);
     if (!r) return;
     float d[3] = {h[12] - r[12], h[13] - r[13], h[14] - r[14]};
@@ -217,7 +228,7 @@ static void HatOn(uint32_t unit)
      * bone; its own pose is then local to the head: no turn (0.1.0's +Z stood it upright, as Yui saw), lifted along
      * the head's z (which PageUp/PageDown moved up and down in 0.1.0) */
     g_linked = 0;
-    if (e_link && s_axis == 0)
+    if (e_link && !s_follow)
     {
         e_link(world, g_hat, 0, unit, g_headNode);
         g_linked = 1;
@@ -225,6 +236,7 @@ static void HatOn(uint32_t unit)
     }
     Log("the hat on: unit %08x on the Helldiver %08x's head (node %u), %s", g_hat, unit, g_headNode, g_linked ? "linked to it" : "following it each frame");
     LogAxes("the hat on");
+    g_onAt = g_now;
 }
 static int g_inMission;
 static void Tick(HfMod* mod, float dt, void* user)
@@ -238,17 +250,20 @@ static void Tick(HfMod* mod, float dt, void* user)
     int f = Focused();
     int k[5] = {f && (GetAsyncKeyState(VK_INSERT) & 0x8000), f && (GetAsyncKeyState(VK_PRIOR) & 0x8000), f && (GetAsyncKeyState(VK_NEXT) & 0x8000),
                 f && (GetAsyncKeyState(VK_HOME) & 0x8000), f && (GetAsyncKeyState(VK_END) & 0x8000)};
-    if (k[0] && !prev[0]) { s_axis = (s_axis + 1) % 6; Log("Insert: the hat along the head's %s%s", kAxis[s_axis], s_axis ? " (followed each frame, not linked)" : ""); HatOff("Insert"); g_tries = 0; }
+    if (k[0] && !prev[0]) { s_follow = !s_follow; Log("Insert: the hat %s", s_follow ? "followed each frame (not linked)" : "linked to the head"); HatOff("Insert"); g_tries = 0; }
     if (k[1] && !prev[1]) { s_lift += 0.01f; Log("PageUp: %.2f m up", (double)s_lift); if (g_linked) LinkPose(); }
     if (k[2] && !prev[2]) { s_lift -= 0.01f; Log("PageDown: %.2f m up", (double)s_lift); if (g_linked) LinkPose(); }
     if (k[3] && !prev[3]) { s_on = !s_on; if (!s_on) HatOff("Home"); else { g_tries = 0; Log("Home: the hat on"); } }
     if (k[4] && !prev[4]) LogAxes("End");
+    if (g_onAt >= 0 && g_now - g_onAt > 1.0) { g_onAt = -1; LogAxes("a second after the hat went on"); }
     memcpy(prev, k, sizeof prev);
     uint32_t unit = UnitOf(atomic_load(&g_avatar));
     if (g_hat && unit != g_wearer) HatOff(unit ? "a new Helldiver" : "the Helldiver is gone");
     if (!s_on || !unit) return;
     if (!g_hat) { HatOn(unit); return; }
-    if (g_linked) return;   /* the engine carries it */
+    /* 0.1.3 (Yui: 0.1.2's linked hat sat in the head and PageUp did nothing): the engine seems to reset the linked
+     * unit's local pose, so the lift is put back every frame */
+    if (g_linked) { LinkPose(); return; }
     const float* h = e_wpose(unit, (int32_t)g_headNode);
     if (!h) return;
     float pose[16];
@@ -263,7 +278,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!game || !exe || gs != 74727424u || xs != 60719104u) { g_ready = -1; Log("REFUSED: not build " BUILD "'s modules"); return; }
     if (!Resolve()) { g_ready = -1; Log("REFUSED: an engine function is missing"); return; }
     g_ready = 1;
-    Log("ready: the DUM hat goes on the local Helldiver's head (Insert: axis, PageUp/PageDown: height, Home: on/off, End: log)");
+    Log("ready: the DUM hat goes on the local Helldiver's head (Insert: linked or followed, PageUp/PageDown: height, Home: on/off, End: log)");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
