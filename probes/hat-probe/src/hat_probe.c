@@ -24,7 +24,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -185,6 +185,15 @@ static void LogAxes(const char* why)
     Log("%s: head node %u at %.2f %.2f %.2f; its x %.2f %.2f %.2f, y %.2f %.2f %.2f, z %.2f %.2f %.2f; the hat along %s, %.2f m up", why, g_headNode,
         (double)h[12], (double)h[13], (double)h[14], (double)h[0], (double)h[1], (double)h[2], (double)h[4], (double)h[5], (double)h[6],
         (double)h[8], (double)h[9], (double)h[10], kAxis[s_axis], (double)s_lift);
+    /* 0.1.2 (Yui: HD2 has two body types): the head node's height above the unit's root, along the root's up (z);
+     * the two bodies should give two different numbers when standing still, so the fits can be told apart */
+    const float* r = e_wpose(g_wearer, 0);
+    if (!r) return;
+    float d[3] = {h[12] - r[12], h[13] - r[13], h[14] - r[14]};
+    float px = d[0] * r[0] + d[1] * r[1] + d[2] * r[2], py = d[0] * r[4] + d[1] * r[5] + d[2] * r[6], pz = d[0] * r[8] + d[1] * r[9] + d[2] * r[10];
+    Log("%s: BODY head node from the root along the root's x %.3f, y %.3f, z %.3f m (straight-line %.3f m; root at %.2f %.2f %.2f, its z %.2f %.2f %.2f); stand still for a clean number; hat %.2f m up",
+        why, (double)px, (double)py, (double)pz, (double)sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]),
+        (double)r[12], (double)r[13], (double)r[14], (double)r[8], (double)r[9], (double)r[10], (double)s_lift);
 }
 static void HatOn(uint32_t unit)
 {
