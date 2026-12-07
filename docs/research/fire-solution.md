@@ -19,8 +19,19 @@ Research for Yui's "work out your own firing solution" mod. Probe: `probes/fire-
   dives at ~240-300 m/s, passes ~4.1 s after the call, then climbs away.
 - Reinforce (124) has no ordinary ball: not moved (not needed).
 
+## The eagle's attack angle (Fire Solution Probe 0.1.4-0.1.6, 2026-12-07)
+
+- Faking the Helldiver's position for the activation call (0.1.4) did not turn the run: the heading is not from the
+  thrower's position.
+- **EagleComponentData +0x1C ("Approach angle", HellForge's stats schema, now verified) sets it:**
+  run heading = throw heading + (attack angle - 180), the throw heading being from the Helldiver to the beacon.
+  - Defaults: 180 for the Strafing Run, 500kg Bomb and 110mm Rocket Pods (they fly along your throw); 90 for the
+    Airstrike, Smoke Strike, Cluster Bomb, Gas and Napalm Airstrikes (they cross from your left: heading throw - 90).
+  - 500kg with 0 written: headed -180 and -179 from the throw (twice); with 90: -90.
+  - component_record found a record of its own for all eight eagles (stride 152); written at any time, it takes hold
+    at the next call.
+- Other fields read: pattern +0x14, target radius +0x24, fire duration +0x28, drop interval +0x2C, sweep +0x6C.
+
 ## Open
 
-- Whether the thrower's position (for the eagle's approach) comes from the call's arguments or from the Helldiver at
-  that moment: needed to set an attack angle freely.
 - Sentries, support weapons and backpacks (pods): expected to follow the ball like the Resupply; pass the position too.
