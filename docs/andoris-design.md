@@ -204,8 +204,11 @@ BoneInfoIndex 0; the SDK writes it into all 18 of the unit's meshes) and saved i
 and moves with the trooper's animations**. Learned on the way: one material slot only (the SDK made one section per
 slot and only the first drew); the object's own transform must be applied (the SDK saves the raw mesh); the leg rods
 were invisible while their UVs sampled the trooper texture's cut-out areas (all UVs on one solid spot showed them):
-the real model needs its own HD2 material and texture atlas. Still to do: its own unit id (`0x4023FEAC01C93D06`,
-yui/andoris/stick_bug_unit) so real SEAF keep theirs, the trooper's rifle, and its own animations.
+the real model needs its own HD2 material and texture atlas. Since 2026-12-07 the pack holds the unit (and its bones)
+under its own id (`0x4023FEAC01C93D06`, yui/andoris/stick_bug_unit) and its material under `0x6D4BFBB2C96653B0`
+(yui/andoris/stick_bug_material), the ids rewritten in the patch's index and the unit's two references: before, every
+SEAF trooper in the mission wore the stick bug. Andoris's copy names that unit with `bug_model 1`. Still to do: the
+trooper's rifle, and its own animations.
 
 Animations, easiest first: aim (the gun), fire (the gun's kick), idle (the hub's bob, legs by IK), deploy (the
 legs unfolding).

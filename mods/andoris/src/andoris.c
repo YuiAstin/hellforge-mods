@@ -19,6 +19,8 @@
  *   passive's last part: her hits on a Negative-Charged enemy heal her nc_heal (nc_heal_every s apart).
  * 0.3.3: her arcs are the GL-52 De-Escalator's burst (explosion 41), jumping on to the enemies near.
  * 0.3.4: her stick bugs' hits give Negative Charge.
+ * 0.4.2: her heals mend her injured limbs (heal_limbs); bug_model 1 takes the stick bug pack's own unit, so the
+ *   game's SEAF troopers keep their look.
  * 0.4.1: a speed probe at the game's start (the trooper's and the stick bug's speed records, logged).
  * 0.4.0: the stick bug's own model (bug_model, off): HellForge 0.5 refuses a mesh on the trooper's unit ("the model's main
  *   bone is bound rotated or scaled; HellForge cannot replace it yet"); the spec waits in models/hellforge-data.json.off.
@@ -126,8 +128,8 @@ fprintf(f, "; Andoris %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; cooldown to_cooldown s, cut by to_refund s when one is destroyed. Its body: bug_health health, armour bug_armour\n"
                "; (from the next start of the game). It is sent to her when more than bug_follow m away. Every taunt_every s the\n"
                "; enemies within taunt_radius m of a stick bug that target her switch to it (0: never).\n"
-               "; One more than bug_catchup m behind her is put beside her (0: never). bug_model 1: its own model (the stick bug),\n"
-               "; 0: the SEAF trooper's look (from the next start of the game).\n"
+               "; One more than bug_catchup m behind her is put beside her (0: never). bug_model 1: its own model (the stick bug;\n"
+               "; needs the stick bug pack on), 0: the SEAF trooper's look (from the next start of the game).\n"
                "to_cooldown = %g\nto_max = %d\nto_refund = %g\nbug_health = %d\nbug_armour = %d\nbug_follow = %g\nbug_catchup = %g\nbug_model = %d\ntaunt_every = %g\ntaunt_radius = %g\n"
                "; Momentum Support: when her Electric shot lands, each stick bug within ms_range m of the enemy strikes it too (ms_mult\n"
                "; of her shot's damage, an arc) and gives it Negative Charge for nc_seconds s. With nc_arcs 1, any of her hits on a\n"
@@ -1161,9 +1163,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         HfEntity bug = {sizeof bug};
         bug.base = SEAF;
         bug.name = "yui/andoris/stick_bug";
-        /* 0.4.0: its own model, the stick bug block-out (tools/blender/andoris_stickbug.py, exported to
-         * models/stickbug.obj): a copy of the trooper's unit (0x75F7E96AF7DCD303, bundle 792b2a2ba11ae85d) with that mesh,
-         * built by HellForge from hellforge-data.json; the troopers keep theirs. bug_model 0: the trooper's look. */
+        /* bug_model 1: its own model, the stick bug, as unit yui/andoris/stick_bug_unit (0x4023FEAC01C93D06). HellForge
+         * cannot build it from models/stickbug.obj yet, so it comes from Yui's test pack (mods/stickbug-test, made with
+         * HD2SDK). That pack first replaced the trooper's own unit (0x75F7E96AF7DCD303), so every SEAF trooper wore the
+         * stick bug (Yui, 2026-12-07); it now holds the unit and its material under ids of their own, and only this
+         * copy names them. The pack must be on with bug_model 1. bug_model 0: the trooper's look. */
         if (s_bugModel) bug.unit = "yui/andoris/stick_bug_unit";
         bug.own_components = own;
         g_bugRes = api->add_entity(mod, &bug);
