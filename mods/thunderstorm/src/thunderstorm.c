@@ -2,9 +2,12 @@
  *
  * Its beacon (a copy of the Orbital Smoke Strike dropping one harmless spotting round, as Fire Mission's) starts a storm
  * of `duration` seconds over a disc of `radius` metres: `big` main bolts and `small` secondary ones at random spots, in
- * bursts. Each bolt is a round dropped straight down from `drop_height` metres (spawn_projectile) to find the ground
- * whatever the terrain; where it lands the mod sets off the bolt's blast with no source (spawn_explosion), which deals
- * the bolt's damage and chains an arc (a copy of the Arc Thrower's) to what stands near. Damage and blast copy the Orbital Railcannon Strike's damage type, whose armour penetration is the
+ * bursts. Each bolt strikes the first thing under its spot (the game's raycast from `drop_height` m above the beacon:
+ * ground, rock, roof or enemy), and there the mod requests its blast from the game with no source (Beelzebub's
+ * explosion request, as Leva's lockdown): it deals the bolt's damage and chains an arc (a copy of the Arc Thrower's) to
+ * what stands near, drawn from the blast. With a source (a carrier round, or spawn_explosion's local Helldiver) the
+ * arcs ran to and from the player (0.1.1 to 0.1.4). The call-in's round is unseen and its voice lines are cleared.
+ * Damage and blast copy the Orbital Railcannon Strike's damage type, whose armour penetration is the
  * game's highest, and hurt Helldivers too, as every strike does.
  *
  * The bolt seen is drawn by the mod: when one of its blasts goes off (HF_ON_EXPLOSION, on every machine running it), the
@@ -31,14 +34,14 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game;
 static double g_clock;
-static int g_inMission, g_drawOk;
+static int g_inMission, g_drawOk, g_pkgReady;
 
 static void Log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 static void Log(const char* fmt, ...)
@@ -121,19 +124,18 @@ static void LoadSettings(void)
     fclose(f);
 }
 
-/* ---- the content: per size a damage type, an arc, an explosion and the round that carries it ------------------- */
+/* ---- the content: per size a damage type, an arc's damage type, an arc and an explosion --------------------------- */
 enum { BIG, SMALL, SIZES };
 typedef struct Size
 {
     const char* name;
-    uint32_t damage, arcDamage, arc, explosion, marker, round;
+    uint32_t damage, arcDamage, arc, explosion;
 } Size;
 static Size g_size[SIZES] = {{"main"}, {"secondary"}};
-static uint32_t g_type, g_noDamage;   /* the stratagem; a damage type dealing nothing (the rounds' own hits) */
+static uint32_t g_type, g_noDamage;   /* the stratagem; a damage type dealing nothing (the spotting round's hit) */
 
 #define RAILCANNON_DAMAGE HF_DAMAGE_ORBITAL_RAILCANNON_STRIKE
 #define ARC_THROWER_ARC 7u                                     /* the Arc Thrower's arc type (Arc Size Probe 0.2.0) */
-#define ROUND_BASE HF_PROJECTILE_AM23_EMS_MORTAR_SENTRY
 #define PKG_ARC_THROWER 0x2A9FB8F5D0576EAEull                  /* packages/generated/loadout/arc_thrower: the bolt unit */
 #define PKG_ORBITAL_STUN 0x1E6C958B95568DD7ull                 /* packages/generated/loadout/orbital_stun: the main blast's sound */
 #define PKG_EMS_MORTAR 0x4666692B63185121ull                   /* packages/generated/loadout/mortar_turret_staticfield */
@@ -166,29 +168,8 @@ static int AddSize(int s, uint32_t blastBase, float blast)
     x.inner_radius = blast * 0.5f;
     x.arc = z->arc;
     z->explosion = z->damage ? hf->add_explosion(self, &x) : 0;
-    char rn[64];
-    snprintf(rn, sizeof rn, "yui/thunderstorm/%s_round", z->name);
-    HfProjectile p = {sizeof p};
-    p.base = ROUND_BASE;
-    p.name = rn;
-    p.damage = g_noDamage;
-    /* the round only finds the ground: where it lands, a marker blast that deals nothing, and there the mod sets off
-     * the bolt's own blast with no source (spawn_explosion). As the round's own impact, the blast had the round as its
-     * source, and its arcs were drawn from the player (played 0.1.1 to 0.1.3; Leva's lightning ran to her the same way
-     * while her bullet carried the burst) */
-    char mn[64];
-    snprintf(mn, sizeof mn, "yui/thunderstorm/%s_marker", z->name);
-    HfExplosion m = {sizeof m};
-    m.base = HF_EXPLOSION_AM23_EMS_MORTAR_SENTRY_IMPACT;
-    m.name = mn;
-    m.damage = g_noDamage;
-    m.outer_radius = 0.1f;
-    m.inner_radius = 0.05f;
-    z->marker = z->explosion && g_noDamage ? hf->add_explosion(self, &m) : 0;
-    p.impact_explosion = p.expiry_explosion = z->marker;
-    z->round = z->marker ? hf->add_projectile(self, &p) : 0;
-    if (!z->round) Log("%s bolt: its content was refused (%s)", z->name, hf->last_log ? hf->last_log(self) : "");
-    return z->round != 0;
+    if (!z->explosion) Log("%s bolt: its content was refused (%s)", z->name, hf->last_log ? hf->last_log(self) : "");
+    return z->explosion != 0;
 }
 
 static void SetDamage(uint32_t id, int amount, const char* what)
@@ -208,7 +189,7 @@ static void RowsReady(HfMod* mod, HfEvent event, void* user)
     for (int s = 0; s < SIZES; s++)
     {
         Size* z = &g_size[s];
-        if (!z->round) continue;
+        if (!z->explosion) continue;
         char what[64];
         snprintf(what, sizeof what, "%s bolt", z->name);
         SetDamage(z->damage, damage[s], what);
@@ -216,24 +197,12 @@ static void RowsReady(HfMod* mod, HfEvent event, void* user)
         SetDamage(z->arcDamage, arcDamage[s], what);
         HfArcSettings* a = (HfArcSettings*)hf->arc_row(z->arc);
         if (a) { a->range = reach[s]; a->chain_count = s == BIG ? 3 : 2; a->max_split = s == BIG ? 3 : 2; }
-        /* the round falls straight and fast, goes off where it lands, never bounces */
-        HfProjectileSettings* r = (HfProjectileSettings*)hf->projectile_row(z->round);
-        if (r)
-        {
-            r->velocity = 400;
-            r->gravity = 1;
-            r->drag = 0;
-            r->lifetime = 2;
-            r->lifetime_variance = 0;
-            r->arming_distance = 0;
-            r->ricochets = 0;
-        }
-        Log("%s bolt ready: round %u, blast %u, arc %u (reach %.0f m)", z->name, z->round, z->explosion, z->arc, (double)reach[s]);
+        Log("%s bolt ready: blast %u, arc %u (reach %.0f m)", z->name, z->explosion, z->arc, (double)reach[s]);
     }
 }
 
 /* ---- the storm ------------------------------------------------------------------------------------------------ */
-typedef struct Bolt { double at; int size; float pos[3]; int tries; } Bolt;
+typedef struct Bolt { double at; int size; float pos[3]; int tries, struck; } Bolt;
 static Bolt g_bolts[256];
 static int g_nbolts;
 static unsigned g_storms, g_dropped, g_drawn, g_blastFails;
@@ -247,8 +216,9 @@ static void Queue(double at, int size, const float spot[3])
     b->size = size;
     b->pos[0] = spot[0] + (float)(r * cos(a));
     b->pos[1] = spot[1] + (float)(r * sin(a));
-    b->pos[2] = spot[2] + g_height;
+    b->pos[2] = spot[2];
     b->tries = 0;
+    b->struck = 0;
 }
 
 /* bursts: the storm split into as many bursts as there are main bolts (at least 6), each burst a main bolt or none and
@@ -834,6 +804,95 @@ static void ArcHook(void)
     if (hf->hook(self, game + ARC_POST, (void*)PostDetour, (void**)&g_post) || !g_post) { g_post = NULL; Log("arcs: ArcPost could not be hooked"); }
 }
 
+/* ---- where the lightning meets something: the game's raycast (exe+0x7F4590, as the kits call it; their research from
+ * Helldiver Survival Rework) straight down from `drop_height` m above the beacon. The first thing under the spot takes the
+ * bolt: the ground, a rock, a roof, an enemy; not leaves, nor a zone's face (level faces some 2 m over the ground that
+ * stop nothing). */
+typedef uint32_t (*WorldIdFn)(const void*);
+typedef uint32_t (*RayFn)(uint32_t, const void*, const void*, float, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, void*, uint32_t);
+static WorldIdFn g_worldId;
+static RayFn g_raycast;
+static uint32_t Le32p(const uint8_t* p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static uint64_t Le64p(const uint8_t* p) { uint64_t v; memcpy(&v, p, 8); return v; }
+#define FILTER_FOLIAGE 0x04A8FBF9u
+#define FILTER_ZONE 0xEDC5EBE0u
+/* what a physics actor is tagged as (its collision filter's name), as kitbase's ActorFilter */
+static uint32_t ActorFilter(uint32_t id, uint32_t unit)
+{
+    uint32_t world = id >> 30, layout, stride, key_offset, data_offset, key, index, name = 0;
+    uintptr_t pool = exe + 0x2369B00 + 64u * ((id >> 28 & 3) + 10 * world);
+    uint8_t header[56], record[40], body[160];
+    if (!ReadAt(pool, header, 56)) return 0;
+    layout = Le32p(header + 28); stride = layout & 65535; key_offset = layout >> 16 & 255; data_offset = layout >> 24;
+    index = id & Le32p(header + 40);
+    if (index >= Le32p(header + 36) || !(id & Le32p(header + 52)) || stride < 40 || stride > 512 || key_offset + 4 > stride || data_offset + 40 > stride) return 0;
+    uintptr_t entry = (uintptr_t)Le64p(header) + (uintptr_t)index * stride;
+    if (!ReadAt(entry + key_offset, &key, 4) || key != id || !ReadAt(entry + data_offset, record, 40) || Le32p(record + 12) != unit || !(Le32p(record + 16) & 1)) return 0;
+    uintptr_t physics = Pointer(exe + 0x27BA8A8 + 176u * world), bodies = physics ? Pointer(physics + 24) : 0;
+    uint32_t body_index = Le32p(record + 20) & 0xFFFFFF;
+    if (!bodies || body_index >= 262144 || !ReadAt(bodies + 160u * body_index, body, 160) || Le32p(body + 144) != id || Le32p(body + 148) != unit) return 0;
+    uintptr_t filters = Pointer(exe + 0x27C5E48), names;
+    uint32_t count, filter = Le32p(body + 108) & 127;
+    if (!filters || !ReadAt(filters + 248, &count, 4) || count > 128 || filter >= count || !(names = Pointer(filters + 256)) || !ReadAt(names + 4u * filter, &name, 4)) return 0;
+    return name;
+}
+static void RayInstall(void)
+{
+    if (exe && hf->code_matches(exe + 0x79F860, "33 c0 4c 8d 05 c7 b2 01 02 0f 1f 80 00 00 00 00 49 39 0c c0 74 0c ff c0 83 f8 04 75 f3") &&
+        hf->code_matches(exe + 0x7F4590, "48 8b c4 f3 0f 11 58 20 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48"))
+    {
+        g_worldId = (WorldIdFn)(exe + 0x79F860);
+        g_raycast = (RayFn)(exe + 0x7F4590);
+    }
+    else Log("the raycast is not the reviewed code: bolts strike at the beacon's height");
+}
+/* the bolt's spot set down on the first thing under it (pos[2] is the beacon's height in, the strike's out) */
+static unsigned g_misses;
+static void Strike(float pos[3])
+{
+    uintptr_t world = Pointer(game + 0x346BFA0);
+    if (!world || !g_raycast || !g_worldId) return;
+    uint32_t id = g_worldId((const void*)world);
+    if (id >= 4) return;
+    float top[3] = {pos[0], pos[1], pos[2] + g_height}, down[3] = {0, 0, -1}, len = g_height * 2 + 100;
+    uint8_t hits[16 * 44];
+    memset(hits, 0, sizeof hits);
+    uint32_t n = g_raycast(id, top, down, len, 2, 1, 0, 0x80000009u, 0, hits, 16);
+    float best = -1;
+    for (uint32_t i = 0; i < n && i < 16; i++)
+    {
+        float d;
+        memcpy(&d, hits + 44u * i + 24, 4);
+        if (!isfinite(d) || d < 0.02f || d > len) continue;
+        uint32_t f = ActorFilter(Le32p(hits + 44u * i + 32), Le32p(hits + 44u * i + 28));
+        if (f == FILTER_FOLIAGE || f == FILTER_ZONE) continue;
+        if (best < 0 || d < best) best = d;
+    }
+    if (best >= 0) pos[2] = top[2] - best;
+    else if (g_misses++ < 3) Log("a bolt found nothing under it (%u hits): it strikes at the beacon's height", n);
+}
+
+/* ---- the voice lines: none. The row is the smoke strike's copy, with its lines (docs/research/stratagem-voice.md,
+ * as Portals clears them): +0xDC on the code, +0xE0 on the throw, +0xE4 the announcer on landing, +0xE8 the throw and
+ * call-in key. Checked once a second: a live reload rebuilds the row from the base. */
+static void QuietRow(void)
+{
+    static double next;
+    if (g_clock < next || !g_type || !hf->stratagem_row) return;
+    next = g_clock + 1.0;
+    uintptr_t row = hf->stratagem_row(g_type);
+    uint32_t type = 0;
+    if (!row || !ReadAt(row, &type, 4) || type != g_type) return;
+    static const uint16_t fields[4] = {0xDC, 0xE0, 0xE4, 0xE8};
+    for (int i = 0; i < 4; i++)
+    {
+        uint32_t v = 0, zero = 0;
+        if (!ReadAt(row + fields[i], &v, 4) || !v) continue;
+        if (hf->write(row + fields[i], &zero, 4)) Log("a voice line (+0x%X, %08x) could not be cleared", fields[i], v);
+        else Log("voice line cleared: +0x%X (was %08x, the smoke strike's)", fields[i], v);
+    }
+}
+
 /* ---- events --------------------------------------------------------------------------------------------------- */
 static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -903,19 +962,19 @@ static int XqRequest(uint32_t type, const float at[3], uint32_t source, uint32_t
     g_xqRequest((void*)queue, at, type, source, owner, peer, 0, NULL, 1, 0, NULL, NULL, NULL, 0, 0);
     return 1;
 }
-typedef struct Pending { int size; float pos[3]; int tries; } Pending;
-static Pending g_pending[32];
-static volatile LONG g_npending;
 static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
 {
+    static struct { float pos[3]; double at; } seen[16];
+    static int next;
     const HfExplosionEvent* e = (const HfExplosionEvent*)info;
-    if (!e->type) return;
-    if (e->type == g_size[BIG].explosion || e->type == g_size[SMALL].explosion) { Blast(e->position); return; }
-    int size = e->type == g_size[BIG].marker ? BIG : e->type == g_size[SMALL].marker ? SMALL : -1;
+    int size = !e->type ? -1 : e->type == g_size[BIG].explosion ? BIG : e->type == g_size[SMALL].explosion ? SMALL : -1;
     if (size < 0) return;
-    /* a round has landed: its blast (set off on the game thread, host only) and its bolt and thunder (every machine) */
-    LONG k = g_npending;
-    if (k < (LONG)(sizeof g_pending / sizeof g_pending[0])) { g_pending[k].size = size; memcpy(g_pending[k].pos, e->position, 12); g_pending[k].tries = 0; g_npending = k + 1; }
+    Blast(e->position);
+    /* one bolt and thunder for a blast: the EMS blasts go off twice at the same spot, half a second apart (0.1.3's log) */
+    for (int i = 0; i < 16; i++) if (g_clock - seen[i].at < 1.2 && Dist(seen[i].pos, e->position) < 1.5f) return;
+    memcpy(seen[next].pos, e->position, 12);
+    seen[next].at = g_clock;
+    next = (next + 1) % 16;
     LONG n = g_nflashes;
     if (n >= (LONG)(sizeof g_flashes / sizeof g_flashes[0])) return;
     g_flashes[n].size = size;
@@ -937,7 +996,6 @@ static void OnMission(HfMod* mod, const HfEventInfo* info, void* user)
     g_inMission = start;
     g_nbolts = 0;
     g_nflashes = 0;
-    g_npending = 0;
     Undraw(1);   /* the mission's world and its units are gone */
     g_darkFrom = g_darkUntil = g_flashUntil = 0;
     g_dark = 0;
@@ -961,44 +1019,42 @@ static void Packages(void)
         else if (!r && !failedNoted++) Log("package %016llx was refused (%s)", (unsigned long long)want[i], hf->last_log ? hf->last_log(self) : "");
     }
     if (resident[0] && !g_drawOk) { g_drawOk = 1; Log("the bolt's unit is loaded: bolts are drawn"); }
+    g_pkgReady = resident[0] && resident[1] && resident[2];
 }
 
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static const float down[3] = {0.0f, 0.0f, -1.0f};
     g_clock += dt;
+    QuietRow();
     Voices();
     SkyFrame();
     if (!g_inMission) return;
     Packages();
-    /* the landed rounds' blasts, with no source; host only (a client's request is refused, as its rounds are) */
-    for (LONG i = 0; i < g_npending; )
-    {
-        Pending* p = &g_pending[i];
-        if (!g_dropped) { *p = g_pending[--g_npending]; continue; }   /* not this machine's rounds: the host sets it off */
-        int r = XqRequest(g_size[p->size].explosion, p->pos, 0, g_avatar, g_myPeer) ? HF_ACT_REQUESTED : 0;
-        if (!r)
-        {
-            static int told;
-            if (!told++) Log("the game's explosion request is unavailable (%s): spawn_explosion instead (its lightning runs to the player)", g_xqWhy);
-            r = hf->spawn_explosion(self, g_size[p->size].explosion, p->pos);
-        }
-        if (r == HF_ACT_WAITING && ++p->tries < 60) { i++; continue; }
-        if ((!r || r == HF_ACT_WAITING) && g_blastFails++ < 3) Log("a bolt's blast was refused (%s)", hf->last_log ? hf->last_log(self) : "");
-        *p = g_pending[--g_npending];
-    }
     LONG n = g_nflashes;
     for (LONG i = 0; i < n; i++) Draw(&g_flashes[i]);
     g_nflashes = 0;
     Undraw(0);
+    /* the bolts due: where the lightning meets something under its spot, a blast with no source; the host's alone
+     * (a joiner's storm only draws the host's blasts) */
+    HfSession session = {0};
+    if (hf->session) hf->session(self, &session);
     for (int i = 0; i < g_nbolts; )
     {
         Bolt* b = &g_bolts[i];
         if (b->at > g_clock) { i++; continue; }
-        int r = hf->spawn_projectile(self, g_size[b->size].round, b->pos, down);
+        if (session.role == HF_SESSION_JOINER) { *b = g_bolts[--g_nbolts]; continue; }
+        if (!g_pkgReady && ++b->tries < 120) { b->at = g_clock + 0.1; i++; continue; }   /* the blasts' packages load */
+        if (!b->struck) { Strike(b->pos); b->struck = 1; }
+        int r = XqRequest(g_size[b->size].explosion, b->pos, 0, g_avatar, g_myPeer) ? HF_ACT_REQUESTED : 0;
+        if (!r)
+        {
+            static int told;
+            if (!told++) Log("the game's explosion request is unavailable (%s): spawn_explosion instead (its lightning runs to the player)", g_xqWhy);
+            r = hf->spawn_explosion(self, g_size[b->size].explosion, b->pos);
+        }
         if (r == HF_ACT_WAITING && ++b->tries < 120) { b->at = g_clock + 0.1; i++; continue; }   /* its packages load */
         if (r && r != HF_ACT_WAITING) g_dropped++;
-        else if (g_dropped < 3) Log("a bolt was refused (%s)", hf->last_log ? hf->last_log(self) : "");
+        else if (g_blastFails++ < 3) Log("a bolt's blast was refused (%s)", hf->last_log ? hf->last_log(self) : "");
         *b = g_bolts[--g_nbolts];
     }
 }
@@ -1022,6 +1078,10 @@ static void SpotReady(HfMod* mod, HfEvent event, void* user)
     if (!row) { Log("spotting round: its row is not there (the smoke strike's shell may still fall)"); return; }
     row->impact_explosion = 0;
     row->expiry_explosion = 0;
+    row->spawn_effect = 0;     /* unseen: no trail, gone at once (as Portals' call-in round) */
+    row->flight_effect = 0;
+    row->lifetime = 0.01f;
+    row->lifetime_variance = 0;
 }
 static const uint64_t* SpottingPayload(void)
 {
@@ -1058,6 +1118,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     }
     game = g;
     SkyHook();
+    RayInstall();
     ArcHook();
 }
 
