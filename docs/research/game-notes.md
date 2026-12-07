@@ -142,7 +142,7 @@ To give a skill an explosion or arc of its own (own damage, own arc), see [nativ
   machine running it: the sun/moon light off (`LightSetEnabled`, its address pinned since HellForge does not map it),
   and the sky, direct and ambient shading terms held down in the game's one shading-variable setter (`game.dll+0x100A720`).
 - Letting the ambient terms through for 0.12 to 0.22 s makes a lightning flash. Played with the ambient at 0.05;
-  Yui reported no brightening back by auto-exposure during the 30 s storm.
+  Yui played it and called the storm working; no brightening back by auto-exposure was noticed.
 
 ## HUDs (HD2Runtime)
 
