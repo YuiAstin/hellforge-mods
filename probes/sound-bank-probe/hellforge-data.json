@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/sound_bank_probe/sounds",
+      "load": "session",
+      "resources": [
+        {
+          "sounds": [{ "event": "yui_sbp_thunder_hellbomb", "wav": "sounds/thunder.wav" }],
+          "name": "yui/sound_bank_probe/hellbomb_mix",
+          "mixer_bank": "0xD2C617C603DE1B92",
+          "mixer": "0x297CD954"
+        },
+        {
+          "sounds": [{ "event": "yui_sbp_thunder_stratagem", "wav": "sounds/thunder.wav" }],
+          "name": "yui/sound_bank_probe/stratagem_mix",
+          "mixer_bank": "0x2248B2D9A8433820",
+          "mixer": "0x2D200575"
+        }
+      ]
+    }
+  ]
+}

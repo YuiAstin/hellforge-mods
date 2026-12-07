@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.sound-bank-probe",
+  "name": "Sound Bank Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only: does a sound bank HellForge builds from a mod's WAV files play in game, and in 3D? In a mission (fire a weapon once): Ctrl+U plays a thunder heard everywhere (Ctrl+Shift+U: the second bank's), Ctrl+Y on your Helldiver, Ctrl+Shift+Y 30 m ahead. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "sound_bank_probe.dll",
+    "sdk": 17
+  }
+}
