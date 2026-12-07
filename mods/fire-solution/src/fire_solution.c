@@ -1,10 +1,10 @@
 /* Fire Solution (yui.fire-solution): work out your own firing solution. Host or solo, build 25480438 only.
  *
  * When a stratagem's beacon activates, the game's ActivateStratagemBeacon (game.dll+0x6ABDB0) is held back and a fire
- * sheet opens: the planet's gravity, the release altitude and the wind for this mission. Shells fall for
- * t = sqrt(2 H / g) seconds and the wind carries them wind x t metres. You type where to aim, as metres east and north of
- * your beacon, and the strike lands exactly there plus the drift: aim against the wind by the drift and it hits the
- * beacon; get the maths wrong and it lands where your numbers put it. Enter fires; Esc or the timer fires uncorrected.
+ * sheet opens with this mission's values (gravity, release altitude, air density, wind, planet spin, latitude; what is
+ * shown depends on the difficulty: see "the mission's fire sheet"). You type where to aim, as metres east and north of
+ * your beacon, and the strike lands exactly there plus the drift: aim against the drift and it hits the beacon; get the
+ * maths wrong and it lands where your numbers put it. Enter fires; Esc fires uncorrected; after 25 s what was typed.
  *
  * How a strike is sent (docs/research/fire-solution.md, Fire Solution Probe 0.1.1-0.1.6): orbitals and eagles take their
  * target from ActivateStratagemBeacon's position argument; pods (resupply, sentries, weapons) follow the thrown ball
@@ -28,7 +28,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.1"
+#define VERSION "0.2.0"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -127,27 +127,98 @@ static void OnWeapon(HfMod* mod, const HfEventInfo* info, void* user)
 }
 
 /* ---- the mission's fire sheet ------------------------------------------------------------------------------------- */
-typedef struct { float g, h, windSpeed, windFrom, fall, driftE, driftN; } Sheet;
+/* 0.2.0 (Yui 2026-12-07): by difficulty. 1-4 the sheet predicts the impact (direction and range): aim the other way.
+ * 5-8 the raw values, and the wind shifts during the mission (speed and direction). 9 hides two values (the wind's
+ * speed and direction), 10 hides four, chosen at random; measuring equipment to reveal them comes later. Seven values:
+ * gravity, release altitude, air density, wind speed, wind direction, planet spin, latitude. The maths, on the sheet:
+ *   fall time   t = sqrt(2 x altitude / gravity) x (1 + density / 10)
+ *   wind drift  = wind speed x t, the way the wind blows (from its bearing + 180)
+ *   spin drift  = spin x gravity x t^3 x cos(latitude) / 3, toward the east
+ * Every value is rounded as shown and the drift worked out from the rounded values, so the paper answer is exact. */
+enum { V_G, V_ALT, V_RHO, V_WSPD, V_WDIR, V_SPIN, V_LAT, V_N };
+static const char* const kValueName[V_N] = {"Gravity", "Release altitude", "Air density", "Wind speed", "Wind from", "Planet spin", "Latitude"};
+typedef struct { int level; float v[V_N]; uint32_t hidden; float windBase, windFromBase; } Sheet;
 static Sheet g_sheet;
+static int g_windReset;
 static uint32_t g_seed = 12345;
 static float Rand(float lo, float hi) { g_seed = g_seed * 1664525u + 1013904223u; return lo + (hi - lo) * ((g_seed >> 8) / 16777216.0f); }
-static void SheetNew(void)
+static float R(float v, float step) { return roundf(v / step) * step; }
+static float FallTime(const Sheet* s) { return sqrtf(2 * s->v[V_ALT] / s->v[V_G]) * (1 + s->v[V_RHO] / 10); }
+static void Drift(const Sheet* s, float* e, float* n, float* t)
+{
+    float ft = FallTime(s), b = s->v[V_WDIR] / 57.29578f, lat = s->v[V_LAT] / 57.29578f;
+    *e = -s->v[V_WSPD] * sinf(b) * ft + s->v[V_SPIN] * s->v[V_G] * ft * ft * ft * cosf(lat) / 3;
+    *n = -s->v[V_WSPD] * cosf(b) * ft;
+    if (t) *t = ft;
+}
+static int LevelNow(void)
+{
+    uintptr_t g = Pointer(game + 0x3326340), lg = g ? Pointer(g + 0xAE288) : 0;   /* the level generator; +0xF9 the level */
+    uint8_t lv = 0;
+    if (lg) ReadAt(lg + 0xF9, &lv, 1);
+    return lv >= 1 && lv <= 10 ? lv : lv > 10 ? 10 : 0;
+}
+static void SheetLog(const char* why)
+{
+    const Sheet* s = &g_sheet;
+    float e, n, t;
+    Drift(s, &e, &n, &t);
+    Log("fire sheet (%s): difficulty %d, gravity %.1f, altitude %.0f, density %.1f, wind %.1f m/s from %.0f, spin %.4f, latitude %.0f, hidden %02x:"
+        " falls %.2f s, drift %.1f m east, %.1f m north", why, s->level, (double)s->v[V_G], (double)s->v[V_ALT], (double)s->v[V_RHO],
+        (double)s->v[V_WSPD], (double)s->v[V_WDIR], (double)s->v[V_SPIN], (double)s->v[V_LAT], s->hidden, (double)t, (double)e, (double)n);
+}
+static void SheetNew(int level)
 {
     g_seed ^= (uint32_t)GetTickCount();
     Sheet s;
-    s.g = roundf(Rand(4, 14) * 10) / 10;                 /* m/s2 */
-    s.h = roundf(Rand(150, 400) / 10) * 10;              /* the shell's release altitude, m */
-    s.fall = sqrtf(2 * s.h / s.g);
-    float maxWind = 60 / s.fall;                         /* the drift stays within 60 m */
-    s.windSpeed = roundf(Rand(0.5f, maxWind < 8 ? maxWind : 8) * 10) / 10;
-    s.windFrom = roundf(Rand(0, 360));
-    if (s.windFrom >= 360) s.windFrom = 0;
-    float b = s.windFrom / 57.29578f;                    /* blowing toward windFrom + 180 */
-    s.driftE = -s.windSpeed * sinf(b) * s.fall;
-    s.driftN = -s.windSpeed * cosf(b) * s.fall;
+    memset(&s, 0, sizeof s);
+    s.level = level;
+    s.v[V_G] = R(Rand(4, 14), 0.1f);
+    s.v[V_ALT] = R(Rand(150, 400), 10);
+    s.v[V_RHO] = R(Rand(0.3f, 2.0f), 0.1f);
+    s.v[V_LAT] = R(Rand(-70, 70), 1);
+    float t = FallTime(&s);
+    float spinMax = 30 * 3 / (s.v[V_G] * t * t * t * cosf(s.v[V_LAT] / 57.29578f));   /* the spin drift within 30 m */
+    s.v[V_SPIN] = R(Rand(0.0005f, spinMax < 0.012f ? spinMax : 0.012f), 0.0001f);
+    float windMax = 60 / t;                                                              /* the wind drift within 60 m */
+    s.windBase = R(Rand(0.5f, windMax < 8 ? windMax : 8), 0.1f);
+    s.windFromBase = R(Rand(0, 359), 1);
+    s.v[V_WSPD] = s.windBase;
+    s.v[V_WDIR] = s.windFromBase;
+    if (level == 9) s.hidden = (1u << V_WSPD) | (1u << V_WDIR);
+    else if (level >= 10)
+        while (__builtin_popcount(s.hidden) < 4) s.hidden |= 1u << ((g_seed = g_seed * 1664525u + 1013904223u) >> 8) % V_N;
     g_sheet = s;
-    Log("fire sheet: gravity %.1f m/s2, release altitude %.0f m (falls %.2f s), wind %.1f m/s from %.0f deg: drift %.1f m east, %.1f m north",
-        (double)s.g, (double)s.h, (double)s.fall, (double)s.windSpeed, (double)s.windFrom, (double)s.driftE, (double)s.driftN);
+    g_windReset = 1;
+    SheetLog("new mission");
+}
+/* 5 and up: the wind wanders, a new target every 45-90 s (speed x0.6-1.4, direction within 35 degrees of the mission's) */
+static void WindTick(float dt)
+{
+    static float targetSpd, targetDir, next;
+    Sheet* s = &g_sheet;
+    if (s->level < 5 || dt <= 0) return;
+    next -= dt;
+    if (next <= 0 || targetSpd <= 0)
+    {
+        next = Rand(45, 90);
+        float t = FallTime(s), windMax = 60 / t;
+        targetSpd = s->windBase * Rand(0.6f, 1.4f);
+        if (targetSpd > windMax) targetSpd = windMax;
+        targetDir = s->windFromBase + Rand(-35, 35);
+    }
+    static float spd, dir;
+    if (g_windReset) { g_windReset = 0; spd = s->v[V_WSPD]; dir = s->v[V_WDIR]; targetSpd = 0; }
+    float k = dt * 0.05f;
+    spd += (targetSpd - spd) * k;
+    float dd = targetDir - dir;
+    dir += dd * k;
+    float shown = dir;
+    while (shown < 0) shown += 360;
+    while (shown >= 360) shown -= 360;
+    s->v[V_WSPD] = R(spd, 0.1f);
+    s->v[V_WDIR] = R(shown, 1);
+    if (s->v[V_WDIR] >= 360) s->v[V_WDIR] = 0;
 }
 
 /* ---- holding the call back ---------------------------------------------------------------------------------------- */
@@ -167,6 +238,7 @@ typedef struct
     float beacon[3], me[3];
     uint32_t ball;
     double at;
+    Sheet sheet;            /* the sheet when the beacon landed: the drift is worked out from it */
 } Held;
 static Held g_held;
 static volatile int g_pending;          /* 1 waiting for an answer, 2 answered (the game thread fires it) */
@@ -177,7 +249,7 @@ static int g_screen = -1;
 
 typedef struct { uint32_t ball; float to[3]; double until; } BallHold;
 static BallHold g_ballHold;
-static struct { int have; float miss, aimE, aimN; uint32_t type; } g_last;
+static struct { int have; float miss, aimE, aimN, solE, solN; uint32_t type; } g_last;
 
 static uint32_t BallNear(const float p[3])
 {
@@ -204,13 +276,15 @@ static uint64_t Fire(const Held* h, float aimE, float aimN, const char* how)
     if (aimE < -AIM_MAX) aimE = -AIM_MAX;
     if (aimN > AIM_MAX) aimN = AIM_MAX;
     if (aimN < -AIM_MAX) aimN = -AIM_MAX;
-    float to[3] = {h->beacon[0] + aimE + g_sheet.driftE, h->beacon[1] + aimN + g_sheet.driftN, h->beacon[2]};
+    float dE, dN;
+    Drift(&h->sheet, &dE, &dN, NULL);
+    float to[3] = {h->beacon[0] + aimE + dE, h->beacon[1] + aimN + dN, h->beacon[2]};
     uint64_t r = g_orig(h->manager, h->element, h->thrower, to, h->record, h->type, h->s[0], h->s[1], h->s[2], h->s[3]);
     float miss = Flat(to, h->beacon);
     Log("fired type %u (%s): aim %+.1f E %+.1f N -> lands %.1f %.1f, %.1f m from the beacon (-> %llx)", h->type, how, (double)aimE, (double)aimN,
         (double)to[0], (double)to[1], (double)miss, (unsigned long long)r);
     if (h->ball) { g_ballHold.ball = h->ball; memcpy(g_ballHold.to, to, 12); g_ballHold.until = g_now + 1.5; }
-    g_last.have = 1; g_last.miss = miss; g_last.aimE = aimE; g_last.aimN = aimN; g_last.type = h->type;
+    g_last.have = 1; g_last.miss = miss; g_last.aimE = aimE; g_last.aimN = aimN; g_last.type = h->type; g_last.solE = -dE; g_last.solN = -dN;
     return r;
 }
 static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const float* position, void* record, uint32_t type,
@@ -231,6 +305,8 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     if (!av || !Position(av, h.me)) memcpy(h.me, h.beacon, 12);
     h.ball = BallNear(h.beacon);
     h.at = g_now;
+    if (!g_sheet.level) { int lv = LevelNow(); if (lv) { SheetNew(lv); } }
+    h.sheet = g_sheet;
     uintptr_t sp = (uintptr_t)&h;
     int stack = OnStack((uint64_t)(uintptr_t)manager, sp) || OnStack((uint64_t)(uintptr_t)record, sp) ||
                 OnStack(s7, sp) || OnStack(s8, sp) || OnStack(s9, sp) || OnStack(s10, sp);
@@ -291,7 +367,7 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
 {
     if (in->closing) { Answer(1); return 0; }
     d->backdrop(0.45f, 0.2f, 2);
-    float w = 760, x0 = (d->width - w) / 2, x1 = x0 + w, y0 = 190, y1 = 860, lx = x0 + 36;
+    float w = 820, x0 = (d->width - w) / 2, x1 = x0 + w, y0 = 110, y1 = 970, lx = x0 + 36;
     d->rect(x0, y0, x1, y1, HF_RGBA(12, 14, 16, 238), C_EDGE, 2);
     d->text(x0 + 24, y0 + 34, "FIRE SOLUTION", 26, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
     char buf[160];
@@ -299,24 +375,51 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
     if (left < 0) left = 0;
     snprintf(buf, sizeof buf, "%.0f s", left);
     d->text(x1 - 24, y0 + 34, buf, 24, HF_FACE_TITLE, HF_ALIGN_RIGHT, left < 6 ? C_RED : C_TEXT);
-    float y = y0 + 90;
+    float y = y0 + 84;
+    const Sheet* sh = &g_held.sheet;
     float tE = g_held.beacon[0] - g_held.me[0], tN = g_held.beacon[1] - g_held.me[1];
-    snprintf(buf, sizeof buf, "Target: your beacon, bearing %03.0f, %.0f m from you", (double)Bearing(tE, tN), (double)sqrtf(tE * tE + tN * tN));
-    d->text(lx, y, buf, 18, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
-    y += 50;
+    snprintf(buf, sizeof buf, "Target: your beacon, bearing %03.0f, %.0f m from you.   Difficulty %d", (double)Bearing(tE, tN),
+             (double)sqrtf(tE * tE + tN * tN), sh->level);
+    d->text(lx, y, buf, 17, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
+    y += 44;
     d->text(lx, y, "FIRE SHEET", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
-    y += 36;
-    snprintf(buf, sizeof buf, "Gravity            %.1f m/s2", (double)g_sheet.g);
-    d->text(lx, y, buf, 18, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT); y += 32;
-    snprintf(buf, sizeof buf, "Release altitude   %.0f m", (double)g_sheet.h);
-    d->text(lx, y, buf, 18, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT); y += 32;
-    snprintf(buf, sizeof buf, "Wind               %.1f m/s from %03.0f", (double)g_sheet.windSpeed, (double)g_sheet.windFrom);
-    d->text(lx, y, buf, 18, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT); y += 40;
-    d->text(lx, y, "Fall time t = sqrt(2 x altitude / gravity).  The wind carries the shell (wind speed x t) metres, the way it blows.", 14,
-            HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
-    y += 22;
-    d->text(lx, y, "Bearings: 000 north, 090 east. Aim against the drift to hit your beacon.", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
-    y += 56;
+    y += 34;
+    for (int i = 0; i < V_N; i++)
+    {
+        d->text(lx, y, kValueName[i], 17, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
+        if (sh->hidden & (1u << i)) { d->text(lx + 230, y, "??   (needs measuring equipment)", 17, HF_FACE_BODY, HF_ALIGN_LEFT, C_RED); y += 29; continue; }
+        float v = sh->v[i];
+        switch (i)
+        {
+        case V_G: snprintf(buf, sizeof buf, "%.1f m/s2", (double)v); break;
+        case V_ALT: snprintf(buf, sizeof buf, "%.0f m", (double)v); break;
+        case V_RHO: snprintf(buf, sizeof buf, "%.1f kg/m3", (double)v); break;
+        case V_WSPD: snprintf(buf, sizeof buf, "%.1f m/s%s", (double)v, sh->level >= 5 ? "   (shifts during the mission)" : ""); break;
+        case V_WDIR: snprintf(buf, sizeof buf, "%03.0f", (double)v); break;
+        case V_SPIN: snprintf(buf, sizeof buf, "%.4f rad/s", (double)v); break;
+        default: snprintf(buf, sizeof buf, "%.0f %s", (double)fabsf(v), v < 0 ? "south" : "north"); break;
+        }
+        d->text(lx + 230, y, buf, 17, HF_FACE_TITLE, HF_ALIGN_LEFT, C_TEXT);
+        y += 29;
+    }
+    y += 10;
+    d->text(lx, y, "t = sqrt(2 x altitude / gravity) x (1 + density / 10)", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM); y += 20;
+    d->text(lx, y, "wind drift = wind speed x t, the way it blows (toward its bearing + 180)", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM); y += 20;
+    d->text(lx, y, "spin drift = spin x gravity x t^3 x cos(latitude) / 3, toward the east", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM); y += 20;
+    d->text(lx, y, "Bearings: 000 north, 090 east.  East = distance x sin(bearing), North = distance x cos(bearing)", 14, HF_FACE_BODY, HF_ALIGN_LEFT,
+            C_DIM);
+    y += 34;
+    if (sh->level >= 1 && sh->level <= 4)
+    {
+        float e, n;
+        Drift(sh, &e, &n, NULL);
+        float dist = sqrtf(e * e + n * n);
+        snprintf(buf, sizeof buf, "PREDICTED IMPACT: %.0f m toward %03.0f  (%+.1f east, %+.1f north)", (double)dist, (double)Bearing(e, n), (double)e, (double)n);
+        d->text(lx, y, buf, 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
+        y += 22;
+        d->text(lx, y, "Aim the other way to land on your beacon.", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        y += 30;
+    }
     d->text(lx, y, "AIM POINT  (metres from your beacon)", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
     y += 44;
     static const char* const kName[2] = {"East", "North"};
@@ -341,7 +444,7 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
     if (Btn(d, in, lx, y - 22, lx + 220, y + 22, "FIRE  (Enter)", 0)) Answer(0);
     if (g_last.have)
     {
-        snprintf(buf, sizeof buf, "Last shot: %.1f m from its beacon", (double)g_last.miss);
+        snprintf(buf, sizeof buf, "Last shot: %.1f m off  (solution E %+.1f, N %+.1f)", (double)g_last.miss, (double)g_last.solE, (double)g_last.solN);
         d->text(x1 - 24, y, buf, 16, HF_FACE_BODY, HF_ALIGN_RIGHT, g_last.miss < 5 ? C_EDGE : C_DIM);
     }
     d->text(x0 + 24, y1 - 24, "You can't move while the sheet is open.  Esc fires with no correction.", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
@@ -350,6 +453,7 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
 
 /* ---- the game thread ---------------------------------------------------------------------------------------------- */
 static int g_inMission;
+static double g_levelAt;
 static void Tick(HfMod* mod, float dt, void* user)
 {
     g_now += dt > 0 && dt < 1 ? dt : 0;
@@ -358,9 +462,16 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (m != g_inMission)
     {
         g_inMission = m;
-        if (m) { SheetNew(); g_last.have = 0; }
+        if (m) { memset(&g_sheet, 0, sizeof g_sheet); g_sheet.level = 0; g_last.have = 0; g_levelAt = g_now + 3; }
         if (!m && g_pending == 1) { g_pending = 0; Log("mission ended with a solution open: dropped"); }
     }
+    if (m && !g_sheet.level && g_now >= g_levelAt)
+    {
+        int lv = LevelNow();
+        SheetNew(lv ? lv : 5);
+        if (!lv) Log("the mission's difficulty could not be read: the sheet is a difficulty 5 one");
+    }
+    if (m) WindTick(dt > 0 && dt < 1 ? dt : 0);
     static int shown;
     if (g_pending == 1)
     {

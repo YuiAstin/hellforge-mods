@@ -2,8 +2,8 @@
   "format": 1,
   "id": "yui.fire-solution",
   "name": "Fire Solution (in development)",
-  "version": "0.1.1",
-  "description": "Work out your own firing solution. When your stratagem's beacon lands, a fire sheet opens with this mission's gravity, release altitude and wind. Type where to aim, in metres east and north of your beacon, and the strike lands exactly there plus the wind's drift: aim against the drift to hit, get the maths wrong and it lands where your numbers say. Enter fires, Esc fires with no correction, 25 s to answer. Mission stratagems (extraction, reinforce, SOS, Hellbombs...) are left alone. Solo or host.",
+  "version": "0.2.0",
+  "description": "Work out your own firing solution. When your stratagem's beacon lands, a fire sheet opens with this mission's gravity, release altitude, air density, wind, planet spin and latitude. Type where to aim, in metres east and north of your beacon: the strike lands there plus the drift, right or wrong. Difficulty 1-4: the sheet predicts the impact, aim the other way. 5-8: the raw values, and the wind shifts during the mission. 9: the wind is hidden. 10: four random values are hidden. Enter fires, Esc fires with no correction, 25 s to answer. Mission stratagems are left alone. Solo or host.",
   "gameplay": true,
   "code": {
     "dll": "fire_solution.dll",
