@@ -448,7 +448,7 @@ local function status_bar(d)
     elseif r == 1 then bits[#bits + 1] = ('SELF-REPAIR %.0fs'):format(math.ceil(tonumber(state.repair_in))) end
     if tonumber(state.posture_in) > 0 then bits[#bits + 1] = ('REINFORCED %.0fs'):format(math.ceil(tonumber(state.posture_in))) end
     if tonumber(state.pos_in) > 0 then bits[#bits + 1] = ('POSITIVE CHARGE %.0fs (%d)'):format(math.ceil(tonumber(state.pos_in)), tonumber(state.pos_n)) end
-    if tonumber(state.bugs) > 0 then bits[#bits + 1] = ('STICK BUGS %d'):format(tonumber(state.bugs)) end
+    if tonumber(state.bugs) > 0 then bits[#bits + 1] = ('MOBILE TURRETS %d'):format(tonumber(state.bugs)) end
     if tonumber(state.charged) > 0 then bits[#bits + 1] = ('ELECTROCHARGED %d'):format(tonumber(state.charged)) end
     if #bits > 0 then heavy(d, table.concat(bits, '   '), cx, y - 6 * s, 20 * s, 'title', rgba(YELLOW, 1), 'center') end
 end
@@ -470,14 +470,14 @@ local OPTIONS = {
     {'dull_max', 'slider', 'Dullness: Most Stacks', 0, 20, 1, 'Stacks of Dullness at most (a stack for each hit on her).', true},
     {'dull_per', 'slider', 'Dullness: Per Stack', 0, 0.1, 0.005, 'Less damage taken per stack (0.03: 3%).'},
     {'hurt_heal', 'slider', 'Taking Damage Heals', 0, 0.3, 0.01, 'Health back after a hit on her, at most once a second (0.05: 5%).'},
-    {'to_cooldown', 'slider', 'Tender Offensive: Cooldown', 0, 120, 1, 'Seconds from a stick bug until the next can be called.', true},
-    {'to_max', 'slider', 'Tender Offensive: Most Stick Bugs', 1, 3, 1, 'Stick bugs out at most (one more takes the oldest away).'},
-    {'to_refund', 'slider', 'Tender Offensive: Cut When Destroyed', 0, 60, 1, 'Seconds off the cooldown when a stick bug is destroyed.'},
-    {'bug_health', 'slider', 'Stick Bug: Health', 50, 5000, 50, 'A stick bug\'s health. After a restart of the game.', true},
-    {'ms_mult', 'slider', 'Momentum Support: Damage', 0, 3, 0.05, 'Each stick bug near the enemy adds this share of her Electric shot (1: 100%).'},
+    {'to_cooldown', 'slider', 'Tender Offensive: Cooldown', 0, 120, 1, 'Seconds from a mobile turret until the next can be called.', true},
+    {'to_max', 'slider', 'Tender Offensive: Most Mobile Turrets', 1, 3, 1, 'Mobile turrets out at most (one more takes the oldest away).'},
+    {'to_refund', 'slider', 'Tender Offensive: Cut When Destroyed', 0, 60, 1, 'Seconds off the cooldown when a mobile turret is destroyed.'},
+    {'bug_health', 'slider', 'Mobile Turret: Health', 50, 5000, 50, 'A mobile turret\'s health. After a restart of the game.', true},
+    {'ms_mult', 'slider', 'Momentum Support: Damage', 0, 3, 0.05, 'Each mobile turret near the enemy adds this share of her Electric shot (1: 100%).'},
     {'rp_cooldown', 'slider', 'Reinforced Program: Cooldown', 0, 300, 1, 'Seconds from Reinforced Program until it can be used again.', true},
     {'rp_heal', 'slider', 'Reinforced Program: Heal', 0, 1, 0.05, 'Her health back when she uses it (0.2: 20%).'},
-    {'rp_dr', 'slider', 'Reinforced Posture: Less Damage', 0, 0.9, 0.05, 'Less damage on her and her stick bugs while it lasts (0.2: 20%).'},
+    {'rp_dr', 'slider', 'Reinforced Posture: Less Damage', 0, 0.9, 0.05, 'Less damage on her and her mobile turrets while it lasts (0.2: 20%).'},
     {'pc_mult', 'slider', 'Positive Charge: Extra Damage', 0, 2, 0.05, 'Charged allies deal this much more (0.2: +20%).'},
     {'pc_speed', 'slider', 'Positive Charge: Speed', 1, 1.5, 0.05, 'Times the Helldivers\' walk, jog and sprint while hers lasts.'},
     {'nc_heal', 'slider', 'Negative Charge: Heal', 0, 1, 0.05, 'Her hits on a Negative-Charged enemy heal her this share (0.2: 20%), once each few seconds.'},

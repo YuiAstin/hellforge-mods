@@ -42,13 +42,13 @@
   ],
   [
    "bug_armour",
-   "Stick Bug",
+   "Mobile Turret",
    "Armour",
    "Its armour (4: a sentry's). After a restart of the game."
   ],
   [
    "bug_follow",
-   "Stick Bug",
+   "Mobile Turret",
    "Follows Past",
    "Metres from her before it is sent back to her side.",
    {
@@ -57,7 +57,7 @@
   ],
   [
    "taunt_every",
-   "Stick Bug",
+   "Mobile Turret",
    "Draws Fire Every",
    "Seconds between its pulls on the enemies targeting her (0: never).",
    {
@@ -66,9 +66,9 @@
   ],
   [
    "taunt_radius",
-   "Stick Bug",
+   "Mobile Turret",
    "Draws Fire Within",
-   "Metres around a stick bug that its pull reaches.",
+   "Metres around a mobile turret that its pull reaches.",
    {
     "step": 1
    }
@@ -77,7 +77,7 @@
    "ms_range",
    "Momentum Support",
    "Range",
-   "Metres from the enemy a stick bug strikes from.",
+   "Metres from the enemy a mobile turret strikes from.",
    {
     "step": 1
    }
@@ -198,7 +198,7 @@
   ],
   [
    "bug_catchup",
-   "Stick Bug",
+   "Mobile Turret",
    "Catches Up Past",
    "Metres behind her before it is put back beside her (0: never).",
    {
@@ -207,9 +207,9 @@
   ],
   [
    "bug_model",
-   "Stick Bug",
+   "Mobile Turret",
    "Own Model",
-   "1: the stick bug's own model; 0: the SEAF trooper's look. From the next start of the game."
+   "1: the mobile turret's own model; 0: the SEAF trooper's look. From the next start of the game."
   ]
  ],
  "hidden": [

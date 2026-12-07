@@ -11,6 +11,9 @@ strikes (up to 3 bugs, +300%); Negative Charge's arcs never came (it needs a sec
 within 10 s). Yui played it at 9999 health (a test edit), so its 35843 health healed and no Self-Repair fit that; its heals now count only what she is missing. 0.2.1: Negative Charge's arcs on any of her hits; stick bugs immune to Helldivers. 0.3.0 (untested): Reinforced Program (C) and the passive's Negative Charge heal: the whole kit. 0.3.3: her arcs are the GL-52 De-Escalator's burst (they jump on; the G-31's blast did not). 0.3.4: the stick bugs' own hits give Negative Charge (Yui), so her arcs find charged enemies to jump to. Source for her GFL2 kit: https://www.prydwen.gg/gfl-exilium/characters/andoris
 (the site's own unofficial translation of the CN kit, at V6).
 
+In game her turrets are called **mobile turrets** (Yui, 2026-12-07); "stick bug" stays only in these notes and in
+resource names (`yui/andoris/stick_bug`, `stick_bug_unit`, the `stickbug-test` pack).
+
 Decided (Yui, 2026-11-26):
 
 - Andoris over Mostima as the next kit.

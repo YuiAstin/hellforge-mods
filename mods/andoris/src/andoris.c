@@ -4,27 +4,27 @@
  *
  * 0.1.0 (first build; Z played 2026-11-29: the Electric shot, its arc and Electrocharge landed, x2.1 kept): her Z and her
  *   passive.
- * 0.2.0 (untested): Tender Offensive (key_s2, default X): a stick bug beside her (the Escort Probe's trooper copy: bug_health,
+ * 0.2.0 (untested): Tender Offensive (key_s2, default X): a mobile turret beside her (the Escort Probe's trooper copy: bug_health,
  *   armour bug_armour), to_max at most (one more takes the oldest away), walking with her; the enemies on her switch to
- *   it every taunt_every s (the probe's taunt); its hits on a Helldiver or another stick bug are cancelled; hits on it are
+ *   it every taunt_every s (the probe's taunt); its hits on a Helldiver or another mobile turret are cancelled; hits on it are
  *   eased by her Dullness. Destroyed: Tender Offensive's cooldown cut by to_refund s. Momentum Support: her Electric shot
- *   gains ms_mult for each stick bug within ms_range m of the enemy, an arc, and Negative Charge on it (nc_seconds); her
+ *   gains ms_mult for each mobile turret within ms_range m of the enemy, an arc, and Negative Charge on it (nc_seconds); her
  *   Electric shot on a Negative-Charged enemy arcs to every other one (nc_arcs). Reinforced Program (C) comes next.
  *   Played 2026-11-29: 31 made, 957 enemies drawn, 156 friendly hits cancelled.
- * 0.2.1: Negative Charge's arcs on any of her hits (nc_every s apart); stick bugs take no damage from Helldivers.
+ * 0.2.1: Negative Charge's arcs on any of her hits (nc_every s apart); mobile turrets take no damage from Helldivers.
  * 0.3.0 (untested): Reinforced Program (key_s3, default C): she heals rp_heal and sheds fire and bleeding (those hits
  *   cancelled rp_shed s, her limbs healed); Reinforced Posture rp_seconds s (rp_dr less damage, rp_dr_ec from an
- *   Electrocharged attacker; her stick bugs too); Positive Charge pc_seconds s on her, the Helldivers and SEAF within
- *   pc_radius m and her stick bugs (heals, speed, pc_mult more damage, pc_neg on Negative-Charged enemies). And her
+ *   Electrocharged attacker; her mobile turrets too); Positive Charge pc_seconds s on her, the Helldivers and SEAF within
+ *   pc_radius m and her mobile turrets (heals, speed, pc_mult more damage, pc_neg on Negative-Charged enemies). And her
  *   passive's last part: her hits on a Negative-Charged enemy heal her nc_heal (nc_heal_every s apart).
  * 0.3.3: her arcs are the GL-52 De-Escalator's burst (explosion 41), jumping on to the enemies near.
- * 0.3.4: her stick bugs' hits give Negative Charge.
- * 0.4.2: her heals mend her injured limbs (heal_limbs); bug_model 1 takes the stick bug pack's own unit, so the
+ * 0.3.4: her mobile turrets' hits give Negative Charge.
+ * 0.4.2: her heals mend her injured limbs (heal_limbs); bug_model 1 takes the mobile turret pack's own unit, so the
  *   game's SEAF troopers keep their look.
- * 0.4.1: a speed probe at the game's start (the trooper's and the stick bug's speed records, logged).
- * 0.4.0: the stick bug's own model (bug_model, off): HellForge 0.5 refuses a mesh on the trooper's unit ("the model's main
+ * 0.4.1: a speed probe at the game's start (the trooper's and the mobile turret's speed records, logged).
+ * 0.4.0: the mobile turret's own model (bug_model, off): HellForge 0.5 refuses a mesh on the trooper's unit ("the model's main
  *   bone is bound rotated or scaled; HellForge cannot replace it yet"); the spec waits in models/hellforge-data.json.off.
- * 0.3.5: a stick bug more than bug_catchup m behind her is put beside her (they fell behind at her charged speed).
+ * 0.3.5: a mobile turret more than bug_catchup m behind her is put beside her (they fell behind at her charged speed).
  *   Simplified Decision (key_s1, default Z): her next shot that lands on an enemy is an Electric shot: it deals
  *     sd_mult times more (1.1: +110%), an arc goes off on the hit (arc_explosion: the G-31 Arc grenade's), and the enemy
  *     is Electrocharged for ec_seconds s. Cooldown sd_cooldown s from the shot.
@@ -124,14 +124,14 @@ fprintf(f, "; Andoris %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "dull_max = %d\ndull_per = %g\ndull_decay = %g\nhurt_heal = %g\nhurt_every = %g\n"
                "; heal_limbs 1: each of her heals (these, Electrocharge's, Negative Charge's, Positive Charge's, Self-Repair's) also\n"
                "; mends her injured limbs in full, as a stim does: a broken leg or arm, its bleeding.\nheal_limbs = %d\n"
-               "; Tender Offensive: a stick bug beside her that walks with her (to_max at most: one more takes the oldest away);\n"
+               "; Tender Offensive: a mobile turret beside her that walks with her (to_max at most: one more takes the oldest away);\n"
                "; cooldown to_cooldown s, cut by to_refund s when one is destroyed. Its body: bug_health health, armour bug_armour\n"
                "; (from the next start of the game). It is sent to her when more than bug_follow m away. Every taunt_every s the\n"
-               "; enemies within taunt_radius m of a stick bug that target her switch to it (0: never).\n"
-               "; One more than bug_catchup m behind her is put beside her (0: never). bug_model 1: its own model (the stick bug;\n"
-               "; needs the stick bug pack on), 0: the SEAF trooper's look (from the next start of the game).\n"
+               "; enemies within taunt_radius m of a mobile turret that target her switch to it (0: never).\n"
+               "; One more than bug_catchup m behind her is put beside her (0: never). bug_model 1: its own model (the mobile turret;\n"
+               "; needs the mobile turret pack on), 0: the SEAF trooper's look (from the next start of the game).\n"
                "to_cooldown = %g\nto_max = %d\nto_refund = %g\nbug_health = %d\nbug_armour = %d\nbug_follow = %g\nbug_catchup = %g\nbug_model = %d\ntaunt_every = %g\ntaunt_radius = %g\n"
-               "; Momentum Support: when her Electric shot lands, each stick bug within ms_range m of the enemy strikes it too (ms_mult\n"
+               "; Momentum Support: when her Electric shot lands, each mobile turret within ms_range m of the enemy strikes it too (ms_mult\n"
                "; of her shot's damage, an arc) and gives it Negative Charge for nc_seconds s. With nc_arcs 1, any of her hits on a\n"
                "; Negative-Charged enemy sends an arc to every other Negative-Charged enemy, at most once each nc_every s.\n"
                "ms_range = %g\nms_mult = %g\nnc_seconds = %g\nnc_arcs = %d\nnc_every = %g\n"
@@ -139,8 +139,8 @@ fprintf(f, "; Andoris %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "nc_heal = %g\nnc_heal_every = %g\n"
                "; Reinforced Program: she heals rp_heal and sheds fire and bleeding (those hits cancelled for rp_shed s, her limbs\n"
                "; healed); Reinforced Posture for rp_seconds s: rp_dr less damage (rp_dr_ec from an Electrocharged attacker), her\n"
-               "; stick bugs too. Positive Charge for pc_seconds s on her, the Helldivers and SEAF within pc_radius m and her stick\n"
-               "; bugs: pc_heal of their health a second (pc_heal_near with another charged one within pc_near m), pc_speed times the\n"
+               "; mobile turrets too. Positive Charge for pc_seconds s on her, the Helldivers and SEAF within pc_radius m and her\n"
+               "; mobile turrets: pc_heal of their health a second (pc_heal_near with another charged one within pc_near m), pc_speed times the\n"
                "; Helldivers' speed, pc_mult more damage, pc_neg more on Negative-Charged enemies. Cooldown rp_cooldown s.\n"
                "rp_cooldown = %g\nrp_heal = %g\nrp_shed = %g\nrp_seconds = %g\nrp_dr = %g\nrp_dr_ec = %g\npc_seconds = %g\npc_radius = %g\n"
                "pc_heal = %g\npc_heal_near = %g\npc_near = %g\npc_mult = %g\npc_neg = %g\npc_speed = %g\n"
@@ -247,18 +247,18 @@ static void SimplifiedDecision(void)
     Log("Simplified Decision: readied (her next shot on an enemy)");
 }
 
-/* ---- Tender Offensive: her stick bugs ------------------------------------------------------------------------------ */
-/* A stick bug is the game's SEAF trooper (cha_battlefront_seaf) under a resource of the kit's own (add_entity, its own
+/* ---- Tender Offensive: her mobile turrets ------------------------------------------------------------------------------ */
+/* A mobile turret is the game's SEAF trooper (cha_battlefront_seaf) under a resource of the kit's own (add_entity, its own
  * HealthComponentData: bug_health, armour bug_armour), spawned beside her and led with the destination setter, as the
  * Escort Probe played (0.2 to 0.10.3): it fights, follows, takes the enemies' fire after the taunt, and its hits on her
  * are cancelled. */
 #define SEAF UINT64_C(0x75F7E96AF7DCD303)
 #define BUGS 3
-static uint64_t g_bugRes;                 /* the stick bug's resource; 0: the copy was refused (the plain trooper) */
+static uint64_t g_bugRes;                 /* the mobile turret's resource; 0: the copy was refused (the plain trooper) */
 static uint64_t BugRes(void) { return g_bugRes ? g_bugRes : SEAF; }
 typedef struct Bug { uint32_t e, net; double since, caughtUp; int dead; } Bug;
 static Bug g_bugs[BUGS];
-static int g_bugWant;                     /* a stick bug asked for: its package first */
+static int g_bugWant;                     /* a mobile turret asked for: its package first */
 static double g_bugWantAt, g_cdTo;
 static unsigned g_catchups, g_ncBug, g_ncOnHits, g_ncOnPairs, g_bugSpared, g_bugsMade, g_bugsLost, g_bugGuarded, g_taunted, g_msStrikes, g_ncArcsSent;
 typedef struct NegCharge { uint32_t e; double until; } NegCharge;
@@ -269,7 +269,7 @@ static int BugOfEntity(uint32_t e)
     for (int i = 0; i < BUGS; i++) if (e && g_bugs[i].e == e) return i;
     return -1;
 }
-/* A hit's dealer or owner (a network id) as one of her stick bugs: never 0x7FFF, "no one" (environmental damage
+/* A hit's dealer or owner (a network id) as one of her mobile turrets: never 0x7FFF, "no one" (environmental damage
  * carries it too; Escort Probe 0.10.3) */
 static int BugOfNet(uint32_t net)
 {
@@ -283,7 +283,7 @@ static int BugsOut(void) { int n = 0; for (int i = 0; i < BUGS; i++) n += g_bugs
 static void BugRemove(Bug* b, const char* why)
 {
     if (!b->e) return;
-    if (!b->dead && !KbRemoveEntity(b->e, BugRes())) Log("stick bug %u: could not be taken away (%s)", b->e, why);
+    if (!b->dead && !KbRemoveEntity(b->e, BugRes())) Log("mobile turret %u: could not be taken away (%s)", b->e, why);
     memset(b, 0, sizeof *b);
 }
 static void TenderOffensive(void)
@@ -300,7 +300,7 @@ static void BugSpawnFrame(void)
     int r = KbLoadFor(BugRes());
     if (r != HF_PACKAGE_RESIDENT)
     {
-        if (!r || g_now - g_bugWantAt > 8) { Log("Tender Offensive: the stick bug's package %s", r ? "did not load in 8 s" : "was refused"); g_bugWant = 0; }
+        if (!r || g_now - g_bugWantAt > 8) { Log("Tender Offensive: the mobile turret's package %s", r ? "did not load in 8 s" : "was refused"); g_bugWant = 0; }
         return;
     }
     g_bugWant = 0;
@@ -315,7 +315,7 @@ static void BugSpawnFrame(void)
         Bug* old = NULL;
         for (int i = 0; i < BUGS; i++) if (g_bugs[i].e && !g_bugs[i].dead && (!old || g_bugs[i].since < old->since)) old = &g_bugs[i];
         if (!old) break;
-        Log("Tender Offensive: the oldest stick bug (%u) goes", old->e);
+        Log("Tender Offensive: the oldest mobile turret (%u) goes", old->e);
         BugRemove(old, "the oldest");
         n--;
     }
@@ -326,7 +326,7 @@ static void BugSpawnFrame(void)
     /* 2.5 m in front of her, to her left, right or front by its slot (the probe's 3 m beside her spawned well) */
     float side = slot == 0 ? -1.0f : slot == 1 ? 1.0f : 0.0f;
     float at[3] = {me[0] + fx * 2.5f - fy * side * 2.0f, me[1] + fy * 2.5f + fx * side * 2.0f, me[2] + 0.5f};
-    uint32_t e = KbSpawnEntity(BugRes(), at, "a stick bug");
+    uint32_t e = KbSpawnEntity(BugRes(), at, "a mobile turret");
     if (!e) return;
     memset(b, 0, sizeof *b);
     b->e = e;
@@ -335,7 +335,7 @@ static void BugSpawnFrame(void)
     g_cdTo = g_now + s_toCd;
     int32_t hp = 0; uint32_t life = 0;
     HealthOf(e, &hp, &life);
-    Log("Tender Offensive: stick bug %u beside her (health %d; %d out)", e, hp, BugsOut());
+    Log("Tender Offensive: mobile turret %u beside her (health %d; %d out)", e, hp, BugsOut());
 }
 /* following, its deaths (and the refund), every 0.5 s */
 static void BugFollowFrame(void)
@@ -364,7 +364,7 @@ static void BugFollowFrame(void)
             b->dead = 1;
             g_bugsLost++;
             g_cdTo -= s_toRefund;
-            Log("stick bug %u destroyed after %.0f s: Tender Offensive's cooldown cut by %.0f s", b->e, g_now - b->since, (double)s_toRefund);
+            Log("mobile turret %u destroyed after %.0f s: Tender Offensive's cooldown cut by %.0f s", b->e, g_now - b->since, (double)s_toRefund);
             continue;
         }
         if (!g_setDest || !EntityPos(b->e, p) || Dist2(me, p) < s_bugFollow * s_bugFollow || !Walks(b->e)) continue;
@@ -381,17 +381,17 @@ static void BugFollowFrame(void)
             b->caughtUp = g_now + 3;
             g_catchups++;
             static unsigned told;
-            if (told++ < 5) Log("stick bug %u: %.0f m behind her, put beside her", b->e, sqrt(Dist2(me, p)));
+            if (told++ < 5) Log("mobile turret %u: %.0f m behind her, put beside her", b->e, sqrt(Dist2(me, p)));
             continue;
         }
         g_setDest(NULL, b->e, to);
     }
 }
 
-/* ---- drawing fire: the enemies on her switch to a stick bug ------------------------------------------------------- */
+/* ---- drawing fire: the enemies on her switch to a mobile turret ------------------------------------------------------- */
 /* The behaviours ([game+0x3326740]: count +0x20, records +0x60, 0x1F8 each; +0x18 the target's entry, +0x68 the
  * perceiver's key, +0x78 has-target) and the perception records ([game+0x3326548]: map +0x30, records +0x50, 0x13F8 each;
- * list A +0x310 count, +0x318 entries of 0x50). The taunt copies her entry, puts the stick bug's id and place in it, adds
+ * list A +0x310 count, +0x318 entries of 0x50). The taunt copies her entry, puts the mobile turret's id and place in it, adds
  * it to the perceiver's list when missing and sets it as the target (Escort Probe 0.10.0, played: 45 of 53 held it). */
 static uintptr_t PerceptionOf(uint32_t e)
 {
@@ -420,7 +420,7 @@ static void TauntFrame(void)
         uint32_t perceiver = 0;
         if (!ReadAt(r + 0x18, ent, sizeof ent) || *(uint32_t*)ent != me || !ReadAt(r + 0x78, &has, 1) || !has) continue;
         ReadAt(r + 0x68, &perceiver, 4);
-        /* the nearest stick bug to the enemy (where it can be read; else the nearest to her) */
+        /* the nearest mobile turret to the enemy (where it can be read; else the nearest to her) */
         float q[3];
         int pos = perceiver && EntityPos(perceiver, q);
         if (!pos) memcpy(q, ent + 4, 12);
@@ -442,7 +442,7 @@ static void TauntFrame(void)
         }
         if (!hf->write(r + 0x18, ent, sizeof ent)) switched++;
     }
-    if (switched) { g_taunted += (unsigned)switched; static unsigned told; if (told++ < 10) Log("stick bugs: %d enemies on her drawn to them", switched); }
+    if (switched) { g_taunted += (unsigned)switched; static unsigned told; if (told++ < 10) Log("mobile turrets: %d enemies on her drawn to them", switched); }
 }
 
 /* ---- Momentum Support and Negative Charge -------------------------------------------------------------------------- */
@@ -457,7 +457,7 @@ static void NegCharge_(uint32_t e)
     if (!c) for (int i = 0; i < CHARGES; i++) if (g_nc[i].until <= g_now) { c = &g_nc[i]; c->e = e; break; }
     if (c) c->until = g_now + s_ncSeconds;
 }
-/* Her Electric shot on `target` at `at`: the stick bugs within ms_range m strike too. Returns the damage share they add. */
+/* Her Electric shot on `target` at `at`: the mobile turrets within ms_range m strike too. Returns the damage share they add. */
 static double MomentumSupport(uint32_t target, const float at[3])
 {
     double add = 0;
@@ -475,7 +475,7 @@ static double MomentumSupport(uint32_t target, const float at[3])
         ArcAt(at);
         NegCharge_(target);
     }
-    if (n) Log("Momentum Support: %d stick bug%s struck %u (+%.0f%%), Negative Charge on it", n, n == 1 ? "" : "s", target, add * 100);
+    if (n) Log("Momentum Support: %d mobile turret%s struck %u (+%.0f%%), Negative Charge on it", n, n == 1 ? "" : "s", target, add * 100);
     return add;
 }
 /* Negative Charge: any of her hits on a Negative-Charged enemy (Yui, 2026-11-29: the second Electric shot it asked for
@@ -504,10 +504,10 @@ static void NegChain(uint32_t target)
     if (told++ < 10) Log("Negative Charge: her hit on %u arcs to %d other%s", target, arcs, arcs == 1 ? "" : "s");
 }
 
-/* ---- the stick bug's numbers: its own health record (bug_health, armour bug_armour; every damage zone armour
+/* ---- the mobile turret's numbers: its own health record (bug_health, armour bug_armour; every damage zone armour
  * bug_armour and its health x4, so no part of it falls to one shot: Escort Probe 0.4.0) ------------------------------- */
-/* 0.4.1 research: what sets a trooper's speed (Yui: speed the stick bugs up instead of putting them back beside her).
- * Logs, for the trooper and the stick bug, the records of the components that carry move speeds; nothing is changed. */
+/* 0.4.1 research: what sets a trooper's speed (Yui: speed the mobile turrets up instead of putting them back beside her).
+ * Logs, for the trooper and the mobile turret, the records of the components that carry move speeds; nothing is changed. */
 static void SpeedProbe(void)
 {
     static const struct { const char* name; uint32_t off[6]; const char* what[6]; } C[] = {
@@ -521,9 +521,9 @@ static void SpeedProbe(void)
         {
             uint32_t stride = 0;
             uintptr_t r = who[w] && hf->component_record ? hf->component_record(C[c].name, who[w], &stride) : 0;
-            if (!r) { Log("speed probe: %s has no %s record", w ? "the stick bug" : "the trooper", C[c].name); continue; }
+            if (!r) { Log("speed probe: %s has no %s record", w ? "the mobile turret" : "the trooper", C[c].name); continue; }
             char line[256];
-            int n = snprintf(line, sizeof line, "speed probe: %s's %s (%u bytes):", w ? "the stick bug" : "the trooper", C[c].name, stride);
+            int n = snprintf(line, sizeof line, "speed probe: %s's %s (%u bytes):", w ? "the mobile turret" : "the trooper", C[c].name, stride);
             for (int k = 0; k < 6 && C[c].what[k] && n < (int)sizeof line - 32; k++)
             {
                 float f = 0;
@@ -539,7 +539,7 @@ static void BugNumbers(HfMod* mod, HfEvent event, void* user)
     uint32_t stride = 0;
     uintptr_t h = g_bugRes && hf->component_record ? hf->component_record("HealthComponentData", g_bugRes, &stride) : 0;
     uintptr_t base = hf->component_record ? hf->component_record("HealthComponentData", SEAF, &stride) : 0;
-    if (!h || h == base) { Log("stick bug: its own health record is not there: the trooper's numbers"); return; }
+    if (!h || h == base) { Log("mobile turret: its own health record is not there: the trooper's numbers"); return; }
     int32_t top = s_bugHealth;
     uint32_t armour = (uint32_t)s_bugArmour;
     hf->write(h, &top, 4);
@@ -557,7 +557,7 @@ static void BugNumbers(HfMod* mod, HfEvent event, void* user)
         hf->write(zr + 0xE8, &zh4, 4);
         zones++;
     }
-    Log("stick bug: health %d, armour %u, %d damage zones", top, armour, zones);
+    Log("mobile turret: health %d, armour %u, %d damage zones", top, armour, zones);
 }
 
 /* ---- her health ------------------------------------------------------------------------------------------------- */
@@ -603,8 +603,8 @@ static void Mend(double amount, unsigned* count)
 
 /* ---- C: Reinforced Program ------------------------------------------------------------------------------------------ */
 /* She heals rp_heal and sheds what burns or bleeds her (those hits cancelled for rp_shed s, her limbs healed), and takes
- * Reinforced Posture for rp_seconds s (rp_dr less damage, rp_dr_ec from an Electrocharged attacker; her stick bugs the
- * same). Positive Charge for pc_seconds s on her, the Helldivers and SEAF within pc_radius m and her stick bugs: they
+ * Reinforced Posture for rp_seconds s (rp_dr less damage, rp_dr_ec from an Electrocharged attacker; her mobile turrets the
+ * same). Positive Charge for pc_seconds s on her, the Helldivers and SEAF within pc_radius m and her mobile turrets: they
  * heal pc_heal a second (pc_heal_near with another charged one within pc_near m), move faster (pc_speed: the Helldiver's
  * walk, jog and sprint, a shared record, so every Helldiver's while she holds it) and deal pc_mult more; their hits on a
  * Negative-Charged enemy pc_neg more. */
@@ -665,7 +665,7 @@ static void ReinforcedProgram(void)
     for (uint32_t l = HF_LIMB_HEAD; l <= HF_LIMB_RIGHT_LEG && hf->heal_limb; l++) hf->heal_limb(self, l);
     g_shedUntil = g_now + s_rpShed;
     g_postureUntil = g_now + s_rpSeconds;
-    /* Positive Charge: her, the Helldivers and SEAF near her, her stick bugs */
+    /* Positive Charge: her, the Helldivers and SEAF near her, her mobile turrets */
     int n = 0;
     if (her) { PosCharge_(her); n++; }
     for (int i = 0; i < KB_ALLIES; i++)
@@ -751,7 +751,7 @@ static void SpreadFrame(void)
 /* A hit on her */
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
-    if (e->cancel) return;   /* (one of her stick bugs' hits: DamageSeen cancelled it) */
+    if (e->cancel) return;   /* (one of her mobile turrets' hits: DamageSeen cancelled it) */
     /* her own arcs spare her */
     if (d->kind != 0 && NearOwnArc(d->position)) { e->cancel = 1; g_selfSpared++; return; }
     /* Reinforced Program: fire and bleeding shed for a moment, then Reinforced Posture */
@@ -783,8 +783,8 @@ static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
         Mend(s_hurtHeal * g_hpMax, &g_healsHurt);
     }
 }
-/* Every hit, first: her stick bugs' hits on a Helldiver are cancelled before they land (SEAF can hurt the player;
- * Escort Probe 0.10.3 played: bullets and grenades on her, all cancelled), and hits on a stick bug are eased by her
+/* Every hit, first: her mobile turrets' hits on a Helldiver are cancelled before they land (SEAF can hurt the player;
+ * Escort Probe 0.10.3 played: bullets and grenades on her, all cancelled), and hits on a mobile turret are eased by her
  * Dullness, as hers are */
 static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
 {
@@ -796,7 +796,7 @@ static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
         if (d->target == atomic_load(&g_avatar) || (Descriptor(d->target, t) && Quad(t) == AVATAR) || BugOfEntity(d->target) >= 0)
         {
             e->cancel = 1;
-            if (g_bugGuarded++ < 5) Log("stick bug %u's hit on a friend (%d damage, kind %u): cancelled", g_bugs[from].e, d->amount, d->kind);
+            if (g_bugGuarded++ < 5) Log("mobile turret %u's hit on a friend (%d damage, kind %u): cancelled", g_bugs[from].e, d->amount, d->kind);
             return;
         }
     }
@@ -814,18 +814,18 @@ static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
     }
     if (from >= 0)
     {
-        /* a stick bug's hit on an enemy gives it Negative Charge (Yui, 2026-11-29: GFL2's turrets apply it; one enemy at a
+        /* a mobile turret's hit on an enemy gives it Negative Charge (Yui, 2026-11-29: GFL2's turrets apply it; one enemy at a
          * time from Momentum Support gave her arcs nothing to jump to) */
         uint8_t t[24];
         if (d->amount > 0 && BugOfEntity(d->target) < 0 && !(Descriptor(d->target, t) && (Quad(t) == AVATAR || FriendRes(Quad(t)))))
         {
-            if (!NegOf(d->target) && g_ncBug++ < 5) Log("Negative Charge: stick bug %u's hit on %u", g_bugs[from].e, d->target);
+            if (!NegOf(d->target) && g_ncBug++ < 5) Log("Negative Charge: mobile turret %u's hit on %u", g_bugs[from].e, d->target);
             NegCharge_(d->target);
         }
         return;
     }
     if (d->amount <= 0 || BugOfEntity(d->target) < 0) return;
-    /* a stick bug takes no damage from the Helldivers (Yui, 2026-11-29): their bullets and grenades (dealer or owner a
+    /* a mobile turret takes no damage from the Helldivers (Yui, 2026-11-29): their bullets and grenades (dealer or owner a
      * Helldiver), and her own arcs and explosions beside it */
     uint32_t me = atomic_load(&g_avatar);
     int fromHelldiver = MineHit(d);
@@ -839,7 +839,7 @@ static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
     if (fromHelldiver || (d->kind != 0 && NearOwnArc(d->position)))
     {
         e->cancel = 1;
-        if (g_bugSpared++ < 5) Log("stick bug %u: a Helldiver's hit on it (%d damage, kind %u): cancelled", d->target, d->amount, d->kind);
+        if (g_bugSpared++ < 5) Log("mobile turret %u: a Helldiver's hit on it (%d damage, kind %u): cancelled", d->target, d->amount, d->kind);
         return;
     }
     double share = PostureShare(d) * (g_dull > 0 && s_dullPer > 0 ? 1.0 - s_dullPer * g_dull : 1.0);
@@ -950,8 +950,8 @@ static void Reset(const char* why)
         Log("%s: Simplified Decision %u; %u hits on Electrocharged enemies, %u spreads; %u hits on her eased by Dullness, %u Self-Repairs, %u own arcs spared her",
             why, g_casts[0], g_ecHits, g_spreads, g_dullHits, g_repairs, g_selfSpared);
         Log("%s: heals %u (hurt) + %u (Electrocharge) + %u (Negative Charge), %.0f health in all", why, g_healsHurt, g_healsEc, g_ncHeals, g_healed);
-        Log("%s: stick bugs %u made, %u destroyed, %u put back beside her, %u enemies drawn to them, %u of their hits on friends and %u Helldiver hits on them cancelled; "
-            "%u Momentum Support strikes; Negative Charge: %u from stick bug hits, %u of her hits on a charged enemy, %u with another charged one to arc to, %u arcs",
+        Log("%s: mobile turrets %u made, %u destroyed, %u put back beside her, %u enemies drawn to them, %u of their hits on friends and %u Helldiver hits on them cancelled; "
+            "%u Momentum Support strikes; Negative Charge: %u from mobile turret hits, %u of her hits on a charged enemy, %u with another charged one to arc to, %u arcs",
             why, g_bugsMade, g_bugsLost, g_catchups, g_taunted, g_bugGuarded, g_bugSpared, g_msStrikes, g_ncBug, g_ncOnHits, g_ncOnPairs, g_ncArcsSent);
         Log("%s: Reinforced Program %u; %u hits eased by Reinforced Posture, %u fire or bleeding hits shed; Positive Charge %u heals (%u on others), "
             "%u charged allies' hits strengthened", why, g_rpCasts, g_postureHits, g_shed, g_posHeals, g_posHealsOther, g_posHits);
@@ -996,8 +996,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     HitsInstall("her hits");
     KbWorldInstall();
-    if (!g_setDest) Log("Tender Offensive: the destination setter is not the reviewed code: her stick bugs won't follow her");
-    Log("ready: Tender Offensive on %s (cooldown %.0f s, %d at most, %s)", s_keys[1].label, (double)s_toCd, s_toMax, g_bugRes ? "the stick bug copy" : "the plain SEAF trooper");
+    if (!g_setDest) Log("Tender Offensive: the destination setter is not the reviewed code: her mobile turrets won't follow her");
+    Log("ready: Tender Offensive on %s (cooldown %.0f s, %d at most, %s)", s_keys[1].label, (double)s_toCd, s_toMax, g_bugRes ? "the mobile turret copy" : "the plain SEAF trooper");
     Log("ready: Simplified Decision on %s (cooldown %.0f s, +%.0f%%, arc %d); Delayed Response (Self-Repair %s, Dullness up to %d x %.0f%%, %.0f%% back per hit)",
         s_keys[0].label, (double)s_sdCd, (double)(s_sdMult * 100), s_arcRow, s_srOn ? "on" : "off", s_dullMax, (double)(s_dullPer * 100), (double)(s_hurtHeal * 100));
 }
@@ -1014,7 +1014,7 @@ typedef struct AndorisHud
     float repair_in;                   /* seconds until it is armed */
     uint32_t keys[3];
     char key_label[3][24];
-    uint32_t bugs;                     /* 0.2.0: stick bugs out (appended: layout 1 still reads) */
+    uint32_t bugs;                     /* 0.2.0: mobile turrets out (appended: layout 1 still reads) */
     float posture_in, pos_in;          /* 0.3.0: Reinforced Posture's and her Positive Charge's seconds left */
     uint32_t pos_n;                    /* 0.3.0: Positive-Charged allies (her too) */
 } AndorisHud;
@@ -1163,16 +1163,16 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         HfEntity bug = {sizeof bug};
         bug.base = SEAF;
         bug.name = "yui/andoris/stick_bug";
-        /* bug_model 1: its own model, the stick bug, as unit yui/andoris/stick_bug_unit (0x4023FEAC01C93D06). HellForge
+        /* bug_model 1: its own model, the mobile turret, as unit yui/andoris/stick_bug_unit (0x4023FEAC01C93D06). HellForge
          * cannot build it from models/stickbug.obj yet, so it comes from Yui's test pack (mods/stickbug-test, made with
          * HD2SDK). That pack first replaced the trooper's own unit (0x75F7E96AF7DCD303), so every SEAF trooper wore the
-         * stick bug (Yui, 2026-12-07); it now holds the unit and its material under ids of their own, and only this
+         * mobile turret (Yui, 2026-12-07); it now holds the unit and its material under ids of their own, and only this
          * copy names them. The pack must be on with bug_model 1. bug_model 0: the trooper's look. */
         if (s_bugModel) bug.unit = "yui/andoris/stick_bug_unit";
         bug.own_components = own;
         g_bugRes = api->add_entity(mod, &bug);
-        if (!g_bugRes) api->log(mod, "stick bug: the trooper copy was refused: her stick bugs are plain SEAF troopers");
-        else if (api->on(mod, HF_EVENT_ENTITIES_READY, BugNumbers, NULL)) api->log(mod, "stick bug: its numbers can't be set (no ENTITIES_READY)");
+        if (!g_bugRes) api->log(mod, "mobile turret: the trooper copy was refused: her mobile turrets are plain SEAF troopers");
+        else if (api->on(mod, HF_EVENT_ENTITIES_READY, BugNumbers, NULL)) api->log(mod, "mobile turret: its numbers can't be set (no ENTITIES_READY)");
     }
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
