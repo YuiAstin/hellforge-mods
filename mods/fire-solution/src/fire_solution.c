@@ -28,7 +28,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.4"
+#define VERSION "0.2.5"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -242,7 +242,10 @@ typedef struct
     uintptr_t elem;         /* 0.2.1: the beacon's element in the manager, its countdown frozen while the sheet is open */
     float countdown, threshold;
     float hintE, hintN;     /* 0.2.4: difficulty 1-4's given coordinates: the solution plus a random point within 20 m */
+    int late;               /* 0.2.5: already fired (the session's first throw); the answer moves its target in the element */
+    int num;                /* 0.2.5: the throw's number this mission, shown on its sheet */
 } Held;
+static int g_throws;
 static Held g_held;
 /* 0.2.2 (Yui: a fast typist calls several stratagems at once and the later ones were fired uncorrected): a queue. Each
  * waits frozen, its sheet opening after the one before is answered, with its own 25 s from then. */
@@ -295,6 +298,29 @@ static uint64_t Fire(const Held* h, float aimE, float aimN, const char* how)
     g_last.have = 1; g_last.miss = miss; g_last.aimE = aimE; g_last.aimN = aimN; g_last.type = h->type; g_last.solE = -dE; g_last.solN = -dN;
     return r;
 }
+/* 0.2.5 (Yui: the first stratagem never asked): the session's first throw has to go through at once (its return value is
+ * not known yet), so it is fired with the drift, its countdown frozen just past activation, and the answer rewrites the
+ * target in its beacon element (+0x10) and moves the pod's ball. Whether the strike reads the element again is what this
+ * tests: the log says where it was sent, Yui says where it landed. */
+static void LateFix(const Held* h, float aimE, float aimN, const char* how)
+{
+    if (!isfinite(aimE)) aimE = 0;
+    if (!isfinite(aimN)) aimN = 0;
+    aimE = aimE > AIM_MAX ? AIM_MAX : aimE < -AIM_MAX ? -AIM_MAX : aimE;
+    aimN = aimN > AIM_MAX ? AIM_MAX : aimN < -AIM_MAX ? -AIM_MAX : aimN;
+    float dE, dN;
+    Drift(&h->sheet, &dE, &dN, NULL);
+    float to[3] = {h->beacon[0] + aimE + dE, h->beacon[1] + aimN + dN, h->beacon[2]}, was[3] = {0, 0, 0};
+    uint32_t et = 0;
+    int ok = h->elem && ReadAt(h->elem + 0x0C, &et, 4) && et == h->type && ReadAt(h->elem + 0x10, was, 12);
+    if (ok) hf->write(h->elem + 0x10, to, 12);
+    if (h->ball) { g_ballHold.ball = h->ball; memcpy(g_ballHold.to, to, 12); g_ballHold.until = g_now + 1.5; }
+    float miss = Flat(to, h->beacon);
+    Log("LATE fix type %u (%s): aim %+.1f E %+.1f N -> target %.1f %.1f, %.1f m from the beacon; element %s (it held %.1f %.1f %.1f)%s",
+        h->type, how, (double)aimE, (double)aimN, (double)to[0], (double)to[1], (double)miss, ok ? "rewritten" : "gone: not moved",
+        (double)was[0], (double)was[1], (double)was[2], h->ball ? "; the pod's ball moved" : "");
+    g_last.have = 1; g_last.miss = miss; g_last.aimE = aimE; g_last.aimN = aimN; g_last.type = h->type; g_last.solE = -dE; g_last.solN = -dN;
+}
 static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const float* position, void* record, uint32_t type,
                        uint64_t s7, uint64_t s8, uint64_t s9, uint64_t s10)
 {
@@ -313,6 +339,7 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     if (!av || !Position(av, h.me)) memcpy(h.me, h.beacon, 12);
     h.ball = BallNear(h.beacon);
     h.at = g_now;
+    h.num = ++g_throws;
     if (!g_sheet.level) { int lv = LevelNow(); if (lv) { SheetNew(lv); } }
     h.sheet = g_sheet;
     {
@@ -340,8 +367,23 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     {
         Log("type %u at %.1f %.1f %.1f: fired at once, uncorrected (%s)", type, (double)h.beacon[0], (double)h.beacon[1], (double)h.beacon[2],
             stack ? "its arguments live on the stack" : !g_haveReturn ? "no return value seen yet this session" : "the queue is full");
+        int first = !stack && !g_haveReturn && h.elem;
         uint64_t r = Fire(&h, 0, 0, "at once");
-        if (!g_haveReturn) { g_lastReturn = r; g_haveReturn = 1; }
+        if (!g_haveReturn)
+        {
+            g_lastReturn = r; g_haveReturn = 1;
+            Log("the return value %llx; manager %p, record %p, extra %llx %llx %llx %llx", (unsigned long long)r, manager, record,
+                (unsigned long long)s7, (unsigned long long)s8, (unsigned long long)s9, (unsigned long long)s10);
+        }
+        if (first && !(g_pending && g_nwait >= QMAX))
+        {
+            float cd = 0;
+            if (ReadAt(h.elem, &cd, 4) && isfinite(cd) && cd < h.threshold) h.countdown = cd;   /* past activation: never crosses it again */
+            else h.countdown = h.threshold - 0.01f;
+            h.late = 1;
+            if (g_pending) { g_wait[g_nwait] = h; g_nwait = g_nwait + 1; Log("type %u: queued for a LATE fix", type); }
+            else { g_held = h; g_aimE = 0; g_aimN = 0; g_answerHow = 0; g_pending = 1; Log("type %u: held for a LATE fix (countdown %.2f, frozen)", type, (double)h.countdown); }
+        }
         return r;
     }
     if (g_pending)
@@ -402,8 +444,12 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
     d->backdrop(0.45f, 0.2f, 2);
     float w = 820, x0 = (d->width - w) / 2, x1 = x0 + w, y0 = 110, y1 = 970, lx = x0 + 36;
     d->rect(x0, y0, x1, y1, HF_RGBA(12, 14, 16, 238), C_EDGE, 2);
-    d->text(x0 + 24, y0 + 34, "FIRE SOLUTION", 26, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
     char buf[160];
+    /* 0.2.5 (Yui: one stratagem seemed to ask twice; it was a Resupply queued behind a Precision Strike): each sheet names its throw */
+    const char* nm = g_held.type == 118 ? "ORBITAL PRECISION STRIKE" : g_held.type == 33 ? "RESUPPLY" : NULL;
+    if (nm) snprintf(buf, sizeof buf, "FIRE SOLUTION  #%d  %s", g_held.num, nm);
+    else snprintf(buf, sizeof buf, "FIRE SOLUTION  #%d", g_held.num);
+    d->text(x0 + 24, y0 + 34, buf, 22, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
     double left = ANSWER_SECONDS - (g_now - g_held.at);
     if (left < 0) left = 0;
     snprintf(buf, sizeof buf, "%.0f s", left);
@@ -411,7 +457,7 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
     if (g_nwait > 0)
     {
         snprintf(buf, sizeof buf, "+%d more waiting", g_nwait);
-        d->text(x1 - 110, y0 + 34, buf, 16, HF_FACE_BODY, HF_ALIGN_RIGHT, C_EDGE);
+        d->text(x1 - 24, y0 + 62, buf, 16, HF_FACE_BODY, HF_ALIGN_RIGHT, C_EDGE);
     }
     float y = y0 + 84;
     const Sheet* sh = &g_held.sheet;
@@ -502,7 +548,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (m != g_inMission)
     {
         g_inMission = m;
-        if (m) { memset(&g_sheet, 0, sizeof g_sheet); g_sheet.level = 0; g_last.have = 0; g_levelAt = g_now + 3; }
+        if (m) { g_throws = 0; memset(&g_sheet, 0, sizeof g_sheet); g_sheet.level = 0; g_last.have = 0; g_levelAt = g_now + 3; }
         if (!m && (g_pending == 1 || g_nwait)) { Log("mission ended with %d solution(s) open: dropped", (g_pending == 1) + g_nwait); g_pending = 0; g_nwait = 0; }
     }
     if (m && !g_sheet.level && g_now >= g_levelAt)
@@ -531,7 +577,8 @@ static void Tick(HfMod* mod, float dt, void* user)
         static const char* const kHow[3] = {"answered", "closed: no correction", "out of time"};
         if (shown) { hf->screen_show(self, g_screen, 0); shown = 0; }
         float e = g_answerHow == 1 ? 0 : g_aimE, n = g_answerHow == 1 ? 0 : g_aimN;
-        Fire(&g_held, e, n, kHow[g_answerHow]);
+        if (g_held.late) LateFix(&g_held, e, n, kHow[g_answerHow]);
+        else Fire(&g_held, e, n, kHow[g_answerHow]);
         g_pending = 0;
         if (g_nwait > 0)
         {
