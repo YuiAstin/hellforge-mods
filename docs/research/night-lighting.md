@@ -310,3 +310,12 @@ What to look for:
 - whether anything flickers, which would mean another writer.
 
 Turning modes on and off must restore vanilla on the next frame. The game rewrites every value each frame.
+
+## As played: Orbital Thunderstorm 0.1.1 to 0.2.0 (2026-12-07)
+
+- The method (sun/moon light off, sky and direct terms at 0, ambient terms at 0.05) darkened the mission for each
+  30 s storm and lifted cleanly after it. Yui played it and called the storm working.
+- `LightSetEnabled` and `UnitNumLights` were not mapped by HellForge; the pinned addresses (`exe+0x50BE10`,
+  `exe+0x204CF0`) matched and were used.
+- Letting the ambient terms through for 0.12 to 0.22 s gave a lightning flash on each main bolt.
+- Not yet tried: the darker modes (ambient at 0) for night battles, and a whole mission in the dark.
