@@ -126,7 +126,20 @@ To give a skill an explosion or arc of its own (own damage, own arc), see [nativ
 
 ## A mod's own sounds (played)
 
-- **No Wwise bank of a mod's own has been heard in game** (Ascalon 0.4.x). Sounds a mod brings are played through
+- **A game bank's sounds can be swapped** (Weapon Sound Probe 0.4.3, played): the AR-23 Liberator's shots played a
+  clip of our own; its other sounds and the rest of the game stayed normal. What it takes:
+  - the media as Wwise Vorbis (`.wem` from Wwise 2023.1.7; codec `0x00040001`, as every game bank has);
+  - the game's bank, its structure kept, with only the media under the weapon's sound event swapped (its play
+    actions' targets and their children: 37 media for the Liberator's shot `0xAC6B5FFB`), each with its own cache key
+    and size in its sound object;
+  - the bank's patch named for the bundle holding the weapon's loadout package (`9ba626afa44a3aa3` for the Liberator),
+    not the archive the bank is stored in (`3b2c86dd5b316eb2`: not used).
+- **What went silent:** every media swapped (9.2 MB against 2.3) muted nearly every other game sound but voice lines,
+  even with one cache key each; one shared cache key muted more. Keep a swapped bank near its own size.
+- **HellForge's data spec `sounds` has not been heard** (Weapon Sound Probe 0.1.0 to 0.3.0): 16-bit PCM in a new bank,
+  in the bundle its docs name; then Vorbis; then under the Liberator's bank id in the bank's own archive. All silent,
+  and none in the bundle that loads the Liberator's package. Untested: HellForge's layout there.
+- **Otherwise, sounds through Windows** (Ascalon 0.4.x). Sounds a mod brings are played through
   Windows from WAV files in its folder, at the game's Master x SFX volume read from the newest
   `userdata\profiles\<profile>\user_settings.config`. They are 2D: same volume wherever the player stands.
 - **`PlaySound` plays one sound at a time** (each call cuts the last): enough for one parry sound (Ascalon).
