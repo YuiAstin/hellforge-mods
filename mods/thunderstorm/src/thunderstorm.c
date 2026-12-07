@@ -31,7 +31,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 
 static const HfApi* hf;
@@ -840,6 +840,69 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
     const HfStratagemEvent* e = (const HfStratagemEvent*)info;
     if (g_inMission && g_type && e->type == g_type) Storm(e->position);
 }
+/* ---- the game's own explosion request (adapted from Beelzebub's Strat Pack 1.8.3, explosion_request.c, by Beelzebub,
+ * reused with his permission, 2026-11-02): any explosion row at any point, with the source, owner and creditor chosen.
+ * The storm's blasts go through it with no source, so their lightning starts at the blast: with the round as the
+ * source, or through spawn_explosion (the local Helldiver as the source), it ran to and from the player (0.1.1-0.1.4). Every pinned instruction is checked once before the first request (read_code:
+ * the code as shipped, before HellForge's own HF_ON_EXPLOSION hook); 8 of the queue's 256 places are always left free. */
+#define XQ_GLOBAL 54973784u       /* game.dll: the explosion system (its queue) */
+#define XQ_COUNT 32u
+#define XQ_CAPACITY 256u
+#define XQ_REQUEST 20712064u      /* RequestExplosion */
+typedef void (*XqRequestFn)(void* queue, const float* position, uint32_t type, uint32_t source, uint32_t owner, uint64_t peer,
+    uint32_t a7, const float* a8, uint8_t a9, uint32_t a10, const uint32_t* a11, const float* a12, const float* a13,
+    uint8_t a14, uint32_t a15);
+static const struct { uint32_t rva; const char* hex; } kXqPins[] = {
+    {20712064, "40534883ec308b41204c8bda488bd93d000100000f8369020000"},   /* RequestExplosion's prologue */
+    {20712079, "3d00010000"},       /* the queue holds 256 */
+    {20712128, "4969fa98000000"},   /* entry stride 0x98 */
+    {20712145, "f20f11440f28"},     /* entries from +0x28: position */
+    {20712155, "4489440f34"},       /* +0x0C type */
+    {20712207, "4889441f40"},       /* +0x18 creditor */
+    {20712229, "44894c1f38"},       /* +0x10 source */
+    {20712244, "894c1f3c"},         /* +0x14 owner */
+    {9220491, "488b0dc623ba02"},    /* the queue global */
+    {20936322, "e9593afbff"},       /* impacts queue after the explosion kick */
+};
+static int g_xqState;             /* 0 not checked, 1 ready, -1 off */
+static const char* g_xqWhy = "not checked yet";
+static XqRequestFn g_xqRequest;
+static uint64_t g_myPeer;         /* this machine's player (HF_ON_PLAYER_SPAWN): the creditor of the storm's blasts */
+static uint32_t g_avatar;         /* its Helldiver: their owner */
+static int XqOpen(void)
+{
+    if (g_xqState) return g_xqState > 0;
+    g_xqState = -1;
+    size_t size = 0;
+    uintptr_t base = hf->module_base("game.dll", &size);
+    if (!base || size != 74727424u) { g_xqWhy = "another game build"; return 0; }
+    int preHook = hf->size >= offsetof(HfApi, read_code) + sizeof hf->read_code && hf->read_code != NULL;
+    for (size_t i = 0; i < sizeof kXqPins / sizeof kXqPins[0]; i++)
+    {
+        uint8_t want[32], got[32];
+        int n = 0, from = 0;
+        for (const char* h = kXqPins[i].hex; h[0] && h[1]; h += 2) { unsigned v; sscanf(h, "%2x", &v); want[n++] = (uint8_t)v; }
+        if ((preHook ? hf->read_code(base + kXqPins[i].rva, got, n) : hf->read(base + kXqPins[i].rva, got, n)) != 0)
+        { g_xqWhy = "the game's explosion request could not be read"; return 0; }
+        if (!preHook && i == 0 && (got[0] == 0xE9 || (got[0] == 0xFF && got[1] == 0x25))) from = 15;
+        if (memcmp(got + from, want + from, n - from)) { static char t[64]; snprintf(t, sizeof t, "the explosion request changed (+%X)", kXqPins[i].rva); g_xqWhy = t; return 0; }
+    }
+    g_xqRequest = (XqRequestFn)(base + XQ_REQUEST);
+    g_xqState = 1;
+    g_xqWhy = "ready";
+    return 1;
+}
+/* 1 queued, 0 not (not open, or the queue nearly full); on the game thread only */
+static int XqRequest(uint32_t type, const float at[3], uint32_t source, uint32_t owner, uint64_t peer)
+{
+    uint64_t queue = 0;
+    uint32_t n = 0;
+    if (!XqOpen() || !game || hf->read(game + XQ_GLOBAL, &queue, 8) || queue < 0x10000 || hf->read(queue + XQ_COUNT, &n, 4) ||
+        n >= XQ_CAPACITY - 8)
+        return 0;
+    g_xqRequest((void*)queue, at, type, source, owner, peer, 0, NULL, 1, 0, NULL, NULL, NULL, 0, 0);
+    return 1;
+}
 typedef struct Pending { int size; float pos[3]; int tries; } Pending;
 static Pending g_pending[32];
 static volatile LONG g_npending;
@@ -858,6 +921,13 @@ static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
     g_flashes[n].size = size;
     memcpy(g_flashes[n].pos, e->position, sizeof g_flashes[n].pos);
     g_nflashes = n + 1;
+}
+static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfPlayerEvent* p = (const HfPlayerEvent*)info;
+    if (!p->local) return;
+    if (p->entity) g_avatar = p->entity;
+    if (p->peer) g_myPeer = p->peer;
 }
 static void OnMission(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -905,7 +975,14 @@ static void Tick(HfMod* mod, float dt, void* user)
     for (LONG i = 0; i < g_npending; )
     {
         Pending* p = &g_pending[i];
-        int r = hf->spawn_explosion(self, g_size[p->size].explosion, p->pos);
+        if (!g_dropped) { *p = g_pending[--g_npending]; continue; }   /* not this machine's rounds: the host sets it off */
+        int r = XqRequest(g_size[p->size].explosion, p->pos, 0, g_avatar, g_myPeer) ? HF_ACT_REQUESTED : 0;
+        if (!r)
+        {
+            static int told;
+            if (!told++) Log("the game's explosion request is unavailable (%s): spawn_explosion instead (its lightning runs to the player)", g_xqWhy);
+            r = hf->spawn_explosion(self, g_size[p->size].explosion, p->pos);
+        }
         if (r == HF_ACT_WAITING && ++p->tries < 60) { i++; continue; }
         if ((!r || r == HF_ACT_WAITING) && g_blastFails++ < 3) Log("a bolt's blast was refused (%s)", hf->last_log ? hf->last_log(self) : "");
         *p = g_pending[--g_npending];
@@ -1020,7 +1097,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     g_type = hf->add_stratagem(self, &st);
     if (!g_type) Log("the stratagem was refused (%s)", hf->last_log ? hf->last_log(self) : "");
     ok = hf->subscribe(self, HF_ON_STRATAGEM, OnStratagem, NULL, 0) & hf->subscribe(self, HF_ON_EXPLOSION, OnExplosion, NULL, 0) &
-         hf->subscribe(self, HF_ON_MISSION_START, OnMission, NULL, 0) & hf->subscribe(self, HF_ON_MISSION_END, OnMission, NULL, 0);
+         hf->subscribe(self, HF_ON_MISSION_START, OnMission, NULL, 0) & hf->subscribe(self, HF_ON_MISSION_END, OnMission, NULL, 0) &
+         hf->subscribe(self, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0);
     if (!ok || !hf->on_game_thread(self, Tick, NULL)) { Log("events or the game thread unavailable"); return 1; }
     g_inMission = hf->game_state(self) == HF_STATE_MISSION;
     Log("Thunderstorm " VERSION ": stratagem %u, code %s; %d main (%d damage) and %d secondary (%d) bolts over %.0f s, %.0f m radius",
