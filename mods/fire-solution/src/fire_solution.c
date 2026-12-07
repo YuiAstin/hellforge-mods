@@ -201,15 +201,18 @@ static void WindTick(float dt)
     next -= dt;
     if (next <= 0 || targetSpd <= 0)
     {
-        next = Rand(45, 90);
+        /* 0.2.5 (Yui: the wind felt rerolled every throw; real wind does not change that fast): a new aim every 3-6 min,
+         * within 20% of the mission's speed and 15 degrees of its direction, eased in over about 2 min */
+        next = Rand(180, 360);
         float t = FallTime(s), windMax = 60 / t;
-        targetSpd = s->windBase * Rand(0.6f, 1.4f);
+        targetSpd = s->windBase * Rand(0.8f, 1.2f);
         if (targetSpd > windMax) targetSpd = windMax;
-        targetDir = s->windFromBase + Rand(-35, 35);
+        targetDir = s->windFromBase + Rand(-15, 15);
+        Log("wind drifting toward %.1f m/s from %.0f over the next minutes", (double)targetSpd, (double)(targetDir < 0 ? targetDir + 360 : targetDir >= 360 ? targetDir - 360 : targetDir));
     }
     static float spd, dir;
     if (g_windReset) { g_windReset = 0; spd = s->v[V_WSPD]; dir = s->v[V_WDIR]; targetSpd = 0; }
-    float k = dt * 0.05f;
+    float k = dt * 0.02f;   /* 0.2.5: was 0.05 (most of a change in under a minute) */
     spd += (targetSpd - spd) * k;
     float dd = targetDir - dir;
     dir += dd * k;
