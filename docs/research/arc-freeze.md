@@ -344,3 +344,14 @@ shimmers with Option A and the ParticleWorld hook both on, the cause is engine-s
 
 - Both hooks held every frame of each stop, no crash. An arc fired during a stop is not drawn at all until the
   release, then fires (Yui: fine for the time stop). The particle speed (2, 5 or 10%) makes no difference to it.
+
+## An arc's shooter is drawn as its source (Orbital Thunderstorm 0.1.1 to 0.2.0, played 2026-12-07)
+
+- An explosion's chained arc takes the explosion's source as its shooter (R+0x38). ArcPost takes the bolt's start
+  from that shooter every frame, and so does the lingering copy in V (V+0x28), which need not share the R slot.
+- A blast that is a projectile's impact, or one set off with `spawn_explosion` (the local Helldiver as its source),
+  draws every arc, and its lingering copy, from the player to the targets.
+- A blast requested through the game's explosion request with source 0 (Beelzebub's `explosion_request.c`, as Leva's
+  lockdown uses it) gives shooter 0: the arcs are drawn from the blast. Redrawing R and V after ArcPost did not hide
+  the lines; the source had to go.
+- The storm's EMS-based blasts set off their arc twice, about 0.5 s apart, at the same spot.

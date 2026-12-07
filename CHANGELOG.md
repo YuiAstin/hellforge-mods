@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-07: Orbital Thunderstorm 0.2.0 (first release, for HellForge 0.5)
+
+- First release: a new stratagem, Orbital Thunderstorm (Left, Right, Left, Right, Down, Up, Down, Up), one use per mission. A lightning storm over 40 m around the beacon for 30 seconds.
+- 10 main bolts (3000 damage) and 30 smaller ones (1000) strike at random spots in bursts, each where it meets the ground, a rock, a roof or an enemy. Armour penetration is the Orbital Railcannon Strike's. Each blast chains lightning to what stands near it (400 and 200 damage).
+- Each bolt is drawn from the sky, thick for the main ones, with its own thunder. The sky goes dark while the storm lasts, and each main bolt lights it for a moment.
+- It hurts Helldivers too, as every strike does. No voice lines and no smoke shell on the call-in.
+- Every number, the darkness and the thunder volume are in thunderstorm.ini. Solo or host; other players see the bolts only if they run the mod too.
+
 ## 2026-12-06: Hoshino 0.5.35 (first release, for HellForge 0.5)
 
 - First release: Takanashi Hoshino's kit from Blue Archive for your Helldiver, the Abydos Foreclosure Task Force's president. Solo or host; no character model included. It needs HellForge 0.5.
