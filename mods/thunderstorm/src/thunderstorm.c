@@ -2,9 +2,9 @@
  *
  * Its beacon (a copy of the Orbital Smoke Strike dropping one harmless spotting round, as Fire Mission's) starts a storm
  * of `duration` seconds over a disc of `radius` metres: `big` main bolts and `small` secondary ones at random spots, in
- * bursts. Each bolt is a round dropped straight down from `drop_height` metres (spawn_projectile), so its blast lands on
- * the ground whatever the terrain; the blast deals the bolt's damage and chains an arc (a copy of the Arc Thrower's) to
- * what stands near. Damage and blast copy the Orbital Railcannon Strike's damage type, whose armour penetration is the
+ * bursts. Each bolt is a round dropped straight down from `drop_height` metres (spawn_projectile) to find the ground
+ * whatever the terrain; where it lands the mod sets off the bolt's blast with no source (spawn_explosion), which deals
+ * the bolt's damage and chains an arc (a copy of the Arc Thrower's) to what stands near. Damage and blast copy the Orbital Railcannon Strike's damage type, whose armour penetration is the
  * game's highest, and hurt Helldivers too, as every strike does.
  *
  * The bolt seen is drawn by the mod: when one of its blasts goes off (HF_ON_EXPLOSION, on every machine running it), the
@@ -31,7 +31,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 
 static const HfApi* hf;
@@ -126,7 +126,7 @@ enum { BIG, SMALL, SIZES };
 typedef struct Size
 {
     const char* name;
-    uint32_t damage, arcDamage, arc, explosion, round;
+    uint32_t damage, arcDamage, arc, explosion, marker, round;
 } Size;
 static Size g_size[SIZES] = {{"main"}, {"secondary"}};
 static uint32_t g_type, g_noDamage;   /* the stratagem; a damage type dealing nothing (the rounds' own hits) */
@@ -172,8 +172,21 @@ static int AddSize(int s, uint32_t blastBase, float blast)
     p.base = ROUND_BASE;
     p.name = rn;
     p.damage = g_noDamage;
-    p.impact_explosion = p.expiry_explosion = z->explosion;
-    z->round = z->explosion ? hf->add_projectile(self, &p) : 0;
+    /* the round only finds the ground: where it lands, a marker blast that deals nothing, and there the mod sets off
+     * the bolt's own blast with no source (spawn_explosion). As the round's own impact, the blast had the round as its
+     * source, and its arcs were drawn from the player (played 0.1.1 to 0.1.3; Leva's lightning ran to her the same way
+     * while her bullet carried the burst) */
+    char mn[64];
+    snprintf(mn, sizeof mn, "yui/thunderstorm/%s_marker", z->name);
+    HfExplosion m = {sizeof m};
+    m.base = HF_EXPLOSION_AM23_EMS_MORTAR_SENTRY_IMPACT;
+    m.name = mn;
+    m.damage = g_noDamage;
+    m.outer_radius = 0.1f;
+    m.inner_radius = 0.05f;
+    z->marker = z->explosion && g_noDamage ? hf->add_explosion(self, &m) : 0;
+    p.impact_explosion = p.expiry_explosion = z->marker;
+    z->round = z->marker ? hf->add_projectile(self, &p) : 0;
     if (!z->round) Log("%s bolt: its content was refused (%s)", z->name, hf->last_log ? hf->last_log(self) : "");
     return z->round != 0;
 }
@@ -223,7 +236,7 @@ static void RowsReady(HfMod* mod, HfEvent event, void* user)
 typedef struct Bolt { double at; int size; float pos[3]; int tries; } Bolt;
 static Bolt g_bolts[256];
 static int g_nbolts;
-static unsigned g_storms, g_dropped, g_drawn;
+static unsigned g_storms, g_dropped, g_drawn, g_blastFails;
 
 static void Queue(double at, int size, const float spot[3])
 {
@@ -827,13 +840,21 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
     const HfStratagemEvent* e = (const HfStratagemEvent*)info;
     if (g_inMission && g_type && e->type == g_type) Storm(e->position);
 }
+typedef struct Pending { int size; float pos[3]; int tries; } Pending;
+static Pending g_pending[32];
+static volatile LONG g_npending;
 static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfExplosionEvent* e = (const HfExplosionEvent*)info;
-    int size = !e->type ? -1 : e->type == g_size[BIG].explosion ? BIG : e->type == g_size[SMALL].explosion ? SMALL : -1;
+    if (!e->type) return;
+    if (e->type == g_size[BIG].explosion || e->type == g_size[SMALL].explosion) { Blast(e->position); return; }
+    int size = e->type == g_size[BIG].marker ? BIG : e->type == g_size[SMALL].marker ? SMALL : -1;
+    if (size < 0) return;
+    /* a round has landed: its blast (set off on the game thread, host only) and its bolt and thunder (every machine) */
+    LONG k = g_npending;
+    if (k < (LONG)(sizeof g_pending / sizeof g_pending[0])) { g_pending[k].size = size; memcpy(g_pending[k].pos, e->position, 12); g_pending[k].tries = 0; g_npending = k + 1; }
     LONG n = g_nflashes;
-    if (size < 0 || n >= (LONG)(sizeof g_flashes / sizeof g_flashes[0])) return;
-    Blast(e->position);
+    if (n >= (LONG)(sizeof g_flashes / sizeof g_flashes[0])) return;
     g_flashes[n].size = size;
     memcpy(g_flashes[n].pos, e->position, sizeof g_flashes[n].pos);
     g_nflashes = n + 1;
@@ -846,6 +867,7 @@ static void OnMission(HfMod* mod, const HfEventInfo* info, void* user)
     g_inMission = start;
     g_nbolts = 0;
     g_nflashes = 0;
+    g_npending = 0;
     Undraw(1);   /* the mission's world and its units are gone */
     g_darkFrom = g_darkUntil = g_flashUntil = 0;
     g_dark = 0;
@@ -879,6 +901,15 @@ static void Tick(HfMod* mod, float dt, void* user)
     SkyFrame();
     if (!g_inMission) return;
     Packages();
+    /* the landed rounds' blasts, with no source; host only (a client's request is refused, as its rounds are) */
+    for (LONG i = 0; i < g_npending; )
+    {
+        Pending* p = &g_pending[i];
+        int r = hf->spawn_explosion(self, g_size[p->size].explosion, p->pos);
+        if (r == HF_ACT_WAITING && ++p->tries < 60) { i++; continue; }
+        if ((!r || r == HF_ACT_WAITING) && g_blastFails++ < 3) Log("a bolt's blast was refused (%s)", hf->last_log ? hf->last_log(self) : "");
+        *p = g_pending[--g_npending];
+    }
     LONG n = g_nflashes;
     for (LONG i = 0; i < n; i++) Draw(&g_flashes[i]);
     g_nflashes = 0;
