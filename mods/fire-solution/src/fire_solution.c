@@ -28,7 +28,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -243,6 +243,11 @@ typedef struct
     float countdown, threshold;
 } Held;
 static Held g_held;
+/* 0.2.2 (Yui: a fast typist calls several stratagems at once and the later ones were fired uncorrected): a queue. Each
+ * waits frozen, its sheet opening after the one before is answered, with its own 25 s from then. */
+#define QMAX 8
+static Held g_wait[QMAX];
+static volatile int g_nwait;
 static volatile int g_pending;          /* 1 waiting for an answer, 2 answered (the game thread fires it) */
 static volatile float g_aimE, g_aimN;   /* the answer */
 static volatile int g_answerHow;        /* 0 Enter, 1 Esc / closed, 2 out of time */
@@ -324,13 +329,21 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     uintptr_t sp = (uintptr_t)&h;
     int stack = OnStack((uint64_t)(uintptr_t)manager, sp) || OnStack((uint64_t)(uintptr_t)record, sp) ||
                 OnStack(s7, sp) || OnStack(s8, sp) || OnStack(s9, sp) || OnStack(s10, sp);
-    if (g_pending || stack || !g_haveReturn)
+    if (stack || !g_haveReturn || (g_pending && g_nwait >= QMAX))
     {
         Log("type %u at %.1f %.1f %.1f: fired at once, uncorrected (%s)", type, (double)h.beacon[0], (double)h.beacon[1], (double)h.beacon[2],
-            g_pending ? "another solution is open" : stack ? "its arguments live on the stack" : "no return value seen yet this session");
+            stack ? "its arguments live on the stack" : !g_haveReturn ? "no return value seen yet this session" : "the queue is full");
         uint64_t r = Fire(&h, 0, 0, "at once");
         if (!g_haveReturn) { g_lastReturn = r; g_haveReturn = 1; }
         return r;
+    }
+    if (g_pending)
+    {
+        g_wait[g_nwait] = h;
+        g_nwait = g_nwait + 1;
+        Log("type %u at %.1f %.1f %.1f: queued (%d waiting; countdown %.2f%s)", type, (double)h.beacon[0], (double)h.beacon[1], (double)h.beacon[2],
+            g_nwait, (double)h.countdown, h.elem ? ", frozen" : ", not found");
+        return g_lastReturn;
     }
     g_held = h;
     g_aimE = 0; g_aimN = 0; g_answerHow = 0;
@@ -388,6 +401,11 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
     if (left < 0) left = 0;
     snprintf(buf, sizeof buf, "%.0f s", left);
     d->text(x1 - 24, y0 + 34, buf, 24, HF_FACE_TITLE, HF_ALIGN_RIGHT, left < 6 ? C_RED : C_TEXT);
+    if (g_nwait > 0)
+    {
+        snprintf(buf, sizeof buf, "+%d more waiting", g_nwait);
+        d->text(x1 - 110, y0 + 34, buf, 16, HF_FACE_BODY, HF_ALIGN_RIGHT, C_EDGE);
+    }
     float y = y0 + 84;
     const Sheet* sh = &g_held.sheet;
     float tE = g_held.beacon[0] - g_held.me[0], tN = g_held.beacon[1] - g_held.me[1];
@@ -476,7 +494,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     {
         g_inMission = m;
         if (m) { memset(&g_sheet, 0, sizeof g_sheet); g_sheet.level = 0; g_last.have = 0; g_levelAt = g_now + 3; }
-        if (!m && g_pending == 1) { g_pending = 0; Log("mission ended with a solution open: dropped"); }
+        if (!m && (g_pending == 1 || g_nwait)) { Log("mission ended with %d solution(s) open: dropped", (g_pending == 1) + g_nwait); g_pending = 0; g_nwait = 0; }
     }
     if (m && !g_sheet.level && g_now >= g_levelAt)
     {
@@ -486,11 +504,13 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     if (m) WindTick(dt > 0 && dt < 1 ? dt : 0);
     static int shown;
-    if (g_pending == 1 && g_held.elem)
+    for (int q = -1; q < g_nwait; q++)
     {
+        Held* hq = q < 0 ? &g_held : &g_wait[q];
+        if ((q < 0 && g_pending != 1) || !hq->elem) continue;
         uint32_t et = 0;
-        if (ReadAt(g_held.elem + 0x0C, &et, 4) && et == g_held.type) hf->write(g_held.elem, &g_held.countdown, 4);
-        else { Log("the held beacon's element changed (type %u): no longer frozen", et); g_held.elem = 0; }
+        if (ReadAt(hq->elem + 0x0C, &et, 4) && et == hq->type) hf->write(hq->elem, &hq->countdown, 4);
+        else { Log("a held beacon's element changed (type %u, was %u): no longer frozen", et, hq->type); hq->elem = 0; }
     }
     if (g_pending == 1)
     {
@@ -504,6 +524,16 @@ static void Tick(HfMod* mod, float dt, void* user)
         float e = g_answerHow == 1 ? 0 : g_aimE, n = g_answerHow == 1 ? 0 : g_aimN;
         Fire(&g_held, e, n, kHow[g_answerHow]);
         g_pending = 0;
+        if (g_nwait > 0)
+        {
+            g_held = g_wait[0];
+            for (int q = 1; q < g_nwait; q++) g_wait[q - 1] = g_wait[q];
+            g_nwait = g_nwait - 1;
+            g_held.at = g_now;              /* its 25 s start now */
+            g_aimE = 0; g_aimN = 0; g_answerHow = 0;
+            g_pending = 1;
+            Log("next in the queue: type %u (%d more waiting)", g_held.type, g_nwait);
+        }
     }
     if (g_ballHold.ball)
     {
