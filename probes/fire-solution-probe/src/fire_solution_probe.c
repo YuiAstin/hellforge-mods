@@ -27,7 +27,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -164,7 +164,47 @@ static float s_shift = 30;
 static const char* const kShift[3] = {"off", "further along your throw", "to the right of your throw"};
 static const double kHold[3] = {1.5, 6, 20};
 static int s_hold;
-static int s_angle;                    /* 0.1.4: PageUp: an eagle comes from the north (the thrower faked 150 m north of the target) */
+/* 0.1.6 (Yui: the HellForge editor lists the eagles' "attack angle"): EagleComponentData +0x1C, "Approach angle (degrees)"
+ * in HellForge's stats schema (unverified). Logged for each eagle once the entities are ready; PageUp cycles a value
+ * written into all of them (off / 0 / 90 / 180 / 270), put back when off and at the mission's end. */
+static const struct { uint64_t res; const char* name; } kEagles[] = {
+    {0x23A60681DD4383ECull, "Strafing Run"}, {0x2EA01CB1676ACA29ull, "Airstrike"}, {0x1B3BCADABC7EF8D6ull, "Smoke Strike"},
+    {0xE44B691DC039A505ull, "500kg Bomb"}, {0x9D4F7CB4EB34515Dull, "Cluster Bomb"}, {0xDBB286AD7ED9DF96ull, "Gas Airstrike"},
+    {0x27BB558C893383CCull, "Napalm Airstrike"}, {0x397792815583DA29ull, "110mm Rocket Pods"}};
+#define NEAGLE (sizeof kEagles / sizeof kEagles[0])
+static uintptr_t g_eagleRec[NEAGLE];
+static float g_eagleAngle[NEAGLE];
+static int s_angle;                    /* 0 off, 1..4: 0 / 90 / 180 / 270 */
+static const float kAngles[5] = {0, 0, 90, 180, 270};
+static void EaglesFind(void)
+{
+    for (unsigned i = 0; i < NEAGLE; i++)
+    {
+        uint32_t stride = 0;
+        uintptr_t r = hf->component_record ? hf->component_record("EagleComponentData", kEagles[i].res, &stride) : 0;
+        float v[9] = {0};
+        int32_t pat = 0;
+        if (r && ReadAt(r + 0x14, &pat, 4) && ReadAt(r + 0x1C, &v[0], 4) && ReadAt(r + 0x24, &v[1], 12) && ReadAt(r + 0x6C, &v[4], 4))
+        {
+            g_eagleRec[i] = r; g_eagleAngle[i] = v[0];
+            Log("eagle %s: attack angle %.1f, pattern %d, target radius %.1f, fire duration %.2f, drop interval %.2f, sweep %.1f (record stride %u)",
+                kEagles[i].name, (double)v[0], pat, (double)v[1], (double)v[2], (double)v[3], (double)v[4], stride);
+        }
+        else Log("eagle %s: no record of its own (shared or missing): left alone", kEagles[i].name);
+    }
+}
+static void EaglesAngle(int mode)
+{
+    for (unsigned i = 0; i < NEAGLE; i++)
+        if (g_eagleRec[i])
+        {
+            float a = mode ? kAngles[mode] : g_eagleAngle[i];
+            hf->write(g_eagleRec[i] + 0x1C, &a, 4);
+        }
+    if (mode) Log("PageUp: every eagle's attack angle set to %.0f", (double)kAngles[mode]);
+    else Log("PageUp: the eagles' attack angles put back");
+}
+static void OnEntitiesReady(HfMod* mod, HfEvent event, void* user) { EaglesFind(); }
 #define BALL UINT64_C(0x16F397CA5F51F271)
 #define EXTRACTION 7u
 static uint32_t g_balls[16];
@@ -234,21 +274,7 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     }
     float sent[3];
     memcpy(sent, to, 12);
-    /* 0.1.4: the attack angle. The eagle flies from the thrower to the target; for the call only, the local Helldiver's
-     * scene-graph position is put 150 m north of the target (so the run should head 270 deg, southward), then put back. */
-    uintptr_t avNode = 0;
-    float saved[3];
-    int faked = 0;
-    if (s_angle && IsEagle(type) && av && (avNode = NodeOf(av)) && ReadAt(avNode + 48, saved, 12))
-    {
-        float fake[3] = {to[0], to[1] + 150, saved[2]};
-        if (hf->write(avNode + 48, fake, 12) == 0) faked = 1;
-        Log("  attack angle: your position %.1f %.1f %.1f shown to the game as %.1f %.1f %.1f for the call (%s): the run should head 270 deg",
-            saved[0], saved[1], saved[2], fake[0], fake[1], fake[2], faked ? "written" : "NOT written");
-        if (IsEagle(type)) g_eagle.throwDeg = 270;
-    }
     uint64_t r = g_orig(manager, element, thrower, sent, record, type, s7, s8, s9, s10);
-    if (faked) hf->write(avNode + 48, saved, 12);
     Log("  the game was given %.1f %.1f %.1f (%.0f m %s) -> %llx", sent[0], sent[1], sent[2], s_shift, kShift[s_shiftMode], (unsigned long long)r);
     AddWatch(to, "the new place");
     if (IsEagle(type)) memcpy(g_eagle.to, to, 12);
@@ -386,14 +412,14 @@ static void Tick(HfMod* mod, float dt, void* user)
         memset(g_balls, 0, sizeof g_balls);
         g_ringTail = atomic_load(&g_ringHead);
         if (m) Log("mission start: shift %.0f m %s, hold %.1f s (Insert: the shift, Home: the hold)", s_shift, kShift[s_shiftMode], kHold[s_hold]);
-        else Log("mission end");
+        else { Log("mission end"); if (s_angle) { s_angle = 0; EaglesAngle(0); } }
     }
     if (!m) return;
     int f = Focused();
     int k[3] = {f && (GetAsyncKeyState(VK_INSERT) & 0x8000), f && (GetAsyncKeyState(VK_HOME) & 0x8000), f && (GetAsyncKeyState(VK_PRIOR) & 0x8000)};
     if (k[0] && !prev[0]) { s_shiftMode = (s_shiftMode + 1) % 3; Log("Insert: the shift is now %s", kShift[s_shiftMode]); }
     if (k[1] && !prev[1]) { s_hold = (s_hold + 1) % 3; Log("Home: the ball is now held %.1f s", kHold[s_hold]); }
-    if (k[2] && !prev[2]) { s_angle = !s_angle; Log("PageUp: eagles %s", s_angle ? "come from the north (your position faked for the call)" : "come from you (as the game does)"); }
+    if (k[2] && !prev[2]) { s_angle = (s_angle + 1) % 5; EaglesAngle(s_angle); }
     prev[0] = k[0]; prev[1] = k[1]; prev[2] = k[2];
     NewSpawns();
     Follow();
@@ -436,6 +462,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         Log("settings: %s %s: shift %.0f m", f ? "read" : "no", path, s_shift);
     }
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    if (api->on(mod, HF_EVENT_ENTITIES_READY, OnEntitiesReady, NULL)) Log("entities-ready is unavailable: the eagles are not read");
     if (!api->on_game_thread(mod, Tick, NULL)) { Log("the game thread could not be hooked"); return 1; }
     if (!api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) || !api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) ||
         !api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnLand, NULL, 0))
