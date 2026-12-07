@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-07: Koleda 0.5.22
+
+- The FRV Sinveiler is now a car of its own: a new body and wheels over the M-103 FRV, which drives, seats and fights as before. The wheels turn and steer with it, the lamps glow and the tail lights are red. Koleda sits a little smaller while she drives it, so she fits under the roof.
+- New: a SKILLS button on her page of the options screen (F9). It shows her portrait and a short line on each skill and passive, with your own numbers filled in, and her keys as you set them.
+- Credits: the car is "Cyberpunk car" by 4d_Bob (CC BY 4.0).
+
 ## 2026-12-07: Orbital Thunderstorm 0.2.0 (first release, for HellForge 0.5)
 
 - First release: a new stratagem, Orbital Thunderstorm (Left, Right, Left, Right, Down, Up, Down, Up), one use per mission. A lightning storm over 40 m around the beacon for 30 seconds.
