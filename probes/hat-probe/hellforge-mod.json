@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.hat-probe",
+  "name": "Hat Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only: puts Yui's DUM cone hat on your Helldiver's head (a unit of its own, placed on the head bone every frame). In a mission: Insert turns which of the head bone's axes the hat stands along, PageUp/PageDown move it 2 cm up/down, Home takes it off/on, End logs the head's axes. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "hat_probe.dll",
+    "sdk": 16
+  }
+}

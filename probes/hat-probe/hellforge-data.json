@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/hat",
+      "load": "session",
+      "resources": [
+        { "texture": "textures/dum_albedo.png", "name": "yui/hat/dum_albedo", "format": "bc1" },
+        { "texture": "textures/flat_normal.png", "name": "yui/hat/flat_normal", "format": "bc5" },
+        {
+          "type": "material",
+          "copy": "0x7CFCE6C5BD563D9A",
+          "name": "yui/hat/m_dum",
+          "textures": { "color_map": "yui/hat/dum_albedo", "normal_map": "yui/hat/flat_normal" }
+        },
+        { "model": "models/dum_hat.glb", "name": "yui/hat/dum", "materials": { "dum": "yui/hat/m_dum" }, "lods": [100] }
+      ]
+    }
+  ]
+}
