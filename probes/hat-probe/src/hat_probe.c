@@ -24,7 +24,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -154,15 +154,10 @@ static double g_onAt = -1;   /* 0.1.3: when the hat went on, for a log a second 
  * import of the glb's y-up) along the chosen head axis, its x and y the head's other two */
 static void HatPose(const float* h, float out[16])
 {
-    float ax[3][3] = {{h[0], h[1], h[2]}, {h[4], h[5], h[6]}, {h[8], h[9], h[10]}};
-    int a = s_axis / 2;
-    float s = s_axis & 1 ? -1.f : 1.f;
-    float up[3] = {ax[a][0] * s, ax[a][1] * s, ax[a][2] * s};
-    float* x = ax[(a + 1) % 3];
-    float* y = ax[(a + 2) % 3];
-    float xs = s, ys = 1;   /* keep it right-handed when the up axis is flipped */
-    float m[16] = {x[0] * xs, x[1] * xs, x[2] * xs, 0, y[0] * ys, y[1] * ys, y[2] * ys, 0, up[0], up[1], up[2], 0,
-                   h[12] + up[0] * s_lift, h[13] + up[1] * s_lift, h[14] + up[2] * s_lift, 1};
+    /* 0.1.4 (0.1.3's log and Yui's screenshot): the head node's UP is its x row (world z 0.97-1.00 standing), its z is
+     * sideways; so the hat's rows are the head's y, z, x, and the lift is along the head's x */
+    float m[16] = {h[4], h[5], h[6], 0, h[8], h[9], h[10], 0, h[0], h[1], h[2], 0,
+                   h[12] + h[0] * s_lift, h[13] + h[1] * s_lift, h[14] + h[2] * s_lift, 1};
     memcpy(out, m, sizeof m);
 }
 static void SetPose(uint32_t unit, const float m[16])   /* the engine's local pose: 3x3, position at +9, scale at +12 */
@@ -172,7 +167,7 @@ static void SetPose(uint32_t unit, const float m[16])   /* the engine's local po
 }
 static void LinkPose(void)
 {
-    float l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, s_lift, 1, 1, 1, 0};
+    float l[16] = {0, 1, 0, 0, 0, 1, 1, 0, 0, s_lift, 0, 0, 1, 1, 1, 0};   /* 0.1.4: rows y, z, x of the head; lifted along its x (its up) */
     if (g_hat) e_setPose(g_hat, 0, l);
 }
 static void HatOff(const char* why)
@@ -193,10 +188,10 @@ static void LogAxes(const char* why)
     if (hp)
     {
         float o[3] = {hp[12] - h[12], hp[13] - h[13], hp[14] - h[14]};
-        Log("%s: HAT from the head node along the head's x %.3f, y %.3f, z %.3f m (should be 0, 0, %.2f); the hat's up %.2f %.2f %.2f, the head's %.2f %.2f %.2f",
+        Log("%s: HAT from the head node along the head's x %.3f, y %.3f, z %.3f m (should be %.2f, 0, 0); the hat's up %.2f %.2f %.2f, the head's up (x) %.2f %.2f %.2f",
             why, (double)(o[0] * h[0] + o[1] * h[1] + o[2] * h[2]), (double)(o[0] * h[4] + o[1] * h[5] + o[2] * h[6]),
             (double)(o[0] * h[8] + o[1] * h[9] + o[2] * h[10]), (double)s_lift, (double)hp[8], (double)hp[9], (double)hp[10],
-            (double)h[8], (double)h[9], (double)h[10]);
+            (double)h[0], (double)h[1], (double)h[2]);
     }
     const float* r = e_wpose(g_wearer, 0);
     if (!r) return;
