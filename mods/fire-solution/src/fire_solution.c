@@ -28,7 +28,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.2"
+#define VERSION "0.2.3"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -445,10 +445,13 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
         float e, n;
         Drift(sh, &e, &n, NULL);
         float dist = sqrtf(e * e + n * n);
-        snprintf(buf, sizeof buf, "PREDICTED IMPACT: %.0f m toward %03.0f  (%+.1f east, %+.1f north)", (double)dist, (double)Bearing(e, n), (double)e, (double)n);
+        /* 0.2.3: Yui read "20 m toward 248" as a range of 20 to 248 m: spelled out, with the answer to type */
+        snprintf(buf, sizeof buf, "PREDICTED: the strike drifts %.0f m, %.1f m %s and %.1f m %s of your beacon", (double)dist,
+                 (double)fabsf(e), e < 0 ? "west" : "east", (double)fabsf(n), n < 0 ? "south" : "north");
         d->text(lx, y, buf, 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
-        y += 22;
-        d->text(lx, y, "Aim the other way to land on your beacon.", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        y += 26;
+        snprintf(buf, sizeof buf, "To hit your beacon, aim the other way:  East %+.1f,  North %+.1f", (double)-e, (double)-n);
+        d->text(lx, y, buf, 17, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
         y += 30;
     }
     d->text(lx, y, "AIM POINT  (metres from your beacon)", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
