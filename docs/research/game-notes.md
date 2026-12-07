@@ -55,6 +55,39 @@ Hit record: `+0x20` target entity, `+0x80` dealer, `+0x100` owner, `+0x9C/+0xA0/
 
 - **Too many arcs at once leave their lightning on the field for good,** as do arcs that hit props instead of terrain or enemies. Arcs that find a target clean up. Rate-limit arcs (Leva: `arc_rate` per second, half-second burst at most); count chain/split children too.
 - Giving the burst row 6 the Arc Thrower's shape removes its damage.
+- **All 16 rows, as read live (Arc Size Probe 0.2.0, build 25480438):** damage, range (m), speed, chain, split, the
+  row's effect and its bolt unit (row +0x30 effect, +0x38 linger, +0x50 bolt unit). Only type 11 has an effect.
+
+| Type | Damage | Range | Speed | Chain | Split | Linger (s) | Bolt unit | Used by |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 47 | 50 | 2000 | 1 | 1 | 0.25 | `69b4296484f7539a` | |
+| 2 | 198 | 50 | 300 | 1 | 1 | 0.25 | `69b4296484f7539a` | |
+| 3 | 199 | 25 | 300 | 1 | 0 | 0.25 | `e307b6e78b0a8573` | Blitzer (premium) |
+| 4 | 44 | 15 | 50 | 0 | 1 | 0.10 | `69b4296484f7539a` | |
+| 5 | 42 | 50 | 2000 | 1 | 1 | 0.25 | `69b4296484f7539a` | |
+| 6 | 212 | 10 | 2000 | 2 | 2 | 0.25 | `69b4296484f7539a` | GL-52 burst |
+| 7 | 197 | 55 | 300 | 1 | 1 | 0.25 | `69b4296484f7539a` | ARC-3 Arc Thrower |
+| 8 | 200 | 55 | 300 | 2 | 5 | 0.25 | `69b4296484f7539a` | |
+| 9 | 46 | 50 | 2000 | 2 | 2 | 0.25 | `69b4296484f7539a` | |
+| 10 | 197 | 50 | 300 | 1 | 1 | 0.25 | `69b4296484f7539a` | |
+| 11 | 547 | 250 | 2000 | 0 | 0 | 0.75 | `2e79046696c0e366` (effect `d8a6d8ec6e34cf20`) | not known |
+| 12 | 45 | 25 | 50 | 5 | 4 | 0.40 | `69b4296484f7539a` | |
+| 13 | 211 | 20 | 2000 | 2 | 2 | 0.25 | `69b4296484f7539a` | |
+| 14 | 198 | 50 | 300 | 1 | 3 | 0.25 | `69b4296484f7539a` | |
+| 15 | 201 | 10 | 2000 | 2 | 2 | 0.25 | `69b4296484f7539a` | GL-52 burst's second set |
+| 16 | 43 | 100 | 2000 | 3 | 3 | 0.25 | `69b4296484f7539a` | |
+
+- **An explosion's arcs are drawn from its source.** The arc takes the explosion's source as its shooter, and the game
+  draws the bolt (and its lingering copy) from that shooter every frame. A projectile's impact (the carrier bullet
+  below) or `spawn_explosion` (the local Helldiver) draws every arc from the player. Request the explosion with
+  source 0 (Beelzebub's request, as Leva's lockdown and Orbital Thunderstorm do) to draw them from the blast. Details:
+  [arc-freeze.md](arc-freeze.md), last section.
+- **Bigger bolts:** scale the bolt unit (`World +0x5A0`, x and z) after the game places it: x60 suits a big strike,
+  x30 a secondary one (Arc Size Probe 0.1.1). Scaling the particle pose did nothing (the Arc Thrower's bolt has no effect).
+- **Bolts of your own, with no arc:** spawn the bolt unit `69b4296484f7539a` (`World +0x40` with an identity matrix),
+  place it from p to q (`+0x590` position p, `+0x598` the turn from +Y to q - p, `+0x5A0` scale (k, |q - p|, k)), and
+  destroy it (`+0x60`) after about 0.35 s. Zigzag segments from 200 m up draw a lightning strike (Arc Size Probe 0.2.0,
+  Orbital Thunderstorm). Hold the Arc Thrower's package (`0x2A9FB8F5D0576EAE`, `load_package`) first: the unit is in it.
 
 ## Explosions and packages
 
@@ -65,8 +98,13 @@ To give a skill an explosion or arc of its own (own damage, own arc), see [nativ
 | 41 | GL-52 De-Escalator impact burst (element 3, releases arcs; 300 direct / 146 jumps) | `0x4FEE9CC13C0B4CEC` |
 | 157 | G-31 Arc grenade detonation (its lightning tends to stay on the field) | `0xDDCEA5FDD4071767` |
 | 125 | B-100 Portable Hellbomb | `0x346D785D6CA13FF4` |
+| 150 | AM-23 EMS Mortar Sentry impact | `0x4666692B63185121` |
+| 188 | Orbital EMS Strike shell impact | `0x1E6C958B95568DD7` |
 
-**Carrier bullet trick (Leva, live):** to set an explosion off at a point with its sound and arcs, fire a copy of a Liberator bullet (projectile 276, `add_projectile`) straight down from 3 m with `impact_explosion = 41`. The GL-52 shell itself (projectile 222) bounces. Zero the copy's own damage row (`add_damage` copy of 108, then `damage_row` after `HF_EVENT_PROJECTILES_READY`) or it hits for Liberator damage.
+- The EMS blasts (150, 188) go off twice at the same spot, about 0.5 s apart, each time with their arcs (Orbital
+  Thunderstorm 0.1.3's log). Count one blast per spot and second.
+
+**Carrier bullet trick (Leva, live), for blasts without arcs:** to set an explosion off at a point with its sound and arcs, fire a copy of a Liberator bullet (projectile 276, `add_projectile`) straight down from 3 m with `impact_explosion = 41`. The GL-52 shell itself (projectile 222) bounces. Zero the copy's own damage row (`add_damage` copy of 108, then `damage_row` after `HF_EVENT_PROJECTILES_READY`) or it hits for Liberator damage. If the explosion chains arcs, they run from the player (the bullet is its source): use the game's explosion request with source 0 instead (Leva 0.5.5, Orbital Thunderstorm 0.1.5).
 
 ## The Helldiver
 
@@ -74,6 +112,9 @@ To give a skill an explosion or arc of its own (own damage, own arc), see [nativ
 - **Stamina (0..1):** action manager `[0x3326D20]`, per Helldiver at `+0x547854 + index * 0x78`. The game's stamina write at `0xA50E2D` is `f3 42 0f 11 8c 11 54 78 54 00`.
 - **Teleport:** the LIFT-182 Warp Pack's own position setter `0x5A2BB0` (called from `0x88D795` with NULL, the entity, the destination), then velocity zeroed with `0x4A7550`. Found with the Warp Probe (`probes/warp-probe`). Details in [teleport-blink.md](teleport-blink.md).
 - **Raycast:** `exe+0x79F860` world id, `exe+0x7F4590` raycast (as Helldiver Survival Rework's cover check calls it), world at `[0x346BFA0]`, filter `0x80000009`. Hits are 44 bytes: `+24` distance, `+28` unit. `probes/groundat.c` is the ground finder built on it.
+- **What a strike hits from above (Orbital Thunderstorm, played):** the raycast straight down from 80 m over the spot,
+  nearest hit first, skipping actors whose filter is foliage (`0x04A8FBF9`) or a zone face (`0xEDC5EBE0`, invisible
+  level faces about 2 m over the ground). It lands on ground, rocks, roofs and enemies; no carrier round is needed.
 - **Status:** `apply_status(HF_STATUS_STUN_LARGE /* 39 */, seconds)` paralyses; renew it to hold an enemy.
 - **Aim** sways with the head; average it over ~0.2 s before laying lines or fields along it.
 
@@ -82,6 +123,26 @@ To give a skill an explosion or arc of its own (own damage, own arc), see [nativ
 - At most **32 options per mod**; rows past 32 are dropped silently.
 - A slider with a **negative minimum** reads back as 0. Keep ranges at 0 and above.
 - Saved menu values are pushed to the DLL at load (they override the .ini for that session).
+
+## A mod's own sounds (played)
+
+- **No Wwise bank of a mod's own has been heard in game** (Ascalon 0.4.x). Sounds a mod brings are played through
+  Windows from WAV files in its folder, at the game's Master x SFX volume read from the newest
+  `userdata\profiles\<profile>\user_settings.config`. They are 2D: same volume wherever the player stands.
+- **`PlaySound` plays one sound at a time** (each call cuts the last): enough for one parry sound (Ascalon).
+- **Many sounds at once: `waveOut`, one device per voice** (Orbital Thunderstorm 0.1.2). Load winmm with
+  `GetProcAddress` (nothing new to link). Open every voice when the mod starts: opening one when the sound is due
+  holds the frame up and the sound comes late. Poll `WHDR_DONE` each frame to free a voice (never from its callback).
+- **Enough voices:** 6 voices for 40 thunders over 30 s with 7 to 11 s clips left most bolts silent (0.1.1). 12 voices,
+  the oldest cut for a new one, kept every bolt heard on time.
+
+## A dark sky (played in Orbital Thunderstorm 0.1.1 to 0.2.0)
+
+- Night Probe's method (branch `night-research`, `docs/research/night-lighting.md`) darkens a mission on the
+  machine running it: the sun/moon light off (`LightSetEnabled`, its address pinned since HellForge does not map it),
+  and the sky, direct and ambient shading terms held down in the game's one shading-variable setter (`game.dll+0x100A720`).
+- Letting the ambient terms through for 0.12 to 0.22 s makes a lightning flash. Played with the ambient at 0.05;
+  Yui reported no brightening back by auto-exposure during the 30 s storm.
 
 ## HUDs (HD2Runtime)
 

@@ -136,3 +136,10 @@ Then look for that id in the Anchor row words +0xC0..+0x10F and in the payload c
 
 **Fix once the id is known:** clear that word in the Anchor's own row or in its own_all payload copy. Either change
 affects the Anchor only.
+
+## Also on the Orbital Smoke Strike's copy (Orbital Thunderstorm 0.2.0, played 2026-12-07)
+
+- Clearing the same four words (+0xDC, +0xE0, +0xE4, +0xE8) in the copy's row, checked once a second, silenced its
+  code, throw and landing lines too. The real smoke strike kept its lines.
+- Its spotting round, with its row's `spawn_effect` and `flight_effect` at 0 and a lifetime of 0.01 s, left no
+  shell or trail on the beacon (as Portals' call-in round).
