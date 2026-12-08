@@ -20,7 +20,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -115,6 +115,13 @@ static void OnLand(HfMod* mod, const HfEventInfo* info, void* user)
     const HfPlayerEvent* p = (const HfPlayerEvent*)info;
     if (p->local && p->entity) atomic_store(&g_avatar, p->entity);
 }
+/* 0.2.2 (Yui stood by both wagons, no reading: the player-spawn event gave no entity): the avatar from the weapon event
+ * too, as Hat Probe has it */
+static void OnWeapon(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfWeaponEvent* w = (const HfWeaponEvent*)info;
+    if (w->avatar) atomic_store(&g_avatar, w->avatar);
+}
 static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfStratagemEvent* s = (const HfStratagemEvent*)info;
@@ -174,6 +181,16 @@ static void LidarTick(float dt)
             g_lid[i].unit = hh;
             g_lid[i].state = 1;
             Log("Mobile LIDAR: radar wagon unit %08x spawned at %.1f %.1f %.1f", hh, (double)g_lid[i].pos[0], (double)g_lid[i].pos[1], (double)g_lid[i].pos[2]);
+        }
+        if (g_lid[i].state == 1)
+        {
+            static double nextSay;
+            if (g_now >= nextSay)
+            {
+                nextSay = g_now + 3;
+                if (!haveMe) Log("Mobile LIDAR: where you are is not known (avatar %08x)", atomic_load(&g_avatar));
+                else { float dx = me[0] - g_lid[i].pos[0], dy = me[1] - g_lid[i].pos[1]; Log("Mobile LIDAR: you are %.1f m from wagon %d", (double)sqrtf(dx * dx + dy * dy), i); }
+            }
         }
         if (g_lid[i].state == 1 && haveMe)
         {
@@ -293,7 +310,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     g_lidarType = g_lidarTypeX = api->add_stratagem(mod, &st);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     if (!api->on_game_thread(mod, Tick, NULL)) return 1;
-    if (!api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) || !api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnLand, NULL, 0) ||
+    if (!api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) || !api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnLand, NULL, 0) || !api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) ||
         !api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0)) Log("some events are unavailable");
     return 0;
 }
