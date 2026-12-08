@@ -20,7 +20,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -216,6 +216,10 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     s.code = "RDLURD";
     s.payload = lidar;
     s.payload_count = 1;
+    /* 0.1.1: HellForge found no package for the payloads (they kept the relay's), so nothing of the station would load.
+     * The smallest packages holding their models (the agent's archive scan): the radar station stamp
+     * gen_tac_radar_station_03 (the colony relay units, the station marker) and gen_tac_radar_wagon_01 (the radar wagon). */
+    s.package = 0xB7EA18577A9C16AEull;
     g_lidarType = api->add_stratagem(mod, &s);
     HfStratagem r = s;
     r.name = "yui/lidar-probe/mobile_radar";
@@ -223,6 +227,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     r.description = "Research: drops a SEAF mobile radar by hellpod.";
     r.code = "RDLURU";
     r.payload = radar;
+    r.package = 0xFC54494A4E3CCC25ull;
     g_radarType = api->add_stratagem(mod, &r);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     if (!api->on_game_thread(mod, Tick, NULL)) return 1;

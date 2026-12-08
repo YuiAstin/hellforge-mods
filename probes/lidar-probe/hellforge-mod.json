@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.lidar-probe",
   "name": "LIDAR Probe (research)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Research for Fire Solution's measuring equipment: logs every LIDAR station and SEAF mobile radar in a mission, how far you are from them and what spawns near them, and adds two test stratagems by hellpod: Mobile LIDAR (RDLURD) and Mobile Radar (RDLURU). Turn off when done.",
   "gameplay": true,
   "code": {
