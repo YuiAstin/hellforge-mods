@@ -5,7 +5,13 @@
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
  *               mask; none known: mask 2), taking a twentieth of every hit (a stand-in for boss health)
  *   Ctrl+Alt+J  take the boss away
+ *   Ctrl+Alt+K  list the abilities seen so far: which kind of unit started which ability, how often
+ *   Ctrl+Alt+L  the boss starts the ability an enemy started last (a breach call, a flare, a throw...): can a SEAF
+ *               trooper run an enemy's ability? May crash: try it last
  *
+ * 0.2.0: enemy attacks, summons and breach calls run as abilities (StartAbility 0x7CAF40; Mostima slows them). It is
+ * hooked to log every ability started: the first 3 of each kind and ability, then a count. The boss's own (its grenade
+ * throw?) are logged every time.
  * The side: the faction mask writer and perceiver sync Faction Probe found (FactionManager +0x12050 / +0x12078;
  * game.dll 0x8D61C0 writes and sends a mask, 0x886070 copies it into the perceiver). An enemy targets what shares no
  * bit with it. The boss's mask is checked every 0.5 s and written again if the game changed it (the log counts it).
@@ -24,7 +30,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -111,6 +117,76 @@ static int EnemyMask(uint32_t* mask, uint64_t* res)
     }
     return found;
 }
+
+/* ---- abilities ---- */
+#define ABILITY_MANAGER 0x3326640u   /* *(game+this): StartAbility's first argument */
+typedef uint64_t (*StartFn)(void* abilities, uint32_t entity, uint32_t ability, uint32_t mode, float speed, uint64_t s6, uint64_t s7);
+static StartFn s_start;
+static int g_startByName;   /* hooked by name: its original arrives once the code is reviewed; no second hook */
+typedef struct { volatile LONG used; uint32_t entity, ability, mode; } Started;
+#define SQ 1024
+static Started g_sq[SQ];
+static volatile LONG g_sqHead;
+static LONG g_sqTail;
+static volatile LONG g_inOwn;   /* our own start: not queued */
+static uint64_t StartDetour(void* abilities, uint32_t entity, uint32_t ability, uint32_t mode, float speed, uint64_t s6, uint64_t s7)
+{
+    if (!g_inOwn)
+    {
+        LONG n = InterlockedIncrement(&g_sqHead) - 1;
+        Started* q = &g_sq[n % SQ];
+        if (!q->used) { q->entity = entity; q->ability = ability; q->mode = mode; MemoryBarrier(); q->used = 1; }
+    }
+    return s_start(abilities, entity, ability, mode, speed, s6, s7);
+}
+#define SEEN 256
+static struct { uint64_t res; uint32_t ability, count; } g_seen[SEEN];
+static int g_nseen;
+static uint32_t g_lastEnemyAbility;
+static uint64_t g_lastEnemyRes;
+static void DrainAbilities(void)
+{
+    while (g_sqTail < g_sqHead)
+    {
+        Started* q = &g_sq[g_sqTail % SQ];
+        if (!q->used) { if (g_sqHead - g_sqTail > SQ) g_sqTail = g_sqHead; break; }
+        uint32_t e = q->entity, a = q->ability, m = q->mode;
+        MemoryBarrier();
+        q->used = 0;
+        g_sqTail++;
+        uint8_t d[24];
+        uint64_t res = Descriptor(e, d) ? Quad(d) : 0;
+        int boss = e && e == g_boss.entity;
+        int k;
+        for (k = 0; k < g_nseen; k++) if (g_seen[k].res == res && g_seen[k].ability == a) break;
+        if (k == g_nseen && g_nseen < SEEN) { g_seen[k].res = res; g_seen[k].ability = a; g_seen[k].count = 0; g_nseen++; }
+        uint32_t count = k < SEEN ? ++g_seen[k].count : 0;
+        if (res && res != AVATAR && res != SEAF && FoeKind(res)) { g_lastEnemyAbility = a; g_lastEnemyRes = res; }
+        if (boss || count <= 3)
+            Log("ability %u started on %s%u (0x%016llX), mode %u%s", a, boss ? "THE BOSS " : "", e, (unsigned long long)res, m,
+                count == 3 && !boss ? " (more of these are counted, not logged)" : "");
+    }
+}
+static void KeyList(void)
+{
+    Log("abilities seen so far (%d kinds):", g_nseen);
+    for (int k = 0; k < g_nseen; k++)
+        Log("  0x%016llX%s ability %u x%u", (unsigned long long)g_seen[k].res, g_seen[k].res == SEAF ? " (SEAF)" : g_seen[k].res == AVATAR ? " (Helldiver)" : "",
+            g_seen[k].ability, g_seen[k].count);
+}
+static void KeyBossAbility(void)
+{
+    uintptr_t mgr = Pointer(game + ABILITY_MANAGER);
+    if (!g_boss.entity) { Log("Ctrl+Alt+L: no boss out"); return; }
+    if (!g_lastEnemyAbility) { Log("Ctrl+Alt+L: no enemy has started an ability yet (fight a little first)"); return; }
+    if (!s_start || !mgr) { Log("Ctrl+Alt+L: StartAbility is not hooked"); return; }
+    Log("Ctrl+Alt+L: the boss %u starts ability %u (last started by 0x%016llX)", g_boss.entity, g_lastEnemyAbility, (unsigned long long)g_lastEnemyRes);
+    InterlockedExchange(&g_inOwn, 1);
+    uint64_t r = s_start((void*)mgr, g_boss.entity, g_lastEnemyAbility, 1, 1.0f, 0, 0);
+    InterlockedExchange(&g_inOwn, 0);
+    Log("Ctrl+Alt+L: StartAbility returned %llu", (unsigned long long)r);
+}
+
 
 /* ---- the boss ---- */
 static void Report(const char* why)
@@ -233,7 +309,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[2];
+    static int prev[4];
     g_now += dt;
     if (!game) return;
     uintptr_t pool = Pointer(game + 0x347CEA8);
@@ -242,14 +318,18 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission)
     {
-        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); g_pending = 0; }
+        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); g_pending = 0; g_lastEnemyAbility = 0; }
         return;
     }
     int mods = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_MENU) & 0x8000);
-    int k[2] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000)};
+    int k[4] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
+                mods && (GetAsyncKeyState('K') & 0x8000), mods && (GetAsyncKeyState('L') & 0x8000)};
     if (k[0] && !prev[0]) KeySpawn();
     if (k[1] && !prev[1]) KeyRemove();
+    if (k[2] && !prev[2]) KeyList();
+    if (k[3] && !prev[3]) KeyBossAbility();
     memcpy(prev, k, sizeof prev);
+    DrainAbilities();
     SpawnFrame();
     BossFrame();
 }
@@ -266,8 +346,14 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         g_setMask = (SetMaskFn)(game + 0x8D61C0);
     if (hf->code_matches(game + 0x886070, "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 48 89 7c 24 20 41 56 41 57 44 8b 05 ?? ?? ?? ?? 45 33 d2 48 8b 1d af 04 aa 02"))
         g_syncPerceiver = (SyncPerceiverFn)(game + 0x886070);
+    if (!g_startByName && !s_start && hf->code_matches(game + 0x7CAF40, "4c 8b dc 49 89 5b 18 55 56 57 41 55 41 56 48 81 ec b0 00 00 00 48 8b 05"))
+    {
+        if (hf->hook(self, game + 0x7CAF40, (void*)StartDetour, (void**)&s_start)) Log("StartAbility could not be hooked");
+        else Log("StartAbility hooked (by address)");
+    }
     Log("faction setter %s, perceiver sync %s", g_setMask ? "ready" : "off (not the reviewed code)", g_syncPerceiver ? "ready" : "off (not the reviewed code)");
-    Log("ready: in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away");
+    Log("ready: in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; "
+        "Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start the last enemy ability (may crash)");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
@@ -275,6 +361,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     self = mod;
     if (!api || api->version < 16 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Boss Probe " VERSION ": a SEAF trooper on the enemy's side (research)");
+    if (hf_hook_StartAbility(mod, (HfFn_StartAbility)StartDetour, (HfFn_StartAbility*)&s_start, 0)) Log("StartAbility by name refused: hooked by address once the game loads");
+    else { g_startByName = 1; Log("StartAbility hooked by name"); }
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     int ok = api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) &&
