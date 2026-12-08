@@ -24,7 +24,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -143,7 +143,7 @@ static void OnWeapon(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static int s_on = 1, s_axis = 0;   /* 0.1.3: always +Z (0.1.0: the head's +Z is its up); Insert now picks linked or followed */
 static int s_follow;
-static float s_lift = 0.35f;       /* metres above the head node along the chosen axis (0.1.0 played: 0.24 on a modded head, 0.34-0.36 on a vanilla helmet) */
+static float s_lift = 0.19f;       /* 0.1.5: metres above the head node along its up (x); Yui fitted 0.23 and 0.15 (0.1.4), the middle until more fits come in */
 static int g_linked;
 static const char* const kAxis[6] = {"+Z", "-Z", "+X", "-X", "+Y", "-Y"};
 static uint32_t g_hat, g_wearer, g_headNode;
