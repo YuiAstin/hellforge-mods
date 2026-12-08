@@ -106,6 +106,10 @@ KB_VAR const char* kb_op_role;         /* one line under her name, or NULL */
 KB_VAR const unsigned char* kb_op_portrait;
 KB_VAR int kb_op_portrait_size;
 KB_VAR int g_opInfo;                   /* the SKILLS view is shown */
+/* A kit's choices it does not offer this player (a row's name and a choice's index: 1 leaves its button out), such as
+ * premium content the profile does not own. NULL: every choice is offered. */
+KB_VAR int (*kb_op_choice_off)(const char* row, int choice);
+KB_FN int OpChoiceOn(const OpRow* r, int c) { return !kb_op_choice_off || !kb_op_choice_off(r->name, c); }
 KB_VAR float g_opInfoScroll;
 KB_VAR HfImage* g_opPortraitImg;
 KB_VAR const unsigned char* g_opPortraitOf;
@@ -228,6 +232,7 @@ KB_FN void OpKitsSave(const char* id)
  * from the .ini's is saved like the other choices, as the .ini writes it (key_s1 = Shift+Q). A key another of her skills
  * has is swapped with it. F5 and F8 (HellForge's) and this screen's own key are refused. */
 KB_VAR float g_opScroll, g_opT;
+KB_VAR float g_opKitScroll;            /* the character column's scroll, in px */
 KB_VAR Key g_opKeyIni[KB_KEYS], g_opKeyWant[KB_KEYS];
 KB_VAR atomic_uint g_opKeyDirty[KB_KEYS];
 KB_VAR int g_opKeyEdit = -1, g_opKeyHeld, g_opKeyX1, g_opKeyX2;
@@ -684,7 +689,16 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
         if ((key == VK_RETURN || key == VK_SPACE) && g_opSel >= 0)
         {
             if (rows[g_opSel].kind == OP_TOGGLE) OpAsk(g_opSel, OpShown(g_opSel) == 0);
-            else if (rows[g_opSel].kind == OP_CHOICE) OpAsk(g_opSel, OpShown(g_opSel) >= rows[g_opSel].hi ? 0 : OpShown(g_opSel) + 1);
+            else if (rows[g_opSel].kind == OP_CHOICE)
+            {
+                int c = (int)OpShown(g_opSel);
+                for (int k = 0; k <= (int)rows[g_opSel].hi; k++)
+                {
+                    c = c >= rows[g_opSel].hi ? 0 : c + 1;
+                    if (OpChoiceOn(&rows[g_opSel], c)) break;
+                }
+                OpAsk(g_opSel, c);
+            }
             else if (rows[g_opSel].kind == OP_FIELD) { g_opEdit = g_opSel; g_opText[0] = 0; }
         }
         if ((key == VK_BACK || key == VK_DELETE) && g_opSel >= 0) OpAsk(g_opSel, g_opIni[g_opSel]);
@@ -807,6 +821,7 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
                 float bx1 = vx;
                 for (int c = (int)r->hi; c >= 0; c--)
                 {
+                    if (!OpChoiceOn(r, c)) continue;
                     char name[48];
                     OpChoice(r->choices, c, name, sizeof name);
                     float w = d->text_width(name, 19, HF_FACE_TITLE) + 28, bx0 = bx1 - w;
@@ -947,12 +962,26 @@ KB_FN int OpScreenDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         d->rect(cx0, y0, cx1, y0 + 64, yellow, 0, 0);
         d->text(cx0 + 22, y0 + 32, "CHARACTER", 28, HF_FACE_TITLE, HF_ALIGN_LEFT, ink);
         const float top = y0 + 74, bottom = y1 - 44;
+        /* tiles of 64 to 78 px: more characters than fit scroll with the mouse wheel over the column (they shrank to
+         * fit before, tiny with many kits: Yui) */
         float th = (bottom - top) / g_opKits.n;
         if (th > 78) th = 78;
+        if (th < 64) th = 64;
+        float maxKitScroll = th * g_opKits.n - (bottom - top);
+        if (maxKitScroll < 0) maxKitScroll = 0;
+        if (in->x >= cx0 && in->x < cx1) g_opKitScroll -= in->wheel * th;
+        if (g_opKitScroll > maxKitScroll) g_opKitScroll = maxKitScroll;
+        if (g_opKitScroll < 0) g_opKitScroll = 0;
+        if (maxKitScroll > 0)
+        {
+            float h = bottom - top, bar = h * h / (th * g_opKits.n), by = top + (h - bar) * (g_opKitScroll / maxKitScroll);
+            d->rect(cx1 - 7, by, cx1 - 3, by + bar, HF_RGBA(255, 255, 255, (uint32_t)(70 * a)), 0, 0);
+        }
         const int images = d->size >= offsetof(HfDraw, image) + sizeof d->image;
         for (int i = 0; i < g_opKits.n; i++)
         {
-            float ty = top + th * i, isz = th - 12, ix = cx0 + 14, iy = ty + 6;
+            float ty = top + th * i - g_opKitScroll, isz = th - 12, ix = cx0 + 14, iy = ty + 6;
+            if (ty < top - 0.5f || ty + th > bottom + 0.5f) continue;   /* only whole tiles: the column has no clip */
             int k = g_opKits.hub[i], off = !strcmp(g_opKits.id[i], KB_OP_OFF_ID), on = i == picked, shown = k >= 0 && k == view;
             int over = OpIn(in, cx0 + 2, ty, cx1 - 2, ty + th);
             if (over) overTile = i;
