@@ -28,7 +28,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.5"
+#define VERSION "0.2.6"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -294,6 +294,12 @@ static uint64_t Fire(const Held* h, float aimE, float aimN, const char* how)
     Drift(&h->sheet, &dE, &dN, NULL);
     float to[3] = {h->beacon[0] + aimE + dE, h->beacon[1] + aimN + dN, h->beacon[2]};
     uint64_t r = g_orig(h->manager, h->element, h->thrower, to, h->record, h->type, h->s[0], h->s[1], h->s[2], h->s[3]);
+    if (g_haveReturn == 2)
+    {
+        Log("the guessed return value %s: guessed %llx, the game returned %llx", r == g_lastReturn ? "MATCHES" : "DOES NOT MATCH",
+            (unsigned long long)g_lastReturn, (unsigned long long)r);
+        g_lastReturn = r; g_haveReturn = 1;
+    }
     float miss = Flat(to, h->beacon);
     Log("fired type %u (%s): aim %+.1f E %+.1f N -> lands %.1f %.1f, %.1f m from the beacon (-> %llx)", h->type, how, (double)aimE, (double)aimN,
         (double)to[0], (double)to[1], (double)miss, (unsigned long long)r);
@@ -304,7 +310,8 @@ static uint64_t Fire(const Held* h, float aimE, float aimN, const char* how)
 /* 0.2.5 (Yui: the first stratagem never asked): the session's first throw has to go through at once (its return value is
  * not known yet), so it is fired with the drift, its countdown frozen just past activation, and the answer rewrites the
  * target in its beacon element (+0x10) and moves the pod's ball. Whether the strike reads the element again is what this
- * tests: the log says where it was sent, Yui says where it landed. */
+ * tests: the log says where it was sent, Yui says where it landed. 0.2.6: it does not work (the element holds the beacon,
+ * not the target, and a pod is on its way once activated); now only a fallback when the return cannot be guessed. */
 static void LateFix(const Held* h, float aimE, float aimN, const char* how)
 {
     if (!isfinite(aimE)) aimE = 0;
@@ -362,6 +369,13 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
         if (e && ReadAt(e + 0x0C, &et, 4) && et == type && ReadAt(e, cd, 8) && isfinite(cd[0]) && isfinite(cd[1]))
         { h.elem = e; h.countdown = cd[0]; h.threshold = cd[1]; }
         else Log("type %u: its beacon element was not found (index %d, type there %u): the strike's flight is not held", type, element, et);
+    }
+    /* 0.2.6: the return value is the manager + 0x29BE8 (0.2.5's log: manager 1F23EBC5E30 returned 1F23EBEFA18; every
+     * session's return ends in ...fa18). Before one has been seen, that is what a held call returns; checked when it fires. */
+    if (!g_haveReturn && manager)
+    {
+        uint64_t guess = (uint64_t)(uintptr_t)manager + 0x29BE8u, probe = 0;
+        if (ReadAt((uintptr_t)guess, &probe, 8)) { g_lastReturn = guess; g_haveReturn = 2; Log("no return value seen yet: using the manager + 0x29BE8 (%llx)", (unsigned long long)guess); }
     }
     uintptr_t sp = (uintptr_t)&h;
     int stack = OnStack((uint64_t)(uintptr_t)manager, sp) || OnStack((uint64_t)(uintptr_t)record, sp) ||
