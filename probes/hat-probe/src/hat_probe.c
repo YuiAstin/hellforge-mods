@@ -24,7 +24,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -234,13 +234,14 @@ static void HatOn(uint32_t unit)
     g_onAt = g_now;
 }
 static int g_inMission;
+static int g_refitReset;
 static void Tick(HfMod* mod, float dt, void* user)
 {
     static int prev[5];
     g_now += dt > 0 && dt < 1 ? dt : 0;
     if (g_ready != 1) return;
     int m = hf->game_state(self) == HF_STATE_MISSION;
-    if (m != g_inMission) { g_inMission = m; g_hat = 0; g_wearer = 0; g_tries = 0; Log(m ? "mission start" : "mission end"); }
+    if (m != g_inMission) { g_inMission = m; g_refitReset = 1; g_hat = 0; g_wearer = 0; g_tries = 0; Log(m ? "mission start" : "mission end"); }
     if (!m) return;
     int f = Focused();
     int k[5] = {f && (GetAsyncKeyState(VK_INSERT) & 0x8000), f && (GetAsyncKeyState(VK_PRIOR) & 0x8000), f && (GetAsyncKeyState(VK_NEXT) & 0x8000),
@@ -258,7 +259,34 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (!g_hat) { HatOn(unit); return; }
     /* 0.1.3 (Yui: 0.1.2's linked hat sat in the head and PageUp did nothing): the engine seems to reset the linked
      * unit's local pose, so the lift is put back every frame */
-    if (g_linked) { LinkPose(); return; }
+    if (g_linked)
+    {
+        LinkPose();
+        /* 0.1.6 (Yui: on the 2nd mission the hat was gone until Home; the log had it 354 m from the head a second after
+         * it went on): if the linked hat is ever over 1 m from the head, it is put on again (5 times a mission at most) */
+        static double nextCheck;
+        static int refits;
+        if (g_refitReset) { g_refitReset = 0; refits = 0; }
+        if (g_now >= nextCheck)
+        {
+            nextCheck = g_now + 0.5;
+            const float* hp = e_wpose(g_hat, 0);
+            const float* hd = e_wpose(unit, (int32_t)g_headNode);
+            if (hp && hd)
+            {
+                float d[3] = {hp[12] - hd[12], hp[13] - hd[13], hp[14] - hd[14]};
+                float dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                if (dist > 1.0f && refits < 5)
+                {
+                    refits++;
+                    Log("the hat came off the head (%.1f m away): putting it on again (%d)", (double)dist, refits);
+                    HatOff("came off");
+                    g_tries = 0;
+                }
+            }
+        }
+        return;
+    }
     const float* h = e_wpose(unit, (int32_t)g_headNode);
     if (!h) return;
     float pose[16];
