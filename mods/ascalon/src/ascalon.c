@@ -2047,7 +2047,7 @@ static const KbOpSkill kSkills[] = {
     {1, "ENDOWMENT", "For {e_seconds} s she deals {e_mult} times the damage, enemies around her are slowed, and an enemy "
         "that dies near her spreads its marks to every enemy within {e_spread} m. Cooldown {e_cooldown} s.", NULL},
     {2, "DESCENT", "She steps out of hiding for {d_seconds} s: no hit on her lands, she deals {d_mult} times the damage,"
-        " reaches further and swings faster. Each kill adds {d_per_kill} s (at most {d_cap} s). Cooldown "
+        " her hits strike every enemy within {d_radius} m (not her swing's own reach) and she swings faster. Each kill adds {d_per_kill} s (at most {d_cap} s). Cooldown "
         "{d_cooldown} s.", NULL},
     {-1, "HIDDEN", "While she makes no noise, enemies see her {visual_cut}% less far and forget her, and {dodge%} of the"
         " hits that still land on her miss. With a backpack on or a support weapon in hand she is not hidden.", NULL},
