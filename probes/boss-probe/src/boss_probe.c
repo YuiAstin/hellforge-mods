@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.1"
+#define VERSION "0.3.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -341,7 +341,23 @@ static void Tick(HfMod* mod, float dt, void* user)
         if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); g_pending = 0; g_lastEnemyAbility = 0; }
         return;
     }
-    int mods = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_MENU) & 0x8000);
+    /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
+     * log shows whether the letters arrive and which modifier is missing. */
+    static int rawPrev[5];
+    static int rawTold;
+    static const char kLetters[5] = {'H', 'J', 'K', 'L', 'G'};
+    int focused = Focused(), ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0, alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+    for (int i = 0; i < 5; i++)
+    {
+        int down = (GetAsyncKeyState(kLetters[i]) & 0x8000) != 0;
+        if (down && !rawPrev[i] && rawTold < 40)
+        {
+            rawTold++;
+            Log("key %c down: game window %s, Ctrl %s, Alt %s", kLetters[i], focused ? "in front" : "not in front", ctrl ? "held" : "not held", alt ? "held" : "not held");
+        }
+        rawPrev[i] = down;
+    }
+    int mods = focused && ctrl && (alt || (GetAsyncKeyState(VK_SHIFT) & 0x8000));
     int k[5] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
                 mods && (GetAsyncKeyState('K') & 0x8000), mods && (GetAsyncKeyState('L') & 0x8000),
                 mods && (GetAsyncKeyState('G') & 0x8000)};
@@ -374,7 +390,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         else Log("StartAbility hooked (by address)");
     }
     Log("faction setter %s, perceiver sync %s", g_setMask ? "ready" : "off (not the reviewed code)", g_syncPerceiver ? "ready" : "off (not the reviewed code)");
-    Log("ready: in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; "
+    Log("ready (Ctrl+Shift works in place of Ctrl+Alt): in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; "
         "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start the last enemy ability (may crash)");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
