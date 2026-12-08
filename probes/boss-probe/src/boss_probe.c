@@ -4,6 +4,9 @@
  *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
  *               mask; none known: mask 2), taking a twentieth of every hit (a stand-in for boss health)
+ *   Ctrl+Alt+G  spawn the boss on a side of its own (0.3.0): a faction bit neither yours nor the nearest enemy's, so
+ *               it should fight the enemies around it as well as you (a boss clearing its own arena). Hits from
+ *               anything but you do a hundredth
  *   Ctrl+Alt+J  take the boss away
  *   Ctrl+Alt+K  list the abilities seen so far: which kind of unit started which ability, how often
  *   Ctrl+Alt+L  the boss starts the ability an enemy started last (a breach call, a flare, a throw...): can a SEAF
@@ -30,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.3.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -52,11 +55,13 @@ static struct
     double until, next, nextCheck;
     float start[3];
     double taken;
+    int rogue;
 } g_boss;
 static int g_pending;
 static double g_pendingUntil;
 static float g_pendingAt[3];
 static uint32_t g_pendingMask;
+static int g_pendingRogue;
 
 /* ---- factions ---- */
 static uintptr_t MaskSlot(uint32_t e)
@@ -200,7 +205,7 @@ static void Report(const char* why)
     int has = MaskOf(g_boss.entity, &mask);
     PerceiverText(g_boss.entity, per, sizeof per);
     Log("boss %u (%s): %.1f m from you, moved %.1f m; mask %s%u (wanted %u, rewritten %u times), %s; hit you %u, hit others %u; "
-        "hit by you %u, by others %u; damage taken %.0f (after the 1/20)",
+        "hit by you %u, by others %u; damage taken %.0f (after the 1/20, 1/100 from others on its own side)",
         g_boss.entity, why, haveMe ? sqrtf(Dist2(p, me)) : -1.0f, sqrtf(Dist2(p, g_boss.start)), has ? "" : "? ", mask, g_boss.mask,
         g_boss.rewrites, per, g_boss.toPlayer, g_boss.toOthers, g_boss.fromPlayer, g_boss.fromOthers, g_boss.taken);
 }
@@ -222,15 +227,29 @@ static void BossFrame(void)
     if (g_now >= g_boss.next && g_now <= g_boss.until) { g_boss.next = g_now + 1; Report("watch"); }
 }
 
-static void KeySpawn(void)
+static void KeySpawn(int rogue)
 {
     float me[3], aim[3];
     uint64_t res = 0;
     if (g_boss.entity) { Log("Ctrl+Alt+H: a boss is out already (Ctrl+Alt+J takes it away)"); return; }
     if (!PlayerPose(me, aim)) { Log("Ctrl+Alt+H: you are not readable (fire a shot first)"); return; }
     g_pendingMask = 2;
-    if (EnemyMask(&g_pendingMask, &res)) Log("Ctrl+Alt+H: the nearest enemy (0x%016llX) has mask %u: the boss joins it", (unsigned long long)res, g_pendingMask);
-    else Log("Ctrl+Alt+H: no enemy known nearby: the boss takes mask 2");
+    uint32_t enemy = 0;
+    int known = EnemyMask(&enemy, &res);
+    if (!rogue)
+    {
+        if (known) { g_pendingMask = enemy; Log("Ctrl+Alt+H: the nearest enemy (0x%016llX) has mask %u: the boss joins it", (unsigned long long)res, enemy); }
+        else Log("Ctrl+Alt+H: no enemy known nearby: the boss takes mask 2");
+    }
+    else
+    {
+        static const uint32_t kBits[3] = {2, 4, 8};
+        g_pendingMask = 0;
+        for (int i = 0; i < 3 && !g_pendingMask; i++) if (!known || !(enemy & kBits[i])) g_pendingMask = kBits[i];
+        Log("Ctrl+Alt+G: the nearest enemy %s mask %u: the boss takes mask %u, a side of its own", known ? "has" : "(none known; taken as)",
+            known ? enemy : 0, g_pendingMask);
+    }
+    g_pendingRogue = rogue;
     float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
     if (h < 0.01f) { aim[0] = 1; aim[1] = 0; h = 1; }
     g_pendingAt[0] = me[0] + aim[0] / h * 20; g_pendingAt[1] = me[1] + aim[1] / h * 20; g_pendingAt[2] = me[2] + 1;
@@ -253,6 +272,7 @@ static void SpawnFrame(void)
     memset(&g_boss, 0, sizeof g_boss);
     g_boss.entity = e;
     g_boss.mask = g_pendingMask;
+    g_boss.rogue = g_pendingRogue;
     g_boss.until = g_now + 120;
     memcpy(g_boss.start, g_pendingAt, sizeof g_boss.start);
     int ok = SetSide(e, g_pendingMask);
@@ -283,7 +303,7 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
     if (d->target == g_boss.entity && !byBoss)
     {
         if (byMe) g_boss.fromPlayer++; else g_boss.fromOthers++;
-        d->amount *= TOUGHNESS;
+        d->amount *= byMe || !g_boss.rogue ? TOUGHNESS : 0.01f;
         g_boss.taken += d->amount;
     }
     else if (byBoss && d->target != g_boss.entity)
@@ -309,7 +329,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[4];
+    static int prev[5];
     g_now += dt;
     if (!game) return;
     uintptr_t pool = Pointer(game + 0x347CEA8);
@@ -323,8 +343,10 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     int mods = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_MENU) & 0x8000);
     int k[4] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
-                mods && (GetAsyncKeyState('K') & 0x8000), mods && (GetAsyncKeyState('L') & 0x8000)};
-    if (k[0] && !prev[0]) KeySpawn();
+                mods && (GetAsyncKeyState('K') & 0x8000), mods && (GetAsyncKeyState('L') & 0x8000),
+                mods && (GetAsyncKeyState('G') & 0x8000)};
+    if (k[0] && !prev[0]) KeySpawn(0);
+    if (k[4] && !prev[4]) KeySpawn(1);
     if (k[1] && !prev[1]) KeyRemove();
     if (k[2] && !prev[2]) KeyList();
     if (k[3] && !prev[3]) KeyBossAbility();
@@ -353,7 +375,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     }
     Log("faction setter %s, perceiver sync %s", g_setMask ? "ready" : "off (not the reviewed code)", g_syncPerceiver ? "ready" : "off (not the reviewed code)");
     Log("ready: in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; "
-        "Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start the last enemy ability (may crash)");
+        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start the last enemy ability (may crash)");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {

@@ -2,8 +2,8 @@
   "format": 1,
   "id": "yui.boss-probe",
   "name": "Boss Probe (research)",
-  "version": "0.2.0",
-  "description": "Research only: can a SEAF trooper fight for the enemy, as a boss, and use enemy abilities? In a mission, fire a shot, then Ctrl+Alt+H spawns one 20 m ahead on the nearest enemy's side, taking a twentieth of every hit; Ctrl+Alt+J takes it away; Ctrl+Alt+K lists the abilities units started; Ctrl+Alt+L has the boss start the last enemy ability (may crash). Solo or host. Turn off when done.",
+  "version": "0.3.0",
+  "description": "Research only: can a SEAF trooper fight as a boss? In a mission, fire a shot, then Ctrl+Alt+H spawns one 20 m ahead on the nearest enemy's side, or Ctrl+Alt+G on a side of its own (it fights you and the enemies); it takes a twentieth of your hits; Ctrl+Alt+J takes it away; Ctrl+Alt+K lists the abilities units started; Ctrl+Alt+L has the boss start the last enemy ability (may crash). Solo or host. Turn off when done.",
   "gameplay": false,
   "code": {
     "dll": "boss_probe.dll",
