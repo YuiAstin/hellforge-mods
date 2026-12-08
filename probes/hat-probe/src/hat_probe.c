@@ -24,7 +24,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -191,11 +191,6 @@ static const HfEntityDef kDumTexts = {
     .designation = "A paper cone with DUM written down the front, worn over a B-01 helmet. Fire control reads it as a range-finder and "
                    "works out every stratagem's drift for you: your fire solution comes exact to the metre.",
     .description = "DUM-1 Fire Control"};
-static const HfEntityDef kDum0Texts = {
-    .size = sizeof(HfEntityDef), .name = "yui/hat/dum0_texts", .base = HF_ENTITY_KEYCARD,
-    .title = "DUM-0 Cone Only (test)",
-    .designation = "Test: the DUM cone as the whole helmet, no B-01 under it.",
-    .description = "DUM-0 Cone Only (test)"};
 static atomic_int g_entitiesReady;
 
 typedef struct
@@ -207,8 +202,11 @@ typedef struct
     uint8_t* row;          /* our kit row (with its bodies and pieces) */
     int in, off, texts, owned, issued;
 } Kit;
-static Kit g_kits[2] = {{DUM_KIT, 0, &kDumTexts}, {DUM0_KIT, 1, &kDum0Texts}};
-#define NKITS 2
+/* 0.2.2 (Yui: 0.2.1's DUM-1 drew no cone and DUM-0 broke the Helldiver; HellForge refuses a B-01 copy with a mesh of
+ * its own: "the model's main bone is bound rotated or scaled"): DUM-1 is B-01's helmet as it is (replace -1: no cone
+ * piece), and this mod puts the cone on in missions while it is worn (0.1.6's linked cone, 0.14 m). DUM-0 is gone. */
+static Kit g_kits[1] = {{DUM_KIT, -1, &kDumTexts}};
+#define NKITS 1
 static struct
 {
     uint64_t* array;       /* the kit pointer array we handed the game */
@@ -285,7 +283,7 @@ static int CloneKit(uintptr_t source, Kit* k)
             memcpy(&unit, pc + PIECE_UNIT, 8); memcpy(&slot, pc + PIECE_SLOT, 4); memcpy(&ptype, pc + PIECE_TYPE, 4);
             Log("DUM helmet %08x: B-01 body %u (type %u) piece %u: unit %016llx slot %u type %u", k->id, b, type, i, (unsigned long long)unit, slot, ptype);
         }
-        if (c)
+        if (c && k->replace >= 0)
         {
             uint64_t cone = CONE_UNIT;
             if (k->replace) memcpy(pieces + done * PIECE_SIZE + PIECE_UNIT, &cone, 8);
@@ -303,8 +301,9 @@ static int CloneKit(uintptr_t source, Kit* k)
         done += c;
     }
     memcpy(row + KIT_ID, &k->id, 4);
-    Log("DUM helmet %08x: B-01's helmet kit copied (%u bodies, %u pieces), the cone %s in %u", k->id, nb, total, k->replace ? "in place of B-01's piece" : "added", coned);
-    return coned > 0;
+    Log("DUM helmet %08x: B-01's helmet kit copied (%u bodies, %u pieces)%s", k->id, nb, total,
+        k->replace < 0 ? "; the cone is put on by this mod in missions" : k->replace ? ", the cone in place of B-01's piece" : ", the cone added");
+    return k->replace < 0 || coned > 0;
 }
 
 static void TextsIn(Kit* k)
@@ -515,7 +514,7 @@ static void OnWeapon(HfMod* mod, const HfEventInfo* info, void* user)
     const HfWeaponEvent* w = (const HfWeaponEvent*)info;
     if (w->avatar) atomic_store(&g_avatar, w->avatar);
 }
-static int s_on = 0, s_axis = 0;   /* 0.2.1: the spawned cone starts off (Home puts it on to compare); the kits carry their own */
+static int s_on = 1, s_axis = 0;   /* 0.2.2: the spawned cone again, while DUM-1 is worn (Home: off/on) */
 /* 0.1.3: always +Z (0.1.0: the head's +Z is its up); Insert now picks linked or followed */
 static int s_follow;
 static float s_lift = 0.14f;       /* 0.1.6: metres above the head node along its up (x); fits: Null Cipher helm on brawny 0.15, default helm on lean 0.13 */
@@ -632,7 +631,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     uint32_t unit = UnitOf(atomic_load(&g_avatar));
     if (g_hat && unit != g_wearer) HatOff(unit ? "a new Helldiver" : "the Helldiver is gone");
     /* 0.2.0: the cone only while the DUM helmet is worn */
-    if (!s_on || !unit) return;
+    if (g_hat && g_wornKit != DUM_KIT) HatOff("DUM-1 is not worn");
+    if (!s_on || !unit || g_wornKit != DUM_KIT) return;
     if (!g_hat) { HatOn(unit); return; }
     /* 0.1.3 (Yui: 0.1.2's linked hat sat in the head and PageUp did nothing): the engine seems to reset the linked
      * unit's local pose, so the lift is put back every frame */

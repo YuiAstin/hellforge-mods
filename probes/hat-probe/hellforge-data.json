@@ -33,16 +33,6 @@
           "lods": [
             100
           ]
-        },
-        {
-          "model": "models/dum_hat_head.glb",
-          "name": "yui/hat/dum_head",
-          "materials": {
-            "dum": "yui/hat/m_dum"
-          },
-          "lods": [
-            100
-          ]
         }
       ]
     }
