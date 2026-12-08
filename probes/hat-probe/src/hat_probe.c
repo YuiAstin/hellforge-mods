@@ -24,7 +24,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.6"
+#define VERSION "0.2.0"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -128,6 +128,316 @@ static void Destroy(uint32_t handle)   /* the world table's destroy entry, as Po
     if (!hf->code_matches(game + 0x9DDA5F, "48 8b 05 a2 88 94 02 8b 16 48 8b 0d 31 e5 a8 02 4c 8b 40 08 41 ff 50 60")) return;
     destroy(world, handle);
 }
+
+/* ---- the DUM helmet: a helmet of its own in the armory (0.2.0) -------------------------------------------------------
+ * The way Super Earth Optical Arms adds its helmets (odinr's armor.c and seoa_game.c, read and followed): the B-01
+ * Tactical helmet kit is copied whole (its row, bodies and pieces) under a new id into memory of ours, a longer copy of the
+ * customization manager's kit pointer array (every game pointer in its place, ours after them) is handed to the game, and
+ * the item catalogue gets a copy of B-01's helmet item under the new id, given to the local player once. Its name and
+ * text come from a text entity of ours (a keycard copy HellForge answers the texts of). The helmet looks like B-01's; the
+ * DUM cone goes on top while it is worn, and Fire Solution reads the worn helmet to give exact coordinates.
+ * Nothing of the game's code is written; the kit row stays ours, B-01's is never touched. */
+#define DUM_KIT 0x824AEB61u            /* thin hash of "yui/hat/dum_helmet" */
+#define SRC_KIT 0x261C4A52u            /* B-01 Tactical, its helmet kit (SEOA's spec) */
+#define SRC_MIX 0x06DA9A4Bu            /* its catalogue item */
+#define KIT_ROW 64u
+#define KIT_ID 0u
+#define KIT_NAME_UPPER 12u
+#define KIT_NAME 16u
+#define KIT_DESCRIPTION 20u
+#define KIT_TYPE 40u
+#define KIT_BODIES 48u
+#define KIT_BODY_COUNT 56u
+#define BODY_SIZE 24u
+#define BODY_PIECES 8u
+#define BODY_COUNT 16u
+#define PIECE_SIZE 96u
+#define MAX_BODIES 8u
+#define MAX_PIECES 64u
+#define MAX_KITS 4096u
+#define KIT_BLOCK (KIT_ROW + MAX_BODIES * BODY_SIZE + MAX_PIECES * PIECE_SIZE)
+/* CustomizationManager (hellforge_globals.h; SEOA seoa_game.c) */
+#define CM_KITS 0x00u
+#define CM_KIT_COUNT 0x08u
+#define CM_ALLOCATOR 0x10u
+#define CM_RECORD_COUNT 0x8E8u
+#define CM_ENTITY_MAP 0x930u
+#define CM_DESCRIPTORS 0x948u
+#define CM_APPLIED 0x96Cu
+#define CM_APPLIED_STRIDE 0x44u
+#define CM_APPLIED_HELMET 4u
+#define PM_COUNT 0x84u
+#define PM_DESCRIPTORS 0xE8u
+#define PM_PEERS 0x2C8u
+#define PM_STRIDE 0x38u
+#define LU_PEER 0xB398u
+
+static const HfEntityDef kDumTexts = {
+    .size = sizeof(HfEntityDef), .name = "yui/hat/dum_helmet_texts", .base = HF_ENTITY_KEYCARD,
+    .title = "DUM-1 Fire Control",
+    .designation = "A paper cone with DUM written down the front, worn over a B-01 helmet. Fire control reads it as a range-finder and "
+                   "works out every stratagem's drift for you: your fire solution comes exact to the metre.",
+    .description = "DUM-1 Fire Control"};
+static HfRef g_dumEntity;
+static atomic_int g_entitiesReady;
+
+static struct
+{
+    uint8_t* row;          /* our kit row (with its bodies and pieces) */
+    uint64_t* array;       /* the kit pointer array we handed the game */
+    uint32_t count;        /* its length */
+    int in, off, texts, owned, issued, said;
+    double next;
+    uint32_t inserts;
+} g_kit;
+
+static uintptr_t Manager(void) { return (uintptr_t)hf_global_CustomizationManager(self); }
+
+static void* Block(uintptr_t m, uint32_t size)   /* the manager's own allocator (the engine frees it as its own), else VirtualAlloc */
+{
+    typedef void* (*AllocFn)(void* allocator, uint64_t* out, uint64_t size, uint64_t align);
+    uintptr_t allocator = Pointer(m + CM_ALLOCATOR), vtable = allocator ? Pointer(allocator) : 0, slot = vtable ? Pointer(vtable + 0x30) : 0;
+    uintptr_t named = hf->function(self, "RegistryAllocate");
+    if (named && slot == named)
+    {
+        uint64_t out[2] = {0, 0};
+        ((AllocFn)named)((void*)allocator, out, size, 16);
+        if (out[0]) { memset((void*)(uintptr_t)out[0], 0, size); return (void*)(uintptr_t)out[0]; }
+    }
+    return VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+}
+
+/* the kit row the game finds for an id (the first), and how many carry it */
+static uintptr_t FindKit(uintptr_t kits, uint32_t count, uint32_t id, uint32_t* found)
+{
+    uintptr_t first = 0;
+    *found = 0;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        uint64_t row = 0;
+        uint32_t have = 0;
+        if (!ReadAt(kits + 8u * i, &row, 8) || !row || !ReadAt((uintptr_t)row, &have, 4) || have != id) continue;
+        if (!first) first = (uintptr_t)row;
+        (*found)++;
+    }
+    return first;
+}
+
+/* B-01's helmet copied whole into `row` under our id */
+static int CloneKit(uintptr_t source, uint8_t* row)
+{
+    uint8_t* bodies = row + KIT_ROW;
+    uint32_t nb = 0, total = 0, done = 0;
+    uint64_t at = 0;
+    if (!ReadAt(source, row, KIT_ROW)) return 0;
+    memcpy(&nb, row + KIT_BODY_COUNT, 4);
+    memcpy(&at, row + KIT_BODIES, 8);
+    if (nb > MAX_BODIES || (nb && (!at || !ReadAt((uintptr_t)at, bodies, nb * BODY_SIZE)))) return 0;
+    for (uint32_t b = 0; b < nb; b++) { uint32_t c; memcpy(&c, bodies + b * BODY_SIZE + BODY_COUNT, 4); if (c > MAX_PIECES) return 0; total += c; }
+    if (total > MAX_PIECES) return 0;
+    uint8_t* pieces = bodies + nb * BODY_SIZE;
+    uint64_t p = nb ? (uint64_t)(uintptr_t)bodies : 0;
+    memcpy(row + KIT_BODIES, &p, 8);
+    for (uint32_t b = 0; b < nb; b++)
+    {
+        uint8_t* body = bodies + b * BODY_SIZE;
+        uint32_t c;
+        uint64_t from, to;
+        memcpy(&c, body + BODY_COUNT, 4);
+        memcpy(&from, body + BODY_PIECES, 8);
+        if (c && (!from || !ReadAt((uintptr_t)from, pieces + done * PIECE_SIZE, c * PIECE_SIZE))) return 0;
+        to = c ? (uint64_t)(uintptr_t)(pieces + done * PIECE_SIZE) : 0;
+        memcpy(body + BODY_PIECES, &to, 8);
+        done += c;
+    }
+    uint32_t id = DUM_KIT;
+    memcpy(row + KIT_ID, &id, 4);
+    Log("DUM helmet: B-01's helmet kit copied (%u bodies, %u pieces)", nb, total);
+    return 1;
+}
+
+/* our text entity's text ids into our row (its encyclopedia record: +0x00 title, +0x08 upper-case title, +0x24 designation) */
+static void TextsIn(void)
+{
+    if (g_kit.texts || !g_kit.row || !atomic_load(&g_entitiesReady) || !g_dumEntity) return;
+    typedef uint8_t* (*EncFn)(uint64_t entity);
+    EncFn fn = (EncFn)hf->function(self, "EncyclopediaRecord");
+    uint8_t* mine = fn ? fn(g_dumEntity) : NULL;
+    uint8_t* base = fn ? fn(HF_ENTITY_KEYCARD) : NULL;
+    uint32_t t = 0, u = 0, d = 0;
+    g_kit.texts = 1;
+    if (!mine || mine == base || !ReadAt((uintptr_t)mine, &t, 4) || !ReadAt((uintptr_t)mine + 8, &u, 4) || !ReadAt((uintptr_t)mine + 0x24, &d, 4) || !t)
+    { Log("DUM helmet: our texts are not readable: it keeps B-01's name"); return; }
+    memcpy(g_kit.row + KIT_NAME, &t, 4);
+    memcpy(g_kit.row + KIT_NAME_UPPER, &u, 4);
+    if (d) memcpy(g_kit.row + KIT_DESCRIPTION, &d, 4);
+    Log("DUM helmet: its name and text are ours (text ids %08x %08x %08x)", t, u, d);
+}
+
+static int InsertKit(uintptr_t m)
+{
+    uint64_t kits = 0;
+    uint32_t count = 0, found = 0, type = 0;
+    if (!ReadAt(m + CM_KITS, &kits, 8) || !ReadAt(m + CM_KIT_COUNT, &count, 4) || !kits || count < 300 || count > MAX_KITS) return 0;   /* not whole yet */
+    if (FindKit((uintptr_t)kits, count, DUM_KIT, &found) && found)
+    {
+        if (!g_kit.in) Log("DUM helmet: id %08x is in the kit table already (%u rows): another mod's? not added", DUM_KIT, found);
+        g_kit.off = 1;
+        return 0;
+    }
+    uintptr_t src = FindKit((uintptr_t)kits, count, SRC_KIT, &found);
+    if (!src || found != 1 || !ReadAt(src + KIT_TYPE, &type, 4) || type != 1) return 0;   /* B-01's helmet not there (once) yet */
+    if (!g_kit.row)
+    {
+        g_kit.row = (uint8_t*)Block(m, KIT_BLOCK);
+        if (!g_kit.row || !CloneKit(src, g_kit.row)) { Log("DUM helmet: B-01's helmet kit could not be copied: no DUM helmet this session"); g_kit.off = 1; return 0; }
+        TextsIn();
+    }
+    uint64_t* array = (uint64_t*)Block(m, 8u * (count + 1));
+    if (!array || !ReadAt((uintptr_t)kits, array, 8u * count)) { Log("DUM helmet: no room for the kit array"); g_kit.off = 1; return 0; }
+    array[count] = (uint64_t)(uintptr_t)g_kit.row;
+    /* only while the table still is what was read (another mod could have swapped it this frame) */
+    uint64_t now = 0;
+    uint32_t nowCount = 0;
+    if (!ReadAt(m + CM_KITS, &now, 8) || !ReadAt(m + CM_KIT_COUNT, &nowCount, 4) || now != kits || nowCount != count) return 0;
+    uint64_t ptr = (uint64_t)(uintptr_t)array;
+    uint32_t n = count + 1;
+    if (hf->write(m + CM_KITS, &ptr, 8) || hf->write(m + CM_KIT_COUNT, &n, 4)) { Log("DUM helmet: the kit table is not writable"); g_kit.off = 1; return 0; }
+    g_kit.array = array;
+    g_kit.count = n;
+    g_kit.in = 1;
+    g_kit.inserts++;
+    Log("DUM helmet: in the kit table (row %u of %u, insert %u)", count, n, g_kit.inserts);
+    return 1;
+}
+
+/* ---- the item catalogue (SEOA seoa_game.c; HellForge's ownership.c): the moved place or the game's own ------------- */
+typedef struct { uint32_t count, records, index, starts, catalogue, inventory, items; } CatPlace;
+#define CAT(at, n) {(at), (at) + 4u, (at) + 4u + 0xB8u * (n), (at) + 4u + 0xB8u * (n) + 0x18u * (n), \
+    (at) + 4u + 0xB8u * (n) + 0x18u * (n) + 0x60u + 4u + 4u * (n), (at) + 4u + 0xB8u * (n) + 0x18u * (n) + 0x60u + 4u + 4u * (n) + 4u, (n)}
+static const CatPlace kCatMoved = CAT(0x4DA2DF0u, 40960u), kCatGame = CAT(0x1CE0u, 4096u);
+static int CatLoaded(uintptr_t p, const CatPlace* L)
+{
+    uint32_t c = 0, s1 = 0, s2 = 0;
+    return ReadAt(p + L->count, &c, 4) && ReadAt(p + L->catalogue, &s1, 4) && ReadAt(p + L->inventory, &s2, 4) && c && c <= L->items && s1 == 2 && s2 == 2;
+}
+static const CatPlace* CatWhere(uintptr_t p)
+{
+    int a = p && CatLoaded(p, &kCatMoved), b = p && CatLoaded(p, &kCatGame);
+    return a && !b ? &kCatMoved : b && !a ? &kCatGame : NULL;
+}
+static uintptr_t CatRecord(uintptr_t p, const CatPlace* L, uint32_t mix, uint32_t item)
+{
+    uint32_t count = 0, e[3], ids[2];
+    if (!ReadAt(p + L->count, &count, 4) || count > L->items) return 0;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        if (!ReadAt(p + L->index + 24u * i, e, sizeof e)) return 0;
+        if ((!mix || e[1] == mix) && (!item || e[2] == item))
+        {
+            uintptr_t r = e[0] < count ? p + L->records + 0xB8u * e[0] : 0;
+            return r && ReadAt(r + 4, ids, 8) && ids[0] == e[1] && ids[1] == e[2] ? r : 0;
+        }
+    }
+    return 0;
+}
+static int CatOwned(uintptr_t p, const CatPlace* L)
+{
+    uintptr_t r = CatRecord(p, L, DUM_KIT, 0);
+    uint32_t state = 0;
+    return r && ReadAt(r + 0x14, &state, 4) && (state == 2 || state == 4);
+}
+static void Catalogue(void)
+{
+    if (g_kit.owned || g_kit.issued >= 2) return;
+    uintptr_t p = (uintptr_t)hf_global_Progression(self);
+    const CatPlace* L = CatWhere(p);
+    if (!L) return;   /* not loaded yet (the login) */
+    if (CatOwned(p, L)) { g_kit.owned = 1; Log("DUM helmet: in the armory (catalogue item %08x owned)", DUM_KIT); return; }
+    typedef uint64_t (*AddFn)(uint64_t, uint32_t, uint32_t, uint32_t, int32_t, uint8_t, const void*, uint32_t, const void*, uint32_t, const uint32_t*, uint32_t,
+        const uint32_t*, uint32_t, uint32_t, uint32_t);
+    typedef void (*SortFn)(void);
+    typedef void (*OwnFn)(void*, uint32_t, uint32_t, uint32_t, const uint8_t*, int32_t);
+    AddFn add = (AddFn)hf->function(self, "CatalogueAddItem");
+    SortFn sort = (SortFn)hf->function(self, "CatalogueSort");
+    OwnFn own = (OwnFn)hf->function(self, "AddItemAmount");
+    g_kit.issued++;
+    if (!add || !sort || !own) { Log("DUM helmet: the catalogue functions are not handed out: not in the armory"); g_kit.issued = 2; return; }
+    if (!CatRecord(p, L, DUM_KIT, 0))
+    {
+        uint8_t s[0xB8], buy[0x30], sell[0x30];
+        uint32_t dw[4], req[8], cnt, cat, cap;
+        int32_t field;
+        uintptr_t from = CatRecord(p, L, SRC_MIX, SRC_KIT);
+        if (!from || !ReadAt(from, s, sizeof s)) { Log("DUM helmet: B-01's helmet item is not in the catalogue: not in the armory"); g_kit.issued = 2; return; }
+        memcpy(&field, s + 0x10, 4); memcpy(buy, s + 0x1C, sizeof buy); memcpy(sell, s + 0x4C, sizeof sell); memcpy(dw, s + 0x7C, sizeof dw);
+        memcpy(&cnt, s + 0x8C, 4); memcpy(req, s + 0x90, sizeof req); memcpy(&cat, s + 0x0C, 4); memcpy(&cap, s + 0x18, 4);
+        add(0, DUM_KIT, DUM_KIT, 0, field, s[0xB4], buy, 4, sell, 4, dw, 4, req, cnt <= 8 ? cnt : 8, cat, cap);
+        static const uint8_t zero[96];
+        if (hf->write(p + L->starts, zero, sizeof zero)) { Log("DUM helmet: the catalogue's category starts are not writable"); g_kit.issued = 2; return; }
+        sort();
+        if (!CatRecord(p, L, DUM_KIT, DUM_KIT)) { Log("DUM helmet: the item did not appear in the catalogue"); g_kit.issued = 2; return; }
+        Log("DUM helmet: catalogue item %08x added (a copy of B-01's helmet item, category %u)", DUM_KIT, cat);
+    }
+    own((void*)p, DUM_KIT, 1, 0, NULL, 0);
+    g_kit.owned = CatOwned(p, L);
+    Log("DUM helmet: given to you: %s", g_kit.owned ? "in the armory" : "does NOT read as owned");
+}
+
+/* the helmet kit this machine's player wears (the manager's record for its entity; SEOA's LocalApplied), 0 none */
+static uint32_t WornHelmet(void)
+{
+    uintptr_t m = Manager(), players = (uintptr_t)hf_global_PlayerManager(self), user = (uintptr_t)hf_global_LocalUser(self);
+    uint64_t peer = 0, slots = 0, desc = 0;
+    uint32_t count = 0, entity = 0, cap = 0, empty = 0, mult = 0, records = 0, at = UINT32_MAX, carried = 0, helmet = 0;
+    if (!m || !players || !user || !ReadAt(user + LU_PEER, &peer, 8) || !ReadAt(players + PM_COUNT, &count, 4) || count > 4) return 0;
+    for (uint32_t s = 0; s < count && !entity; s++)
+    {
+        uint64_t p = 0, d = 0;
+        if (ReadAt(players + PM_PEERS + s * PM_STRIDE, &p, 8) && p == peer && ReadAt(players + PM_DESCRIPTORS + s * 8u, &d, 8) && d) ReadAt((uintptr_t)d + 8, &entity, 4);
+    }
+    if (!entity || !ReadAt(m + CM_ENTITY_MAP, &slots, 8) || !ReadAt(m + CM_ENTITY_MAP + 8, &cap, 4) || !ReadAt(m + CM_ENTITY_MAP + 12, &empty, 4) ||
+        !ReadAt(m + CM_ENTITY_MAP + 16, &mult, 4) || !slots || !cap || cap > 64 || cap % 2 || !ReadAt(m + CM_RECORD_COUNT, &records, 4)) return 0;
+    for (uint32_t probe = 0, start = entity * mult; probe < cap; probe++)
+    {
+        uint32_t e[2];
+        if (!ReadAt((uintptr_t)slots + ((start + probe) % cap) * 8u, e, 8)) return 0;
+        if (e[0] == entity) { at = e[1]; break; }
+        if (e[0] == empty) break;
+    }
+    if (at >= records || at >= 4 || !ReadAt(m + CM_DESCRIPTORS + at * 8u, &desc, 8) || !desc || !ReadAt((uintptr_t)desc + 8, &carried, 4) || carried != entity) return 0;
+    return ReadAt(m + CM_APPLIED + at * CM_APPLIED_STRIDE + CM_APPLIED_HELMET, &helmet, 4) ? helmet : 0;
+}
+
+static int g_dumWorn;
+static void Helmet(void)
+{
+    if (g_kit.off) return;
+    if (g_now < g_kit.next) return;
+    g_kit.next = g_now + (g_kit.in ? 0.5 : 0.1);
+    uintptr_t m = Manager();
+    if (!m) return;
+    if (g_kit.in)
+    {
+        /* still where we put it? a rebuilt table, or another mod's longer copy without it: in again */
+        uint64_t kits = 0;
+        uint32_t count = 0, found = 0;
+        if (ReadAt(m + CM_KITS, &kits, 8) && ReadAt(m + CM_KIT_COUNT, &count, 4) && count <= MAX_KITS &&
+            !(kits == (uint64_t)(uintptr_t)g_kit.array && count == g_kit.count) &&
+            FindKit((uintptr_t)kits, count, DUM_KIT, &found) != (uintptr_t)g_kit.row)
+        {
+            Log("DUM helmet: the kit table changed (%u rows) and our helmet is not in it: in again", count);
+            g_kit.in = 0;
+            if (g_kit.inserts >= 20) { Log("DUM helmet: put in 20 times: not again this session"); g_kit.off = 1; return; }
+        }
+    }
+    if (!g_kit.in) InsertKit(m);
+    TextsIn();
+    if (g_kit.in) Catalogue();
+    int worn = g_kit.in && WornHelmet() == DUM_KIT;
+    if (worn != g_dumWorn) { g_dumWorn = worn; Log("DUM helmet %s", worn ? "worn: the cone goes on" : "not worn: no cone"); }
+}
+static void EntitiesReady(HfMod* mod, HfEvent event, void* user) { atomic_store(&g_entitiesReady, 1); }
 
 /* ---- the hat -------------------------------------------------------------------------------------------------------- */
 static atomic_uint g_avatar;
@@ -240,6 +550,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     static int prev[5];
     g_now += dt > 0 && dt < 1 ? dt : 0;
     if (g_ready != 1) return;
+    Helmet();
     int m = hf->game_state(self) == HF_STATE_MISSION;
     if (m != g_inMission) { g_inMission = m; g_refitReset = 1; g_hat = 0; g_wearer = 0; g_tries = 0; Log(m ? "mission start" : "mission end"); }
     if (!m) return;
@@ -255,7 +566,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     memcpy(prev, k, sizeof prev);
     uint32_t unit = UnitOf(atomic_load(&g_avatar));
     if (g_hat && unit != g_wearer) HatOff(unit ? "a new Helldiver" : "the Helldiver is gone");
-    if (!s_on || !unit) return;
+    /* 0.2.0: the cone only while the DUM helmet is worn */
+    if (g_hat && !g_dumWorn) HatOff("the DUM helmet is off");
+    if (!s_on || !unit || !g_dumWorn) return;
     if (!g_hat) { HatOn(unit); return; }
     /* 0.1.3 (Yui: 0.1.2's linked hat sat in the head and PageUp did nothing): the engine seems to reset the linked
      * unit's local pose, so the lift is put back every frame */
@@ -311,6 +624,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     Log("Hat Probe " VERSION);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    if (api->version >= 7 && api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL) == 0) g_dumEntity = api->register_entity(mod, &kDumTexts);
+    if (!g_dumEntity) Log("the DUM helmet's text entity could not be registered: it keeps B-01's name");
     if (!api->on_game_thread(mod, Tick, NULL)) return 1;
     if (!api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) || !api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnLand, NULL, 0)) Log("some events are unavailable");
     return 0;
