@@ -3,7 +3,7 @@
   "id": "yui.thunderstorm-weather",
   "name": "Thunderstorm Weather",
   "icon": "icon.png",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Some missions are fought in a thunderstorm (1 in 4 by default). The sky goes near night for the whole mission and lightning strikes at random around you every few seconds, hitting Helldivers and enemies alike, each blast chaining lightning to what stands near, with thunder. A bolt about to land near you shows first as a thin bolt, so you can dodge it. Settings in thunderstorm-weather.ini. Solo or host.",
   "gameplay": true,
   "code": {
