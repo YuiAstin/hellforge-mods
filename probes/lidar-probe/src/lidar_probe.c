@@ -20,7 +20,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.2"
+#define VERSION "0.2.0"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -75,6 +75,11 @@ static uint32_t UnitOf(uint32_t entity)
 
 
 static HfFn_UnitWorldPose e_wpose;
+static HfFn_WorldSpawnUnit e_spawn;
+static HfFn_MainWorld e_world;
+static HfFn_CanGetResource e_can;
+#define UNIT_TYPE 0xE0A48D0BE9A7453FULL
+#define WAGON_UNIT 0xA2FE5FC1E19F8F1EULL   /* env_super_earth/military_base/scrap/radar_wagon (in stamp fc54494a4e3ccc25) */
 static void* Fn(const char* name, uintptr_t rva, const char* code)
 {
     void* f = (void*)hf->function(self, name);
@@ -114,6 +119,9 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfStratagemEvent* s = (const HfStratagemEvent*)info;
     Log("stratagem type %u beacon at %.1f %.1f %.1f", s->type, (double)s->position[0], (double)s->position[1], (double)s->position[2]);
+    extern uint32_t g_lidarTypeX;
+    extern void QueueLidar(const float* p);
+    if (s->type == g_lidarTypeX) QueueLidar(s->position);
 }
 
 #define NST 16
@@ -124,7 +132,58 @@ static const char* Name(uint64_t r)
     return r == HF_ENTITY_LIDAR_STATION ? "LIDAR STATION" : r == HF_ENTITY_SEAF_MOBILE_RADAR ? "SEAF Mobile Radar" :
            r == HF_ENTITY_SEAF_MOBILE_RADAR_BUTTON ? "SEAF Mobile Radar Button" : NULL;
 }
-static uint32_t g_lidarType, g_radarType;
+static uint32_t g_lidarType;
+uint32_t g_lidarTypeX;
+/* 0.2.0 (0.1.2: the station entities have no model of their own, the map's station is scenery from its stamp): the
+ * Mobile LIDAR is an Orbital Illumination Flare's call-in (harmless; a flare over the spot) that loads the radar wagon's
+ * stamp package, and 4 s after its beacon activates this mod spawns the radar wagon unit there. Standing within 6 m of
+ * one for 5 s takes a LIDAR reading (logged; Fire Solution will read it). */
+#define NLID 8
+static struct { float pos[3]; double at; int state; uint32_t unit; double dwell; } g_lid[NLID];
+static atomic_int g_nlid;
+static CRITICAL_SECTION g_lidLock;
+void QueueLidar(const float* p)
+{
+    EnterCriticalSection(&g_lidLock);
+    int n = atomic_load(&g_nlid);
+    if (n < NLID) { memcpy(g_lid[n].pos, p, 12); g_lid[n].at = g_now + 4; g_lid[n].state = 0; g_lid[n].unit = 0; g_lid[n].dwell = 0; atomic_store(&g_nlid, n + 1); }
+    LeaveCriticalSection(&g_lidLock);
+}
+static void LidarTick(float dt)
+{
+    EnterCriticalSection(&g_lidLock);
+    int n = atomic_load(&g_nlid);
+    float me[3];
+    int haveMe = PosOf(atomic_load(&g_avatar), me);
+    for (int i = 0; i < n; i++)
+    {
+        if (g_lid[i].state == 0 && g_now >= g_lid[i].at)
+        {
+            if (!e_spawn || !e_world || !e_can) { g_lid[i].state = 9; Log("Mobile LIDAR: the spawn functions are missing"); continue; }
+            if (!(e_can(UNIT_TYPE, WAGON_UNIT) & 1))
+            {
+                if (g_now - g_lid[i].at > 10) { g_lid[i].state = 9; Log("Mobile LIDAR: the radar wagon unit is not loaded (its stamp package did not come in)"); }
+                continue;
+            }
+            void* world = e_world();
+            float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, g_lid[i].pos[0], g_lid[i].pos[1], g_lid[i].pos[2], 1};
+            uint64_t res = WAGON_UNIT, name = 0;
+            void* u = world ? e_spawn(world, &res, &name, m, 0, 0, 1, 0) : NULL;
+            uint32_t hh = 0;
+            if (!u || !ReadAt((uintptr_t)u + 8, &hh, 4) || !hh) { g_lid[i].state = 9; Log("Mobile LIDAR: the radar wagon did not spawn"); continue; }
+            g_lid[i].unit = hh;
+            g_lid[i].state = 1;
+            Log("Mobile LIDAR: radar wagon unit %08x spawned at %.1f %.1f %.1f", hh, (double)g_lid[i].pos[0], (double)g_lid[i].pos[1], (double)g_lid[i].pos[2]);
+        }
+        if (g_lid[i].state == 1 && haveMe)
+        {
+            float dx = me[0] - g_lid[i].pos[0], dy = me[1] - g_lid[i].pos[1], d = sqrtf(dx * dx + dy * dy);
+            if (d < 6) { g_lid[i].dwell += dt; if (g_lid[i].dwell >= 5) { g_lid[i].state = 2; Log("Mobile LIDAR: READING TAKEN (5 s within 6 m)"); } }
+            else g_lid[i].dwell = 0;
+        }
+    }
+    LeaveCriticalSection(&g_lidLock);
+}
 static int g_inMission;
 static double g_nextNear;
 static struct { uint32_t entity; uint64_t res; double at; } g_pend[QN];
@@ -135,7 +194,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_now += dt > 0 && dt < 1 ? dt : 0;
     if (g_ready != 1) return;
     int m = hf->game_state(self) == HF_STATE_MISSION;
-    if (m != g_inMission) { g_inMission = m; g_nst = 0; g_npend = 0; Log(m ? "mission start" : "mission end"); }
+    if (m != g_inMission) { g_inMission = m; g_nst = 0; g_npend = 0; EnterCriticalSection(&g_lidLock); atomic_store(&g_nlid, 0); LeaveCriticalSection(&g_lidLock); Log(m ? "mission start" : "mission end"); }
     unsigned t = atomic_load(&g_qTail), h = atomic_load(&g_qHead);
     for (; t != h; t++)
     {
@@ -148,6 +207,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     atomic_store(&g_qTail, t);
     if (!m) return;
+    LidarTick(dt);
     /* the stations' places (once their units are there) */
     for (int i = 0; i < g_nst; i++)
         if (!g_st[i].placed && PosOf(g_st[i].entity, g_st[i].pos))
@@ -209,9 +269,11 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         if (r && ReadAt(r, &u, 8)) Log("%s (%016llx): its unit is %016llx", kEnt[i].nm, (unsigned long long)kEnt[i].res, (unsigned long long)u);
         else Log("%s (%016llx): no UnitComponentData record", kEnt[i].nm, (unsigned long long)kEnt[i].res);
     }
+    e_spawn = (HfFn_WorldSpawnUnit)Fn("WorldSpawnUnit", 0x1A7E50, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 83 EC 60 65 48 8B 04 25 58 00 00 00 49 8B E9");
+    e_world = (HfFn_MainWorld)Fn("MainWorld", 0x317DE0, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9 0F 57 C0 8B D1 8B D9 44 8B 98 90 05 00 00");
+    e_can = (HfFn_CanGetResource)Fn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
     g_ready = 1;
-    Log("ready: lidar stations and mobile radars are logged; test stratagems Mobile LIDAR (RDLURD) type %u, Mobile Radar (RDLURU) type %u",
-        g_lidarType, g_radarType);
+    Log("ready: lidar stations and mobile radars are logged; test stratagem Mobile LIDAR (RDLURD) type %u", g_lidarType);
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
@@ -220,28 +282,15 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 16) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     Log("LIDAR Probe " VERSION);
-    static const uint64_t lidar[1] = {HF_ENTITY_LIDAR_STATION}, radar[1] = {HF_ENTITY_SEAF_MOBILE_RADAR};
-    HfStratagem s = {sizeof s};
-    s.base = HF_STRATAGEM_FX12_SHIELD_GENERATOR_RELAY;
-    s.name = "yui/lidar-probe/mobile_lidar";
-    s.title = "Mobile LIDAR (test)";
-    s.description = "Research: drops a LIDAR station by hellpod.";
-    s.code = "RDLURD";
-    s.payload = lidar;
-    s.payload_count = 1;
-    /* 0.1.1: HellForge found no package for the payloads (they kept the relay's), so nothing of the station would load.
-     * The smallest packages holding their models (the agent's archive scan): the radar station stamp
-     * gen_tac_radar_station_03 (the colony relay units, the station marker) and gen_tac_radar_wagon_01 (the radar wagon). */
-    s.package = 0xB7EA18577A9C16AEull;
-    g_lidarType = api->add_stratagem(mod, &s);
-    HfStratagem r = s;
-    r.name = "yui/lidar-probe/mobile_radar";
-    r.title = "Mobile Radar (test)";
-    r.description = "Research: drops a SEAF mobile radar by hellpod.";
-    r.code = "RDLURU";
-    r.payload = radar;
-    r.package = 0xFC54494A4E3CCC25ull;
-    g_radarType = api->add_stratagem(mod, &r);
+    InitializeCriticalSection(&g_lidLock);
+    HfStratagem st = {sizeof st};
+    st.base = HF_STRATAGEM_ORBITAL_ILLUMINATION_FLARE;
+    st.name = "yui/lidar-probe/mobile_lidar";
+    st.title = "Mobile LIDAR (test)";
+    st.description = "Research: a flare over the spot, then a radar wagon set down there. Stand by it for 5 seconds to take a LIDAR reading.";
+    st.code = "RDLURD";
+    st.package = 0xFC54494A4E3CCC25ull;   /* the radar wagon's stamp (gen_tac_radar_wagon_01) */
+    g_lidarType = g_lidarTypeX = api->add_stratagem(mod, &st);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     if (!api->on_game_thread(mod, Tick, NULL)) return 1;
     if (!api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) || !api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnLand, NULL, 0) ||
