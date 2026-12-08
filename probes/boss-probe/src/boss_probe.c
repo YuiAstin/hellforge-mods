@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.2"
+#define VERSION "0.3.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -227,6 +227,42 @@ static void BossFrame(void)
     if (g_now >= g_boss.next && g_now <= g_boss.until) { g_boss.next = g_now + 1; Report("watch"); }
 }
 
+/* You on a side of your own (P): the SEAF keeps its own side and the enemies theirs, so all three fight each other.
+ * 0.3.2's boss on the enemy's side still escorted you and never fired: this tries whether a SEAF shoots a Helldiver
+ * that shares no side with it. */
+#define MY_SIDE 16u
+static uint32_t g_meOrig;
+static int g_meAlone, g_meRewrites;
+static double g_meCheck;
+static void KeySide(void)
+{
+    uint32_t me = atomic_load(&g_avatar), m = 0;
+    if (!me) { Log("Ctrl+Alt+P: you are not readable (fire a shot first)"); return; }
+    if (!g_meAlone)
+    {
+        if (!MaskOf(me, &m)) { Log("Ctrl+Alt+P: your side is not readable"); return; }
+        if (!SetSide(me, MY_SIDE)) { Log("Ctrl+Alt+P: your side could not be written"); return; }
+        g_meOrig = m; g_meAlone = 1; g_meRewrites = 0;
+        Log("Ctrl+Alt+P: you %u: mask %u -> %u, a side of your own (SEAF, your sentries and the enemies may all shoot you); P again puts you back", me, m, MY_SIDE);
+    }
+    else
+    {
+        int ok = SetSide(me, g_meOrig);
+        Log("Ctrl+Alt+P: you %u: back to mask %u%s (rewritten %d times while alone)", me, g_meOrig, ok ? "" : " (NOT written)", g_meRewrites);
+        g_meAlone = 0;
+    }
+}
+static void SideFrame(void)
+{
+    if (!g_meAlone || g_now < g_meCheck) return;
+    g_meCheck = g_now + 0.5;
+    uint32_t me = atomic_load(&g_avatar), m = 0;
+    if (me && MaskOf(me, &m) && m != MY_SIDE && SetSide(me, MY_SIDE))
+    {
+        g_meRewrites++;
+        if (g_meRewrites <= 5) Log("your side had gone back to mask %u: %u written again", m, MY_SIDE);
+    }
+}
 static void KeySpawn(int rogue)
 {
     float me[3], aim[3];
@@ -236,7 +272,12 @@ static void KeySpawn(int rogue)
     g_pendingMask = 2;
     uint32_t enemy = 0;
     int known = EnemyMask(&enemy, &res);
-    if (!rogue)
+    if (!rogue && g_meAlone)
+    {
+        g_pendingMask = 1;
+        Log("Ctrl+Alt+H: you are on a side of your own: the boss keeps the SEAF's side (mask 1)");
+    }
+    else if (!rogue)
     {
         if (known) { g_pendingMask = enemy; Log("Ctrl+Alt+H: the nearest enemy (0x%016llX) has mask %u: the boss joins it", (unsigned long long)res, enemy); }
         else Log("Ctrl+Alt+H: no enemy known nearby: the boss takes mask 2");
@@ -329,7 +370,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[5];
+    static int prev[6];
     g_now += dt;
     if (!game) return;
     uintptr_t pool = Pointer(game + 0x347CEA8);
@@ -338,16 +379,16 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission)
     {
-        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); g_pending = 0; g_lastEnemyAbility = 0; }
+        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); g_pending = 0; g_lastEnemyAbility = 0; g_meAlone = 0; }
         return;
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
      * log shows whether the letters arrive and which modifier is missing. */
-    static int rawPrev[5];
+    static int rawPrev[6];
     static int rawTold;
-    static const char kLetters[5] = {'H', 'J', 'K', 'L', 'G'};
+    static const char kLetters[6] = {'H', 'J', 'K', 'L', 'G', 'P'};
     int focused = Focused(), ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0, alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 6; i++)
     {
         int down = (GetAsyncKeyState(kLetters[i]) & 0x8000) != 0;
         if (down && !rawPrev[i] && rawTold < 40)
@@ -358,18 +399,20 @@ static void Tick(HfMod* mod, float dt, void* user)
         rawPrev[i] = down;
     }
     int mods = focused && ctrl && (alt || (GetAsyncKeyState(VK_SHIFT) & 0x8000));
-    int k[5] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
+    int k[6] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
                 mods && (GetAsyncKeyState('K') & 0x8000), mods && (GetAsyncKeyState('L') & 0x8000),
-                mods && (GetAsyncKeyState('G') & 0x8000)};
+                mods && (GetAsyncKeyState('G') & 0x8000), mods && (GetAsyncKeyState('P') & 0x8000)};
     if (k[0] && !prev[0]) KeySpawn(0);
     if (k[4] && !prev[4]) KeySpawn(1);
     if (k[1] && !prev[1]) KeyRemove();
     if (k[2] && !prev[2]) KeyList();
     if (k[3] && !prev[3]) KeyBossAbility();
+    if (k[5] && !prev[5]) KeySide();
     memcpy(prev, k, sizeof prev);
     DrainAbilities();
     SpawnFrame();
     BossFrame();
+    SideFrame();
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
@@ -391,7 +434,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     }
     Log("faction setter %s, perceiver sync %s", g_setMask ? "ready" : "off (not the reviewed code)", g_syncPerceiver ? "ready" : "off (not the reviewed code)");
     Log("ready (Ctrl+Shift works in place of Ctrl+Alt): in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; "
-        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start the last enemy ability (may crash)");
+        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start the last enemy ability (may crash); Ctrl+Alt+P puts you on a side of your own");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
