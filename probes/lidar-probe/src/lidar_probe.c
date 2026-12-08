@@ -20,7 +20,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.2"
+#define VERSION "0.2.3"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -290,7 +290,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     e_world = (HfFn_MainWorld)Fn("MainWorld", 0x317DE0, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9 0F 57 C0 8B D1 8B D9 44 8B 98 90 05 00 00");
     e_can = (HfFn_CanGetResource)Fn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
     g_ready = 1;
-    Log("ready: lidar stations and mobile radars are logged; test stratagem Mobile LIDAR (RDLURD) type %u", g_lidarType);
+    Log("ready: lidar stations and mobile radars are logged; test stratagem Mobile LIDAR test (RDLURL) type %u", g_lidarType);
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
@@ -305,7 +305,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     st.name = "yui/lidar-probe/mobile_lidar";
     st.title = "Mobile LIDAR (test)";
     st.description = "Research: a smoke screen over the spot, then a radar wagon set down there. Stand by it for 5 seconds to take a LIDAR reading.";
-    st.code = "RDLURD";
+    st.code = "RDLURL";   /* 0.2.3: Fire Solution 0.3.0 takes RDLURD for its Mobile LIDAR */
     st.package = 0xFC54494A4E3CCC25ull;   /* the radar wagon's stamp (gen_tac_radar_wagon_01) */
     g_lidarType = g_lidarTypeX = api->add_stratagem(mod, &st);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
