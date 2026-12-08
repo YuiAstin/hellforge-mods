@@ -152,7 +152,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.7.8"
+#define VERSION "0.7.9"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -904,7 +904,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     g_volPursuit = pursuit;
     g_volOwed = pursuit ? 2 : 1;
     static unsigned told;
-    if (told < 12) { told++; Log("%s of hers (kind %u, %d damage) on entity %u: everyone within %.0f m is struck%s", melee ? "a melee hit" : "a shot", d->kind, d->amount, d->target, (double)Reach(), pursuit ? " (Pursuit: twice, and slowed)" : ""); }
+    if (told < 200) { told++; Log("%s of hers (kind %u, %d damage) on entity %u: everyone within %.0f m is struck%s", melee ? "a melee hit" : "a shot", d->kind, d->amount, d->target, (double)Reach(), pursuit ? " (Pursuit: twice, and slowed)" : ""); }
     if (pursuit)
     {
         if (g_charges == s_pursuitCharges) g_chargeAt = g_now;
@@ -1209,10 +1209,12 @@ static void AreaFrame(void)
     if (!nc) return;
     if (!second) { memset(&g_vol, 0, sizeof g_vol); g_vol.damage = g_volDamage; g_vol.pursuit = g_volPursuit; g_vol.mult = g_volMult; }
     g_vol.at = g_now;
-    int fired = 0;
+    int fired = 0, blocked = 0;
+    float far2 = 0;
     for (int j = 0; j < nc; j++)
     {
-        if (!ClearShot(from, c[j].q)) continue;
+        if (!ClearShot(from, c[j].q)) { blocked++; continue; }
+        if (c[j].d2 > far2) far2 = c[j].d2;
         float v[3] = {c[j].q[0] - from[0], c[j].q[1] - from[1], c[j].q[2] - from[2]};
         float vn = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
         if (!(vn > 0.1f)) continue;
@@ -1233,7 +1235,13 @@ static void AreaFrame(void)
     {
         g_volleys++;
         static unsigned told;
-        if (told++ < 10) Log("area strike: %d enem%s of the %d within %.0f m (projectile %d)%s", fired, fired == 1 ? "y" : "ies", nc, (double)Reach(), s_areaRound, second ? ", Pursuit's second" : "");
+        if (told++ < 200) Log("area strike%s: %d enem%s of the %d within %.0f m, the farthest %.1f m away; %d with no clear line (projectile %d)%s", g_now < g_dUntil ? " in Descent" : "",
+            fired, fired == 1 ? "y" : "ies", nc, (double)Reach(), sqrt((double)far2), blocked, s_areaRound, second ? ", Pursuit's second" : "");
+    }
+    else if (nc)
+    {
+        static unsigned toldNone;
+        if (toldNone++ < 40) Log("area strike%s: none of the %d within %.0f m had a clear line", g_now < g_dUntil ? " in Descent" : "", nc, (double)Reach());
     }
 }
 
@@ -1669,7 +1677,8 @@ static void Descent(void)
     if (g_now < g_dUntil || g_now < g_dReady) return;
     g_dUntil = g_now + s_dSeconds;
     g_dCasts++;
-    Log("Descent: %.0f s out of hiding, no hit on her lands, her hits x%.2f; each kill near her adds %.0f s", (double)s_dSeconds, (double)s_dMult, (double)s_dPerKill);
+    Log("Descent: %.0f s out of hiding, no hit on her lands, her hits x%.2f; each kill near her adds %.0f s; her strikes reach %.0f m (%.0f m otherwise)", (double)s_dSeconds, (double)s_dMult, (double)s_dPerKill,
+        (double)(s_dRadius > s_areaRadius ? s_dRadius : s_areaRadius), (double)s_areaRadius);
 }
 /* In-game key bindings (0.4.2): the HUD script registers Endowment, Descent and the dash with Mod Bindings Menu and
  * passes each press here (skill 1 Endowment, 2 Descent, 3 the dash); ascalon_key gives the .ini keys as their defaults. */
@@ -1690,7 +1699,7 @@ static void SkillFrame(void)
         inDescent = 0;
         g_dReady = g_now + s_dCooldown;
         g_sensedUntil = g_now + s_dGrace;      /* hidden again after the grace */
-        Log("Descent over (%u kills so far this mission): hidden again in %.0f s", g_dKills, (double)s_dGrace);
+        Log("Descent over (%u kills so far this mission): hidden again in %.0f s; her strikes reach %.0f m again", g_dKills, (double)s_dGrace, (double)s_areaRadius);
     }
     if (g_now < g_eUntil && s_eSlow > 0 && g_now >= g_eSlowAt && hf->apply_status)
     {
