@@ -24,7 +24,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -129,17 +129,24 @@ static void Destroy(uint32_t handle)   /* the world table's destroy entry, as Po
     destroy(world, handle);
 }
 
-/* ---- the DUM helmet: a helmet of its own in the armory (0.2.0) -------------------------------------------------------
+/* ---- the DUM helmets: helmets of their own in the armory (0.2.0, 0.2.1) -----------------------------------------------
  * The way Super Earth Optical Arms adds its helmets (odinr's armor.c and seoa_game.c, read and followed): the B-01
  * Tactical helmet kit is copied whole (its row, bodies and pieces) under a new id into memory of ours, a longer copy of the
  * customization manager's kit pointer array (every game pointer in its place, ours after them) is handed to the game, and
- * the item catalogue gets a copy of B-01's helmet item under the new id, given to the local player once. Its name and
- * text come from a text entity of ours (a keycard copy HellForge answers the texts of). The helmet looks like B-01's; the
- * DUM cone goes on top while it is worn, and Fire Solution reads the worn helmet to give exact coordinates.
- * Nothing of the game's code is written; the kit row stays ours, B-01's is never touched. */
-#define DUM_KIT 0x824AEB61u            /* thin hash of "yui/hat/dum_helmet" */
+ * the item catalogue gets a copy of B-01's helmet item under the new id, given to the local player once. Names and text
+ * come from text entities of ours (keycard copies HellForge answers the texts of).
+ * 0.2.1 (Yui: 0.2.0's helmet was in the armory but its cone was not, the cone being spawned by this mod in missions only):
+ * the cone becomes one of the kit's own pieces, a unit the game puts on itself wherever the helmet is worn (the armory
+ * too). The unit is "yui/hat/dum_head": the cone under a joint named "head", in the head bone's frame (its up is +x,
+ * 0.14 m up), on the guess that the game drives an armor piece's joints by the character's joints of the same names.
+ * Two kits test it at once:
+ *   DUM-1 Fire Control (824AEB61): B-01's helmet piece AND the cone piece (a second piece in the same slot)
+ *   DUM-0 Cone Only (5EEA5AEC): the cone piece in place of B-01's (the bare head under it)
+ * Fire Solution gives exact coordinates with DUM-1 on. Nothing of the game's code is written; B-01's kit is never touched. */
 #define SRC_KIT 0x261C4A52u            /* B-01 Tactical, its helmet kit (SEOA's spec) */
 #define SRC_MIX 0x06DA9A4Bu            /* its catalogue item */
+#define CONE_UNIT 0x7A4D6AEED966B58EULL /* "yui/hat/dum_head" */
+#define B01_HELMET_UNIT 0xBC20D0B4EFFF128CULL
 #define KIT_ROW 64u
 #define KIT_ID 0u
 #define KIT_NAME_UPPER 12u
@@ -149,13 +156,17 @@ static void Destroy(uint32_t handle)   /* the world table's destroy entry, as Po
 #define KIT_BODIES 48u
 #define KIT_BODY_COUNT 56u
 #define BODY_SIZE 24u
+#define BODY_TYPE 0u
 #define BODY_PIECES 8u
 #define BODY_COUNT 16u
 #define PIECE_SIZE 96u
+#define PIECE_UNIT 0u
+#define PIECE_SLOT 8u
+#define PIECE_TYPE 12u
 #define MAX_BODIES 8u
 #define MAX_PIECES 64u
 #define MAX_KITS 4096u
-#define KIT_BLOCK (KIT_ROW + MAX_BODIES * BODY_SIZE + MAX_PIECES * PIECE_SIZE)
+#define KIT_BLOCK (KIT_ROW + MAX_BODIES * BODY_SIZE + (MAX_PIECES + MAX_BODIES) * PIECE_SIZE)
 /* CustomizationManager (hellforge_globals.h; SEOA seoa_game.c) */
 #define CM_KITS 0x00u
 #define CM_KIT_COUNT 0x08u
@@ -172,24 +183,40 @@ static void Destroy(uint32_t handle)   /* the world table's destroy entry, as Po
 #define PM_STRIDE 0x38u
 #define LU_PEER 0xB398u
 
+#define DUM_KIT 0x824AEB61u            /* thin hash of "yui/hat/dum_helmet" */
+#define DUM0_KIT 0x5EEA5AECu           /* thin hash of "yui/hat/dum0_helmet" */
 static const HfEntityDef kDumTexts = {
     .size = sizeof(HfEntityDef), .name = "yui/hat/dum_helmet_texts", .base = HF_ENTITY_KEYCARD,
     .title = "DUM-1 Fire Control",
     .designation = "A paper cone with DUM written down the front, worn over a B-01 helmet. Fire control reads it as a range-finder and "
                    "works out every stratagem's drift for you: your fire solution comes exact to the metre.",
     .description = "DUM-1 Fire Control"};
-static HfRef g_dumEntity;
+static const HfEntityDef kDum0Texts = {
+    .size = sizeof(HfEntityDef), .name = "yui/hat/dum0_texts", .base = HF_ENTITY_KEYCARD,
+    .title = "DUM-0 Cone Only (test)",
+    .designation = "Test: the DUM cone as the whole helmet, no B-01 under it.",
+    .description = "DUM-0 Cone Only (test)"};
 static atomic_int g_entitiesReady;
 
+typedef struct
+{
+    uint32_t id;
+    int replace;           /* 1: the cone in place of B-01's piece; 0: added as a second piece */
+    const HfEntityDef* def;
+    HfRef entity;
+    uint8_t* row;          /* our kit row (with its bodies and pieces) */
+    int in, off, texts, owned, issued;
+} Kit;
+static Kit g_kits[2] = {{DUM_KIT, 0, &kDumTexts}, {DUM0_KIT, 1, &kDum0Texts}};
+#define NKITS 2
 static struct
 {
-    uint8_t* row;          /* our kit row (with its bodies and pieces) */
     uint64_t* array;       /* the kit pointer array we handed the game */
     uint32_t count;        /* its length */
-    int in, off, texts, owned, issued, said;
+    int in, off;
     double next;
     uint32_t inserts;
-} g_kit;
+} g_tab;
 
 static uintptr_t Manager(void) { return (uintptr_t)hf_global_CustomizationManager(self); }
 
@@ -207,7 +234,6 @@ static void* Block(uintptr_t m, uint32_t size)   /* the manager's own allocator 
     return VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
 }
 
-/* the kit row the game finds for an id (the first), and how many carry it */
 static uintptr_t FindKit(uintptr_t kits, uint32_t count, uint32_t id, uint32_t* found)
 {
     uintptr_t first = 0;
@@ -223,11 +249,13 @@ static uintptr_t FindKit(uintptr_t kits, uint32_t count, uint32_t id, uint32_t* 
     return first;
 }
 
-/* B-01's helmet copied whole into `row` under our id */
-static int CloneKit(uintptr_t source, uint8_t* row)
+/* B-01's helmet copied whole into `row` under the kit's id, then the cone piece: in place of B-01's helmet piece, or
+ * after it in its body (a copy of it with the cone's unit) */
+static int CloneKit(uintptr_t source, Kit* k)
 {
+    uint8_t* row = k->row;
     uint8_t* bodies = row + KIT_ROW;
-    uint32_t nb = 0, total = 0, done = 0;
+    uint32_t nb = 0, total = 0, done = 0, coned = 0;
     uint64_t at = 0;
     if (!ReadAt(source, row, KIT_ROW)) return 0;
     memcpy(&nb, row + KIT_BODY_COUNT, 4);
@@ -241,73 +269,103 @@ static int CloneKit(uintptr_t source, uint8_t* row)
     for (uint32_t b = 0; b < nb; b++)
     {
         uint8_t* body = bodies + b * BODY_SIZE;
-        uint32_t c;
+        uint32_t c, type;
         uint64_t from, to;
         memcpy(&c, body + BODY_COUNT, 4);
+        memcpy(&type, body + BODY_TYPE, 4);
         memcpy(&from, body + BODY_PIECES, 8);
         if (c && (!from || !ReadAt((uintptr_t)from, pieces + done * PIECE_SIZE, c * PIECE_SIZE))) return 0;
         to = c ? (uint64_t)(uintptr_t)(pieces + done * PIECE_SIZE) : 0;
         memcpy(body + BODY_PIECES, &to, 8);
+        for (uint32_t i = 0; i < c; i++)
+        {
+            uint8_t* pc = pieces + (done + i) * PIECE_SIZE;
+            uint64_t unit;
+            uint32_t slot, ptype;
+            memcpy(&unit, pc + PIECE_UNIT, 8); memcpy(&slot, pc + PIECE_SLOT, 4); memcpy(&ptype, pc + PIECE_TYPE, 4);
+            Log("DUM helmet %08x: B-01 body %u (type %u) piece %u: unit %016llx slot %u type %u", k->id, b, type, i, (unsigned long long)unit, slot, ptype);
+        }
+        if (c)
+        {
+            uint64_t cone = CONE_UNIT;
+            if (k->replace) memcpy(pieces + done * PIECE_SIZE + PIECE_UNIT, &cone, 8);
+            else
+            {
+                /* the cone as one more piece of this body: the body's pieces are moved up so its own follow them */
+                memmove(pieces + (done + c + 1) * PIECE_SIZE, pieces + (done + c) * PIECE_SIZE, (size_t)(total - done - c) * PIECE_SIZE);
+                memcpy(pieces + (done + c) * PIECE_SIZE, pieces + done * PIECE_SIZE, PIECE_SIZE);
+                memcpy(pieces + (done + c) * PIECE_SIZE + PIECE_UNIT, &cone, 8);
+                c++; total++;
+                memcpy(body + BODY_COUNT, &c, 4);
+            }
+            coned++;
+        }
         done += c;
     }
-    uint32_t id = DUM_KIT;
-    memcpy(row + KIT_ID, &id, 4);
-    Log("DUM helmet: B-01's helmet kit copied (%u bodies, %u pieces)", nb, total);
-    return 1;
+    memcpy(row + KIT_ID, &k->id, 4);
+    Log("DUM helmet %08x: B-01's helmet kit copied (%u bodies, %u pieces), the cone %s in %u", k->id, nb, total, k->replace ? "in place of B-01's piece" : "added", coned);
+    return coned > 0;
 }
 
-/* our text entity's text ids into our row (its encyclopedia record: +0x00 title, +0x08 upper-case title, +0x24 designation) */
-static void TextsIn(void)
+static void TextsIn(Kit* k)
 {
-    if (g_kit.texts || !g_kit.row || !atomic_load(&g_entitiesReady) || !g_dumEntity) return;
+    if (k->texts || !k->row || !atomic_load(&g_entitiesReady) || !k->entity) return;
     typedef uint8_t* (*EncFn)(uint64_t entity);
     EncFn fn = (EncFn)hf->function(self, "EncyclopediaRecord");
-    uint8_t* mine = fn ? fn(g_dumEntity) : NULL;
+    uint8_t* mine = fn ? fn(k->entity) : NULL;
     uint8_t* base = fn ? fn(HF_ENTITY_KEYCARD) : NULL;
     uint32_t t = 0, u = 0, d = 0;
-    g_kit.texts = 1;
+    k->texts = 1;
     if (!mine || mine == base || !ReadAt((uintptr_t)mine, &t, 4) || !ReadAt((uintptr_t)mine + 8, &u, 4) || !ReadAt((uintptr_t)mine + 0x24, &d, 4) || !t)
-    { Log("DUM helmet: our texts are not readable: it keeps B-01's name"); return; }
-    memcpy(g_kit.row + KIT_NAME, &t, 4);
-    memcpy(g_kit.row + KIT_NAME_UPPER, &u, 4);
-    if (d) memcpy(g_kit.row + KIT_DESCRIPTION, &d, 4);
-    Log("DUM helmet: its name and text are ours (text ids %08x %08x %08x)", t, u, d);
+    { Log("DUM helmet %08x: our texts are not readable: it keeps B-01's name", k->id); return; }
+    memcpy(k->row + KIT_NAME, &t, 4);
+    memcpy(k->row + KIT_NAME_UPPER, &u, 4);
+    if (d) memcpy(k->row + KIT_DESCRIPTION, &d, 4);
+    Log("DUM helmet %08x: its name and text are ours", k->id);
 }
 
-static int InsertKit(uintptr_t m)
+static int InsertKits(uintptr_t m)
 {
     uint64_t kits = 0;
-    uint32_t count = 0, found = 0, type = 0;
+    uint32_t count = 0, found = 0, type = 0, add = 0;
     if (!ReadAt(m + CM_KITS, &kits, 8) || !ReadAt(m + CM_KIT_COUNT, &count, 4) || !kits || count < 300 || count > MAX_KITS) return 0;   /* not whole yet */
-    if (FindKit((uintptr_t)kits, count, DUM_KIT, &found) && found)
-    {
-        if (!g_kit.in) Log("DUM helmet: id %08x is in the kit table already (%u rows): another mod's? not added", DUM_KIT, found);
-        g_kit.off = 1;
-        return 0;
-    }
     uintptr_t src = FindKit((uintptr_t)kits, count, SRC_KIT, &found);
     if (!src || found != 1 || !ReadAt(src + KIT_TYPE, &type, 4) || type != 1) return 0;   /* B-01's helmet not there (once) yet */
-    if (!g_kit.row)
+    Kit* go[NKITS];
+    for (int i = 0; i < NKITS; i++)
     {
-        g_kit.row = (uint8_t*)Block(m, KIT_BLOCK);
-        if (!g_kit.row || !CloneKit(src, g_kit.row)) { Log("DUM helmet: B-01's helmet kit could not be copied: no DUM helmet this session"); g_kit.off = 1; return 0; }
-        TextsIn();
+        Kit* k = &g_kits[i];
+        if (k->off) continue;
+        if (FindKit((uintptr_t)kits, count, k->id, &found) && found)
+        {
+            if (!k->row || FindKit((uintptr_t)kits, count, k->id, &found) != (uintptr_t)k->row)
+            { Log("DUM helmet %08x: that id is in the kit table already: another mod's? not added", k->id); k->off = 1; }
+            continue;
+        }
+        if (!k->row)
+        {
+            k->row = (uint8_t*)Block(m, KIT_BLOCK);
+            if (!k->row || !CloneKit(src, k)) { Log("DUM helmet %08x: B-01's helmet kit could not be copied", k->id); k->off = 1; continue; }
+            TextsIn(k);
+        }
+        go[add++] = k;
     }
-    uint64_t* array = (uint64_t*)Block(m, 8u * (count + 1));
-    if (!array || !ReadAt((uintptr_t)kits, array, 8u * count)) { Log("DUM helmet: no room for the kit array"); g_kit.off = 1; return 0; }
-    array[count] = (uint64_t)(uintptr_t)g_kit.row;
-    /* only while the table still is what was read (another mod could have swapped it this frame) */
+    if (!add) return 0;
+    uint64_t* array = (uint64_t*)Block(m, 8u * (count + add));
+    if (!array || !ReadAt((uintptr_t)kits, array, 8u * count)) { Log("DUM helmet: no room for the kit array"); g_tab.off = 1; return 0; }
+    for (uint32_t i = 0; i < add; i++) array[count + i] = (uint64_t)(uintptr_t)go[i]->row;
     uint64_t now = 0;
     uint32_t nowCount = 0;
     if (!ReadAt(m + CM_KITS, &now, 8) || !ReadAt(m + CM_KIT_COUNT, &nowCount, 4) || now != kits || nowCount != count) return 0;
     uint64_t ptr = (uint64_t)(uintptr_t)array;
-    uint32_t n = count + 1;
-    if (hf->write(m + CM_KITS, &ptr, 8) || hf->write(m + CM_KIT_COUNT, &n, 4)) { Log("DUM helmet: the kit table is not writable"); g_kit.off = 1; return 0; }
-    g_kit.array = array;
-    g_kit.count = n;
-    g_kit.in = 1;
-    g_kit.inserts++;
-    Log("DUM helmet: in the kit table (row %u of %u, insert %u)", count, n, g_kit.inserts);
+    uint32_t n = count + add;
+    if (hf->write(m + CM_KITS, &ptr, 8) || hf->write(m + CM_KIT_COUNT, &n, 4)) { Log("DUM helmet: the kit table is not writable"); g_tab.off = 1; return 0; }
+    g_tab.array = array;
+    g_tab.count = n;
+    g_tab.in = 1;
+    g_tab.inserts++;
+    for (uint32_t i = 0; i < add; i++) go[i]->in = 1;
+    Log("DUM helmet: %u kit(s) in the kit table (now %u rows, insert %u)", add, n, g_tab.inserts);
     return 1;
 }
 
@@ -341,19 +399,19 @@ static uintptr_t CatRecord(uintptr_t p, const CatPlace* L, uint32_t mix, uint32_
     }
     return 0;
 }
-static int CatOwned(uintptr_t p, const CatPlace* L)
+static int CatOwned(uintptr_t p, const CatPlace* L, uint32_t id)
 {
-    uintptr_t r = CatRecord(p, L, DUM_KIT, 0);
+    uintptr_t r = CatRecord(p, L, id, 0);
     uint32_t state = 0;
     return r && ReadAt(r + 0x14, &state, 4) && (state == 2 || state == 4);
 }
-static void Catalogue(void)
+static void Catalogue(Kit* k)
 {
-    if (g_kit.owned || g_kit.issued >= 2) return;
+    if (k->owned || k->issued >= 2) return;
     uintptr_t p = (uintptr_t)hf_global_Progression(self);
     const CatPlace* L = CatWhere(p);
     if (!L) return;   /* not loaded yet (the login) */
-    if (CatOwned(p, L)) { g_kit.owned = 1; Log("DUM helmet: in the armory (catalogue item %08x owned)", DUM_KIT); return; }
+    if (CatOwned(p, L, k->id)) { k->owned = 1; Log("DUM helmet %08x: in the armory (owned)", k->id); return; }
     typedef uint64_t (*AddFn)(uint64_t, uint32_t, uint32_t, uint32_t, int32_t, uint8_t, const void*, uint32_t, const void*, uint32_t, const uint32_t*, uint32_t,
         const uint32_t*, uint32_t, uint32_t, uint32_t);
     typedef void (*SortFn)(void);
@@ -361,27 +419,27 @@ static void Catalogue(void)
     AddFn add = (AddFn)hf->function(self, "CatalogueAddItem");
     SortFn sort = (SortFn)hf->function(self, "CatalogueSort");
     OwnFn own = (OwnFn)hf->function(self, "AddItemAmount");
-    g_kit.issued++;
-    if (!add || !sort || !own) { Log("DUM helmet: the catalogue functions are not handed out: not in the armory"); g_kit.issued = 2; return; }
-    if (!CatRecord(p, L, DUM_KIT, 0))
+    k->issued++;
+    if (!add || !sort || !own) { Log("DUM helmet: the catalogue functions are not handed out: not in the armory"); k->issued = 2; return; }
+    if (!CatRecord(p, L, k->id, 0))
     {
         uint8_t s[0xB8], buy[0x30], sell[0x30];
         uint32_t dw[4], req[8], cnt, cat, cap;
         int32_t field;
         uintptr_t from = CatRecord(p, L, SRC_MIX, SRC_KIT);
-        if (!from || !ReadAt(from, s, sizeof s)) { Log("DUM helmet: B-01's helmet item is not in the catalogue: not in the armory"); g_kit.issued = 2; return; }
+        if (!from || !ReadAt(from, s, sizeof s)) { Log("DUM helmet: B-01's helmet item is not in the catalogue: not in the armory"); k->issued = 2; return; }
         memcpy(&field, s + 0x10, 4); memcpy(buy, s + 0x1C, sizeof buy); memcpy(sell, s + 0x4C, sizeof sell); memcpy(dw, s + 0x7C, sizeof dw);
         memcpy(&cnt, s + 0x8C, 4); memcpy(req, s + 0x90, sizeof req); memcpy(&cat, s + 0x0C, 4); memcpy(&cap, s + 0x18, 4);
-        add(0, DUM_KIT, DUM_KIT, 0, field, s[0xB4], buy, 4, sell, 4, dw, 4, req, cnt <= 8 ? cnt : 8, cat, cap);
+        add(0, k->id, k->id, 0, field, s[0xB4], buy, 4, sell, 4, dw, 4, req, cnt <= 8 ? cnt : 8, cat, cap);
         static const uint8_t zero[96];
-        if (hf->write(p + L->starts, zero, sizeof zero)) { Log("DUM helmet: the catalogue's category starts are not writable"); g_kit.issued = 2; return; }
+        if (hf->write(p + L->starts, zero, sizeof zero)) { Log("DUM helmet: the catalogue's category starts are not writable"); k->issued = 2; return; }
         sort();
-        if (!CatRecord(p, L, DUM_KIT, DUM_KIT)) { Log("DUM helmet: the item did not appear in the catalogue"); g_kit.issued = 2; return; }
-        Log("DUM helmet: catalogue item %08x added (a copy of B-01's helmet item, category %u)", DUM_KIT, cat);
+        if (!CatRecord(p, L, k->id, k->id)) { Log("DUM helmet %08x: the item did not appear in the catalogue", k->id); k->issued = 2; return; }
+        Log("DUM helmet %08x: catalogue item added (a copy of B-01's helmet item)", k->id);
     }
-    own((void*)p, DUM_KIT, 1, 0, NULL, 0);
-    g_kit.owned = CatOwned(p, L);
-    Log("DUM helmet: given to you: %s", g_kit.owned ? "in the armory" : "does NOT read as owned");
+    own((void*)p, k->id, 1, 0, NULL, 0);
+    k->owned = CatOwned(p, L, k->id);
+    Log("DUM helmet %08x: given to you: %s", k->id, k->owned ? "in the armory" : "does NOT read as owned");
 }
 
 /* the helmet kit this machine's player wears (the manager's record for its entity; SEOA's LocalApplied), 0 none */
@@ -409,35 +467,41 @@ static uint32_t WornHelmet(void)
     return ReadAt(m + CM_APPLIED + at * CM_APPLIED_STRIDE + CM_APPLIED_HELMET, &helmet, 4) ? helmet : 0;
 }
 
-static int g_dumWorn;
+static uint32_t g_wornKit;
 static void Helmet(void)
 {
-    if (g_kit.off) return;
-    if (g_now < g_kit.next) return;
-    g_kit.next = g_now + (g_kit.in ? 0.5 : 0.1);
+    if (g_tab.off) return;
+    if (g_now < g_tab.next) return;
+    g_tab.next = g_now + (g_tab.in ? 0.5 : 0.1);
     uintptr_t m = Manager();
     if (!m) return;
-    if (g_kit.in)
+    if (g_tab.in)
     {
-        /* still where we put it? a rebuilt table, or another mod's longer copy without it: in again */
         uint64_t kits = 0;
         uint32_t count = 0, found = 0;
+        int lost = 0;
         if (ReadAt(m + CM_KITS, &kits, 8) && ReadAt(m + CM_KIT_COUNT, &count, 4) && count <= MAX_KITS &&
-            !(kits == (uint64_t)(uintptr_t)g_kit.array && count == g_kit.count) &&
-            FindKit((uintptr_t)kits, count, DUM_KIT, &found) != (uintptr_t)g_kit.row)
+            !(kits == (uint64_t)(uintptr_t)g_tab.array && count == g_tab.count))
+            for (int i = 0; i < NKITS; i++)
+                if (g_kits[i].in && FindKit((uintptr_t)kits, count, g_kits[i].id, &found) != (uintptr_t)g_kits[i].row) { g_kits[i].in = 0; lost = 1; }
+        if (lost)
         {
-            Log("DUM helmet: the kit table changed (%u rows) and our helmet is not in it: in again", count);
-            g_kit.in = 0;
-            if (g_kit.inserts >= 20) { Log("DUM helmet: put in 20 times: not again this session"); g_kit.off = 1; return; }
+            Log("DUM helmet: the kit table changed (%u rows) without ours: in again", count);
+            g_tab.in = 0;
+            if (g_tab.inserts >= 20) { Log("DUM helmet: put in 20 times: not again this session"); g_tab.off = 1; return; }
         }
     }
-    if (!g_kit.in) InsertKit(m);
-    TextsIn();
-    if (g_kit.in) Catalogue();
-    int worn = g_kit.in && WornHelmet() == DUM_KIT;
-    if (worn != g_dumWorn) { g_dumWorn = worn; Log("DUM helmet %s", worn ? "worn: the cone goes on" : "not worn: no cone"); }
+    if (!g_tab.in) InsertKits(m);
+    for (int i = 0; i < NKITS; i++) { TextsIn(&g_kits[i]); if (g_kits[i].in) Catalogue(&g_kits[i]); }
+    uint32_t worn = g_tab.in ? WornHelmet() : 0;
+    if (worn != g_wornKit)
+    {
+        g_wornKit = worn;
+        Log("helmet worn: %08x%s", worn, worn == DUM_KIT ? " (DUM-1 Fire Control)" : worn == DUM0_KIT ? " (DUM-0 Cone Only)" : "");
+    }
 }
 static void EntitiesReady(HfMod* mod, HfEvent event, void* user) { atomic_store(&g_entitiesReady, 1); }
+
 
 /* ---- the hat -------------------------------------------------------------------------------------------------------- */
 static atomic_uint g_avatar;
@@ -451,7 +515,8 @@ static void OnWeapon(HfMod* mod, const HfEventInfo* info, void* user)
     const HfWeaponEvent* w = (const HfWeaponEvent*)info;
     if (w->avatar) atomic_store(&g_avatar, w->avatar);
 }
-static int s_on = 1, s_axis = 0;   /* 0.1.3: always +Z (0.1.0: the head's +Z is its up); Insert now picks linked or followed */
+static int s_on = 0, s_axis = 0;   /* 0.2.1: the spawned cone starts off (Home puts it on to compare); the kits carry their own */
+/* 0.1.3: always +Z (0.1.0: the head's +Z is its up); Insert now picks linked or followed */
 static int s_follow;
 static float s_lift = 0.14f;       /* 0.1.6: metres above the head node along its up (x); fits: Null Cipher helm on brawny 0.15, default helm on lean 0.13 */
 static int g_linked;
@@ -567,8 +632,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     uint32_t unit = UnitOf(atomic_load(&g_avatar));
     if (g_hat && unit != g_wearer) HatOff(unit ? "a new Helldiver" : "the Helldiver is gone");
     /* 0.2.0: the cone only while the DUM helmet is worn */
-    if (g_hat && !g_dumWorn) HatOff("the DUM helmet is off");
-    if (!s_on || !unit || !g_dumWorn) return;
+    if (!s_on || !unit) return;
     if (!g_hat) { HatOn(unit); return; }
     /* 0.1.3 (Yui: 0.1.2's linked hat sat in the head and PageUp did nothing): the engine seems to reset the linked
      * unit's local pose, so the lift is put back every frame */
@@ -624,8 +688,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     Log("Hat Probe " VERSION);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
-    if (api->version >= 7 && api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL) == 0) g_dumEntity = api->register_entity(mod, &kDumTexts);
-    if (!g_dumEntity) Log("the DUM helmet's text entity could not be registered: it keeps B-01's name");
+    if (api->version >= 7 && api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL) == 0)
+        for (int i = 0; i < NKITS; i++) g_kits[i].entity = api->register_entity(mod, g_kits[i].def);
+    for (int i = 0; i < NKITS; i++) if (!g_kits[i].entity) Log("DUM helmet %08x: its text entity could not be registered: B-01's name", g_kits[i].id);
     if (!api->on_game_thread(mod, Tick, NULL)) return 1;
     if (!api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) || !api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnLand, NULL, 0)) Log("some events are unavailable");
     return 0;
