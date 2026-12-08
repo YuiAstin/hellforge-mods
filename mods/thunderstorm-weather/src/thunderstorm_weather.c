@@ -22,7 +22,7 @@
 #include "hellforge_functions.h"
 #include "kitbase/kb_core.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 
 static double g_clock;
@@ -186,11 +186,13 @@ typedef struct Warn { double until; float pos[3]; int drawn; } Warn;
 static Warn g_warns[16];
 
 /* your Helldiver's position: its unit's root (kitbase/kb_core.h) */
-static uint32_t g_avatar;         /* its Helldiver (HF_ON_PLAYER_SPAWN) */
+static uint32_t g_avatar;         /* its Helldiver as the spawn event names it: the blasts' owner */
+static uint32_t g_me;             /* its Helldiver's entity, from HF_ON_WEAPON (0.1.2: the spawn event's id is not one
+                                   * the entity records answer to) */
 static int MyPosition(float out[3])
 {
     uint8_t d[24];
-    return g_avatar && Descriptor(g_avatar, d) && Quad(d) == AVATAR && UnitNode(Word(d + 12), 0, out);
+    return g_me && Descriptor(g_me, d) && Quad(d) == AVATAR && UnitNode(Word(d + 12), 0, out);
 }
 static void Strike(float pos[3]);
 /* the next bolt: a spot around you, the ground under it found now (the warning stands where the blast will), then the
@@ -202,7 +204,7 @@ static void NextBolt(void)
     static unsigned told, blind;
     if (!MyPosition(me))
     {
-        if (blind++ < 5) Log("a bolt is due but your position is not readable (your Helldiver %u)", g_avatar);
+        if (blind++ < 5) Log("a bolt is due but your position is not readable (your Helldiver %u%s)", g_me, g_me ? "" : ": not known yet, it is learned when you draw or switch a weapon");
         return;
     }
     int isNear = Uniform() * 100 < g_near;
@@ -979,6 +981,11 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
     if (p->entity) g_avatar = p->entity;
     if (p->peer) g_myPeer = p->peer;
 }
+static void OnWeapon(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfWeaponEvent* w = (const HfWeaponEvent*)info;
+    if (w->avatar && w->avatar != g_me) { g_me = w->avatar; Log("your Helldiver: entity %u", g_me); }
+}
 static void OnMission(HfMod* mod, const HfEventInfo* info, void* user)
 {
     int start = info->kind == HF_ON_MISSION_START;
@@ -1093,7 +1100,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 
     ok = hf->subscribe(self, HF_ON_EXPLOSION, OnExplosion, NULL, 0) &
          hf->subscribe(self, HF_ON_MISSION_START, OnMission, NULL, 0) & hf->subscribe(self, HF_ON_MISSION_END, OnMission, NULL, 0) &
-         hf->subscribe(self, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0);
+         hf->subscribe(self, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) & hf->subscribe(self, HF_ON_WEAPON, OnWeapon, NULL, 0);
     if (!ok || !hf->on_game_thread(self, Tick, NULL)) { Log("events or the game thread unavailable"); return 1; }
     g_inMission = hf->game_state(self) == HF_STATE_MISSION;
     Log("Thunderstorm Weather " VERSION ": a storm in %.0f%% of missions%s; main bolts %d damage (%.0f%% of them), secondary %d; near night (ambient %.2f)",
