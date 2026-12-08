@@ -28,7 +28,7 @@
 #include "hellforge_mod.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.6"
+#define VERSION "0.2.7"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -245,6 +245,7 @@ typedef struct
     uintptr_t elem;         /* 0.2.1: the beacon's element in the manager, its countdown frozen while the sheet is open */
     float countdown, threshold;
     float hintE, hintN;     /* 0.2.4: difficulty 1-4's given coordinates: the solution plus a random point within 20 m */
+    int exact;              /* 0.2.7: the DUM helmet (Hat Probe) was worn: the exact solution is given */
     int late;               /* 0.2.5: already fired (the session's first throw); the answer moves its target in the element */
     int num;                /* 0.2.5: the throw's number this mission, shown on its sheet */
 } Held;
@@ -307,6 +308,35 @@ static uint64_t Fire(const Held* h, float aimE, float aimN, const char* how)
     g_last.have = 1; g_last.miss = miss; g_last.aimE = aimE; g_last.aimN = aimN; g_last.type = h->type; g_last.solE = -dE; g_last.solN = -dN;
     return r;
 }
+/* ---- 0.2.7: the DUM helmet (Hat Probe 0.2.0's kit 824AEB61, a B-01 copy): worn, fire control gives the exact solution.
+ * The helmet kit this machine's player wears, read as Super Earth Optical Arms reads it (seoa_game.c LocalApplied): the
+ * local peer's entity, its record in the customization manager's map, the applied block's helmet kit (+4). */
+#define DUM_KIT 0x824AEB61u
+static uint32_t WornHelmet(void)
+{
+    uintptr_t m = (uintptr_t)hf_global_CustomizationManager(self), players = (uintptr_t)hf_global_PlayerManager(self),
+              user = (uintptr_t)hf_global_LocalUser(self);
+    uint64_t peer = 0, slots = 0, desc = 0;
+    uint32_t count = 0, entity = 0, cap = 0, empty = 0, mult = 0, records = 0, at = UINT32_MAX, carried = 0, helmet = 0;
+    if (!m || !players || !user || !ReadAt(user + 0xB398u, &peer, 8) || !ReadAt(players + 0x84u, &count, 4) || count > 4) return 0;
+    for (uint32_t s = 0; s < count && !entity; s++)
+    {
+        uint64_t p = 0, d = 0;
+        if (ReadAt(players + 0x2C8u + s * 0x38u, &p, 8) && p == peer && ReadAt(players + 0xE8u + s * 8u, &d, 8) && d) ReadAt((uintptr_t)d + 8, &entity, 4);
+    }
+    if (!entity || !ReadAt(m + 0x930u, &slots, 8) || !ReadAt(m + 0x938u, &cap, 4) || !ReadAt(m + 0x93Cu, &empty, 4) || !ReadAt(m + 0x940u, &mult, 4) ||
+        !slots || !cap || cap > 64 || cap % 2 || !ReadAt(m + 0x8E8u, &records, 4)) return 0;
+    for (uint32_t probe = 0, start = entity * mult; probe < cap; probe++)
+    {
+        uint32_t e[2];
+        if (!ReadAt((uintptr_t)slots + ((start + probe) % cap) * 8u, e, 8)) return 0;
+        if (e[0] == entity) { at = e[1]; break; }
+        if (e[0] == empty) break;
+    }
+    if (at >= records || at >= 4 || !ReadAt(m + 0x948u + at * 8u, &desc, 8) || !desc || !ReadAt((uintptr_t)desc + 8, &carried, 4) || carried != entity) return 0;
+    return ReadAt(m + 0x96Cu + at * 0x44u + 4u, &helmet, 4) ? helmet : 0;
+}
+
 /* 0.2.5 (Yui: the first stratagem never asked): the session's first throw has to go through at once (its return value is
  * not known yet), so it is fired with the drift, its countdown frozen just past activation, and the answer rewrites the
  * target in its beacon element (+0x10) and moves the pod's ball. Whether the strike reads the element again is what this
@@ -357,6 +387,7 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
         Drift(&h.sheet, &de, &dn, NULL);
         h.hintE = R(-de + r * sinf(a), 1);
         h.hintN = R(-dn + r * cosf(a), 1);
+        if ((h.exact = WornHelmet() == DUM_KIT)) { h.hintE = R(-de, 0.1f); h.hintN = R(-dn, 0.1f); }
     }
     /* 0.2.1 (Yui: the 25 s were not 25 s, the shell was already on its way): the element's countdown (+0x00) runs from
      * threshold + call-in down to 0; activation (this call) is when it crosses the threshold (+0x04), and the rest is the
@@ -414,8 +445,8 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
     g_held = h;
     g_aimE = 0; g_aimN = 0; g_answerHow = 0;
     g_pending = 1;
-    Log("type %u at %.1f %.1f %.1f: held for the fire solution (countdown %.2f, threshold %.2f%s)", type, (double)h.beacon[0], (double)h.beacon[1],
-        (double)h.beacon[2], (double)h.countdown, (double)h.threshold, h.elem ? ", frozen" : ", not found");
+    Log("type %u at %.1f %.1f %.1f: held for the fire solution (countdown %.2f, threshold %.2f%s)%s", type, (double)h.beacon[0], (double)h.beacon[1],
+        (double)h.beacon[2], (double)h.countdown, (double)h.threshold, h.elem ? ", frozen" : ", not found", h.exact ? "; DUM helmet worn: exact solution given" : "");
     return g_lastReturn;
 }
 
@@ -510,7 +541,15 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
     d->text(lx, y, "Bearings: 000 north, 090 east.  East = distance x sin(bearing), North = distance x cos(bearing)", 14, HF_FACE_BODY, HF_ALIGN_LEFT,
             C_DIM);
     y += 34;
-    if (sh->level >= 1 && sh->level <= 4)
+    if (g_held.exact)
+    {
+        snprintf(buf, sizeof buf, "DUM-1 FIRE CONTROL:  East %+.1f,  North %+.1f", (double)g_held.hintE, (double)g_held.hintN);
+        d->text(lx, y, buf, 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
+        y += 26;
+        d->text(lx, y, "Exact: your DUM helmet worked out the drift. Type these to land on the beacon.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
+        y += 30;
+    }
+    else if (sh->level >= 1 && sh->level <= 4)
     {
         float e, n;
         Drift(sh, &e, &n, NULL);
