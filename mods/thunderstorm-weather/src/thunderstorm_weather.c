@@ -22,7 +22,7 @@
 #include "hellforge_functions.h"
 #include "kitbase/kb_core.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 
 static double g_clock;
@@ -31,7 +31,9 @@ static int g_inMission, g_drawOk, g_pkgReady;
 static float Uniform(void) { return (float)rand() / RAND_MAX; }
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
-static float g_chance = 25, g_firstAfter = 20, g_everyMin = 4, g_everyMax = 12, g_bigShare = 25, g_near = 35;
+static int g_burstMin = 1, g_burstMax = 4;
+static float g_burstSpread = 2.5f;
+static float g_chance = 25, g_firstAfter = 20, g_everyMin = 3, g_everyMax = 16, g_bigShare = 25, g_near = 35;
 static float g_nearRadius = 25, g_farRadius = 120, g_warn = 1.5f, g_warnRadius = 40, g_warnScale = 4;
 static int g_force = 0;
 static float g_height = 80, g_flash = 0.35f;
@@ -69,6 +71,9 @@ static void LoadSettings(void)
         else if (!strcmp(line, "first_after")) g_firstAfter = Clamp(v, 0, 600);
         else if (!strcmp(line, "every_min")) g_everyMin = Clamp(v, 0.5, 300);
         else if (!strcmp(line, "every_max")) g_everyMax = Clamp(v, 0.5, 300);
+        else if (!strcmp(line, "burst_min")) g_burstMin = (int)Clamp(v, 1, 10);
+        else if (!strcmp(line, "burst_max")) g_burstMax = (int)Clamp(v, 1, 10);
+        else if (!strcmp(line, "burst_spread")) g_burstSpread = Clamp(v, 0, 20);
         else if (!strcmp(line, "big_share")) g_bigShare = Clamp(v, 0, 100);
         else if (!strcmp(line, "near")) g_near = Clamp(v, 0, 100);
         else if (!strcmp(line, "near_radius")) g_nearRadius = Clamp(v, 0, 200);
@@ -96,6 +101,7 @@ static void LoadSettings(void)
     fclose(f);
     if (g_everyMax < g_everyMin) g_everyMax = g_everyMin;
     if (g_farRadius < g_nearRadius) g_farRadius = g_nearRadius;
+    if (g_burstMax < g_burstMin) g_burstMax = g_burstMin;
 }
 
 /* ---- the content: per size a damage type, an arc's damage type, an arc and an explosion --------------------------- */
@@ -182,7 +188,7 @@ static double g_darkFrom, g_darkUntil, g_flashUntil;
 static int g_stormy;             /* this mission has the storm */
 static double g_nextBolt;
 static unsigned g_near_n, g_far_n;
-typedef struct Warn { double until; float pos[3]; int drawn; } Warn;
+typedef struct Warn { double from, until; float pos[3]; int drawn; } Warn;
 static Warn g_warns[16];
 
 /* your Helldiver's position: its unit's root (kitbase/kb_core.h) */
@@ -197,16 +203,11 @@ static int MyPosition(float out[3])
 static void Strike(float pos[3]);
 /* the next bolt: a spot around you, the ground under it found now (the warning stands where the blast will), then the
  * bolt itself after the warning when it is near you */
-static void NextBolt(void)
+/* one bolt of a burst, `delay` seconds from now: a spot around you, the ground under it found now (the warning stands
+ * where the blast will), struck after the delay, or after the warning when it is near you */
+static void OneBolt(const float me[3], double delay)
 {
-    float me[3];
-    g_nextBolt = g_clock + g_everyMin + Uniform() * (g_everyMax - g_everyMin);
-    static unsigned told, blind;
-    if (!MyPosition(me))
-    {
-        if (blind++ < 5) Log("a bolt is due but your position is not readable (your Helldiver %u%s)", g_me, g_me ? "" : ": not known yet, it is learned when you draw or switch a weapon");
-        return;
-    }
+    static unsigned told;
     int isNear = Uniform() * 100 < g_near;
     double lo = isNear ? 0 : g_nearRadius, hi = isNear ? g_nearRadius : g_farRadius;
     double a = Uniform() * 6.283185307, r = sqrt(lo * lo + Uniform() * (hi * hi - lo * lo));   /* even over the ring */
@@ -220,20 +221,37 @@ static void NextBolt(void)
     b->struck = 1;
     b->tries = 0;
     int warned = g_warn > 0 && r <= g_warnRadius;
-    b->at = g_clock + (warned ? g_warn : 0);
+    b->at = g_clock + delay + (warned ? g_warn : 0);
     g_nbolts++;
     if (isNear) g_near_n++; else g_far_n++;
-    if (told++ < 15) Log("bolt %u: %s, %.0f m from you at (%.0f, %.0f, %.0f)%s", told, b->size == BIG ? "main" : "secondary", r, (double)b->pos[0],
-        (double)b->pos[1], (double)b->pos[2], warned ? ", warned first" : "");
+    if (told++ < 20) Log("bolt %u: %s, %.0f m from you at (%.0f, %.0f, %.0f), in %.1f s%s", told, b->size == BIG ? "main" : "secondary", r, (double)b->pos[0],
+        (double)b->pos[1], (double)b->pos[2], b->at - g_clock, warned ? ", warned first" : "");
     if (warned)
         for (int i = 0; i < 16; i++)
             if (g_warns[i].until <= g_clock)
             {
+                g_warns[i].from = g_clock + delay;
                 g_warns[i].until = b->at;
                 memcpy(g_warns[i].pos, b->pos, 12);
                 g_warns[i].drawn = 0;
                 break;
             }
+}
+/* the next burst: burst_min to burst_max bolts at random spots, each at a random moment within burst_spread seconds,
+ * then a random pause of every_min to every_max seconds */
+static void NextBolt(void)
+{
+    float me[3];
+    g_nextBolt = g_clock + g_everyMin + Uniform() * (g_everyMax - g_everyMin);
+    static unsigned blind;
+    if (!MyPosition(me))
+    {
+        if (blind++ < 5) Log("a bolt is due but your position is not readable (your Helldiver %u%s)", g_me, g_me ? "" : ": not known yet, it is learned when you draw or switch a weapon");
+        return;
+    }
+    int n = g_burstMin + (int)(Uniform() * (g_burstMax - g_burstMin + 1));
+    if (n > g_burstMax) n = g_burstMax;
+    for (int i = 0; i < n; i++) OneBolt(me, i ? Uniform() * g_burstSpread : 0);
 }
 static void WeatherStart(void)
 {
@@ -242,8 +260,8 @@ static void WeatherStart(void)
     g_nextBolt = g_clock + g_firstAfter;
     g_darkFrom = g_clock;
     g_darkUntil = 1e18;
-    Log("mission start: a thunderstorm%s: a bolt every %.0f to %.0f s from %.0f s on, %.0f%% within %.0f m of you, the rest out to %.0f m; "
-        "a warning %.1f s ahead within %.0f m", g_force ? " (force)" : "", (double)g_everyMin, (double)g_everyMax, (double)g_firstAfter,
+    Log("mission start: a thunderstorm%s: %d to %d bolts within %.1f s, then a pause of %.0f to %.0f s, from %.0f s on, %.0f%% within %.0f m of you, the rest out to %.0f m; "
+        "a warning %.1f s ahead within %.0f m", g_force ? " (force)" : "", g_burstMin, g_burstMax, (double)g_burstSpread, (double)g_everyMin, (double)g_everyMax, (double)g_firstAfter,
         (double)g_near, (double)g_nearRadius, (double)g_farRadius, (double)g_warn, (double)g_warnRadius);
 }
 
@@ -1034,7 +1052,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     for (LONG i = 0; i < n; i++) Draw(&g_flashes[i]);
     g_nflashes = 0;
     Undraw(0);
-    for (int i = 0; i < 16; i++) if (g_warns[i].until > g_clock && !g_warns[i].drawn) DrawWarn(&g_warns[i]);
+    for (int i = 0; i < 16; i++) if (g_warns[i].until > g_clock && g_clock >= g_warns[i].from && !g_warns[i].drawn) DrawWarn(&g_warns[i]);
     if (g_stormy && g_clock >= g_nextBolt)
     {
         HfSession ss = {0};
