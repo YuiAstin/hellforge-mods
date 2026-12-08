@@ -484,7 +484,7 @@ local OPTIONS = {
     {'shimmer_opacity', 'slider', 'Shimmer: Opacity', 0, 1, 0.02, 'The cloak material\'s opacity.'},
     {'shimmer_stealth', 'slider', 'Shimmer: Stealth Opacity', 0, 1, 0.02, 'The cloak material\'s second opacity (opacity_stealth).'},
     {'cloak_visual', 'toggle', 'Hidden: Body Not Drawn', nil, nil, nil, 'Her body is not drawn while she is hidden.'},
-    {'hide_gear', 'toggle', 'Hidden: Gear Not Drawn', nil, nil, nil, 'Her weapons and gear are not drawn either.'},
+    {'hide_gear', 'toggle', 'Hidden: Gear Too', nil, nil, nil, 'Her weapons and gear are hidden with her (in the shimmer, when it is on).'},
     {'numbers', 'toggle', 'Damage Numbers', nil, nil, nil, 'Numbers over the hits her skills raise.', true},
     {'numbers_at', 'slider', 'Damage Numbers: From', 0, 5, 0.1, 'A number shows for a hit her skills raised this many times or more (0: every hit).'},
     {'numbers_ticks', 'toggle', 'Damage Numbers: Mark Ticks', nil, nil, nil, 'Also a number over each tick of a mark.'},
@@ -1070,7 +1070,8 @@ local function cloak_frame(s, dt)
     pcall(shimmer_settings, dt)
     local okR, errR = pcall(shimmer_restore_step, dt)
     if not okR and SH.told < 24 then SH.told = SH.told + 1; log('[Ascalon HUD] shimmer: giving back failed: ' .. tostring(errR)) end
-    local want = s ~= nil and s.in_mission ~= 0 and s.cloak_visual ~= 0 and (s.state == 0 or s.state == 3)
+    -- 0.7.8: only while she is hidden; not hidden (a backpack or support weapon: state 3) she is drawn as she is
+    local want = s ~= nil and s.in_mission ~= 0 and s.cloak_visual ~= 0 and s.state == 0
     if can_alive == nil then
         local U = lib('Unit')
         can_alive = U ~= nil and type(U.alive) == 'function'
@@ -1129,8 +1130,8 @@ local function cloak_frame(s, dt)
             SH.live = shimmer
         end
         if shimmer then
-            shimmer_apply(cl.body)
-            hide_units(cl.gear)
+            -- 0.7.8: her gear wears the shimmer too (was not drawn: her gun vanished from her own first-person view)
+            shimmer_apply(cl.units)
         else
             hide_units(cl.units)
         end
