@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.3"
+#define VERSION "0.4.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -232,7 +232,7 @@ static void BossFrame(void)
  * that shares no side with it. */
 #define MY_SIDE 16u
 static uint32_t g_meOrig;
-static int g_meAlone, g_meRewrites;
+static int g_meAlone, g_meRewrites, g_meAuto;
 static double g_meCheck;
 static void KeySide(void)
 {
@@ -272,6 +272,13 @@ static void KeySpawn(int rogue)
     g_pendingMask = 2;
     uint32_t enemy = 0;
     int known = EnemyMask(&enemy, &res);
+    if (!rogue && !g_meAlone)
+    {
+        /* 0.3.3: a SEAF fights a Helldiver only when they share no side, so the fight puts you on a side of your own
+         * and gives you back yours when the boss is gone */
+        KeySide();
+        g_meAuto = g_meAlone;
+    }
     if (!rogue && g_meAlone)
     {
         g_pendingMask = 1;
@@ -379,7 +386,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission)
     {
-        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); g_pending = 0; g_lastEnemyAbility = 0; g_meAlone = 0; }
+        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); g_pending = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
         return;
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
@@ -413,6 +420,12 @@ static void Tick(HfMod* mod, float dt, void* user)
     SpawnFrame();
     BossFrame();
     SideFrame();
+    if (g_meAuto && g_meAlone && !g_boss.entity && !g_pending)
+    {
+        g_meAuto = 0;
+        Log("the boss is gone: your side back");
+        KeySide();
+    }
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
