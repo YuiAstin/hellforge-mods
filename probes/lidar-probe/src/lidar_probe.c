@@ -20,7 +20,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -196,6 +196,19 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = hf->module_base("helldivers2.exe", &xs);
     if (!game || !exe || gs != 74727424u || xs != 60719104u) { g_ready = -1; Log("REFUSED: not build " BUILD "'s modules"); return; }
     e_wpose = (HfFn_UnitWorldPose)Fn("UnitWorldPose", 0x1FD220, "40 53 48 83 EC 20 48 63 DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1");
+    /* 0.1.2 (Yui: the dropped station is a purple question mark: its unit did not load with 0.1.1's stamp package): the
+     * unit each entity spawns, from its UnitComponentData record, to find the package that holds it */
+    static const struct { uint64_t res; const char* nm; } kEnt[] = {{HF_ENTITY_LIDAR_STATION, "LIDAR STATION"},
+        {HF_ENTITY_SEAF_MOBILE_RADAR, "SEAF Mobile Radar"}, {HF_ENTITY_SEAF_MOBILE_RADAR_BUTTON, "SEAF Mobile Radar Button"},
+        {0x925158186B8FD952ull, "relay alignment switch"}};
+    for (unsigned i = 0; i < sizeof kEnt / sizeof kEnt[0]; i++)
+    {
+        uint32_t stride = 0;
+        uintptr_t r = hf->component_record("UnitComponentData", kEnt[i].res, &stride);
+        uint64_t u = 0;
+        if (r && ReadAt(r, &u, 8)) Log("%s (%016llx): its unit is %016llx", kEnt[i].nm, (unsigned long long)kEnt[i].res, (unsigned long long)u);
+        else Log("%s (%016llx): no UnitComponentData record", kEnt[i].nm, (unsigned long long)kEnt[i].res);
+    }
     g_ready = 1;
     Log("ready: lidar stations and mobile radars are logged; test stratagems Mobile LIDAR (RDLURD) type %u, Mobile Radar (RDLURU) type %u",
         g_lidarType, g_radarType);
