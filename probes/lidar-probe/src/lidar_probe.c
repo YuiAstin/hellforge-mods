@@ -20,7 +20,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -284,10 +284,10 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log("LIDAR Probe " VERSION);
     InitializeCriticalSection(&g_lidLock);
     HfStratagem st = {sizeof st};
-    st.base = HF_STRATAGEM_ORBITAL_ILLUMINATION_FLARE;
+    st.base = HF_STRATAGEM_ORBITAL_SMOKE_STRIKE;   /* 0.2.1: the flare is not one players can pick (HellForge refused it); the smoke strike is (Thunderstorm uses it) */
     st.name = "yui/lidar-probe/mobile_lidar";
     st.title = "Mobile LIDAR (test)";
-    st.description = "Research: a flare over the spot, then a radar wagon set down there. Stand by it for 5 seconds to take a LIDAR reading.";
+    st.description = "Research: a smoke screen over the spot, then a radar wagon set down there. Stand by it for 5 seconds to take a LIDAR reading.";
     st.code = "RDLURD";
     st.package = 0xFC54494A4E3CCC25ull;   /* the radar wagon's stamp (gen_tac_radar_wagon_01) */
     g_lidarType = g_lidarTypeX = api->add_stratagem(mod, &st);

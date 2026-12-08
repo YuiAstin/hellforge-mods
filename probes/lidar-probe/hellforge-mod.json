@@ -2,8 +2,8 @@
   "format": 1,
   "id": "yui.lidar-probe",
   "name": "LIDAR Probe (research)",
-  "version": "0.2.0",
-  "description": "Research for Fire Solution's measuring equipment: logs every LIDAR station (radar station objective) in a mission and what spawns near it, and adds a test stratagem, Mobile LIDAR (RDLURD): a flare over the spot, then a SEAF radar wagon set down there; stand by it 5 s to take a LIDAR reading (logged). Turn off when done.",
+  "version": "0.2.1",
+  "description": "Research for Fire Solution's measuring equipment: logs every LIDAR station (radar station objective) in a mission and what spawns near it, and adds a test stratagem, Mobile LIDAR (RDLURD): a smoke screen over the spot, then a SEAF radar wagon set down there; stand by it 5 s to take a LIDAR reading (logged). Turn off when done.",
   "gameplay": true,
   "code": {
     "dll": "lidar_probe.dll",
