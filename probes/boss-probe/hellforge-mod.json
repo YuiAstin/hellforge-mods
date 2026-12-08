@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.boss-probe",
+  "name": "Boss Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only: can a SEAF trooper fight for the enemy, as a boss? In a mission, fire a shot, then Ctrl+Alt+H spawns one 20 m ahead on the nearest enemy's side, taking a twentieth of every hit; Ctrl+Alt+J takes it away. Logs its side and who it shoots. Solo or host. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "boss_probe.dll",
+    "sdk": 16
+  }
+}
