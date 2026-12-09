@@ -20,7 +20,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -85,6 +85,12 @@ static HfFn_CanGetResource e_can;
  * objective's interactive part) at the beacon, as W's King of Hearts spawns entities. Does it show, can it be used, does
  * its own minigame run outside its objective? Its state is logged every 5 s. */
 #define SWITCH_ENTITY 0x925158186B8FD952ULL
+/* 0.3.1 (Yui: the console is a separate object; the agent read the station's stamp level): the console is the unit
+ * generic_objective_terminal_01, always loaded (content/global_resources), with the station's marker right above it;
+ * the LIDAR STATION entity is likely its interaction point. Set down: the terminal unit, and the LIDAR STATION entity at
+ * the same spot. Does the terminal show, and does it give an interact prompt and its minigame? */
+#define TERMINAL_UNIT 0x3468F975CF61A436ULL
+#define STATION_ENTITY 0x6409A568CEB88B23ULL
 static uint8_t g_context[0x8A0];
 static uint32_t g_switch;
 static double g_switchSay;
@@ -201,10 +207,21 @@ static void LidarTick(float dt)
         if (g_lid[i].state == 0 && g_now >= g_lid[i].at)
         {
             float at[3] = {g_lid[i].pos[0], g_lid[i].pos[1], g_lid[i].pos[2]};
-            g_switch = SpawnEntityAt(SWITCH_ENTITY, at);
-            g_lid[i].state = 1;
-            Log("Mobile LIDAR test: relay alignment switch %s (entity %08x) at %.1f %.1f %.1f", g_switch ? "asked for" : "NOT made", g_switch,
-                (double)at[0], (double)at[1], (double)at[2]);
+            uint32_t term = 0;
+            if (e_spawn && e_world && e_can && (e_can(UNIT_TYPE, TERMINAL_UNIT) & 1))
+            {
+                void* world = e_world();
+                float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, at[0], at[1], at[2], 1};
+                uint64_t res = TERMINAL_UNIT, name = 0;
+                void* u = world ? e_spawn(world, &res, &name, m, 0, 0, 1, 0) : NULL;
+                if (u) ReadAt((uintptr_t)u + 8, &term, 4);
+            }
+            else Log("Mobile LIDAR test: the terminal unit is not loaded");
+            float above[3] = {at[0], at[1], at[2] + 1.45f};   /* the marker sits 1.45 m above the console in the stamp */
+            g_switch = SpawnEntityAt(STATION_ENTITY, above);
+            g_lid[i].state = 3;   /* not a wagon: no distance log */
+            Log("Mobile LIDAR test: terminal unit %08x %s; LIDAR STATION entity %08x %s, at %.1f %.1f %.1f", term, term ? "set down" : "NOT made",
+                g_switch, g_switch ? "asked for" : "NOT made", (double)at[0], (double)at[1], (double)at[2]);
             g_switchSay = g_now + 2;
         }
         if (g_lid[i].state == 1)
@@ -328,8 +345,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     HfStratagem st = {sizeof st};
     st.base = HF_STRATAGEM_ORBITAL_SMOKE_STRIKE;   /* 0.2.1: the flare is not one players can pick (HellForge refused it); the smoke strike is (Thunderstorm uses it) */
     st.name = "yui/lidar-probe/mobile_lidar";
-    st.title = "Switch Drop (test)";
-    st.description = "Research: a smoke screen over the spot, then the radar station's alignment switch is set down there. Try to use it.";
+    st.title = "Console Drop (test)";
+    st.description = "Research: a smoke screen, then the radar station's console (terminal) and its LIDAR STATION entity are set down there. Try to use it.";
     st.code = "RDLURL";   /* 0.2.3: Fire Solution 0.3.0 takes RDLURD for its Mobile LIDAR */
     st.package = 0xB7EA18577A9C16AEull;   /* 0.3.0: the radar station's stamp (gen_tac_radar_station_03), the switch's unit with it */
     g_lidarType = g_lidarTypeX = api->add_stratagem(mod, &st);
