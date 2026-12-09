@@ -9,8 +9,8 @@
  *               anything but you do a hundredth
  *   Ctrl+Alt+J  take the boss away
  *   Ctrl+Alt+K  list the abilities seen so far: which kind of unit started which ability, how often
- *   Ctrl+Alt+L  the boss starts the ability an enemy started last (a breach call, a flare, a throw...): can a SEAF
- *               trooper run an enemy's ability? May crash: try it last
+ *   Ctrl+Alt+L  the boss starts its own abilities, the next one seen each press (0.5.0; an enemy's showed nothing)
+ *   Ctrl+Alt+V  the boss fires a barrage of rounds at you (0.5.0, the mod's own attack)
  *
  * 0.2.0: enemy attacks, summons and breach calls run as abilities (StartAbility 0x7CAF40; Mostima slows them). It is
  * hooked to log every ability started: the first 3 of each kind and ability, then a count. The boss's own (its grenade
@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.4.0"
+#define VERSION "0.5.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -179,19 +179,60 @@ static void KeyList(void)
         Log("  0x%016llX%s ability %u x%u", (unsigned long long)g_seen[k].res, g_seen[k].res == SEAF ? " (SEAF)" : g_seen[k].res == AVATAR ? " (Helldiver)" : "",
             g_seen[k].ability, g_seen[k].count);
 }
-static void KeyBossAbility(void)
+/* 0.5.0: an enemy's ability started on the boss returned and showed nothing (973 and 997, a bot's, in 0.4.0's log): an
+ * ability plays through the unit's own animations and parts. So L now walks the SEAF's own abilities seen so far, one
+ * per press, to find which is its grenade throw or the like; the boss's attacks of its own are the mod's (V). */
+static int g_ownNext;
+static void KeyOwnAbility(void)
 {
     uintptr_t mgr = Pointer(game + ABILITY_MANAGER);
     if (!g_boss.entity) { Log("Ctrl+Alt+L: no boss out"); return; }
-    if (!g_lastEnemyAbility) { Log("Ctrl+Alt+L: no enemy has started an ability yet (fight a little first)"); return; }
     if (!s_start || !mgr) { Log("Ctrl+Alt+L: StartAbility is not hooked"); return; }
-    Log("Ctrl+Alt+L: the boss %u starts ability %u (last started by 0x%016llX)", g_boss.entity, g_lastEnemyAbility, (unsigned long long)g_lastEnemyRes);
+    int own[SEEN], n = 0;
+    for (int k = 0; k < g_nseen; k++) if (g_seen[k].res == SEAF) own[n++] = k;
+    if (!n) { Log("Ctrl+Alt+L: no SEAF ability seen yet (let the boss fight a little first)"); return; }
+    int k = own[g_ownNext++ % n];
+    uint32_t a = g_seen[k].ability;
+    Log("Ctrl+Alt+L: the boss %u starts its own ability %u (%d of %d seen; it has started it %u times by itself)", g_boss.entity, a, (g_ownNext - 1) % n + 1, n, g_seen[k].count);
     InterlockedExchange(&g_inOwn, 1);
-    uint64_t r = s_start((void*)mgr, g_boss.entity, g_lastEnemyAbility, 1, 1.0f, 0, 0);
+    uint64_t r = s_start((void*)mgr, g_boss.entity, a, 1, 1.0f, 0, 0);
     InterlockedExchange(&g_inOwn, 0);
     Log("Ctrl+Alt+L: StartAbility returned %llu", (unsigned long long)r);
 }
-
+/* V: a barrage of the mod's own, as Hina's machine gun: `BARRAGE` rounds from the boss's chest at you, a little spread,
+ * one every 0.07 s (spawn_projectile, host only) */
+#define BARRAGE 24
+#define BARRAGE_ROUND 7u   /* a rifle round, as Ascalon's strikes fly */
+static int g_barrageLeft;
+static double g_barrageNext;
+static unsigned g_barrageFired, g_barrageFailed;
+static void KeyBarrage(void)
+{
+    if (!g_boss.entity) { Log("Ctrl+Alt+V: no boss out"); return; }
+    g_barrageLeft = BARRAGE;
+    g_barrageNext = g_now;
+    g_barrageFired = g_barrageFailed = 0;
+    Log("Ctrl+Alt+V: the boss fires a barrage of %d rounds at you", BARRAGE);
+}
+static void BarrageFrame(void)
+{
+    if (g_barrageLeft <= 0 || g_now < g_barrageNext) return;
+    g_barrageNext = g_now + 0.07;
+    g_barrageLeft--;
+    uint8_t d[24];
+    float from[3], me[3];
+    if (!g_boss.entity || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, from) || !PlayerPose(me, NULL)) { g_barrageLeft = 0; Log("barrage stopped: the boss or you are not readable"); return; }
+    from[2] += 1.4f;
+    float v[3] = {me[0] - from[0], me[1] - from[1], me[2] + 1.0f - from[2]};
+    float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (!(n > 0.5f)) return;
+    for (int i = 0; i < 3; i++) v[i] = v[i] / n + ((float)rand() / RAND_MAX - 0.5f) * 0.06f;
+    /* start a metre out of its body, so the round does not hit the boss itself */
+    float at[3] = {from[0] + v[0], from[1] + v[1], from[2] + v[2]};
+    int r = hf->spawn_projectile(self, BARRAGE_ROUND, at, v);
+    if (r == HF_ACT_WAITING || !r) g_barrageFailed++; else g_barrageFired++;
+    if (!g_barrageLeft) Log("barrage done: %u rounds fired, %u refused", g_barrageFired, g_barrageFailed);
+}
 
 /* ---- the boss ---- */
 static void Report(const char* why)
@@ -377,7 +418,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[6];
+    static int prev[7];
     g_now += dt;
     if (!game) return;
     uintptr_t pool = Pointer(game + 0x347CEA8);
@@ -391,11 +432,11 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
      * log shows whether the letters arrive and which modifier is missing. */
-    static int rawPrev[6];
+    static int rawPrev[7];
     static int rawTold;
-    static const char kLetters[6] = {'H', 'J', 'K', 'L', 'G', 'P'};
+    static const char kLetters[7] = {'H', 'J', 'K', 'L', 'G', 'P', 'V'};
     int focused = Focused(), ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0, alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 7; i++)
     {
         int down = (GetAsyncKeyState(kLetters[i]) & 0x8000) != 0;
         if (down && !rawPrev[i] && rawTold < 40)
@@ -406,20 +447,23 @@ static void Tick(HfMod* mod, float dt, void* user)
         rawPrev[i] = down;
     }
     int mods = focused && ctrl && (alt || (GetAsyncKeyState(VK_SHIFT) & 0x8000));
-    int k[6] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
+    int k[7] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
                 mods && (GetAsyncKeyState('K') & 0x8000), mods && (GetAsyncKeyState('L') & 0x8000),
-                mods && (GetAsyncKeyState('G') & 0x8000), mods && (GetAsyncKeyState('P') & 0x8000)};
+                mods && (GetAsyncKeyState('G') & 0x8000), mods && (GetAsyncKeyState('P') & 0x8000),
+                mods && (GetAsyncKeyState('V') & 0x8000)};
     if (k[0] && !prev[0]) KeySpawn(0);
     if (k[4] && !prev[4]) KeySpawn(1);
     if (k[1] && !prev[1]) KeyRemove();
     if (k[2] && !prev[2]) KeyList();
-    if (k[3] && !prev[3]) KeyBossAbility();
+    if (k[3] && !prev[3]) KeyOwnAbility();
+    if (k[6] && !prev[6]) KeyBarrage();
     if (k[5] && !prev[5]) KeySide();
     memcpy(prev, k, sizeof prev);
     DrainAbilities();
     SpawnFrame();
     BossFrame();
     SideFrame();
+    BarrageFrame();
     if (g_meAuto && g_meAlone && !g_boss.entity && !g_pending)
     {
         g_meAuto = 0;
@@ -447,7 +491,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     }
     Log("faction setter %s, perceiver sync %s", g_setMask ? "ready" : "off (not the reviewed code)", g_syncPerceiver ? "ready" : "off (not the reviewed code)");
     Log("ready (Ctrl+Shift works in place of Ctrl+Alt): in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; "
-        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start the last enemy ability (may crash); Ctrl+Alt+P puts you on a side of your own");
+        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start its own abilities in turn, Ctrl+Alt+V fires a barrage at you; Ctrl+Alt+P puts you on a side of your own");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
