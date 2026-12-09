@@ -20,7 +20,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.3"
+#define VERSION "0.3.0"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -79,7 +79,32 @@ static HfFn_WorldSpawnUnit e_spawn;
 static HfFn_MainWorld e_world;
 static HfFn_CanGetResource e_can;
 #define UNIT_TYPE 0xE0A48D0BE9A7453FULL
-#define WAGON_UNIT 0xA2FE5FC1E19F8F1EULL   /* env_super_earth/military_base/scrap/radar_wagon (in stamp fc54494a4e3ccc25) */
+#define WAGON_UNIT 0xA2FE5FC1E19F8F1EULL
+/* 0.3.0 (Yui: a screen with a puzzle at the LIDAR, like the game's own terminals): the test call now loads the radar
+ * station's stamp package and, 4 s after its beacon, asks the game for the station's relay alignment switch entity (the
+ * objective's interactive part) at the beacon, as W's King of Hearts spawns entities. Does it show, can it be used, does
+ * its own minigame run outside its objective? Its state is logged every 5 s. */
+#define SWITCH_ENTITY 0x925158186B8FD952ULL
+static uint8_t g_context[0x8A0];
+static uint32_t g_switch;
+static double g_switchSay;
+static uint32_t SpawnEntityAt(uint64_t res, const float at[3])
+{
+    HfFn_RequestEntitySpawn spawn = hf_fn_RequestEntitySpawn(self);
+    uint32_t out = 0;
+    if (!spawn) { Log("RequestEntitySpawn is not handed out"); return 0; }
+    struct { uint32_t one, network; float pose[16]; void* context; uint64_t pad; } info;
+    _Static_assert(sizeof info == 0x58, "the spawn record is 0x58 bytes");
+    memset(&info, 0, sizeof info);
+    memset(g_context, 0, sizeof g_context);
+    info.one = 1;
+    info.network = 0x7FFF;
+    info.pose[0] = info.pose[5] = info.pose[10] = info.pose[15] = 1.0f;
+    info.pose[12] = at[0]; info.pose[13] = at[1]; info.pose[14] = at[2];
+    info.context = g_context;
+    spawn(&out, res, &info);
+    return out == UINT32_MAX ? 0 : out;
+}   /* env_super_earth/military_base/scrap/radar_wagon (in stamp fc54494a4e3ccc25) */
 static void* Fn(const char* name, uintptr_t rva, const char* code)
 {
     void* f = (void*)hf->function(self, name);
@@ -154,6 +179,15 @@ void QueueLidar(const float* p)
     EnterCriticalSection(&g_lidLock);
     int n = atomic_load(&g_nlid);
     if (n < NLID) { memcpy(g_lid[n].pos, p, 12); g_lid[n].at = g_now + 4; g_lid[n].state = 0; g_lid[n].unit = 0; g_lid[n].dwell = 0; atomic_store(&g_nlid, n + 1); }
+    if (g_switch && g_now >= g_switchSay)
+    {
+        g_switchSay = g_now + 5;
+        float p[3];
+        uint32_t unit = UnitOf(g_switch);
+        int at = PosOf(g_switch, p);
+        if (at) Log("switch %08x: unit %08x at %.1f %.1f %.1f", g_switch, unit, (double)p[0], (double)p[1], (double)p[2]);
+        else Log("switch %08x: no unit / gone", g_switch);
+    }
     LeaveCriticalSection(&g_lidLock);
 }
 static void LidarTick(float dt)
@@ -166,21 +200,12 @@ static void LidarTick(float dt)
     {
         if (g_lid[i].state == 0 && g_now >= g_lid[i].at)
         {
-            if (!e_spawn || !e_world || !e_can) { g_lid[i].state = 9; Log("Mobile LIDAR: the spawn functions are missing"); continue; }
-            if (!(e_can(UNIT_TYPE, WAGON_UNIT) & 1))
-            {
-                if (g_now - g_lid[i].at > 10) { g_lid[i].state = 9; Log("Mobile LIDAR: the radar wagon unit is not loaded (its stamp package did not come in)"); }
-                continue;
-            }
-            void* world = e_world();
-            float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, g_lid[i].pos[0], g_lid[i].pos[1], g_lid[i].pos[2], 1};
-            uint64_t res = WAGON_UNIT, name = 0;
-            void* u = world ? e_spawn(world, &res, &name, m, 0, 0, 1, 0) : NULL;
-            uint32_t hh = 0;
-            if (!u || !ReadAt((uintptr_t)u + 8, &hh, 4) || !hh) { g_lid[i].state = 9; Log("Mobile LIDAR: the radar wagon did not spawn"); continue; }
-            g_lid[i].unit = hh;
+            float at[3] = {g_lid[i].pos[0], g_lid[i].pos[1], g_lid[i].pos[2]};
+            g_switch = SpawnEntityAt(SWITCH_ENTITY, at);
             g_lid[i].state = 1;
-            Log("Mobile LIDAR: radar wagon unit %08x spawned at %.1f %.1f %.1f", hh, (double)g_lid[i].pos[0], (double)g_lid[i].pos[1], (double)g_lid[i].pos[2]);
+            Log("Mobile LIDAR test: relay alignment switch %s (entity %08x) at %.1f %.1f %.1f", g_switch ? "asked for" : "NOT made", g_switch,
+                (double)at[0], (double)at[1], (double)at[2]);
+            g_switchSay = g_now + 2;
         }
         if (g_lid[i].state == 1)
         {
@@ -303,10 +328,10 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     HfStratagem st = {sizeof st};
     st.base = HF_STRATAGEM_ORBITAL_SMOKE_STRIKE;   /* 0.2.1: the flare is not one players can pick (HellForge refused it); the smoke strike is (Thunderstorm uses it) */
     st.name = "yui/lidar-probe/mobile_lidar";
-    st.title = "Mobile LIDAR (test)";
-    st.description = "Research: a smoke screen over the spot, then a radar wagon set down there. Stand by it for 5 seconds to take a LIDAR reading.";
+    st.title = "Switch Drop (test)";
+    st.description = "Research: a smoke screen over the spot, then the radar station's alignment switch is set down there. Try to use it.";
     st.code = "RDLURL";   /* 0.2.3: Fire Solution 0.3.0 takes RDLURD for its Mobile LIDAR */
-    st.package = 0xFC54494A4E3CCC25ull;   /* the radar wagon's stamp (gen_tac_radar_wagon_01) */
+    st.package = 0xB7EA18577A9C16AEull;   /* 0.3.0: the radar station's stamp (gen_tac_radar_station_03), the switch's unit with it */
     g_lidarType = g_lidarTypeX = api->add_stratagem(mod, &st);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     if (!api->on_game_thread(mod, Tick, NULL)) return 1;
