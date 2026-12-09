@@ -29,7 +29,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.3.1"
+#define VERSION "0.4.0"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -39,6 +39,10 @@ static unsigned g_lines;
 #define LOG_CAP 2000
 #define Log(...) do { if (g_lines++ < LOG_CAP) hf->log(self, __VA_ARGS__); else if (g_lines == LOG_CAP + 1) hf->log(self, "log cap reached: quiet from here"); } while (0)
 
+#define C_EDGE HF_RGBA(255, 230, 0, 255)
+#define C_TEXT HF_RGBA(235, 235, 235, 255)
+#define C_DIM HF_RGBA(150, 150, 150, 255)
+#define C_RED HF_RGBA(255, 90, 70, 255)
 static uint32_t Word(const uint8_t* p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static uint64_t Quad(const uint8_t* p) { uint64_t v; memcpy(&v, p, 8); return v; }
 static int AddressOk(uintptr_t a, size_t n) { return n && a >= 0x10000 && a < UINT64_C(0x7FFFFFFF0000) && n <= UINT64_C(0x7FFFFFFF0000) - a; }
@@ -324,6 +328,7 @@ static int OnStack(uint64_t v, uintptr_t sp)
     return v >= sp - 0x10000 && v < sp + 0x100000;      /* this thread's stack, near where the call is */
 }
 #define AIM_MAX 300.0f   /* 0.1.1: Yui's tries of 1111 and 21312 m sent orbitals a kilometre and 21 km off */
+static int GroundZ(float x, float y, float ref, float* z);
 static uint64_t Fire(const Held* h, float aimE, float aimN, const char* how)
 {
     if (!isfinite(aimE)) aimE = 0;
@@ -335,6 +340,9 @@ static uint64_t Fire(const Held* h, float aimE, float aimN, const char* how)
     float dE, dN;
     Drift(&h->sheet, &dE, &dN, NULL);
     float to[3] = {h->beacon[0] + aimE + dE, h->beacon[1] + aimN + dN, h->beacon[2]};
+    /* 0.4.0 (Yui: moved drops floated or sat in rocks: they kept the beacon's height): the surface under the landing point */
+    float gz;
+    if ((aimE + dE) * (aimE + dE) + (aimN + dN) * (aimN + dN) > 1 && GroundZ(to[0], to[1], to[2], &gz)) to[2] = gz;
     uint64_t r = g_orig(h->manager, h->element, h->thrower, to, h->record, h->type, h->s[0], h->s[1], h->s[2], h->s[3]);
     if (g_haveReturn == 2)
     {
@@ -403,73 +411,265 @@ static void LateFix(const Held* h, float aimE, float aimN, const char* how)
     g_last.have = 1; g_last.miss = miss; g_last.aimE = aimE; g_last.aimN = aimN; g_last.type = h->type; g_last.solE = -dE; g_last.solN = -dN;
 }
 /* ---- 0.3.0: the LIDAR (Yui: on difficulty 9 and 10 a LIDAR reading reveals the hidden values but one, left to solve
- * for; a Mobile LIDAR a Helldiver can bring by stratagem). A reading: 5 s within 6 m of the map's radar station
- * (the LIDAR STATION entity) or of a Mobile LIDAR. The Mobile LIDAR is an Orbital Smoke Strike's call-in that loads
- * the SEAF radar wagon's stamp package; 4 s after its beacon activates the radar wagon unit is spawned there (LIDAR
- * Probe 0.2.2's way). It needs no fire solution: it lands where it is thrown. */
+ * for; a Mobile LIDAR a Helldiver can bring by stratagem). The Mobile LIDAR is an Orbital Smoke Strike's call-in that loads
+ * the SEAF radar wagon's stamp package; 4 s after its beacon activates the radar wagon unit is spawned there, and (0.4.0)
+ * the radar station's own console unit (generic_objective_terminal_01, always loaded; the LIDAR Probe found it in the
+ * station's stamp) beside it. It needs no fire solution: it lands where it is thrown.
+ * 0.4.0 (Yui: a screen with a puzzle at the LIDAR instead of standing by it; the game's own console does not work outside
+ * its objective): at a Mobile LIDAR's console or the map's radar station, F6 opens the LIDAR console, a dish alignment:
+ * the arrow keys turn the scanner (azimuth, elevation) until the return signal peaks; hold it over 90 % for 3 s (the echo
+ * wanders) and the scan reveals ONE hidden value. Scan again for the next; the last one always stays to be solved for.
+ * The ground: the game's raycast (exe+0x7F4590, the kits' proven call) puts the units, and a moved drop, on the surface. */
 #define UNIT_TYPE UINT64_C(0xE0A48D0BE9A7453F)
 #define WAGON_UNIT UINT64_C(0xA2FE5FC1E19F8F1E)
+#define TERMINAL_UNIT UINT64_C(0x3468F975CF61A436)
 static HfFn_WorldSpawnUnit e_spawn;
 static HfFn_MainWorld e_world;
 static HfFn_CanGetResource e_can;
 static uint32_t g_lidarType;
-#define NLID 8
-static struct { float pos[3]; double at; int state; float dwell; } g_lid[NLID];
-static int g_nlid;
-static float g_stationDwell[8];
-static int g_lidarRead;
-static void LidarReading(const char* from)
+
+/* ---- the ground (kitbase kb_world.h / kb_core.h, word for word where it counts) ---- */
+typedef uint32_t (*WorldIdFn)(const void*);
+typedef uint32_t (*RayFn)(uint32_t, const void*, const void*, float, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, void*, uint32_t);
+static WorldIdFn g_worldId;
+static RayFn g_raycast;
+#define FILTER_FOLIAGE 0x04A8FBF9u
+#define FILTER_BODY 0x236122F0u
+#define FILTER_RAGDOLL 0xD5B33D56u
+#define FILTER_ZONE 0xEDC5EBE0u
+static uint32_t ActorFilter(uint32_t id, uint32_t unit)
 {
-    g_lidarRead = 1;
+    uint32_t world = id >> 30, layout, stride, key_offset, data_offset, key, index, name = 0;
+    uintptr_t pool = exe + 0x2369B00 + 64u * ((id >> 28 & 3) + 10 * world);
+    uint8_t header[56], record[40], body[160];
+    if (!ReadAt(pool, header, 56)) return 0;
+    layout = Word(header + 28); stride = layout & 65535; key_offset = layout >> 16 & 255; data_offset = layout >> 24;
+    index = id & Word(header + 40);
+    if (index >= Word(header + 36) || !(id & Word(header + 52)) || stride < 40 || stride > 512 || key_offset + 4 > stride || data_offset + 40 > stride) return 0;
+    uintptr_t entry = (uintptr_t)Quad(header) + (uintptr_t)index * stride;
+    if (!ReadAt(entry + key_offset, &key, 4) || key != id || !ReadAt(entry + data_offset, record, 40) || Word(record + 12) != unit || !(Word(record + 16) & 1)) return 0;
+    uintptr_t physics = Pointer(exe + 0x27BA8A8 + 176u * world), bodies = physics ? Pointer(physics + 24) : 0;
+    uint32_t body_index = Word(record + 20) & 0xFFFFFF;
+    if (!bodies || body_index >= 262144 || !ReadAt(bodies + 160u * body_index, body, 160) || Word(body + 144) != id || Word(body + 148) != unit) return 0;
+    uintptr_t filters = Pointer(exe + 0x27C5E48), names;
+    uint32_t count, filter = Word(body + 108) & 127;
+    if (!filters || !ReadAt(filters + 248, &count, 4) || count > 128 || filter >= count || !(names = Pointer(filters + 256)) || !ReadAt(names + 4u * filter, &name, 4)) return 0;
+    return name;
+}
+static int QueryIdle(void)
+{
+    uintptr_t scheduler = Pointer(game + 0x347D7E0);
+    uint32_t count, jobs[72];
+    if (!scheduler || !ReadAt(scheduler, &count, 4) || count || !ReadAt(scheduler + 0x40008, jobs, sizeof jobs)) return 0;
+    for (unsigned i = 0; i < 24; i++) if (jobs[3 * i + 2] != 1) return 0;
+    return 1;
+}
+/* The top surface under (x, y) between ref + 40 m and ref - 60 m: the highest hit that is not foliage, a body or a zone
+ * face (so a moved drop sits on a rock, not inside it). 0: no raycast, not idle, or nothing under it. Game thread only. */
+static int GroundZ(float x, float y, float ref, float* z)
+{
+    if (!g_raycast || !g_worldId || !QueryIdle()) return 0;
+    uintptr_t world = Pointer(game + 0x346BFA0);
+    uint32_t id = world ? g_worldId((const void*)world) : 4;
+    if (id >= 4) return 0;
+    float top[3] = {x, y, ref + 40}, down[3] = {0, 0, -1}, len = 100;
+    uint8_t hits[16 * 44];
+    memset(hits, 0, sizeof hits);
+    uint32_t n = g_raycast(id, top, down, len, 2, 1, 0, 0x80000009u, 0, hits, 16);
+    if (n > 16) n = 16;
+    int found = 0;
+    float best = -1e9f;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        float d;
+        memcpy(&d, hits + 44u * i + 24, 4);
+        uint32_t hu = Word(hits + 44u * i + 28);
+        if (!isfinite(d) || d < 0.02f || d > len) continue;
+        uint32_t f = ActorFilter(Word(hits + 44u * i + 32), hu);
+        if (f == FILTER_ZONE || f == FILTER_FOLIAGE || f == FILTER_BODY || f == FILTER_RAGDOLL) continue;
+        if (top[2] - d > best) { best = top[2] - d; found = 1; }
+    }
+    if (found) *z = best;
+    return found;
+}
+
+#define NLID 8
+static struct { float pos[3]; double at; int state; float term[3]; } g_lid[NLID];
+static int g_nlid;
+static int g_lidarRead;   /* at least one scan this mission */
+static int g_scans;
+
+/* one scan: one hidden value revealed (the last one stays) */
+static int LidarScan(const char* from)
+{
     uint32_t h = g_sheet.hidden;
-    if (!h) { Log("LIDAR reading (%s): nothing was hidden on this sheet", from); return; }
-    int n = __builtin_popcount(h), keep = (int)Rand(0, (float)n - 0.001f), k = 0;
-    uint32_t left = 0;
-    for (int i = 0; i < V_N; i++) if (h & (1u << i)) { if (k == keep) left = 1u << i; k++; }
-    g_sheet.hidden = left;
-    Log("LIDAR reading (%s): revealed %d value(s), one left to solve for (hidden %02x)", from, n - 1, left);
+    int n = __builtin_popcount(h);
+    if (n <= 1) { Log("LIDAR scan (%s): %s", from, n ? "only the value to solve for is left" : "nothing is hidden"); return 0; }
+    int pick = (int)Rand(0, (float)n - 0.001f), k = 0;
+    for (int i = 0; i < V_N; i++)
+        if (h & (1u << i)) { if (k == pick) { g_sheet.hidden &= ~(1u << i); Log("LIDAR scan (%s): %s revealed (hidden now %02x)", from, kValueName[i], g_sheet.hidden); break; } k++; }
+    g_lidarRead = 1;
+    g_scans++;
+    return 1;
+}
+static void* SpawnUnitAt(uint64_t unit, const float at[3], float yaw)
+{
+    if (!e_spawn || !e_world) return NULL;
+    void* world = e_world();
+    float c = cosf(yaw), sn = sinf(yaw);
+    float m[16] = {c, sn, 0, 0, -sn, c, 0, 0, 0, 0, 1, 0, at[0], at[1], at[2], 1};
+    uint64_t res = unit, name = 0;
+    return world ? e_spawn(world, &res, &name, m, 0, 0, 1, 0) : NULL;
 }
 static void LidarTick(float dt)
 {
-    float me[3];
-    int haveMe = Position(atomic_load(&g_avatar), me);
     for (int i = 0; i < g_nlid; i++)
     {
-        if (g_lid[i].state == 0 && g_now >= g_lid[i].at)
-        {
-            if (!e_spawn || !e_world || !e_can) { g_lid[i].state = 9; Log("Mobile LIDAR: the spawn functions are missing"); continue; }
-            if (!(e_can(UNIT_TYPE, WAGON_UNIT) & 1))
-            { if (g_now - g_lid[i].at > 10) { g_lid[i].state = 9; Log("Mobile LIDAR: the radar wagon is not loaded"); } continue; }
-            void* world = e_world();
-            float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, g_lid[i].pos[0], g_lid[i].pos[1], g_lid[i].pos[2], 1};
-            uint64_t res = WAGON_UNIT, name = 0;
-            void* u = world ? e_spawn(world, &res, &name, m, 0, 0, 1, 0) : NULL;
-            uint32_t hh = 0;
-            if (!u || !ReadAt((uintptr_t)u + 8, &hh, 4) || !hh) { g_lid[i].state = 9; Log("Mobile LIDAR: the radar wagon did not spawn"); continue; }
-            g_lid[i].state = 1;
-            Log("Mobile LIDAR: set down at %.1f %.1f %.1f", (double)g_lid[i].pos[0], (double)g_lid[i].pos[1], (double)g_lid[i].pos[2]);
-        }
-        if (g_lid[i].state == 1 && haveMe && !g_lidarRead)
-        {
-            if (Flat(me, g_lid[i].pos) < 6) { if ((g_lid[i].dwell += dt) >= 5) LidarReading("Mobile LIDAR"); }
-            else g_lid[i].dwell = 0;
-        }
-    }
-    unsigned ns = atomic_load(&g_nstations);
-    for (unsigned i = 0; i < ns && i < 8 && haveMe && !g_lidarRead; i++)
-    {
-        float p[3];
-        if (!Position(atomic_load(&g_stations[i]), p)) continue;
-        if (Flat(me, p) < 6) { if ((g_stationDwell[i] += dt) >= 5) LidarReading("the radar station"); }
-        else g_stationDwell[i] = 0;
+        if (g_lid[i].state != 0 || g_now < g_lid[i].at) continue;
+        if (!e_spawn || !e_world || !e_can) { g_lid[i].state = 9; Log("Mobile LIDAR: the spawn functions are missing"); continue; }
+        if (!(e_can(UNIT_TYPE, WAGON_UNIT) & 1))
+        { if (g_now - g_lid[i].at > 10) { g_lid[i].state = 9; Log("Mobile LIDAR: the radar wagon is not loaded"); } continue; }
+        float z;
+        if (!GroundZ(g_lid[i].pos[0], g_lid[i].pos[1], g_lid[i].pos[2], &z)) { if (g_now - g_lid[i].at < 2) continue; z = g_lid[i].pos[2]; }
+        g_lid[i].pos[2] = z;
+        float yaw = Rand(0, 6.2832f);
+        void* u = SpawnUnitAt(WAGON_UNIT, g_lid[i].pos, yaw);
+        /* the console 3 m to the wagon's side, on its own ground */
+        float tp[3] = {g_lid[i].pos[0] + 3 * cosf(yaw + 1.5708f), g_lid[i].pos[1] + 3 * sinf(yaw + 1.5708f), z}, tz;
+        if (GroundZ(tp[0], tp[1], z, &tz)) tp[2] = tz;
+        void* t = (e_can(UNIT_TYPE, TERMINAL_UNIT) & 1) ? SpawnUnitAt(TERMINAL_UNIT, tp, yaw + 3.1416f) : NULL;
+        memcpy(g_lid[i].term, t ? tp : g_lid[i].pos, 12);
+        g_lid[i].state = u ? 1 : 9;
+        Log("Mobile LIDAR: wagon %s, console %s at %.1f %.1f %.1f (F6 at the console)", u ? "set down" : "NOT made", t ? "set down" : "not made",
+            (double)tp[0], (double)tp[1], (double)tp[2]);
     }
 }
+/* the console within reach: a Mobile LIDAR's, or a map radar station's (its LIDAR STATION entity sits over its console) */
+static int AtConsole(void)
+{
+    float me[3], p[3];
+    if (!Position(atomic_load(&g_avatar), me)) return 0;
+    for (int i = 0; i < g_nlid; i++) if (g_lid[i].state == 1 && Flat(me, g_lid[i].term) < 3.0f) return 1;
+    unsigned ns = atomic_load(&g_nstations);
+    for (unsigned i = 0; i < ns && i < 8; i++) if (Position(atomic_load(&g_stations[i]), p) && Flat(me, p) < 3.5f) return 1;
+    return 0;
+}
+
+/* ---- the LIDAR console: dish alignment ---- */
+static int g_console = -1, g_consoleOpen;
+static struct { float az, el, taz, tel, vaz, vel, hold, signal, noise; int done; double doneAt; } g_dish;
+static void DishNew(void)
+{
+    g_dish.taz = Rand(0, 360); g_dish.tel = Rand(10, 80);
+    g_dish.az = Rand(0, 360); g_dish.el = Rand(5, 85);
+    g_dish.vaz = Rand(-3, 3); g_dish.vel = Rand(-1.5f, 1.5f);
+    g_dish.hold = 0; g_dish.done = 0;
+}
+static float AngDiff(float a, float b) { float d = fmodf(a - b + 540.0f, 360.0f) - 180.0f; return d; }
+static int DrawConsole(void* user, const HfDraw* d, const HfInput* in, float dt)
+{
+    if (in->closing) { g_consoleOpen = 0; return 0; }
+    if (!(dt > 0 && dt < 0.5f)) dt = 0.016f;
+    /* the echo wanders */
+    if (Rand(0, 1) < dt * 0.5f) { g_dish.vaz = Rand(-4, 4); g_dish.vel = Rand(-2, 2); }
+    g_dish.taz = fmodf(g_dish.taz + g_dish.vaz * dt + 360, 360);
+    g_dish.tel += g_dish.vel * dt;
+    if (g_dish.tel < 5 || g_dish.tel > 85) { g_dish.vel = -g_dish.vel; g_dish.tel = g_dish.tel < 5 ? 5 : 85; }
+    /* the scanner turns while an arrow key is held (shift: fine) */
+    HWND fw = GetForegroundWindow();
+    DWORD pid = 0;
+    if (fw) GetWindowThreadProcessId(fw, &pid);
+    int focused = pid == GetCurrentProcessId();
+    float rate = (GetAsyncKeyState(VK_SHIFT) & 0x8000) ? 6 : 30;
+    if (focused && (GetAsyncKeyState(VK_LEFT) & 0x8000)) g_dish.az -= rate * dt;
+    if (focused && (GetAsyncKeyState(VK_RIGHT) & 0x8000)) g_dish.az += rate * dt;
+    if (focused && (GetAsyncKeyState(VK_UP) & 0x8000)) g_dish.el += rate * 0.5f * dt;
+    if (focused && (GetAsyncKeyState(VK_DOWN) & 0x8000)) g_dish.el -= rate * 0.5f * dt;
+    g_dish.az = fmodf(g_dish.az + 360, 360);
+    if (g_dish.el < 0) g_dish.el = 0;
+    if (g_dish.el > 90) g_dish.el = 90;
+    float da = AngDiff(g_dish.az, g_dish.taz), de = g_dish.el - g_dish.tel;
+    g_dish.noise += (Rand(-1, 1) * 0.08f - g_dish.noise) * 0.2f;
+    float sig = expf(-(da * da + de * de) / (2 * 9.0f * 9.0f)) + g_dish.noise * 0.5f;
+    if (sig < 0) sig = 0;
+    if (sig > 1) sig = 1;
+    g_dish.signal = sig;
+    if (!g_dish.done)
+    {
+        if (sig > 0.9f) g_dish.hold += dt; else g_dish.hold = 0;
+        if (g_dish.hold >= 3) { g_dish.done = 1; g_dish.doneAt = g_now; if (!LidarScan("console")) g_dish.done = 2; }
+    }
+    else if (g_now - g_dish.doneAt > 1.5 && g_dish.done == 1 && __builtin_popcount(g_sheet.hidden) > 1) DishNew();
+
+    d->backdrop(0.35f, 0.15f, 2);
+    float w = 720, x0 = (d->width - w) / 2, x1 = x0 + w, y0 = 160, y1 = 860, lx = x0 + 36;
+    d->rect(x0, y0, x1, y1, HF_RGBA(10, 16, 14, 238), HF_RGBA(80, 255, 160, 255), 2);
+    char buf[160];
+    d->text(x0 + 24, y0 + 36, "LIDAR CONSOLE  -  DISH ALIGNMENT", 22, HF_FACE_TITLE, HF_ALIGN_LEFT, HF_RGBA(80, 255, 160, 255));
+    float y = y0 + 90;
+    snprintf(buf, sizeof buf, "Azimuth %05.1f      Elevation %04.1f", (double)g_dish.az, (double)g_dish.el);
+    d->text(lx, y, buf, 20, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
+    y += 50;
+    d->text(lx, y, "RETURN SIGNAL", 17, HF_FACE_TITLE, HF_ALIGN_LEFT, C_DIM);
+    y += 18;
+    float bx0 = lx, bx1 = x1 - 36;
+    d->rect(bx0, y, bx1, y + 34, HF_RGBA(20, 30, 25, 255), C_DIM, 1);
+    d->rect(bx0, y, bx0 + (bx1 - bx0) * sig, y + 34, sig > 0.9f ? HF_RGBA(80, 255, 160, 255) : sig > 0.5f ? HF_RGBA(230, 200, 60, 255) : HF_RGBA(200, 80, 60, 255), 0, 0);
+    float mark = bx0 + (bx1 - bx0) * 0.9f;
+    d->rect(mark - 1, y - 6, mark + 1, y + 40, C_TEXT, 0, 0);
+    y += 60;
+    /* a scope: where the echo is relative to the dish, coarse (the noisier the further) */
+    float cx = (x0 + x1) / 2, cy = y + 150, r = 140;
+    d->rect(cx - r, cy - r, cx + r, cy + r, HF_RGBA(12, 22, 18, 255), HF_RGBA(60, 140, 100, 255), 1.5f);
+    d->rect(cx - 1, cy - r, cx + 1, cy + r, HF_RGBA(40, 90, 70, 255), 0, 0);
+    d->rect(cx - r, cy - 1, cx + r, cy + 1, HF_RGBA(40, 90, 70, 255), 0, 0);
+    float sx = -da / 60.0f, sy = de / 40.0f, blur = 1 - sig;
+    sx += Rand(-1, 1) * 0.25f * blur; sy += Rand(-1, 1) * 0.25f * blur;
+    if (sx < -1) sx = -1; if (sx > 1) sx = 1; if (sy < -1) sy = -1; if (sy > 1) sy = 1;
+    float px = cx + sx * r, py = cy + sy * r, ps = 6 + 10 * blur;
+    d->rect(px - ps, py - ps, px + ps, py + ps, HF_RGBA(80, 255, 160, (int)(120 + 135 * sig)), 0, 0);
+    y = cy + r + 40;
+    if (g_dish.done == 1) snprintf(buf, sizeof buf, "SCAN COMPLETE: a value is on your fire sheet");
+    else if (g_dish.done == 2 || __builtin_popcount(g_sheet.hidden) <= 1)
+        snprintf(buf, sizeof buf, g_sheet.hidden ? "The last unknown is out of the LIDAR's reach: solve for it" : "Nothing left to scan");
+    else if (g_dish.hold > 0) snprintf(buf, sizeof buf, "LOCKED  %.1f / 3.0 s  - hold it", (double)g_dish.hold);
+    else snprintf(buf, sizeof buf, "Turn the dish with the arrow keys (Shift: fine) until the signal passes the line");
+    d->text(lx, y, buf, 17, HF_FACE_BODY, HF_ALIGN_LEFT, g_dish.done ? HF_RGBA(80, 255, 160, 255) : C_TEXT);
+    y += 30;
+    snprintf(buf, sizeof buf, "Scans this mission: %d     Hidden values left: %d     Esc: close", g_scans, __builtin_popcount(g_sheet.hidden));
+    d->text(lx, y, buf, 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    return 1;
+}
+static void ConsoleTick(void)
+{
+    static int prev;
+    HWND fw = GetForegroundWindow();
+    DWORD pid = 0;
+    if (fw) GetWindowThreadProcessId(fw, &pid);
+    int k = pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F6) & 0x8000) != 0;
+    int press = k && !prev;
+    prev = k;
+    if (g_console < 0) return;
+    if (g_consoleOpen)
+    {
+        if (!AtConsole() || g_pending == 1) { hf->screen_show(self, g_console, 0); g_consoleOpen = 0; }
+        return;
+    }
+    if (press && g_pending != 1 && g_sheet.level && AtConsole())
+    {
+        if (!g_dish.done || __builtin_popcount(g_sheet.hidden) > 1) DishNew();
+        hf->screen_show(self, g_console, 1);
+        g_consoleOpen = 1;
+        Log("LIDAR console opened (hidden %02x)", g_sheet.hidden);
+    }
+}
+
 static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const float* position, void* record, uint32_t type,
                        uint64_t s7, uint64_t s8, uint64_t s9, uint64_t s10)
 {
     if (position && g_lidarType && type == g_lidarType && g_ready == 1)
     {
-        if (g_nlid < NLID) { memcpy(g_lid[g_nlid].pos, position, 12); g_lid[g_nlid].at = g_now + 4; g_lid[g_nlid].state = 0; g_lid[g_nlid].dwell = 0; g_nlid++; }
+        if (g_nlid < NLID) { memcpy(g_lid[g_nlid].pos, position, 12); g_lid[g_nlid].at = g_now + 4; g_lid[g_nlid].state = 0; g_nlid++; }
         Log("Mobile LIDAR thrown at %.1f %.1f %.1f: no fire solution, it lands where it is", (double)position[0], (double)position[1], (double)position[2]);
         uint64_t r = g_orig(manager, element, thrower, position, record, type, s7, s8, s9, s10);
         if (!g_haveReturn) { g_lastReturn = r; g_haveReturn = 1; }
@@ -562,10 +762,6 @@ static uint64_t Detour(void* manager, int32_t element, uint32_t thrower, const f
 }
 
 /* ---- the screen ----------------------------------------------------------------------------------------------------- */
-#define C_EDGE HF_RGBA(255, 230, 0, 255)
-#define C_TEXT HF_RGBA(235, 235, 235, 255)
-#define C_DIM HF_RGBA(150, 150, 150, 255)
-#define C_RED HF_RGBA(255, 90, 70, 255)
 static char g_field[2][16];
 static int g_focus;
 static void FieldsReset(void) { g_field[0][0] = g_field[1][0] = 0; g_focus = 0; }
@@ -627,14 +823,14 @@ static int DrawSheet(void* user, const HfDraw* d, const HfInput* in, float dt)
     y += 44;
     d->text(lx, y, "FIRE SHEET", 18, HF_FACE_TITLE, HF_ALIGN_LEFT, C_EDGE);
     if (sh->level >= 9 && !g_lidarRead)
-        d->text(lx + 160, y, "Hidden values: stand 5 s at a radar station or a Mobile LIDAR", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_RED);
+        d->text(lx + 160, y, "Hidden values: F6 at a radar station's or a Mobile LIDAR's console", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_RED);
     y += 34;
     for (int i = 0; i < V_N; i++)
     {
         d->text(lx, y, kValueName[i], 17, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
         if (sh->hidden & g_sheet.hidden & (1u << i))
         {
-            d->text(lx + 230, y, g_lidarRead ? "??   (the LIDAR could not get it: solve for it)" : "??   (needs a LIDAR reading)", 17, HF_FACE_BODY, HF_ALIGN_LEFT, C_RED);
+            d->text(lx + 230, y, __builtin_popcount(g_sheet.hidden) <= 1 && g_lidarRead ? "??   (out of the LIDAR's reach: solve for it)" : "??   (needs a LIDAR scan)", 17, HF_FACE_BODY, HF_ALIGN_LEFT, C_RED);
             y += 29;
             continue;
         }
@@ -723,7 +919,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     {
         g_inMission = m;
         if (m) { g_throws = 0; memset(&g_sheet, 0, sizeof g_sheet); g_sheet.level = 0; g_last.have = 0; g_levelAt = g_now + 3; }
-        g_nlid = 0; g_lidarRead = 0; atomic_store(&g_nstations, 0); memset(g_stationDwell, 0, sizeof g_stationDwell);
+        g_nlid = 0; g_lidarRead = 0; g_scans = 0; atomic_store(&g_nstations, 0);
+        if (g_consoleOpen) { hf->screen_show(self, g_console, 0); g_consoleOpen = 0; }
         if (!m && (g_pending == 1 || g_nwait)) { Log("mission ended with %d solution(s) open: dropped", (g_pending == 1) + g_nwait); g_pending = 0; g_nwait = 0; }
     }
     if (m && !g_sheet.level && g_now >= g_levelAt)
@@ -733,7 +930,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         if (!lv) Log("the mission's difficulty could not be read: the sheet is a difficulty 5 one");
     }
     if (m) WindTick(dt > 0 && dt < 1 ? dt : 0);
-    if (m && g_sheet.level) LidarTick(dt > 0 && dt < 1 ? dt : 0);
+    if (m && g_sheet.level) { LidarTick(dt > 0 && dt < 1 ? dt : 0); ConsoleTick(); }
     static int shown;
     for (int q = -1; q < g_nwait; q++)
     {
@@ -795,6 +992,16 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     e_spawn = (HfFn_WorldSpawnUnit)Fn("WorldSpawnUnit", 0x1A7E50, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 83 EC 60 65 48 8B 04 25 58 00 00 00 49 8B E9");
     e_world = (HfFn_MainWorld)Fn("MainWorld", 0x317DE0, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9 0F 57 C0 8B D1 8B D9 44 8B 98 90 05 00 00");
     e_can = (HfFn_CanGetResource)Fn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
+    if (hf->code_matches(exe + 0x79F860, "33 c0 4c 8d 05 c7 b2 01 02 0f 1f 80 00 00 00 00 49 39 0c c0 74 0c ff c0 83 f8 04 75 f3") &&
+        hf->code_matches(exe + 0x7F4590, "48 8b c4 f3 0f 11 58 20 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48"))
+    { g_worldId = (WorldIdFn)(exe + 0x79F860); g_raycast = (RayFn)(exe + 0x7F4590); }
+    else Log("the raycast is not the reviewed code: drops keep the beacon's height");
+    HfScreen c = {sizeof c};
+    c.name = "LIDAR console";
+    c.key = 0;
+    c.flags = HF_SCREEN_MODAL;
+    c.draw = DrawConsole;
+    g_console = hf->add_screen(self, &c);
     g_ready = 1;
     Log("ready: every stratagem you throw asks for a fire solution (mission stratagems excepted)");
 }
