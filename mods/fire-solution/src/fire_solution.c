@@ -29,7 +29,7 @@
 #include "hellforge_functions.h"
 
 #define BUILD "25480438"
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 static const HfApi* hf;
 static HfMod* self;
 static uintptr_t game, exe;
@@ -241,11 +241,40 @@ typedef uint64_t (*ActivateFn)(void*, int32_t, uint32_t, const float*, void*, ui
 static ActivateFn g_orig;
 static uint64_t g_lastReturn;
 static int g_haveReturn;
+/* Mission stratagems pass through untouched. 0.3.1 (Yui: the Hellbomb never got a sheet; make objectives an option in
+ * the settings ini): with mission_objectives = 1 in %LOCALAPPDATA%\HellForgeMods\fire-solution.ini the objective ones
+ * (hellbombs, drills, the seismic probe and thumper, cargo, SEAF gun and squad, flags, uploads, the nuke) get a sheet
+ * too. Extraction, reinforcements and the SOS beacon never do. */
+static int g_objectives;
 static int Mission(uint32_t t)
 {
-    static const uint32_t k[] = {7, 11, 19, 28, 31, 36, 40, 42, 64, 70, 71, 85, 93, 94, 98, 111, 116, 120, 124, 128, 129, 132, 138, 145, 148};
-    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) if (k[i] == t) return 1;
+    static const uint32_t never[] = {7, 40, 93, 98, 111, 124, 145, 148};   /* extraction, reinforcement, SOS */
+    static const uint32_t objective[] = {11, 19, 28, 31, 36, 42, 64, 70, 71, 85, 94, 116, 120, 128, 129, 132, 138};
+    for (size_t i = 0; i < sizeof never / sizeof never[0]; i++) if (never[i] == t) return 1;
+    for (size_t i = 0; i < sizeof objective / sizeof objective[0]; i++) if (objective[i] == t) return !g_objectives;
     return 0;
+}
+static void Settings(void)
+{
+    char dir[MAX_PATH], path[MAX_PATH];
+    if (!ExpandEnvironmentStringsA("%LOCALAPPDATA%\\HellForgeMods", dir, sizeof dir)) return;
+    CreateDirectoryA(dir, NULL);
+    snprintf(path, sizeof path, "%s\\fire-solution.ini", dir);
+    if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES)
+    {
+        FILE* f = fopen(path, "w");
+        if (f)
+        {
+            fputs("; Fire Solution settings (read when the game starts)\n"
+                  "[fire-solution]\n"
+                  "; 1: mission objective stratagems (Hellbombs, drills, probes, cargo, SEAF, flags, the nuke) need a fire solution too.\n"
+                  "; Extraction, reinforcements and the SOS beacon never do. 0: they land where thrown (the default).\n"
+                  "mission_objectives=0\n", f);
+            fclose(f);
+        }
+    }
+    g_objectives = GetPrivateProfileIntA("fire-solution", "mission_objectives", 0, path) != 0;
+    Log("settings (%s): mission objectives %s", path, g_objectives ? "need a fire solution too" : "land where thrown");
 }
 typedef struct
 {
@@ -776,6 +805,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 17) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     Log("Fire Solution " VERSION);
+    Settings();
     HfStratagem st = {sizeof st};
     st.base = HF_STRATAGEM_ORBITAL_SMOKE_STRIKE;
     st.name = "yui/fire-solution/mobile_lidar";
