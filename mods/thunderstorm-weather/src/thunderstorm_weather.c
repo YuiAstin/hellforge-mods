@@ -22,7 +22,7 @@
 #include "hellforge_functions.h"
 #include "kitbase/kb_core.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 
 static double g_clock;
@@ -442,10 +442,27 @@ static void* SunLight(void)
     return light(unit, 0);
 }
 /* each frame: dark while a storm lasts, the sun/moon light off with it; a main bolt's flash lets the light through */
+/* the mission's world still running (the mission pool's flag, as the probes read it): 0.1.4, the storm darkens the whole
+ * mission, so it was still on while the world was torn down, and the sun unit it asked about was gone (a crash in
+ * UnitNumLights at mission end) */
+static int WorldRunning(void)
+{
+    uintptr_t pool = Pointer(game + 0x347CEA8);
+    uint8_t running = 0;
+    return pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
+}
 static void SkyFrame(void)
 {
     static int told;
-    int want = g_darken && g_setter && g_inMission && g_clock >= g_darkFrom && g_clock < g_darkUntil;
+    if (g_inMission && (g_dark || g_sunOff) && !WorldRunning())
+    {
+        g_dark = 0;
+        g_sunOff = NULL;   /* the world and its light are going: nothing to give back */
+        g_darkUntil = 0;
+        if (told) { told = 0; Log("dark sky: off (the mission's world is ending)"); }
+        return;
+    }
+    int want = g_darken && g_setter && g_inMission && g_clock >= g_darkFrom && g_clock < g_darkUntil && WorldRunning();
     if (want && !g_idsDone) NameIds();
     int flash = want && g_clock < g_flashUntil;
     g_dark = want ? (flash ? 2 : 1) : 0;
@@ -1046,7 +1063,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_clock += dt;
     Voices();
     SkyFrame();
-    if (!g_inMission) return;
+    if (!g_inMission || !WorldRunning()) return;   /* (no bolts drawn into a world being torn down) */
     Packages();
     LONG n = g_nflashes;
     for (LONG i = 0; i < n; i++) Draw(&g_flashes[i]);
