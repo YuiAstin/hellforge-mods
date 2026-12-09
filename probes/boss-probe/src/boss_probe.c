@@ -11,6 +11,7 @@
  *   Ctrl+Alt+K  list the abilities seen so far: which kind of unit started which ability, how often
  *   Ctrl+Alt+L  the boss starts its own abilities, the next one seen each press (0.5.0; an enemy's showed nothing)
  *   Ctrl+Alt+V  the boss fires a barrage of rounds at you (0.5.0, the mod's own attack)
+ *   Ctrl+Alt+B  its AI's own attacks on or off (0.6.0, on at the start)
  *
  * 0.2.0: enemy attacks, summons and breach calls run as abilities (StartAbility 0x7CAF40; Mostima slows them). It is
  * hooked to log every ability started: the first 3 of each kind and ability, then a count. The boss's own (its grenade
@@ -33,7 +34,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.5.1"
+#define VERSION "0.6.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -144,6 +145,11 @@ static uint64_t StartDetour(void* abilities, uint32_t entity, uint32_t ability, 
     }
     return s_start(abilities, entity, ability, mode, speed, s6, s7);
 }
+/* the SEAF's AI starts these when it opens fire (0.5.1's log: by itself within 2 s of spawning, and they are the only
+ * two of its abilities the game takes from a mod): its cue for an attack of the mod's own */
+#define CUE_FIRE 2317u
+#define CUE_FIRE2 2330u
+static uint32_t g_aiCue;
 #define SEEN 256
 static struct { uint64_t res; uint32_t ability, count; } g_seen[SEEN];
 static int g_nseen;
@@ -167,6 +173,7 @@ static void DrainAbilities(void)
         if (k == g_nseen && g_nseen < SEEN) { g_seen[k].res = res; g_seen[k].ability = a; g_seen[k].count = 0; g_nseen++; }
         uint32_t count = k < SEEN ? ++g_seen[k].count : 0;
         if (res && res != AVATAR && res != SEAF && FoeKind(res)) { g_lastEnemyAbility = a; g_lastEnemyRes = res; }
+        if (boss && (a == CUE_FIRE || a == CUE_FIRE2)) g_aiCue = a;
         if (boss || count <= 3)
             Log("ability %u started on %s%u (0x%016llX), mode %u%s", a, boss ? "THE BOSS " : "", e, (unsigned long long)res, m,
                 count == 3 && !boss ? " (more of these are counted, not logged)" : "");
@@ -232,6 +239,77 @@ static void BarrageFrame(void)
     int r = hf->spawn_projectile(self, BARRAGE_ROUND, at, v);
     if (r == HF_ACT_WAITING || !r) g_barrageFailed++; else g_barrageFired++;
     if (!g_barrageLeft) Log("barrage done: %u rounds fired, %u refused", g_barrageFired, g_barrageFailed);
+}
+
+/* ---- its own abilities, set off by its AI ----
+ * A SEAF has no boss attacks, and the game refuses its other abilities from a mod, so the boss's are the mod's: when
+ * its AI opens fire (a cue above) it picks one that is ready and fits how far you are. They aim at you whoever the AI
+ * shoots at, so the fight stays yours. Quiet for QUIET s with you in reach: it picks one anyway. */
+#define GRENADE_BLAST 257u   /* the G-6 Frag's ExplosionSettings row */
+#define QUIET 12.0
+static float g_grenAt[3];
+static double g_grenWhen;
+static int g_aiOn = 1;
+static double g_aiLast;
+static int StartBarrage(void)
+{
+    if (g_barrageLeft > 0) return 0;
+    g_barrageLeft = BARRAGE;
+    g_barrageNext = g_now + 0.4;   /* a moment to see it coming */
+    g_barrageFired = g_barrageFailed = 0;
+    return 1;
+}
+static int StartGrenade(void)
+{
+    float me[3], p[3];
+    uint8_t d[24];
+    if (g_grenWhen || !PlayerPose(me, NULL) || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, p)) return 0;
+    float a = (float)rand() / RAND_MAX * 6.2832f, r = (float)rand() / RAND_MAX * 2.5f;
+    g_grenAt[0] = me[0] + cosf(a) * r;
+    g_grenAt[1] = me[1] + sinf(a) * r;
+    g_grenAt[2] = me[2] + 0.2f;
+    g_grenWhen = g_now + 0.8 + sqrtf(Dist2(p, me)) / 15.0;   /* a throw's flight time */
+    return 1;
+}
+static void GrenadeFrame(void)
+{
+    if (!g_grenWhen || g_now < g_grenWhen) return;
+    g_grenWhen = 0;
+    int r = hf->spawn_explosion(self, GRENADE_BLAST, g_grenAt);
+    Log(r && r != HF_ACT_WAITING ? "its grenade goes off by you" : "its grenade could not go off (%d)", r);
+}
+static struct { const char* name; int (*start)(void); double cooldown; float minM, maxM; double ready; unsigned used; } g_moves[] = {
+    {"barrage", StartBarrage, 10.0, 0.0f, 45.0f},
+    {"grenade", StartGrenade, 14.0, 6.0f, 30.0f},
+};
+#define NMOVES (int)(sizeof g_moves / sizeof g_moves[0])
+static void AiFrame(void)
+{
+    uint32_t cue = g_aiCue;
+    g_aiCue = 0;
+    if (!g_boss.entity || !g_aiOn) return;
+    float me[3], p[3];
+    uint8_t d[24];
+    if (!PlayerPose(me, NULL) || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, p)) return;
+    float m = sqrtf(Dist2(p, me));
+    if (!g_aiLast) g_aiLast = g_now;
+    if (!cue && !(g_now - g_aiLast > QUIET && m < 45.0f)) return;
+    int fit[8], n = 0;
+    for (int i = 0; i < NMOVES; i++)
+        if (g_now >= g_moves[i].ready && m >= g_moves[i].minM && m <= g_moves[i].maxM) fit[n++] = i;
+    if (!n) return;
+    int i = fit[rand() % n];
+    if (!g_moves[i].start()) return;
+    g_moves[i].ready = g_now + g_moves[i].cooldown;
+    g_moves[i].used++;
+    g_aiLast = g_now;
+    if (cue) Log("its AI opened fire (%u): it uses its %s at you, %.0f m away (%u times)", cue, g_moves[i].name, m, g_moves[i].used);
+    else Log("its AI was quiet %.0f s: it uses its %s at you, %.0f m away (%u times)", QUIET, g_moves[i].name, m, g_moves[i].used);
+}
+static void KeyAi(void)
+{
+    g_aiOn = !g_aiOn;
+    Log("Ctrl+Alt+B: its AI's own attacks %s", g_aiOn ? "on" : "off");
 }
 
 /* ---- the boss ---- */
@@ -418,7 +496,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[7];
+    static int prev[8];
     g_now += dt;
     if (!game) return;
     uintptr_t pool = Pointer(game + 0x347CEA8);
@@ -432,12 +510,12 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
      * log shows whether the letters arrive and which modifier is missing. */
-    static int rawPrev[7];
+    static int rawPrev[8];
     static int rawTold;
-    static const char kLetters[7] = {'H', 'J', 'K', 'L', 'G', 'P', 'V'};
+    static const char kLetters[8] = {'H', 'J', 'K', 'L', 'G', 'P', 'V', 'B'};
     int focused = Focused(), ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0, alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0,
         shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-    for (int i = 0; i < 7; i++)
+    for (int i = 0; i < 8; i++)
     {
         int down = (GetAsyncKeyState(kLetters[i]) & 0x8000) != 0;
         if (down && !rawPrev[i] && rawTold < 200)
@@ -449,10 +527,10 @@ static void Tick(HfMod* mod, float dt, void* user)
         rawPrev[i] = down;
     }
     int mods = focused && ctrl && (alt || shift);
-    int k[7] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
+    int k[8] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
                 mods && (GetAsyncKeyState('K') & 0x8000), mods && (GetAsyncKeyState('L') & 0x8000),
                 mods && (GetAsyncKeyState('G') & 0x8000), mods && (GetAsyncKeyState('P') & 0x8000),
-                mods && (GetAsyncKeyState('V') & 0x8000)};
+                mods && (GetAsyncKeyState('V') & 0x8000), mods && (GetAsyncKeyState('B') & 0x8000)};
     if (k[0] && !prev[0]) KeySpawn(0);
     if (k[4] && !prev[4]) KeySpawn(1);
     if (k[1] && !prev[1]) KeyRemove();
@@ -460,12 +538,15 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (k[3] && !prev[3]) KeyOwnAbility();
     if (k[6] && !prev[6]) KeyBarrage();
     if (k[5] && !prev[5]) KeySide();
+    if (k[7] && !prev[7]) KeyAi();
     memcpy(prev, k, sizeof prev);
     DrainAbilities();
     SpawnFrame();
     BossFrame();
     SideFrame();
+    AiFrame();
     BarrageFrame();
+    GrenadeFrame();
     if (g_meAuto && g_meAlone && !g_boss.entity && !g_pending)
     {
         g_meAuto = 0;
@@ -493,7 +574,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     }
     Log("faction setter %s, perceiver sync %s", g_setMask ? "ready" : "off (not the reviewed code)", g_syncPerceiver ? "ready" : "off (not the reviewed code)");
     Log("ready (Ctrl+Shift works in place of Ctrl+Alt): in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; "
-        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start its own abilities in turn, Ctrl+Alt+V fires a barrage at you; Ctrl+Alt+P puts you on a side of your own");
+        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start its own abilities in turn, Ctrl+Alt+V fires a barrage at you, Ctrl+Alt+B turns its AI's own attacks off and on; Ctrl+Alt+P puts you on a side of your own");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
