@@ -22,7 +22,7 @@
 #include "hellforge_functions.h"
 #include "kitbase/kb_core.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 
 static double g_clock;
@@ -38,7 +38,9 @@ static float g_nearRadius = 25, g_farRadius = 120, g_warn = 1.5f, g_warnRadius =
 static int g_force = 0;
 static float g_height = 80, g_flash = 0.35f;
 static int g_bigDamage = 1500, g_smallDamage = 600, g_bigArc = 300, g_smallArc = 150;
-static float g_darkness = 0.02f, g_bigVolume = 1, g_smallVolume = 0.7f;
+static float g_skyLight = 0.15f;
+static int g_sunOffOpt = 0;
+static float g_darkness = 0.05f, g_bigVolume = 1, g_smallVolume = 0.7f;
 static int g_darken = 1;
 static float g_bigBlast = 6, g_smallBlast = 4, g_bigReach = 20, g_smallReach = 12, g_bigScale = 60, g_smallScale = 30;
 
@@ -95,6 +97,8 @@ static void LoadSettings(void)
         else if (!strcmp(line, "drop_height")) g_height = Clamp(v, 10, 300);
         else if (!strcmp(line, "darken")) g_darken = v != 0;
         else if (!strcmp(line, "darkness")) g_darkness = Clamp(v, 0, 1);
+        else if (!strcmp(line, "sky_light")) g_skyLight = Clamp(v, 0, 1);
+        else if (!strcmp(line, "sun_off")) g_sunOffOpt = v != 0;
         else if (!strcmp(line, "big_thunder_volume")) g_bigVolume = Clamp(v, 0, 2);
         else if (!strcmp(line, "small_thunder_volume")) g_smallVolume = Clamp(v, 0, 2);
     }
@@ -421,6 +425,13 @@ static void SetterDetour(void* owner, const float* value, uint32_t count, uint64
             if (kVars[i].id != name) continue;
             float out[4] = {0, 0, 0, 0};
             if (kVars[i].kind == K_STARS) { ReadAt((uintptr_t)value, out, 4); out[0] *= 0.1f; }
+            /* 0.1.5: the sky's light turned down (sky_light), not off. Off for a whole mission, with the sun light off
+             * too, the camera's exposure climbed until fires and the sun showed as red and blue bands (Yui's screenshot) */
+            else if (kVars[i].kind == K_SKY)
+            {
+                ReadAt((uintptr_t)value, out, 4u * count);
+                if (count == 1) out[0] *= g_skyLight;
+            }
             else if (kVars[i].kind == K_AMBIENT)
             {
                 if (dark == 2) break;   /* the flash: the ambient light as the game has it */
@@ -472,7 +483,7 @@ static void SkyFrame(void)
     if (!light) return;
     uint32_t flags = 0;
     ReadAt((uintptr_t)light + 0x60, &flags, 4);
-    int off = want && !flash;
+    int off = want && !flash && g_sunOffOpt;
     if (off && !(flags & 2)) { g_lightSet(light, 0); g_sunOff = light; }
     else if (!off && g_sunOff == light && (flags & 2)) { g_lightSet(light, 1); g_sunOff = NULL; }
 }
