@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.5.0"
+#define VERSION "0.5.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -435,18 +435,20 @@ static void Tick(HfMod* mod, float dt, void* user)
     static int rawPrev[7];
     static int rawTold;
     static const char kLetters[7] = {'H', 'J', 'K', 'L', 'G', 'P', 'V'};
-    int focused = Focused(), ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0, alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+    int focused = Focused(), ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0, alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0,
+        shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
     for (int i = 0; i < 7; i++)
     {
         int down = (GetAsyncKeyState(kLetters[i]) & 0x8000) != 0;
-        if (down && !rawPrev[i] && rawTold < 40)
+        if (down && !rawPrev[i] && rawTold < 200)
         {
             rawTold++;
-            Log("key %c down: game window %s, Ctrl %s, Alt %s", kLetters[i], focused ? "in front" : "not in front", ctrl ? "held" : "not held", alt ? "held" : "not held");
+            Log("key %c down: game window %s, Ctrl %s, Alt %s, Shift %s%s", kLetters[i], focused ? "in front" : "not in front", ctrl ? "held" : "not held",
+                alt ? "held" : "not held", shift ? "held" : "not held", focused && ctrl && (alt || shift) ? ": taken" : ": not a probe key (needs the game in front, Ctrl, and Alt or Shift)");
         }
         rawPrev[i] = down;
     }
-    int mods = focused && ctrl && (alt || (GetAsyncKeyState(VK_SHIFT) & 0x8000));
+    int mods = focused && ctrl && (alt || shift);
     int k[7] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
                 mods && (GetAsyncKeyState('K') & 0x8000), mods && (GetAsyncKeyState('L') & 0x8000),
                 mods && (GetAsyncKeyState('G') & 0x8000), mods && (GetAsyncKeyState('P') & 0x8000),
