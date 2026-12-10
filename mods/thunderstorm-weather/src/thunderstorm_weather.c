@@ -22,7 +22,7 @@
 #include "hellforge_functions.h"
 #include "kitbase/kb_core.h"
 
-#define VERSION "0.1.6"
+#define VERSION "0.1.7"
 #define BUILD "25480438"
 
 static double g_clock;
@@ -925,9 +925,9 @@ static void Strike(float pos[3])
     uint8_t hits[16 * 44];
     memset(hits, 0, sizeof hits);
     uint32_t n = g_raycast(id, top, down, len, 2, 1, 0, 0x80000009u, 0, hits, 16);
-    /* Bushes and smoke clouds have collision filters of their own and held bolts in the air (Yui). A hit takes the
-     * bolt only when it has the level's own filter (the lowest hit's: the ground) or is a body; the others are passed
-     * through, and each such filter is logged once. */
+    /* Bushes, smoke and props held bolts in the air (Yui), whatever their collision filter. A hit takes the bolt only
+     * when it is the level itself (no unit: ground, rock, the map's own buildings) or a body; anything that is a unit
+     * of its own is passed through, and each filter passed is logged once. */
     float d[16], low = -1;
     uint32_t f[16], u[16], m = 0, groundF = 0;
     for (uint32_t i = 0; i < n && i < 16; i++)
@@ -942,19 +942,20 @@ static void Strike(float pos[3])
     }
     float best = -1;
     for (uint32_t i = 0; i < m; i++)
-        if ((f[i] == groundF || f[i] == FILTER_BODY || f[i] == FILTER_RAGDOLL) && (best < 0 || d[i] < best)) best = d[i];
+        if ((u[i] == 0 || f[i] == FILTER_BODY || f[i] == FILTER_RAGDOLL) && (best < 0 || d[i] < best)) best = d[i];
     static uint32_t passed[12];
     for (uint32_t i = 0; i < m; i++)
     {
-        if (f[i] == groundF || f[i] == FILTER_BODY || f[i] == FILTER_RAGDOLL || (best >= 0 && d[i] > best)) continue;
+        if (u[i] == 0 || f[i] == FILTER_BODY || f[i] == FILTER_RAGDOLL || (best >= 0 && d[i] > best)) continue;
         int k = 0;
         while (k < 12 && passed[k] && passed[k] != f[i]) k++;
         if (k < 12 && !passed[k])
         {
             passed[k] = f[i];
-            Log("a bolt passed through filter %08x (unit %u, %.1f m over the ground filter %08x)", f[i], u[i], (double)(low - d[i]), groundF);
+            Log("a bolt passed through filter %08x (unit %u, %.1f m over the lowest hit, filter %08x)", f[i], u[i], (double)(low - d[i]), groundF);
         }
     }
+    if (best < 0 && m) best = low;   /* nothing of the level under it: the lowest thing hit */
     if (best >= 0) pos[2] = top[2] - best;
     else if (g_misses++ < 3) Log("a bolt found nothing under it (%u hits): it strikes at the beacon's height", n);
 }
