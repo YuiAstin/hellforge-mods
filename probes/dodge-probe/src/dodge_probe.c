@@ -29,7 +29,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -44,6 +44,8 @@
 #define SLIDE_TIME 0.40
 #define EV_SLIDE 0x3064EDCCu
 #define EV_SLIDE_EXIT 0xB3AB4072u
+#define EV_STAND 0xF2F926ABu
+#define EV_IDLE 0xFF6F5373u
 #define IFRAMES 0.30
 #define COUNTER 1.0
 #define WATCH 1.5
@@ -163,7 +165,7 @@ static int HitTaken(const uint8_t* h, void* result, unsigned long long now)
 }
 
 /* ---- the sidestep and the watch ---- */
-static double g_stepUntil, g_watchUntil, g_nextPos, g_slideExitAt;
+static double g_stepUntil, g_watchUntil, g_nextPos, g_slideExitAt, g_standAt;
 static float g_stepSpeed;
 static float g_stepDir[3], g_watchFrom[3];
 static float g_hist[8][3];
@@ -242,7 +244,9 @@ static void StepFrame(void)
         float v[3] = {g_stepDir[0] * g_stepSpeed, g_stepDir[1] * g_stepSpeed, 0};
         g_setVelocity(NULL, me, v);
     }
-    if (g_slideExitAt && g_now >= g_slideExitAt) { g_slideExitAt = 0; if (me) SendAnim(me, EV_SLIDE_EXIT); }
+    /* 0.3.0 stayed in the slide after its exit (Yui): the dive's own end goes on through `stand`, so the slide's does too */
+    if (g_slideExitAt && g_now >= g_slideExitAt) { g_slideExitAt = 0; g_standAt = g_now + 0.05; if (me) SendAnim(me, EV_SLIDE_EXIT); }
+    if (g_standAt && g_now >= g_standAt) { g_standAt = 0; if (me) { SendAnim(me, EV_STAND); SendAnim(me, EV_IDLE); } }
     if (g_watchUntil && g_now >= g_nextPos)
     {
         float p[3];
