@@ -1,0 +1,86 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/sword-fx/package",
+      "load": "session",
+      "resources": [
+        {
+          "type": "texture",
+          "include": [
+            "0xC63313CFB9807732",
+            "0xCF09834590C7A89B",
+            "0xE478C9D8E259F027"
+          ]
+        },
+        {
+          "texture": "textures/wand_base_data.png",
+          "name": "yui/sword-fx/sword/base_data",
+          "format": "bc3"
+        },
+        {
+          "texture": [
+            "textures/wand_zones_0.png",
+            "textures/wand_zones_1.png"
+          ],
+          "name": "yui/sword-fx/sword/id_masks",
+          "format": "rgba8"
+        },
+        {
+          "type": "texture",
+          "copy": "0xBABD338977FAA2FF",
+          "name": "yui/sword-fx/sword/lut",
+          "lut": {
+            "zonesFrom": 6,
+            "rows": {
+              "0": {
+                "0": [
+                  0.012,
+                  0.012,
+                  0.016
+                ]
+              },
+              "1": {
+                "0": [
+                  0.05,
+                  0.32,
+                  1.0
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "material",
+          "copy": "0xDB06A03F173FD2FC",
+          "name": "yui/sword-fx/sword/m_wand",
+          "textures": {
+            "base_data": "yui/sword-fx/sword/base_data",
+            "id_masks_array": "yui/sword-fx/sword/id_masks",
+            "material_lut": "yui/sword-fx/sword/lut"
+          }
+        },
+        {
+          "model": "models/sword.glb",
+          "name": "yui/sword-fx/sword",
+          "materials": {
+            "Wand": "yui/sword-fx/sword/m_wand"
+          },
+          "physics": "0x8D3D52A3B2F19402"
+        },
+        {
+          "model": "models/sword.glb",
+          "name": "yui/sword-fx/sword_still",
+          "materials": {
+            "Wand": "yui/sword-fx/sword/m_wand"
+          },
+          "physics": "0x8D3D52A3B2F19402"
+        },
+        {
+          "animations": "animations/sword.json",
+          "unit": "yui/sword-fx/sword"
+        }
+      ]
+    }
+  ]
+}

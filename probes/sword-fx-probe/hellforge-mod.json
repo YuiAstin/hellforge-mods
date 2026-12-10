@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.sword-fx-probe",
+  "name": "Sword FX Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only: can a model of a mod's own play as a falling-sword effect (for Texas's Sword Rain)? In a mission, fire a shot, then Ctrl+Shift+Y drops a placeholder sword 8 m ahead by its own animation, Ctrl+Shift+U one moved by the probe, Ctrl+Shift+I a rain of four. Solo or host. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "sword_fx_probe.dll",
+    "sdk": 17
+  }
+}
