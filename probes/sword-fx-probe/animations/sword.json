@@ -1,15 +1,15 @@
 // The placeholder sword (Mostima's wand, scaled 4.5x by the probe): one clip that drops it from 6 m onto the spot, holds
-// it stuck in the ground, then sinks it. The probe turns the unit tip-down, so the swing joint's +y is down.
+// it stuck in the ground, then sinks it. The probe turns the unit tip-down, so the swing joint's +y is down. The rest
+// pose is the clip's start (6 m up): HellForge takes it as the key at 0 s.
 {
   "bones": ["swing"],
-  "rest": { "swing": { "position": [0, -0.05, 0] } },
+  "rest": { "swing": { "position": [0, -1.3833, 0] } },
   "clips": {
     "fall": {
       "length": 1.4,
       "keys": {
         "swing": {
           "position": [
-            [0, 0, -1.3833, 0],
             [0.2, 0, -0.948, 0],
             [0.35, 0, -0.05, 0],
             [1.0, 0, -0.05, 0],
