@@ -9,6 +9,9 @@
  *              IFRAMES s of hits that do nothing. (0.1.0 held back only the `dodge` animation event: the game still
  *              ran the dive with no animation, and it ended in a knockdown.)
  *   2 dive+    the game's dive, with the same i-frames from its start
+ *   3 slide    as 1, but a slide: the Helldiver's own `action_slide` animation (sent with the game's AnimEvent,
+ *              game.dll+0x808810, as its slide code does), SLIDE_SPEED m/s for SLIDE_TIME s the way you move (standing:
+ *              forward), then `action_slide_exit`
  * Whatever the mode, each dive is logged for 1.5 s: every animation event your Helldiver gets (by name), and where you
  * are every 0.1 s (how far the dive or the sidestep took you, and whether you went down). A hit inside the i-frames is
  * a perfect dodge: it opens a COUNTER s window (logged; the special action comes with the kit). Your own bleeding
@@ -26,7 +29,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.3.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -37,6 +40,10 @@
 #define EV_DODGE 0xDA2AA4D7u
 #define SIDESTEP_SPEED 20.0f
 #define SIDESTEP_TIME 0.18
+#define SLIDE_SPEED 10.0f
+#define SLIDE_TIME 0.40
+#define EV_SLIDE 0x3064EDCCu
+#define EV_SLIDE_EXIT 0xB3AB4072u
 #define IFRAMES 0.30
 #define COUNTER 1.0
 #define WATCH 1.5
@@ -54,7 +61,7 @@ static const char* EventName(uint32_t h)
     return NULL;
 }
 
-static atomic_int g_mode;               /* 0 watch, 1 replace, 2 dive+ */
+static atomic_int g_mode;               /* 0 watch, 1 replace, 2 dive+, 3 slide */
 static atomic_uint g_unit;              /* your Helldiver's scene unit */
 static atomic_ullong g_iframesUntilMs, g_counterUntilMs, g_dodgeMs;
 static atomic_uint g_dodges, g_caught, g_perfect, g_wouldBe;
@@ -110,7 +117,8 @@ static DiveFn s_dive;
 static uint64_t DiveDetour(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d)
 {
     uint32_t me = atomic_load(&g_avatar);
-    if (atomic_load(&g_mode) == 1 && me && ctx && *ctx == me)
+    int mode = atomic_load(&g_mode);
+    if ((mode == 1 || mode == 3) && me && ctx && *ctx == me)
     {
         unsigned long long now = GetTickCount64();
         atomic_store(&g_dodgeMs, now);
@@ -125,6 +133,17 @@ static void HookDive(void)
     if (!hf->code_matches(game + 0xA50890, "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57")) { Log("DiveStart is not the reviewed code: mode 1 off"); return; }
     if (hf->hook(self, game + 0xA50890, (void*)DiveDetour, (void**)&s_dive)) Log("DiveStart could not be hooked: mode 1 off");
     else Log("DiveStart hooked (game.dll+0xA50890)");
+}
+
+/* The game's own way to send an animation event to an entity (its dive and slide code call it so) */
+typedef void (*AnimEventFn)(void* mgr, uint32_t entity, uint32_t event, uint8_t flag, uint32_t one);
+static AnimEventFn s_anim;
+static void SendAnim(uint32_t entity, uint32_t event)
+{
+    if (!s_anim && hf->code_matches(game + 0x808810, "48 89 5C 24 18 56 57 41 57 48 83 EC 20 3B 15")) s_anim = (AnimEventFn)(game + 0x808810);
+    void* mgr = (void*)Pointer(game + 0x3326DE8);
+    if (s_anim && mgr) s_anim(mgr, entity, event, 0, 1);
+    else Log("AnimEvent is not there: no slide animation");
 }
 
 /* ---- hits on you ---- */
@@ -144,14 +163,15 @@ static int HitTaken(const uint8_t* h, void* result, unsigned long long now)
 }
 
 /* ---- the sidestep and the watch ---- */
-static double g_stepUntil, g_watchUntil, g_nextPos;
+static double g_stepUntil, g_watchUntil, g_nextPos, g_slideExitAt;
+static float g_stepSpeed;
 static float g_stepDir[3], g_watchFrom[3];
 static float g_hist[8][3];
 static double g_histAt[8];
 static int g_histN;
 static unsigned g_seenPerfect;
 static uint32_t Me(void) { return atomic_load(&g_avatar); }
-static void MoveDir(float out[3])
+static void MoveDir(float out[3], int forward)
 {
     float me[3], aim[3];
     out[0] = out[1] = out[2] = 0;
@@ -166,7 +186,7 @@ static void MoveDir(float out[3])
         if (n / (float)age >= 1.5f) { out[0] = d[0] / n; out[1] = d[1] / n; return; }
     }
     float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
-    if (n > 0.01f) { out[0] = -aim[0] / n; out[1] = -aim[1] / n; }   /* standing: a step back */
+    if (n > 0.01f) { float k = forward ? 1.0f : -1.0f; out[0] = k * aim[0] / n; out[1] = k * aim[1] / n; }   /* standing: a step back, or a slide forward */
 }
 static void History(void)
 {
@@ -199,10 +219,14 @@ static void Drain(void)
             if (e.swallowed)
             {
                 atomic_fetch_add(&g_caught, 1);
-                MoveDir(g_stepDir);
-                g_stepUntil = g_now + SIDESTEP_TIME;
-                Log("dive %u stopped before it started: a sidestep %.0f m/s for %.2f s toward %.2f %.2f, i-frames %.2f s", n, (double)SIDESTEP_SPEED, SIDESTEP_TIME,
-                    (double)g_stepDir[0], (double)g_stepDir[1], IFRAMES);
+                int slide = mode == 3;
+                MoveDir(g_stepDir, slide);
+                g_stepSpeed = slide ? SLIDE_SPEED : SIDESTEP_SPEED;
+                double len = slide ? SLIDE_TIME : SIDESTEP_TIME;
+                g_stepUntil = g_now + len;
+                if (slide) { SendAnim(Me(), EV_SLIDE); g_slideExitAt = g_now + len + 0.1; }
+                Log("dive %u stopped before it started: a %s %.0f m/s for %.2f s toward %.2f %.2f, i-frames %.2f s", n, slide ? "slide" : "sidestep",
+                    (double)g_stepSpeed, len, (double)g_stepDir[0], (double)g_stepDir[1], IFRAMES);
             }
             else Log("dive %u (%s)", n, mode == 2 ? "the game's, with i-frames" : "the game's, watched");
             continue;
@@ -215,9 +239,10 @@ static void StepFrame(void)
     uint32_t me = Me();
     if (g_now < g_stepUntil && me && g_setVelocity)
     {
-        float v[3] = {g_stepDir[0] * SIDESTEP_SPEED, g_stepDir[1] * SIDESTEP_SPEED, 0};
+        float v[3] = {g_stepDir[0] * g_stepSpeed, g_stepDir[1] * g_stepSpeed, 0};
         g_setVelocity(NULL, me, v);
     }
+    if (g_slideExitAt && g_now >= g_slideExitAt) { g_slideExitAt = 0; if (me) SendAnim(me, EV_SLIDE_EXIT); }
     if (g_watchUntil && g_now >= g_nextPos)
     {
         float p[3];
@@ -257,10 +282,10 @@ static void Tick(HfMod* mod, float dt, void* user)
     int o = Focused() && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000) && (GetAsyncKeyState('O') & 0x8000);
     if (o && !prevO)
     {
-        int m = (atomic_load(&g_mode) + 1) % 3;
+        int m = (atomic_load(&g_mode) + 1) % 4;
         atomic_store(&g_mode, m);
-        static const char* kNames[3] = {"0 watch: the game's dive, logged", "1 replace: a sidestep instead of the dive, with i-frames",
-                                         "2 dive+: the game's dive with i-frames"};
+        static const char* kNames[4] = {"0 watch: the game's dive, logged", "1 replace: a sidestep instead of the dive, with i-frames",
+                                         "2 dive+: the game's dive with i-frames", "3 slide: the slide animation instead of the dive, with i-frames"};
         Log("Ctrl+Shift+O: mode %s", kNames[m]);
     }
     prevO = o;
@@ -280,7 +305,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     kb_hit_taken = HitTaken;
     HitsInstall("the i-frames");
     HookDive();
-    Log("ready: dive in a mission (mode 0 watch); Ctrl+Shift+O cycles 0 watch, 1 replace with a sidestep, 2 the dive with i-frames");
+    Log("ready: dive in a mission (mode 0 watch); Ctrl+Shift+O cycles 0 watch, 1 a sidestep, 2 the dive with i-frames, 3 a slide");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
