@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.dodge-probe",
   "name": "Dodge Probe (research)",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Research only: a quick sidestep in place of the dive, with a short window in which hits do nothing (for the melee kits). Dive in a mission: the probe logs what the dive does. Ctrl+Shift+O cycles: watch the dive, a sidestep instead, the dive with the hit-proof window, or a slide instead. Solo or host. Turn off when done.",
   "gameplay": true,
   "code": {

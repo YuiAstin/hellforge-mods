@@ -29,7 +29,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.1"
+#define VERSION "0.3.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -46,6 +46,8 @@
 #define EV_SLIDE_EXIT 0xB3AB4072u
 #define EV_STAND 0xF2F926ABu
 #define EV_IDLE 0xFF6F5373u
+#define EV_WALK 0xF8B62730u
+#define EV_JOG 0x6337D460u
 #define IFRAMES 0.30
 #define COUNTER 1.0
 #define WATCH 1.5
@@ -246,7 +248,21 @@ static void StepFrame(void)
     }
     /* 0.3.0 stayed in the slide after its exit (Yui): the dive's own end goes on through `stand`, so the slide's does too */
     if (g_slideExitAt && g_now >= g_slideExitAt) { g_slideExitAt = 0; g_standAt = g_now + 0.05; if (me) SendAnim(me, EV_SLIDE_EXIT); }
-    if (g_standAt && g_now >= g_standAt) { g_standAt = 0; if (me) { SendAnim(me, EV_STAND); SendAnim(me, EV_IDLE); } }
+    /* 0.3.1 stood up but kept the standing pose while running until sprint or a dive changed state (Yui): the game
+     * sends its movement event only when its own state changes, and the slide never changed it. So after `stand` the
+     * movement it is in now: `jog` while moving, else `idle` (the dive's end goes stand, walk, jog the same way). */
+    if (g_standAt && g_now >= g_standAt)
+    {
+        g_standAt = 0;
+        if (me)
+        {
+            float v = 0;
+            if (g_histN >= 2 && g_histAt[0] > g_histAt[1]) v = sqrtf(Dist2(g_hist[0], g_hist[1])) / (float)(g_histAt[0] - g_histAt[1]);
+            SendAnim(me, EV_STAND);
+            SendAnim(me, v > 1.0f ? EV_WALK : EV_IDLE);
+            if (v > 1.0f) SendAnim(me, EV_JOG);
+        }
+    }
     if (g_watchUntil && g_now >= g_nextPos)
     {
         float p[3];
