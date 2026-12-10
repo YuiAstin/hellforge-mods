@@ -35,7 +35,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.1"
+#define VERSION "0.8.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -507,6 +507,36 @@ static void MarkFrame(void)
     if ((uint32_t)m == MARK_BARRAGE) { int ok = StartBarrage(); if (ok) g_barrageAi = 0; Log("its AI chose its barrage (%.0f m)%s", (double)dist, ok ? "" : ": one is still running"); }
     else { int ok = StartGrenade(); Log("its AI chose its grenade (%.0f m)%s", (double)dist, ok ? "" : ": one is still in the air"); }
 }
+
+/* ---- 0.8.2: stun-proof ----
+ * On a side of its own the enemies stunlocked it (Yui; it is to fight everyone, so it keeps them). Stuns are statuses
+ * (ApplyStatus, game.dll+0x699E40; Stun Small/Medium/Large 37-39, gas confusion 44/45, fire panic 6): refused for the
+ * boss. A stagger is the hit reaction (game.dll+0x941A20: reactions, entity, &dir, stagger, ...; enemies.md), which is
+ * what cuts its abilities short: refused for the boss too. Its damage is untouched. */
+static HfFn_ApplyStatus s_status;
+typedef uint64_t (*ReactFn)(void* mgr, uint32_t entity, void* dir, uint32_t stagger, uint64_t a5, uint64_t a6, uint64_t a7);
+static ReactFn s_react;
+static volatile LONG g_stunsRefused, g_staggersRefused;
+static void StatusDetour(void* receivers, uint32_t entity, uint32_t type, uint32_t r9, float buildup, uint32_t s6, uint64_t s7)
+{
+    if (entity && entity == g_boss.entity && (type == 37 || type == 38 || type == 39 || type == 44 || type == 45 || type == 6))
+    {
+        InterlockedIncrement(&g_stunsRefused);
+        return;
+    }
+    s_status(receivers, entity, type, r9, buildup, s6, s7);
+}
+static uint64_t ReactDetour(void* mgr, uint32_t entity, void* dir, uint32_t stagger, uint64_t a5, uint64_t a6, uint64_t a7)
+{
+    if (entity && entity == g_boss.entity) { InterlockedIncrement(&g_staggersRefused); return 0; }
+    return s_react(mgr, entity, dir, stagger, a5, a6, a7);
+}
+static void HookReact(void)
+{
+    if (!hf->code_matches(game + 0x941A20, "48 8B C4 44 89 48 20 4C 89 40 18 48 89 48 08 53 41 57 48 83 EC 78 3B 15")) { Log("hit reaction is not the reviewed code: it can still be staggered"); return; }
+    if (hf->hook(self, game + 0x941A20, (void*)ReactDetour, (void**)&s_react)) Log("hit reaction could not be hooked: it can still be staggered");
+    else Log("stagger-proof: hit reaction (game.dll+0x941A20) hooked");
+}
 static void AiFrame(void)
 {
     uint32_t cue = g_aiCue;
@@ -556,9 +586,9 @@ static void Report(const char* why)
     int has = MaskOf(g_boss.entity, &mask);
     PerceiverText(g_boss.entity, per, sizeof per);
     Log("boss %u (%s): %.1f m from you, moved %.1f m; mask %s%u (wanted %u, rewritten %u times), %s; hit you %u, hit others %u; "
-        "hit by you %u, by others %u; damage taken %.0f (after the 1/20, 1/100 from others on its own side)",
+        "hit by you %u, by others %u; damage taken %.0f (after the 1/20, 1/100 from others on its own side); stuns refused %ld, staggers refused %ld",
         g_boss.entity, why, haveMe ? sqrtf(Dist2(p, me)) : -1.0f, sqrtf(Dist2(p, g_boss.start)), has ? "" : "? ", mask, g_boss.mask,
-        g_boss.rewrites, per, g_boss.toPlayer, g_boss.toOthers, g_boss.fromPlayer, g_boss.fromOthers, g_boss.taken);
+        g_boss.rewrites, per, g_boss.toPlayer, g_boss.toOthers, g_boss.fromPlayer, g_boss.fromOthers, g_boss.taken, (long)g_stunsRefused, (long)g_staggersRefused);
 }
 
 static void BossFrame(void)
@@ -799,6 +829,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     KbWorldInstall();
     HookRows();
+    HookReact();
     if (hf->code_matches(game + 0x8D61C0, "41 56 48 83 ec 20 3b 15 ?? ?? ?? ?? 45 8b f0 4c 8b 15 e2 0a a5 02") &&
         hf->code_matches(game + 0x8D625B, "ba bf 2c 08 d7 49 8b 82 78 20 01 00 44 89 34 88"))
         g_setMask = (SetMaskFn)(game + 0x8D61C0);
@@ -821,6 +852,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log("Boss Probe " VERSION ": a SEAF trooper on the enemy's side (research)");
     if (hf_hook_StartAbility(mod, (HfFn_StartAbility)StartDetour, (HfFn_StartAbility*)&s_start, 0)) Log("StartAbility by name refused: hooked by address once the game loads");
     else { g_startByName = 1; Log("StartAbility hooked by name"); }
+    if (hf_hook_ApplyStatus(mod, StatusDetour, &s_status, 0)) Log("ApplyStatus by name refused: it can still be stunned");
+    else Log("stun-proof: ApplyStatus hooked by name");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     int ok = api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) &&
