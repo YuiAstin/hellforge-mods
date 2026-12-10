@@ -12,8 +12,7 @@
  *   Ctrl+Alt+L  the boss starts its own abilities, the next one seen each press (0.5.0; an enemy's showed nothing)
  *   Ctrl+Alt+V  the boss fires a barrage of rounds at you (0.5.0, the mod's own attack)
  *   Ctrl+Alt+B  its own attack rows on or off (0.8.0, on at the start; 0.6.0-0.7.1: attacks cued by the mod)
- *   Ctrl+Alt+N  its lock on you on or off (0.7.0, on at the start): you are all it perceives, and its own attacks
- *               wait until it is targeting you
+ *   Ctrl+Alt+N  its lock on you on or off (0.7.0; off at the start since 0.8.1): you are all it perceives
  *
  * 0.2.0: enemy attacks, summons and breach calls run as abilities (StartAbility 0x7CAF40; Mostima slows them). It is
  * hooked to log every ability started: the first 3 of each kind and ability, then a count. The boss's own (its grenade
@@ -36,7 +35,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.0"
+#define VERSION "0.8.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -366,7 +365,7 @@ static struct { const char* name; int (*start)(void); double cooldown; float min
  * its perceiver's lists (ai-modding.md); with the lock on, every entry but you has its sense bits (+0x4C) blanked each
  * frame (Lost Contact's way), so you are all it perceives, and its behaviour re-picks once (+0x98). Its own attacks
  * then wait until its behaviour's target (+0x18) is you. */
-static int g_lockOn = 1;
+static int g_lockOn = 0;   /* 0.8.1: off at the start: with it on (0.7.x-0.8.0) it never fired its rifle (fire row weight 0), and the game crashed once */
 static uint32_t g_lockKicked;
 static unsigned g_blanked;
 static uintptr_t BehaviourOf(uint32_t e)
@@ -474,7 +473,19 @@ static uintptr_t OptionsDetour(uintptr_t ctx, float* weights, uint32_t* count)
     weights[n] = weights[fire];
     weights[n + 1] = weights[fire];
     *count = n + 2;
-    if (g_rowCalls++ < 3) Log("its menu: %u stock rows plus barrage and grenade (fire row %d weight %.3f)", n, fire, (double)weights[fire]);
+    static double told;
+    if (g_rowCalls++ < 3 || g_now - told > 5)
+    {
+        told = g_now;
+        char w[200] = "";
+        for (uint32_t i = 0; i < n + 2 && strlen(w) < 180; i++)
+        {
+            char one[20];
+            snprintf(one, sizeof one, " %u:%.2f", Word(g_rows + 0x60u * i), (double)weights[i]);
+            strcat(w, one);
+        }
+        Log("its menu (target %u, you %u), ability:weight%s", BossTarget(), atomic_load(&g_avatar), w);
+    }
     return (uintptr_t)g_rows;
 }
 static void HookRows(void)
