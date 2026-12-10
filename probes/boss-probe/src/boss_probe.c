@@ -35,7 +35,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.2"
+#define VERSION "0.8.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -44,6 +44,10 @@
 #include "kitbase/kb_spawn.h"
 
 static int g_barrageAi;   /* the running barrage is its AI's own (0.7.1): it stops when the boss can no longer strike */
+static uint32_t g_pickAbility;   /* 0.8.3: the ability its AI picked and has not started yet (0: none) */
+static double g_pickAt;
+static unsigned g_picks, g_fired, g_dropped;
+static void PickFired(uint32_t a, const char* how);
 
 #define SEAF UINT64_C(0x75F7E96AF7DCD303)   /* cha_battlefront_seaf, the SEAF trooper */
 #define TOUGHNESS 0.05f                     /* the boss takes this share of every hit */
@@ -189,6 +193,7 @@ static void DrainAbilities(void)
         uint32_t count = k < SEEN ? ++g_seen[k].count : 0;
         if (res && res != AVATAR && res != SEAF && FoeKind(res)) { g_lastEnemyAbility = a; g_lastEnemyRes = res; }
         if (boss && (a == CUE_FIRE || a == CUE_FIRE2)) g_aiCue = a;
+        if (boss) PickFired(a, "started");
         if (boss || count <= 3)
             Log("ability %u started on %s%u (0x%016llX), mode %u%s", a, boss ? "THE BOSS " : "", e, (unsigned long long)res, m,
                 count == 3 && !boss ? " (more of these are counted, not logged)" : "");
@@ -497,10 +502,52 @@ static void HookRows(void)
     g_rowsHooked = 1;
     Log("its menu: the SEAF's options (game.dll+0x3FB7C0) hooked");
 }
+
+/* ---- 0.8.3: does what its AI picks fire? ----
+ * The AiEnemy picker (manager [game+0x33266C8]: map +0x2330, instances +0x2350 of 0xA50; boss-ai.md) puts the chosen
+ * row's index in instance +0x24 and its table in +0x50, waits for range and facing, starts it, and clears +0x24. Each
+ * change is logged: the pick, then "fired" when the boss starts that ability (or its marker is caught), or "dropped"
+ * when the pick goes away without a start. */
+static uint32_t g_pickRaw = 0xFFFFFFFFu;
+static void PickFired(uint32_t a, const char* how)
+{
+    if (!g_pickAbility || a != g_pickAbility) return;
+    g_fired++;
+    Log("  fired: %u %s %.2f s after the pick (%u of %u picks fired, %u dropped)", a, how, g_now - g_pickAt, g_fired, g_picks, g_dropped);
+    g_pickAbility = 0;
+}
+static void PickWatch(void)
+{
+    if (!g_boss.entity) { g_pickRaw = 0xFFFFFFFFu; g_pickAbility = 0; return; }
+    uintptr_t m = Pointer(game + 0x33266C8), insts;
+    uint32_t i;
+    if (!m || !Lookup(m + 0x2330, g_boss.entity, 1u << 16, &i) || !(insts = Pointer(m + 0x2350))) return;
+    uintptr_t inst = insts + 0xA50u * i;
+    uint32_t raw = 0xFFFFFFFFu;
+    if (!ReadAt(inst + 0x24, &raw, 4) || raw == g_pickRaw) return;
+    uint32_t was = g_pickRaw;
+    g_pickRaw = raw;
+    if (g_pickAbility)
+    {
+        g_dropped++;
+        Log("  dropped: %u not started %.2f s after the pick (pick index %u -> %u)", g_pickAbility, g_now - g_pickAt, was, raw);
+        g_pickAbility = 0;
+    }
+    uintptr_t rows = Pointer(inst + 0x50);
+    uint32_t a = 0;
+    if (raw < 16 && rows && ReadAt(rows + 0x60u * raw, &a, 4) && a)
+    {
+        g_picks++;
+        g_pickAbility = a;
+        g_pickAt = g_now;
+        if (g_picks <= 200) Log("its AI picked %u (row %u%s)", a, raw, rows == (uintptr_t)g_rows ? ", its menu with ours" : "");
+    }
+}
 static void MarkFrame(void)
 {
     LONG m = InterlockedExchange(&g_markHit, 0);
     if (!m || !g_boss.entity) return;
+    PickFired((uint32_t)m, "caught (the mod's own)");
     float me[3], p[3];
     uint8_t d[24];
     float dist = PlayerPose(me, NULL) && Descriptor(g_boss.entity, d) && UnitNode(Word(d + 12), 0, p) ? sqrtf(Dist2(p, me)) : -1;
@@ -809,6 +856,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     BossFrame();
     SideFrame();
     LockFrame();
+    PickWatch();
     MarkFrame();
     AiFrame();
     BarrageFrame();
