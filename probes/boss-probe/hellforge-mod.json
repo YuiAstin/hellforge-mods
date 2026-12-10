@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.boss-probe",
   "name": "Boss Probe (research)",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "description": "Research only: can a SEAF trooper fight as a boss? In a mission, fire a shot, then Ctrl+Alt+H spawns one 20 m ahead and puts you on a side of your own for the fight; Ctrl+Alt+G spawns it on a side of its own; it takes a twentieth of your hits; Ctrl+Alt+J takes it away; Ctrl+Alt+K lists the abilities units started; Ctrl+Alt+L has it start its own abilities in turn; Ctrl+Alt+V has it fire a barrage at you. Its AI has a barrage and a grenade of its own in its attack menu; Ctrl+Alt+B turns them off and on. Ctrl+Alt+N locks it on you (you are all it perceives). It cannot be stunned or staggered. Ctrl+Shift works in place of Ctrl+Alt. Solo or host. Turn off when done.",
   "gameplay": false,
   "code": {

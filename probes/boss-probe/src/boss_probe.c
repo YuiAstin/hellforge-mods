@@ -35,13 +35,14 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.5"
+#define VERSION "0.8.6"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
 #include "kitbase/kb_spawn.h"
+#include "anim_names.h"
 
 static int g_barrageAi;   /* the running barrage is its AI's own (0.7.1): it stops when the boss can no longer strike */
 static uint32_t g_aim;   /* 0.8.4: what its own attacks aim at: its AI's target when picked (you if 0) */
@@ -260,7 +261,7 @@ static void KeyOwnAbility(void)
 #define BARRAGE_ROUND 7u   /* a rifle round, as Ascalon's strikes fly */
 /* 0.8.4: its rifle rounds looked like its rifle (Yui saw nothing new): plasma bolts (the Loyalist's), rifle rounds when
  * the Loyalist's are not loaded in the mission */
-#define BARRAGE_PLASMA HF_PROJECTILE_PLAS15_LOYALIST
+#define BARRAGE_PLASMA BARRAGE_ROUND   /* 0.8.6: the plasma bolts were not seen (not loaded): rifle rounds again */
 static int g_barrageLeft;
 static double g_barrageNext;
 static unsigned g_barrageFired, g_barrageFailed;
@@ -600,6 +601,13 @@ static void MarkFrame(void)
     if (!m || !g_boss.entity) return;
     PickFired((uint32_t)m, "caught (the mod's own)");
     g_aim = BossTarget();
+    {
+        uint8_t td[24];
+        float tp[3], bp[3];
+        uint8_t bd[24];
+        int ok = g_aim && Descriptor(g_aim, td) && UnitNode(Word(td + 12), 0, tp) && Descriptor(g_boss.entity, bd) && UnitNode(Word(bd + 12), 0, bp);
+        Log("  aimed at %u (%s%016llx), %.1f m from it", g_aim, g_aim == atomic_load(&g_avatar) ? "you, " : "", ok ? (unsigned long long)Quad(td) : 0ull, ok ? sqrtf(Dist2(tp, bp)) : -1.0f);
+    }
     float me[3], p[3];
     uint8_t d[24];
     float dist = PlayerPose(me, NULL) && Descriptor(g_boss.entity, d) && UnitNode(Word(d + 12), 0, p) ? sqrtf(Dist2(p, me)) : -1;
@@ -635,6 +643,57 @@ static void HookReact(void)
     if (!hf->code_matches(game + 0x941A20, "48 8B C4 44 89 48 20 4C 89 40 18 48 89 48 08 53 41 57 48 83 EC 78 3B 15")) { Log("hit reaction is not the reviewed code: it can still be staggered"); return; }
     if (hf->hook(self, game + 0x941A20, (void*)ReactDetour, (void**)&s_react)) Log("hit reaction could not be hooked: it can still be staggered");
     else Log("stagger-proof: hit reaction (game.dll+0x941A20) hooked");
+}
+
+/* ---- 0.8.6: what staggers it ----
+ * With its stuns, its hit reaction and its flinch abilities refused it still staggered (Yui). The rest goes through
+ * its animation: every animation event the boss's unit gets is logged by name for the first 400 (the engine unit API's
+ * trigger, [game+0x3326308]+0x18 slot +0x370, as the Dodge Probe hooks it), so the stagger's own events can be named
+ * and refused next. */
+typedef uint64_t (*TrigFn)(uint64_t a, uint64_t b, uint64_t c, uint64_t d);
+static TrigFn s_trig;
+static volatile LONG g_bossUnit;
+#define EQN 512
+static volatile LONG g_eqHead, g_eqTail;
+static uint32_t g_eq[EQN];
+static uint64_t TrigDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
+{
+    if (g_bossUnit && (uint32_t)a == (uint32_t)g_bossUnit)
+    {
+        LONG n = InterlockedIncrement(&g_eqHead) - 1;
+        if (n - g_eqTail < EQN) g_eq[n % EQN] = (uint32_t)b;
+    }
+    return s_trig(a, b, c, d);
+}
+static const char* EvName(uint32_t h)
+{
+    size_t lo = 0, hi = sizeof kEvents / sizeof kEvents[0];
+    while (lo < hi) { size_t m = (lo + hi) / 2; if (kEvents[m].hash == h) return kEvents[m].name; if (kEvents[m].hash < h) lo = m + 1; else hi = m; }
+    return NULL;
+}
+static void AnimWatch(void)
+{
+    static int hooked;
+    static double next;
+    if (!hooked && g_now >= next)
+    {
+        next = g_now + 2;
+        size_t xs = 0;
+        uintptr_t x = hf->module_base("helldivers2.exe", &xs);
+        uintptr_t g = Pointer(game + 0x3326308), api = g ? Pointer(g + 0x18) : 0, t = api ? Pointer(api + 0x370) : 0;
+        if (t && t >= x && t < x + xs) { hooked = 1; if (hf->hook(self, t, (void*)TrigDetour, (void**)&s_trig)) Log("its animation events: the trigger could not be hooked"); else Log("its animation events: trigger hooked"); }
+    }
+    uint8_t d[24];
+    g_bossUnit = g_boss.entity && Descriptor(g_boss.entity, d) ? (LONG)Word(d + 12) : 0;
+    static unsigned shown;
+    while (g_eqTail < g_eqHead)
+    {
+        uint32_t h = g_eq[g_eqTail % EQN];
+        g_eqTail++;
+        if (shown++ >= 400) continue;
+        const char* nm = EvName(h);
+        Log("  its animation: %s (%08x)", nm ? nm : "?", h);
+    }
 }
 static void AiFrame(void)
 {
@@ -921,6 +980,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     BossFrame();
     SideFrame();
     LockFrame();
+    AnimWatch();
     PickWatch();
     MarkFrame();
     AiFrame();
