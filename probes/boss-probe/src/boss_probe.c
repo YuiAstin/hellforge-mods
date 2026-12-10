@@ -35,7 +35,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.3"
+#define VERSION "0.8.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -44,6 +44,8 @@
 #include "kitbase/kb_spawn.h"
 
 static int g_barrageAi;   /* the running barrage is its AI's own (0.7.1): it stops when the boss can no longer strike */
+static uint32_t g_aim;   /* 0.8.4: what its own attacks aim at: its AI's target when picked (you if 0) */
+static uint32_t BossTarget(void);
 static uint32_t g_pickAbility;   /* 0.8.3: the ability its AI picked and has not started yet (0: none) */
 static double g_pickAt;
 static unsigned g_picks, g_fired, g_dropped;
@@ -228,8 +230,11 @@ static void KeyOwnAbility(void)
 }
 /* V: a barrage of the mod's own, as Hina's machine gun: `BARRAGE` rounds from the boss's chest at you, a little spread,
  * one every 0.07 s (spawn_projectile, host only) */
-#define BARRAGE 24
+#define BARRAGE 16
 #define BARRAGE_ROUND 7u   /* a rifle round, as Ascalon's strikes fly */
+/* 0.8.4: its rifle rounds looked like its rifle (Yui saw nothing new): plasma bolts (the Loyalist's), rifle rounds when
+ * the Loyalist's are not loaded in the mission */
+#define BARRAGE_PLASMA HF_PROJECTILE_PLAS15_LOYALIST
 static int g_barrageLeft;
 static double g_barrageNext;
 static unsigned g_barrageFired, g_barrageFailed;
@@ -300,6 +305,14 @@ static int CanStrike(void)
     if (!Faces(p)) { g_cantWhy = "faces away"; return 0; }
     return 1;
 }
+/* where its own attacks go: its AI's target (a third side: whoever it fights), or you */
+static int AimAt(float out[3])
+{
+    uint8_t d[24];
+    uint32_t me = atomic_load(&g_avatar);
+    if (g_aim && g_aim != me && Descriptor(g_aim, d) && UnitNode(Word(d + 12), 0, out)) return 1;
+    return PlayerPose(out, NULL);
+}
 static void BarrageFrame(void)
 {
     if (g_barrageLeft <= 0 || g_now < g_barrageNext) return;
@@ -308,7 +321,7 @@ static void BarrageFrame(void)
     g_barrageLeft--;
     uint8_t d[24];
     float from[3], me[3];
-    if (!g_boss.entity || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, from) || !PlayerPose(me, NULL)) { g_barrageLeft = 0; Log("barrage stopped: the boss or you are not readable"); return; }
+    if (!g_boss.entity || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, from) || !AimAt(me)) { g_barrageLeft = 0; Log("barrage stopped: the boss or its target is not readable"); return; }
     from[2] += 1.4f;
     float v[3] = {me[0] - from[0], me[1] - from[1], me[2] + 1.0f - from[2]};
     float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -316,7 +329,8 @@ static void BarrageFrame(void)
     for (int i = 0; i < 3; i++) v[i] = v[i] / n + ((float)rand() / RAND_MAX - 0.5f) * 0.06f;
     /* start a metre out of its body, so the round does not hit the boss itself */
     float at[3] = {from[0] + v[0], from[1] + v[1], from[2] + v[2]};
-    int r = hf->spawn_projectile(self, BARRAGE_ROUND, at, v);
+    int r = hf->spawn_projectile(self, BARRAGE_PLASMA, at, v);
+    if (r == HF_ACT_WAITING || !r) r = hf->spawn_projectile(self, BARRAGE_ROUND, at, v);
     if (r == HF_ACT_WAITING || !r) g_barrageFailed++; else g_barrageFired++;
     if (!g_barrageLeft) Log("barrage done: %u rounds fired, %u refused", g_barrageFired, g_barrageFailed);
 }
@@ -344,7 +358,7 @@ static int StartGrenade(void)
 {
     float me[3], p[3];
     uint8_t d[24];
-    if (g_grenWhen || !PlayerPose(me, NULL) || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, p)) return 0;
+    if (g_grenWhen || !AimAt(me) || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, p)) return 0;
     float a = (float)rand() / RAND_MAX * 6.2832f, r = (float)rand() / RAND_MAX * 2.5f;
     g_grenAt[0] = me[0] + cosf(a) * r;
     g_grenAt[1] = me[1] + sinf(a) * r;
@@ -441,6 +455,14 @@ static void Row(uint8_t* r, uint32_t ability, float minM, float maxM, float cdMi
 {
     memcpy(r, &ability, 4);
     uint32_t zero = 0;
+    /* 0.8.4: started plainly (kind 0: StartAbility on the unit; type 0, no flags): the grenade row it was copied from
+     * starts with the target and its position (kind 1), and its picks were dropped or caught as the other marker */
+    memcpy(r + 0x04, &zero, 4);
+    memcpy(r + 0x08, &zero, 4);
+    memcpy(r + 0x5C, &zero, 4);
+    float c0 = 0, c1 = 30;
+    memcpy(r + 0x14, &c0, 4);
+    memcpy(r + 0x18, &c1, 4);
     memcpy(r + 0x0C, &minM, 4);
     memcpy(r + 0x10, &maxM, 4);
     float band = 0;
@@ -475,8 +497,11 @@ static uintptr_t OptionsDetour(uintptr_t ctx, float* weights, uint32_t* count)
     Row(g_rows + 0x60u * n, MARK_BARRAGE, 0.0f, 45.0f, 9.0f, 12.0f);
     memcpy(g_rows + 0x60u * (n + 1), g_rows + 0x60u * gren, 0x60);
     Row(g_rows + 0x60u * (n + 1), MARK_GRENADE, 6.0f, 30.0f, 12.0f, 16.0f);
-    weights[n] = weights[fire];
-    weights[n + 1] = weights[fire];
+    /* 0.8.3 weighted them as its rifle, which was 0 nearly always (it was rarely in a position to shoot anyone):
+     * now they count whenever it has a target, above its other moves, and go at that target */
+    float w = BossTarget() ? 3.5f : 0.0f;   /* a third side: at whoever it is fighting */
+    weights[n] = w;
+    weights[n + 1] = w;
     *count = n + 2;
     static double told;
     if (g_rowCalls++ < 3 || g_now - told > 5)
@@ -548,11 +573,12 @@ static void MarkFrame(void)
     LONG m = InterlockedExchange(&g_markHit, 0);
     if (!m || !g_boss.entity) return;
     PickFired((uint32_t)m, "caught (the mod's own)");
+    g_aim = BossTarget();
     float me[3], p[3];
     uint8_t d[24];
     float dist = PlayerPose(me, NULL) && Descriptor(g_boss.entity, d) && UnitNode(Word(d + 12), 0, p) ? sqrtf(Dist2(p, me)) : -1;
-    if ((uint32_t)m == MARK_BARRAGE) { int ok = StartBarrage(); if (ok) g_barrageAi = 0; Log("its AI chose its barrage (%.0f m)%s", (double)dist, ok ? "" : ": one is still running"); }
-    else { int ok = StartGrenade(); Log("its AI chose its grenade (%.0f m)%s", (double)dist, ok ? "" : ": one is still in the air"); }
+    if ((uint32_t)m == MARK_BARRAGE) { int ok = StartBarrage(); if (ok) g_barrageAi = 0; Log("its AI chose its barrage (%.0f m from you; at %s)%s", (double)dist, g_aim && g_aim != atomic_load(&g_avatar) ? "its target" : "you", ok ? "" : ": one is still running"); }
+    else { int ok = StartGrenade(); Log("its AI chose its grenade (%.0f m from you; at %s)%s", (double)dist, g_aim && g_aim != atomic_load(&g_avatar) ? "its target" : "you", ok ? "" : ": one is still in the air"); }
 }
 
 /* ---- 0.8.2: stun-proof ----
