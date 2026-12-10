@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "yui.smoke-mines",
+  "name": "Smoke Mines",
+  "icon": "icon.png",
+  "version": "0.3.1",
+  "description": "A new stratagem, MD-S8 Smoke Mines (call code Down, Down, Up, Down, Up): the MD-8 Gas Mines' own minefield, but each mine an enemy sets off pops a smoke screen (the G-3 Smoke grenade's) instead of gas. Brought with Gas Mines, each field keeps its own: gas fields stay gas. Pick it in the loadout like any other stratagem. Solo or host; every player's game must run it.",
+  "gameplay": true,
+  "code": {
+    "dll": "smoke_mines.dll",
+    "sdk": 17
+  }
+}

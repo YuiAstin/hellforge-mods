@@ -1,0 +1,155 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/mostima/wand_package",
+      "load": "session",
+      "resources": [
+        {
+          "type": "texture",
+          "include": [
+            "0xC63313CFB9807732",
+            "0xCF09834590C7A89B",
+            "0xE478C9D8E259F027"
+          ]
+        },
+        {
+          "texture": "textures/wand_base_data.png",
+          "name": "yui/mostima/wand/base_data",
+          "format": "bc3"
+        },
+        {
+          "texture": [
+            "textures/wand_zones_0.png",
+            "textures/wand_zones_1.png"
+          ],
+          "name": "yui/mostima/wand/id_masks",
+          "format": "rgba8"
+        },
+        {
+          "type": "texture",
+          "copy": "0xBABD338977FAA2FF",
+          "name": "yui/mostima/wand/lut",
+          "lut": {
+            "zonesFrom": 6,
+            "rows": {
+              "0": {
+                "0": [
+                  0.012,
+                  0.012,
+                  0.016
+                ]
+              },
+              "1": {
+                "0": [
+                  0.05,
+                  0.32,
+                  1.0
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "material",
+          "copy": "0xDB06A03F173FD2FC",
+          "name": "yui/mostima/wand/m_wand",
+          "textures": {
+            "base_data": "yui/mostima/wand/base_data",
+            "id_masks_array": "yui/mostima/wand/id_masks",
+            "material_lut": "yui/mostima/wand/lut"
+          }
+        },
+        {
+          "model": "models/wand.glb",
+          "name": "yui/mostima/wand",
+          "materials": {
+            "Wand": "yui/mostima/wand/m_wand"
+          },
+          "physics": "0x8D3D52A3B2F19402"
+        },
+        {
+          "animations": "animations/wand.json",
+          "unit": "yui/mostima/wand"
+        },
+        {
+          "type": "particles",
+          "copy": "0x9510B0536383164F",
+          "name": "yui/mostima/wand_blast_epoch_spread",
+          "replace": [
+            {
+              "from": "0x3F0000003EA8F5C3",
+              "to": "0x408B333340600000",
+              "at": [
+                "0x580"
+              ]
+            },
+            {
+              "from": "0x3F0000003EA8F5C3",
+              "to": "0x3F99999A3F400000",
+              "at": [
+                "0x5D0"
+              ]
+            },
+            {
+              "from": "0x3FC000003F8CCCCD",
+              "to": "0x40A0000040900000",
+              "at": [
+                "0xDD4"
+              ]
+            },
+            {
+              "from": "0x40A0000040A00000",
+              "to": "0x428C000042480000",
+              "at": [
+                "0x14AC"
+              ]
+            },
+            {
+              "from": "0x40A0000040A00000",
+              "to": "0x4100000040D00000",
+              "at": [
+                "0x14DC"
+              ]
+            },
+            {
+              "from": "0x3FA666663FA66666",
+              "to": "0x4070000040400000",
+              "at": [
+                "0x1BAC"
+              ]
+            },
+            {
+              "from": "0x3F8000003F800000",
+              "to": "0x4000000040000000",
+              "at": [
+                "0x21AC"
+              ]
+            },
+            {
+              "from": "0x3F8000003F800000",
+              "to": "0x4000000040000000",
+              "at": [
+                "0x2710"
+              ]
+            },
+            {
+              "from": "0x4348000000000000",
+              "to": "0x4348000042C80000",
+              "at": [
+                "0xD94"
+              ]
+            },
+            {
+              "from": "0x40C0000040C00000",
+              "to": "0x41F0000041A00000",
+              "at": [
+                "0x149C"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

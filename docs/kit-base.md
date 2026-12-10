@@ -24,6 +24,17 @@ A function-by-function comparison of the four kit sources (Voymastina 0.4.0, Lev
 4. **Every game-address block says whether it is available** and turns itself off cleanly after a game update.
 5. **AK-12 is the test.** If her kit is mostly blocks plus her own skills, the base is right. If the base keeps
    changing to fit her, it is not ready.
+6. **Vanilla content only when unchanged** (Yui, 2026-11-27). A kit uses the game's own stratagem, explosion, damage,
+   projectile or other content type as it is only when it changes none of its numbers or behaviour. Anything a kit
+   changes (a radius, demolition force, damage, a status, how it behaves) gets a copy of its own (`add_explosion`,
+   `add_damage`, `add_projectile`, `add_stratagem`, ...), changed at the source. Never a hook that patches the game's
+   results afterwards, and never an edit of the vanilla row, which would change it for every use and every player.
+   Why: W's D12 raised each hit's demolition to 60 on the explosion hook and an Illuminate spawner still stood; a copy of
+   the dynamite's damage type with demolition 60 broke it, because the game reads the force from the damage row.
+7. **Load before you spawn.** Every entity a kit spawns (a weapon, a backpack, a copy of either) has its package asked
+   for with `EntityReady` until it is not `HF_PACKAGE_LOADING`, and is not spawned when it returns 0. `SpawnAt` and
+   `SpawnNear` refuse an entity whose unit the game does not have. `spawn_explosion` and `spawn_projectile` load their
+   own packages. Why: Hoshino's P-2 was spawned with its package refused, and the game crashed when it came to hand.
 
 ## Layout
 
@@ -37,7 +48,13 @@ kitbase/                 source of truth (header-only)
   kb_damage.h            layer 1: HellForge's damage event routed to the kit, with shared helpers
   kb_settings.h          layer 1: the settings table, .ini loader, skill keys and Mod Options Menu calls
   kb_roster.h            several kits installed together: the shared roster and the active kit
+  kb_options.h           the kits' options screen over the game (HellForge's screens, SDK 17): rows, picker, Off
+  kb_allies.h            layer 2: shield pools on her allies or herself, taking hits first (Alva; Hina's shield)
+  kb_wield.h             layer 2: a weapon or backpack of the kit's own into her hands or onto her back, hers given
+                         back; magazines and backpack ammunition (W's King of Hearts, Hina's gun)
+  kb_guard.h             layer 2: a hit on her before it lands: a share of it, a leap's landing, a fatal hit
   hud/bindings.lua       HUD: key bindings (Mod Bindings Menu) the always-show-cooldowns option and the roster picker
+                         (both left off the Mod Options Menu when the options screen is there: its HUD row and character column)
   hud/list.lua           HUD: finding the open stratagem list to sit beside
   ...                    later layers as they are extracted
 mods/<kit>/src/kitbase/  copies, kept in sync by tools/kitbase_sync.py
@@ -120,7 +137,8 @@ between blocks.
 3. **Damage dispatcher, part 1: the hit hooks (done, on branch `kitbase-damage`, needs its in-game check).**
    `kb_hits.h` owns the three hooks, their code pins and one pipeline (see its header comment). Kits plug in with
    `kb_hit_before` / `kb_hit_after` (Faelynn's Shred; Voymastina's hand and Shred) and `kb_hit_taken` (Voymastina's
-   attacker record, Hellbomb pass-through and Predation armour). Defaults per kit: `KB_OWN_SLOTS` (Leva 64,
+   attacker record, Hellbomb pass-through and Predation armour). `kb_carried_taken` gets hits on what she carries
+   (`KbHers`) at all three hooks (Hoshino's barrier on her Iron Horus). Defaults per kit: `KB_OWN_SLOTS` (Leva 64,
    Voymastina 16), `KB_STEADY` (Faelynn, Voymastina 1), `KB_UNSHAKEN` (Voymastina 1).
    **Part 2: the damage event (done, on branch `kitbase-damage-event`, needs its in-game check).** `kb_damage.h`
    routes HellForge's damage event to `kb_damage_taken` (a hit on her), `kb_damage_dealt` (any other) and
@@ -134,6 +152,16 @@ between blocks.
    stay, one line each, since the menu finds them by name). Kit extras after a change go in `kb_option_after`. The
    default .ini text stays in the kit as `DefaultIni` for `tools/inigen.py`, whose output is unchanged.
 5. **AK-12 on the base.** Layer 2 and 3 blocks move only when she needs them.
+6. **Two layer 2 blocks lifted (2026-11-27, with Hina; `kb_wield.h` played with Hina 0.1.4 and released, 2026-11-28).** Each was in two
+   kits or more, so it moved (principle 1):
+   - `kb_wield.h`: the weapon swap's primitives, as W's King of Hearts and Hina's gun ran them (the inventory's take and
+     drop, the switch request, a spawn at her feet, a weapon's magazine, a backpack's ammunition), plus the backpack
+     slot (6). The swap's steps and timing stay in each kit (W's launcher; Hina's gun, backpack and Lock & Load swap).
+   - `kb_guard.h`: the lines Faelynn, Lenna, Leva, Destroyer and Voymastina each wrote for a hit on her: keep a share
+     of it (rounded; under 1 cancels), a leap's landing hit (impact or flat, dealt by nothing), a hit that would kill.
+   Hina uses `kb_wield.h`; Andoris is the first for `kb_guard.h`. The released kits keep their own copies until each
+   is next updated (their releases are not changed): `tools/kitbase_sync.py --check` now lists the two headers as
+   missing from every other kit, which the next sync writes.
 
 Steps 2 onward change behaviour, so each kit gets an in-game check before release, and kits ship on the base only
 once tested.
@@ -172,3 +200,31 @@ There is no base mod to install. Each kit joins a roster kept in named shared me
   as a grid with icon and name, the picked one marked, the rest of the roster unchanged (`<id>_roster` / `<id>_pick`).
 - **Later:** standing-by kits still write the shared hit-holder diagnostic (`kb_player.h`, "a hit dealt by entity ...");
   log only from the kit that acts.
+
+### The options screen (kb_options.h)
+
+One screen for all the installed kits, on a HellForge with screens over the game (SDK 17; the manifest of the kit that adds
+it must ask for 17). F9 opens it. At the left, the shown kit's settings: switches, sliders, fields to type in, a choice's
+buttons. At the right, the characters with their mod icons and an Off; a click picks the kit and shows its settings.
+
+- The kits meet in a hub, a second block of shared memory (`Local\yui.kitbase.options.<pid>`): each puts in its icon and
+  the function that draws its rows. The first kit HellForge lets add a screen owns it; a refused kit leaves it to the next.
+- A kit's rows and icon are generated: `python tools/optgen.py <kit>` writes `src/kit_options.h` from the `OPTIONS` table
+  of its HUD and `src/kit_icon.h` from `icon.png`. `--check` says when they are stale.
+- The Advanced section (collapsed under its own bar): a kit's `options.json` lists every other setting of its .ini that a
+  player may change, with its group, label and tip, and the ones left off the screen (`hidden`: projectile and explosion
+  ids, probes, physics workarounds, diagnostics). Every setting of the kit's settings table must be on the screen, advanced
+  or hidden: `optgen.py` stops and names the rest. `when` marks a setting that takes effect only at the next mission or
+  after a restart; the screen says so beside it. `rename` gives a row another group or label on the screen. Every kit has one
+  since 2026-11-23.
+- Her three skill keys head the list (every kit): click the box, press the key (Shift, Ctrl or Alt held for a combo;
+  Mouse3/4/5). Another of her skills' keys is swapped; F5, F8 and the screen's own key are refused; a key the game uses
+  too is allowed with a note. Saved like the other choices (`key_s1 = Shift+Q`). The rows' names are the HUD's skill
+  names (optgen.py; Ascalon's first key is her dash). Mod Bindings Menu bindings are separate and keep working.
+- Key names (kb_core.h `kb_key_table`): the .ini and the screen take Space, Tab, Enter, CapsLock, the arrows, Insert, Delete,
+  Home, End, PageUp, PageDown, Num0-Num9, NumPlus and so on, Semicolon, Comma, Period, Slash, Quote and the other
+  punctuation keys; the HUD shows Space, Num0, `;`. A `#32` from before still reads.
+- Nothing is drawn or called on the game thread's behalf from the render thread: changes wait and `KbOptionsTick` sets
+  them. Choices are saved to `%LOCALAPPDATA%\HellForgeMods\<kit>.ini` at the screen's close, the pick to `kits.ini`.
+- A kit on the screen answers 1 from `<kit>_options_screen(1)`, and its HUD then leaves its rows off the Mod Options Menu.
+- On a HellForge without screens nothing changes: the Mod Options Menu, as released.

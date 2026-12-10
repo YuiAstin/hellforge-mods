@@ -1,0 +1,142 @@
+{
+ "_": "The options screen's Advanced section and what it leaves out (tools/optgen.py; docs/kit-base.md). advanced: [setting, group, label, tip, {step}]. hidden: in the .ini only.",
+ "advanced": [
+  [
+   "z_radius",
+   "Tactical Suppression",
+   "Blast Radius",
+   "Metres each round's blast reaches.",
+   {
+    "step": 0.1
+   }
+  ],
+  [
+   "bubble_grace",
+   "Iron Horus: Guard",
+   "Barrier Grace",
+   "Seconds after a hit counts on her barrier before another can; the hits between are taken all the same.",
+   {
+    "step": 0.1
+   }
+  ],
+  [
+   "bubble_radius",
+   "Iron Horus: Guard",
+   "Bubble Size",
+   "Metres from her to the bubble that shows as the barrier rises.",
+   {
+    "step": 0.5
+   }
+  ],
+  [
+   "bubble_show",
+   "Iron Horus: Guard",
+   "Bubble Shown",
+   "Seconds the bubble shows at full size.",
+   {
+    "step": 0.1
+   }
+  ],
+  [
+   "bubble_fade",
+   "Iron Horus: Guard",
+   "Bubble Fade",
+   "Seconds it takes to shrink away.",
+   {
+    "step": 0.1
+   }
+  ],
+  [
+   "c_grace",
+   "Concentrated Breakthrough",
+   "Grenade Gap",
+   "Seconds between two of her grenades going off: one shot or a kill sets them off one after another.",
+   {
+    "step": 0.05
+   }
+  ],
+  [
+   "c_radius",
+   "Concentrated Breakthrough",
+   "Blast Radius",
+   "Metres each grenade's blast reaches.",
+   {
+    "step": 0.5
+   }
+  ],
+  [
+   "c_ap",
+   "Concentrated Breakthrough",
+   "Armour Penetration",
+   "Armour each grenade's blast pierces."
+  ],
+  [
+   "plate_every",
+   "Guard",
+   "Plate Every",
+   "Seconds between plates."
+  ],
+  [
+   "plate_hits",
+   "Guard",
+   "Plate Hits",
+   "Hits a plate takes before it comes off."
+  ],
+  [
+   "tactics_chance",
+   "Guard",
+   "Mark Chance",
+   "Chance a hit of hers marks an enemy.",
+   {
+    "step": 0.05
+   }
+  ],
+  [
+   "tactics_seconds",
+   "Guard",
+   "Mark Time",
+   "Seconds a mark lasts."
+  ],
+  [
+   "tactics_every",
+   "Guard",
+   "Mark Every",
+   "Seconds at least between marks."
+  ],
+  [
+   "vision_range",
+   "Assault",
+   "Vision Range",
+   "Metres beyond which Expanded Tactical Vision adds damage."
+  ],
+  [
+   "suppress_ap",
+   "Assault",
+   "Suppression Armour Penetration",
+   "Armour her hits pierce on top of their own."
+  ],
+  [
+   "fp_sight_up",
+   "Her Pistol",
+   "First Person View Up",
+   "Metres her first-person view moves up from behind the Iron Horus's window, with it up.",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "fp_sight_back",
+   "Her Pistol",
+   "First Person View Back",
+   "Metres her first-person view moves back (negative: forward) from behind the window.",
+   {
+    "step": 0.01
+   }
+  ]
+ ],
+ "hidden": [
+  "options_key",
+  "swap_key",
+  "one_hand_grip"
+ ]
+}

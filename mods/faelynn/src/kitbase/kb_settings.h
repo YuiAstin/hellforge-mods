@@ -17,8 +17,12 @@
 
 #include "kb_body.h"
 
-/* Her three skill keys (Z, X, C unless the .ini says otherwise); s_badKey: bit k set when key k could not be read */
-KB_VAR Key s_keys[3] = {{'Z', 0, "Z"}, {'X', 0, "X"}, {'C', 0, "C"}};
+/* Her skill keys (Z, X, C unless the .ini says otherwise); s_badKey: bit k set when key k could not be read. A kit with
+ * more than three defines KB_KEYS before including the kit base and gives the rest their defaults itself. */
+#ifndef KB_KEYS
+#define KB_KEYS 3
+#endif
+KB_VAR Key s_keys[KB_KEYS] = {{'Z', 0, "Z"}, {'X', 0, "X"}, {'C', 0, "C"}};
 KB_VAR int s_badKey;
 
 typedef struct KbSetting { const char* name; float* f; int* i; double lo, hi; } KbSetting;
@@ -29,16 +33,20 @@ typedef struct KbOption { const char* name; float* f; int* i; } KbOption;
 #define KB_OPTIONS(t) (kb_options = (const KbOption*)(t), kb_noptions = sizeof (t) / sizeof (t)[0])
 
 KB_VAR const char* kb_ini;
-KB_VAR const char* kb_key_names[3];
+KB_VAR const char* kb_key_names[KB_KEYS];
 KB_VAR const KbSetting* kb_settings;
 KB_VAR unsigned kb_nsettings;
 KB_VAR const KbOption* kb_options;
 KB_VAR unsigned kb_noptions;
 KB_VAR void (*kb_option_after)(const char* name, int changed);
 
+/* the HUD's "Always Show Cooldowns" (the options screen's HUD row; the Mod Options Menu keeps its own on stable) */
+KB_VAR int kb_hud_cooldowns = 1;
+
 /* One setting by name: clamped to its range; an unknown name does nothing */
 KB_FN void Setting(const char* key, double v)
 {
+    if (!strcmp(key, "hud_cooldowns")) { kb_hud_cooldowns = v >= 0.5; return; }
     for (unsigned n = 0; n < kb_nsettings; n++)
     {
         const KbSetting* s = &kb_settings[n];
@@ -74,7 +82,7 @@ KB_FN void LoadSettings(void)
         char key[64];
         if (sscanf(line, " %63s", key) != 1) continue;
         int k = -1;
-        for (int i = 0; i < 3; i++) if (kb_key_names[i] && !strcmp(key, kb_key_names[i])) { k = i; break; }
+        for (int i = 0; i < KB_KEYS; i++) if (kb_key_names[i] && !strcmp(key, kb_key_names[i])) { k = i; break; }
         if (k >= 0)
         {
             Key parsed;
@@ -89,12 +97,16 @@ KB_FN void LoadSettings(void)
     fclose(f);
 }
 
-/* Mod Options Menu: read one of the shown settings */
+/* Mod Options Menu: read one of the shown settings; the options screen: any setting of the kit's table (its Advanced
+ * section shows settings the Mod Options Menu does not: read as 0 and never set before this) */
 KB_FN int OptionGet(const char* name, double* out)
 {
     if (!name || !out) return 0;
+    if (!strcmp(name, "hud_cooldowns")) { *out = kb_hud_cooldowns; return 1; }
     for (unsigned k = 0; k < kb_noptions; k++)
         if (!strcmp(kb_options[k].name, name)) { *out = kb_options[k].f ? (double)*kb_options[k].f : (double)*kb_options[k].i; return 1; }
+    for (unsigned k = 0; k < kb_nsettings; k++)
+        if (!strcmp(kb_settings[k].name, name) && (kb_settings[k].f || kb_settings[k].i)) { *out = kb_settings[k].f ? (double)*kb_settings[k].f : (double)*kb_settings[k].i; return 1; }
     return 0;
 }
 
@@ -108,7 +120,7 @@ KB_FN int OptionSet(const char* name, double value)
     OptionGet(name, &now);
     if (now != before)
     {
-        Log("option %s: %g -> %g (Mod Options Menu)", name, before, now);
+        Log("option %s: %g -> %g (options)", name, before, now);
         if (g_inMission && (!strcmp(name, "hp_mult") || !strcmp(name, "stamina_mult"))) { Body(0); Body(1); }
     }
     if (kb_option_after) kb_option_after(name, now != before);
