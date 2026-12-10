@@ -11,7 +11,7 @@
  *   Ctrl+Alt+K  list the abilities seen so far: which kind of unit started which ability, how often
  *   Ctrl+Alt+L  the boss starts its own abilities, the next one seen each press (0.5.0; an enemy's showed nothing)
  *   Ctrl+Alt+V  the boss fires a barrage of rounds at you (0.5.0, the mod's own attack)
- *   Ctrl+Alt+B  its AI's own attacks on or off (0.6.0, on at the start)
+ *   Ctrl+Alt+B  its own attack rows on or off (0.8.0, on at the start; 0.6.0-0.7.1: attacks cued by the mod)
  *   Ctrl+Alt+N  its lock on you on or off (0.7.0, on at the start): you are all it perceives, and its own attacks
  *               wait until it is targeting you
  *
@@ -36,7 +36,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.1"
+#define VERSION "0.8.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -139,8 +139,20 @@ static Started g_sq[SQ];
 static volatile LONG g_sqHead;
 static LONG g_sqTail;
 static volatile LONG g_inOwn;   /* our own start: not queued */
+/* 0.8.0: the boss's own attacks are rows in its AI's menu (OptionsDetour below), so the game decides when, checks
+ * range, facing and sight, and turns it. A row's ability is a marker no unit has: its start is caught here and never
+ * reaches the game; the frame runs the mod's attack instead. */
+#define MARK_BARRAGE 60001u
+#define MARK_GRENADE 60002u
+static volatile LONG g_markHit;
+static int g_rowsOn = 1, g_rowsHooked;
 static uint64_t StartDetour(void* abilities, uint32_t entity, uint32_t ability, uint32_t mode, float speed, uint64_t s6, uint64_t s7)
 {
+    if ((ability == MARK_BARRAGE || ability == MARK_GRENADE) && entity && entity == g_boss.entity)
+    {
+        InterlockedExchange(&g_markHit, (LONG)ability);
+        return 0;
+    }
     if (!g_inOwn)
     {
         LONG n = InterlockedIncrement(&g_sqHead) - 1;
@@ -410,11 +422,85 @@ static void KeyLock(void)
     g_lockKicked = 0;
     Log("Ctrl+Alt+N: its lock on you %s (%u entries hidden so far)", g_lockOn ? "on" : "off", g_blanked);
 }
+
+/* ---- 0.8.0: its own rows in its AI's menu ----
+ * The SEAF's behaviour (615, AI Compare Probe) gives the AiEnemy picker a menu of option rows through 0x3FB7C0
+ * (ctx {EntityInfo*, P*}, weights, &count) -> rows; boss-ai.md. For the boss only, the probe returns the stock rows plus
+ * two of its own, copied from the grenade row (range 6-20 m, its facing cone) with a marker ability and a cooldown of
+ * their own, weighted as the fire row (0 when it cannot shoot you: no sight, stealth). The row table must outlive the
+ * call (the picker keeps the pointer). */
+typedef uintptr_t (*OptionsFn)(uintptr_t ctx, float* weights, uint32_t* count);
+static OptionsFn s_options;
+static uint8_t g_rows[16 * 0x60];
+static unsigned g_rowCalls;
+static void Row(uint8_t* r, uint32_t ability, float minM, float maxM, float cdMin, float cdMax)
+{
+    memcpy(r, &ability, 4);
+    uint32_t zero = 0;
+    memcpy(r + 0x0C, &minM, 4);
+    memcpy(r + 0x10, &maxM, 4);
+    float band = 0;
+    memcpy(r + 0x1C, &band, 4);
+    memcpy(r + 0x20, &band, 4);
+    memcpy(r + 0x24, &cdMin, 4);
+    memcpy(r + 0x28, &cdMax, 4);
+    memcpy(r + 0x2C, &cdMin, 4);
+    memcpy(r + 0x30, &cdMax, 4);
+    memcpy(r + 0x38, &zero, 4);   /* no cooldown group */
+    memcpy(r + 0x44, &zero, 4);   /* no shared token */
+    memcpy(r + 0x54, &zero, 4);   /* no area zone */
+    memcpy(r + 0x58, &zero, 4);
+}
+static uintptr_t OptionsDetour(uintptr_t ctx, float* weights, uint32_t* count)
+{
+    uintptr_t rows = s_options(ctx, weights, count);
+    uintptr_t info = 0;
+    uint32_t e = 0;
+    if (!g_rowsOn || !rows || !count || !weights || !ctx || !ReadAt(ctx, &info, 8) || !info || !ReadAt(info + 8, &e, 4) || !e || e != g_boss.entity) return rows;
+    uint32_t n = *count;
+    if (n > 14 || !ReadAt(rows, g_rows, n * 0x60u)) return rows;
+    int fire = -1, gren = -1;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        uint32_t a = Word(g_rows + 0x60u * i);
+        if (a == 2317u && fire < 0) fire = (int)i;
+        if (a == 2330u && gren < 0) gren = (int)i;
+    }
+    if (fire < 0 || gren < 0) return rows;
+    memcpy(g_rows + 0x60u * n, g_rows + 0x60u * gren, 0x60);
+    Row(g_rows + 0x60u * n, MARK_BARRAGE, 0.0f, 45.0f, 9.0f, 12.0f);
+    memcpy(g_rows + 0x60u * (n + 1), g_rows + 0x60u * gren, 0x60);
+    Row(g_rows + 0x60u * (n + 1), MARK_GRENADE, 6.0f, 30.0f, 12.0f, 16.0f);
+    weights[n] = weights[fire];
+    weights[n + 1] = weights[fire];
+    *count = n + 2;
+    if (g_rowCalls++ < 3) Log("its menu: %u stock rows plus barrage and grenade (fire row %d weight %.3f)", n, fire, (double)weights[fire]);
+    return (uintptr_t)g_rows;
+}
+static void HookRows(void)
+{
+    if (g_rowsHooked) return;
+    g_rowsHooked = -1;
+    if (!hf->code_matches(game + 0x3FB7C0, "48 8B C4 48 89 58 20 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 90")) { Log("the SEAF's options function is not the reviewed code: no rows of its own"); return; }
+    if (hf->hook(self, game + 0x3FB7C0, (void*)OptionsDetour, (void**)&s_options)) { Log("the SEAF's options function could not be hooked"); return; }
+    g_rowsHooked = 1;
+    Log("its menu: the SEAF's options (game.dll+0x3FB7C0) hooked");
+}
+static void MarkFrame(void)
+{
+    LONG m = InterlockedExchange(&g_markHit, 0);
+    if (!m || !g_boss.entity) return;
+    float me[3], p[3];
+    uint8_t d[24];
+    float dist = PlayerPose(me, NULL) && Descriptor(g_boss.entity, d) && UnitNode(Word(d + 12), 0, p) ? sqrtf(Dist2(p, me)) : -1;
+    if ((uint32_t)m == MARK_BARRAGE) { int ok = StartBarrage(); if (ok) g_barrageAi = 0; Log("its AI chose its barrage (%.0f m)%s", (double)dist, ok ? "" : ": one is still running"); }
+    else { int ok = StartGrenade(); Log("its AI chose its grenade (%.0f m)%s", (double)dist, ok ? "" : ": one is still in the air"); }
+}
 static void AiFrame(void)
 {
     uint32_t cue = g_aiCue;
     g_aiCue = 0;
-    if (!g_boss.entity || !g_aiOn) return;
+    if (!g_boss.entity || !g_aiOn || g_rowsHooked == 1) return;   /* 0.8.0: its rows decide */
     float me[3], p[3];
     uint8_t d[24];
     if (!PlayerPose(me, NULL) || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, p)) return;
@@ -443,7 +529,8 @@ static void AiFrame(void)
 static void KeyAi(void)
 {
     g_aiOn = !g_aiOn;
-    Log("Ctrl+Alt+B: its AI's own attacks %s", g_aiOn ? "on" : "off");
+    g_rowsOn = g_aiOn;
+    Log("Ctrl+Alt+B: its own attack rows %s", g_aiOn ? "on" : "off");
 }
 
 /* ---- the boss ---- */
@@ -681,6 +768,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     BossFrame();
     SideFrame();
     LockFrame();
+    MarkFrame();
     AiFrame();
     BarrageFrame();
     GrenadeFrame();
@@ -699,6 +787,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     KbWorldInstall();
+    HookRows();
     if (hf->code_matches(game + 0x8D61C0, "41 56 48 83 ec 20 3b 15 ?? ?? ?? ?? 45 8b f0 4c 8b 15 e2 0a a5 02") &&
         hf->code_matches(game + 0x8D625B, "ba bf 2c 08 d7 49 8b 82 78 20 01 00 44 89 34 88"))
         g_setMask = (SetMaskFn)(game + 0x8D61C0);
