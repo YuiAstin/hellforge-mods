@@ -36,13 +36,15 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.0"
+#define VERSION "0.7.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
 #include "kitbase/kb_spawn.h"
+
+static int g_barrageAi;   /* the running barrage is its AI's own (0.7.1): it stops when the boss can no longer strike */
 
 #define SEAF UINT64_C(0x75F7E96AF7DCD303)   /* cha_battlefront_seaf, the SEAF trooper */
 #define TOUGHNESS 0.05f                     /* the boss takes this share of every hit */
@@ -218,15 +220,75 @@ static unsigned g_barrageFired, g_barrageFailed;
 static void KeyBarrage(void)
 {
     if (!g_boss.entity) { Log("Ctrl+Alt+V: no boss out"); return; }
+    g_barrageAi = 0;
     g_barrageLeft = BARRAGE;
     g_barrageNext = g_now;
     g_barrageFired = g_barrageFailed = 0;
     Log("Ctrl+Alt+V: the boss fires a barrage of %d rounds at you", BARRAGE);
 }
+/* ---- 0.7.1: it attacks only when it could ----
+ * 0.7.0's attacks still came through Ascalon's stealth, while it was stunned by other enemies, and while it faced away
+ * (Yui). Its own attacks now need all three: it perceives you now (your entry in its perceiver: sense bits, +0x4C, and
+ * line of sight, +0x30; stealth blanks these), it is not stunned (navigation record +0x10 active, 0 while stunned) and
+ * it faces you (node 0's forward within FACE_DEG). A barrage it started stops when one fails. */
+#define FACE_DEG 40.0f
+static const char* g_cantWhy;
+static int SeesMe(uint32_t me)
+{
+    uintptr_t p = Perceiver(g_boss.entity);
+    if (!p) return 0;
+    static const uint32_t kL[3][2] = {{0x310, 0x318}, {0x818, 0x820}, {0xD20, 0xD28}};
+    static const uint32_t kS[3] = {0x1228, 0x1278, 0x12C8};
+    uint32_t n, e, sense;
+    uint8_t los;
+    for (int l = 0; l < 3; l++)
+    {
+        if (!ReadAt(p + kL[l][0], &n, 4) || n > 16) continue;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            uintptr_t at = p + kL[l][1] + 0x50u * i;
+            if (ReadAt(at, &e, 4) && e == me && ReadAt(at + 0x4C, &sense, 4) && ReadAt(at + 0x30, &los, 1)) return sense && los;
+        }
+    }
+    for (int k = 0; k < 3; k++)
+        if (ReadAt(p + kS[k], &e, 4) && e == me && ReadAt(p + kS[k] + 0x4C, &sense, 4) && ReadAt(p + kS[k] + 0x30, &los, 1)) return sense && los;
+    return 0;
+}
+static int Stunned(void)
+{
+    uintptr_t nm = Pointer(game + 0x3326418), recs;
+    uint32_t i;
+    uint8_t active = 1;
+    if (!nm || !Lookup(nm + 0x30, g_boss.entity, 1u << 16, &i) || !(recs = Pointer(nm + 0x50))) return 0;
+    ReadAt(recs + 0xA8u * i + 0x10, &active, 1);
+    return !active;
+}
+static int Faces(const float me[3])
+{
+    uint8_t d[24];
+    float m[16];
+    uintptr_t o, nodes;
+    if (!Descriptor(g_boss.entity, d) || !(o = UnitObject(Word(d + 12))) || !(nodes = Pointer(o + 0x88)) || !ReadAt(nodes, m, sizeof m)) return 1;
+    float fx = m[4], fy = m[5], dx = me[0] - m[12], dy = me[1] - m[13];
+    float fn = sqrtf(fx * fx + fy * fy), dn = sqrtf(dx * dx + dy * dy);
+    if (fn < 0.01f || dn < 0.01f) return 1;
+    return (fx * dx + fy * dy) / (fn * dn) >= cosf(FACE_DEG * 3.14159265f / 180.0f);
+}
+static int CanStrike(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    float p[3];
+    if (!g_boss.entity || !me || !PlayerPose(p, NULL)) { g_cantWhy = "not readable"; return 0; }
+    if (Stunned()) { g_cantWhy = "stunned"; return 0; }
+    if (!SeesMe(me)) { g_cantWhy = "does not see you"; return 0; }
+    if (!Faces(p)) { g_cantWhy = "faces away"; return 0; }
+    return 1;
+}
 static void BarrageFrame(void)
 {
     if (g_barrageLeft <= 0 || g_now < g_barrageNext) return;
     g_barrageNext = g_now + 0.07;
+    if (g_barrageAi && !CanStrike()) { Log("barrage cut short (%u rounds left): it %s", g_barrageLeft, g_cantWhy); g_barrageLeft = 0; return; }
     g_barrageLeft--;
     uint8_t d[24];
     float from[3], me[3];
@@ -256,6 +318,7 @@ static double g_aiLast;
 static int StartBarrage(void)
 {
     if (g_barrageLeft > 0) return 0;
+    g_barrageAi = 1;
     g_barrageLeft = BARRAGE;
     g_barrageNext = g_now + 0.4;   /* a moment to see it coming */
     g_barrageFired = g_barrageFailed = 0;
@@ -359,6 +422,12 @@ static void AiFrame(void)
     if (!g_aiLast) g_aiLast = g_now;
     if (!cue && !(g_now - g_aiLast > QUIET && m < 45.0f)) return;
     if (g_lockOn && BossTarget() != atomic_load(&g_avatar)) return;   /* only while it is targeting you */
+    if (!CanStrike())
+    {
+        static double told;
+        if (g_now - told > 3) { told = g_now; Log("its own attack waits: it %s", g_cantWhy); }
+        return;
+    }
     int fit[8], n = 0;
     for (int i = 0; i < NMOVES; i++)
         if (g_now >= g_moves[i].ready && m >= g_moves[i].minM && m <= g_moves[i].maxM) fit[n++] = i;
