@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.hitbox-probe",
+  "name": "Hitbox Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only: can a mod start a melee hitbox of its own (for Blaze's chainsaw)? In a mission, fire a shot, then Ctrl+Shift+J gives you a comically large copy of the Saber's hitbox for 4 s that hits everything in it every 0.1 s; Ctrl+Shift+K a second copy with it; Ctrl+Shift+L stops them. Solo or host. Turn off when done.",
+  "gameplay": true,
+  "code": {
+    "dll": "hitbox_probe.dll",
+    "sdk": 17
+  }
+}
