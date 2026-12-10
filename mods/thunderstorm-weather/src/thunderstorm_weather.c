@@ -22,7 +22,7 @@
 #include "hellforge_functions.h"
 #include "kitbase/kb_core.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 #define BUILD "25480438"
 
 static double g_clock;
@@ -881,6 +881,8 @@ static uint32_t Le32p(const uint8_t* p) { uint32_t v; memcpy(&v, p, 4); return v
 static uint64_t Le64p(const uint8_t* p) { uint64_t v; memcpy(&v, p, 8); return v; }
 #define FILTER_FOLIAGE 0x04A8FBF9u
 #define FILTER_ZONE 0xEDC5EBE0u
+#define FILTER_BODY 0x236122F0u
+#define FILTER_RAGDOLL 0xD5B33D56u
 /* what a physics actor is tagged as (its collision filter's name), as kitbase's ActorFilter */
 static uint32_t ActorFilter(uint32_t id, uint32_t unit)
 {
@@ -923,15 +925,35 @@ static void Strike(float pos[3])
     uint8_t hits[16 * 44];
     memset(hits, 0, sizeof hits);
     uint32_t n = g_raycast(id, top, down, len, 2, 1, 0, 0x80000009u, 0, hits, 16);
-    float best = -1;
+    /* Bushes and smoke clouds have collision filters of their own and held bolts in the air (Yui). A hit takes the
+     * bolt only when it has the level's own filter (the lowest hit's: the ground) or is a body; the others are passed
+     * through, and each such filter is logged once. */
+    float d[16], low = -1;
+    uint32_t f[16], u[16], m = 0, groundF = 0;
     for (uint32_t i = 0; i < n && i < 16; i++)
     {
-        float d;
-        memcpy(&d, hits + 44u * i + 24, 4);
-        if (!isfinite(d) || d < 0.02f || d > len) continue;
-        uint32_t f = ActorFilter(Le32p(hits + 44u * i + 32), Le32p(hits + 44u * i + 28));
-        if (f == FILTER_FOLIAGE || f == FILTER_ZONE) continue;
-        if (best < 0 || d < best) best = d;
+        memcpy(&d[m], hits + 44u * i + 24, 4);
+        if (!isfinite(d[m]) || d[m] < 0.02f || d[m] > len) continue;
+        u[m] = Le32p(hits + 44u * i + 28);
+        f[m] = ActorFilter(Le32p(hits + 44u * i + 32), u[m]);
+        if (f[m] == FILTER_FOLIAGE || f[m] == FILTER_ZONE) continue;
+        if (d[m] > low) { low = d[m]; groundF = f[m]; }
+        m++;
+    }
+    float best = -1;
+    for (uint32_t i = 0; i < m; i++)
+        if ((f[i] == groundF || f[i] == FILTER_BODY || f[i] == FILTER_RAGDOLL) && (best < 0 || d[i] < best)) best = d[i];
+    static uint32_t passed[12];
+    for (uint32_t i = 0; i < m; i++)
+    {
+        if (f[i] == groundF || f[i] == FILTER_BODY || f[i] == FILTER_RAGDOLL || (best >= 0 && d[i] > best)) continue;
+        int k = 0;
+        while (k < 12 && passed[k] && passed[k] != f[i]) k++;
+        if (k < 12 && !passed[k])
+        {
+            passed[k] = f[i];
+            Log("a bolt passed through filter %08x (unit %u, %.1f m over the ground filter %08x)", f[i], u[i], (double)(low - d[i]), groundF);
+        }
     }
     if (best >= 0) pos[2] = top[2] - best;
     else if (g_misses++ < 3) Log("a bolt found nothing under it (%u hits): it strikes at the beacon's height", n);
