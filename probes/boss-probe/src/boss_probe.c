@@ -12,6 +12,8 @@
  *   Ctrl+Alt+L  the boss starts its own abilities, the next one seen each press (0.5.0; an enemy's showed nothing)
  *   Ctrl+Alt+V  the boss fires a barrage of rounds at you (0.5.0, the mod's own attack)
  *   Ctrl+Alt+B  its AI's own attacks on or off (0.6.0, on at the start)
+ *   Ctrl+Alt+N  its lock on you on or off (0.7.0, on at the start): you are all it perceives, and its own attacks
+ *               wait until it is targeting you
  *
  * 0.2.0: enemy attacks, summons and breach calls run as abilities (StartAbility 0x7CAF40; Mostima slows them). It is
  * hooked to log every ability started: the first 3 of each kind and ability, then a count. The boss's own (its grenade
@@ -34,7 +36,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.0"
+#define VERSION "0.7.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -283,6 +285,68 @@ static struct { const char* name; int (*start)(void); double cooldown; float min
     {"grenade", StartGrenade, 14.0, 6.0f, 30.0f},
 };
 #define NMOVES (int)(sizeof g_moves / sizeof g_moves[0])
+
+/* ---- 0.7.0: it looks at you ----
+ * Other enemies drew its fire, and its own attacks went off while it faced away (Yui). The SEAF picks targets only from
+ * its perceiver's lists (ai-modding.md); with the lock on, every entry but you has its sense bits (+0x4C) blanked each
+ * frame (Lost Contact's way), so you are all it perceives, and its behaviour re-picks once (+0x98). Its own attacks
+ * then wait until its behaviour's target (+0x18) is you. */
+static int g_lockOn = 1;
+static uint32_t g_lockKicked;
+static unsigned g_blanked;
+static uintptr_t BehaviourOf(uint32_t e)
+{
+    uintptr_t bm = Pointer(game + 0x3326740), recs;
+    uint32_t i, count = 0;
+    if (!bm || !Lookup(bm + 0x40, e, 1u << 16, &i) || !ReadAt(bm + 0x20, &count, 4) || i >= count || !(recs = Pointer(bm + 0x60))) return 0;
+    return recs + 0x1F8u * i;
+}
+static uint32_t BossTarget(void)
+{
+    uintptr_t r = g_boss.entity ? BehaviourOf(g_boss.entity) : 0;
+    uint32_t t = 0;
+    if (r) ReadAt(r + 0x18, &t, 4);
+    return t;
+}
+static void LockFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    if (!g_lockOn || !g_boss.entity || !me) return;
+    uintptr_t p = Perceiver(g_boss.entity);
+    if (!p) return;
+    static const uint32_t kLists[3][2] = {{0x310, 0x318}, {0x818, 0x820}, {0xD20, 0xD28}};
+    static const uint32_t kSingles[3] = {0x1228, 0x1278, 0x12C8};
+    uint32_t zero = 0, n, e, sense;
+    for (int l = 0; l < 3; l++)
+    {
+        if (!ReadAt(p + kLists[l][0], &n, 4) || n > 16) continue;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            uintptr_t at = p + kLists[l][1] + 0x50u * i;
+            if (ReadAt(at, &e, 4) && e && e != me && ReadAt(at + 0x4C, &sense, 4) && sense) { hf->write(at + 0x4C, &zero, 4); g_blanked++; }
+        }
+    }
+    for (int k = 0; k < 3; k++)
+    {
+        uintptr_t at = p + kSingles[k];
+        if (ReadAt(at, &e, 4) && e && e != me && ReadAt(at + 0x4C, &sense, 4) && sense) { hf->write(at + 0x4C, &zero, 4); g_blanked++; }
+    }
+    uintptr_t r = BehaviourOf(g_boss.entity);
+    uint32_t t = 0;
+    if (r && ReadAt(r + 0x18, &t, 4) && t != me && g_lockKicked != g_boss.entity)
+    {
+        uint64_t now0 = 0;
+        hf->write(r + 0x98, &now0, 8);
+        g_lockKicked = g_boss.entity;
+        Log("lock: boss %u was targeting %u; others hidden from it, re-pick asked", g_boss.entity, t);
+    }
+}
+static void KeyLock(void)
+{
+    g_lockOn = !g_lockOn;
+    g_lockKicked = 0;
+    Log("Ctrl+Alt+N: its lock on you %s (%u entries hidden so far)", g_lockOn ? "on" : "off", g_blanked);
+}
 static void AiFrame(void)
 {
     uint32_t cue = g_aiCue;
@@ -294,6 +358,7 @@ static void AiFrame(void)
     float m = sqrtf(Dist2(p, me));
     if (!g_aiLast) g_aiLast = g_now;
     if (!cue && !(g_now - g_aiLast > QUIET && m < 45.0f)) return;
+    if (g_lockOn && BossTarget() != atomic_load(&g_avatar)) return;   /* only while it is targeting you */
     int fit[8], n = 0;
     for (int i = 0; i < NMOVES; i++)
         if (g_now >= g_moves[i].ready && m >= g_moves[i].minM && m <= g_moves[i].maxM) fit[n++] = i;
@@ -496,7 +561,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[8];
+    static int prev[9];
     g_now += dt;
     if (!game) return;
     uintptr_t pool = Pointer(game + 0x347CEA8);
@@ -510,12 +575,12 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
      * log shows whether the letters arrive and which modifier is missing. */
-    static int rawPrev[8];
+    static int rawPrev[9];
     static int rawTold;
-    static const char kLetters[8] = {'H', 'J', 'K', 'L', 'G', 'P', 'V', 'B'};
+    static const char kLetters[9] = {'H', 'J', 'K', 'L', 'G', 'P', 'V', 'B', 'N'};
     int focused = Focused(), ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0, alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0,
         shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 9; i++)
     {
         int down = (GetAsyncKeyState(kLetters[i]) & 0x8000) != 0;
         if (down && !rawPrev[i] && rawTold < 200)
@@ -527,10 +592,11 @@ static void Tick(HfMod* mod, float dt, void* user)
         rawPrev[i] = down;
     }
     int mods = focused && ctrl && (alt || shift);
-    int k[8] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
+    int k[9] = {mods && (GetAsyncKeyState('H') & 0x8000), mods && (GetAsyncKeyState('J') & 0x8000),
                 mods && (GetAsyncKeyState('K') & 0x8000), mods && (GetAsyncKeyState('L') & 0x8000),
                 mods && (GetAsyncKeyState('G') & 0x8000), mods && (GetAsyncKeyState('P') & 0x8000),
-                mods && (GetAsyncKeyState('V') & 0x8000), mods && (GetAsyncKeyState('B') & 0x8000)};
+                mods && (GetAsyncKeyState('V') & 0x8000), mods && (GetAsyncKeyState('B') & 0x8000),
+                mods && (GetAsyncKeyState('N') & 0x8000)};
     if (k[0] && !prev[0]) KeySpawn(0);
     if (k[4] && !prev[4]) KeySpawn(1);
     if (k[1] && !prev[1]) KeyRemove();
@@ -539,11 +605,13 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (k[6] && !prev[6]) KeyBarrage();
     if (k[5] && !prev[5]) KeySide();
     if (k[7] && !prev[7]) KeyAi();
+    if (k[8] && !prev[8]) KeyLock();
     memcpy(prev, k, sizeof prev);
     DrainAbilities();
     SpawnFrame();
     BossFrame();
     SideFrame();
+    LockFrame();
     AiFrame();
     BarrageFrame();
     GrenadeFrame();
@@ -574,7 +642,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     }
     Log("faction setter %s, perceiver sync %s", g_setMask ? "ready" : "off (not the reviewed code)", g_syncPerceiver ? "ready" : "off (not the reviewed code)");
     Log("ready (Ctrl+Shift works in place of Ctrl+Alt): in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; "
-        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start its own abilities in turn, Ctrl+Alt+V fires a barrage at you, Ctrl+Alt+B turns its AI's own attacks off and on; Ctrl+Alt+P puts you on a side of your own");
+        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start its own abilities in turn, Ctrl+Alt+V fires a barrage at you, Ctrl+Alt+B turns its AI's own attacks off and on, Ctrl+Alt+N its lock on you; Ctrl+Alt+P puts you on a side of your own");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
