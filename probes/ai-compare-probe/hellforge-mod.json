@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.ai-compare-probe",
+  "name": "AI Compare Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only: is the SEAF trooper's AI the enemies' AI with other tags? Logs each type's behaviour, tags and senses 5 s into a mission; Ctrl+Shift+Q logs the live AI of each type seen. Changes nothing. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "ai_compare_probe.dll",
+    "sdk": 17
+  }
+}
