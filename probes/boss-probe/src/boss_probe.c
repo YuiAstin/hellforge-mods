@@ -35,7 +35,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.4"
+#define VERSION "0.8.5"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -147,6 +147,24 @@ static volatile LONG g_inOwn;   /* our own start: not queued */
 /* 0.8.0: the boss's own attacks are rows in its AI's menu (OptionsDetour below), so the game decides when, checks
  * range, facing and sight, and turns it. A row's ability is a marker no unit has: its start is caught here and never
  * reaches the game; the frame runs the mod's attack instead. */
+/* its menu's abilities (behaviour 615's rows, boss-ai.md): the only ones it may start since 0.8.5 */
+static int MenuAbility(uint32_t a)
+{
+    static const uint32_t k[] = {2317, 2318, 2319, 2326, 2330, 2334, 2336, 2338, 2341, 2348, 2349, 2350, 2411};
+    for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++)
+        if (k[i] == a) return 1;
+    return 0;
+}
+static int g_stunProof = 1;
+static struct { uint32_t ability; volatile LONG n; } g_refused[16];
+static void RefuseNote(uint32_t a)
+{
+    for (int i = 0; i < 16; i++)
+    {
+        if (g_refused[i].ability == a) { InterlockedIncrement(&g_refused[i].n); return; }
+        if (!g_refused[i].ability) { g_refused[i].ability = a; InterlockedIncrement(&g_refused[i].n); return; }
+    }
+}
 #define MARK_BARRAGE 60001u
 #define MARK_GRENADE 60002u
 static volatile LONG g_markHit;
@@ -156,6 +174,14 @@ static uint64_t StartDetour(void* abilities, uint32_t entity, uint32_t ability, 
     if ((ability == MARK_BARRAGE || ability == MARK_GRENADE) && entity && entity == g_boss.entity)
     {
         InterlockedExchange(&g_markHit, (LONG)ability);
+        return 0;
+    }
+    /* 0.8.5: still staggered and knocked about with the hit reaction refused (Yui): the SEAF's flinches and falls are
+     * abilities of their own (2355, 2358, 2364, 2406... in 0.8.3's log: none of them in its menu). The boss starts only
+     * its menu's abilities; any other is refused and counted. */
+    if (entity && entity == g_boss.entity && g_stunProof && !MenuAbility(ability))
+    {
+        RefuseNote(ability);
         return 0;
     }
     if (!g_inOwn)
@@ -662,6 +688,19 @@ static void Report(const char* why)
         "hit by you %u, by others %u; damage taken %.0f (after the 1/20, 1/100 from others on its own side); stuns refused %ld, staggers refused %ld",
         g_boss.entity, why, haveMe ? sqrtf(Dist2(p, me)) : -1.0f, sqrtf(Dist2(p, g_boss.start)), has ? "" : "? ", mask, g_boss.mask,
         g_boss.rewrites, per, g_boss.toPlayer, g_boss.toOthers, g_boss.fromPlayer, g_boss.fromOthers, g_boss.taken, (long)g_stunsRefused, (long)g_staggersRefused);
+    char ref[200] = "";
+    static long shown;
+    long total = 0;
+    for (int i = 0; i < 16; i++) total += g_refused[i].n;
+    if (total == shown) return;
+    shown = total;
+    for (int i = 0; i < 16 && g_refused[i].ability && strlen(ref) < 180; i++)
+    {
+        char one[24];
+        snprintf(one, sizeof one, " %u x%ld", g_refused[i].ability, (long)g_refused[i].n);
+        strcat(ref, one);
+    }
+    if (ref[0]) Log("  its reactions refused:%s", ref);
 }
 
 static void BossFrame(void)
