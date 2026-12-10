@@ -6,7 +6,7 @@
   "rest": { "swing": { "position": [0, -1.3833, 0] } },
   "clips": {
     "fall": {
-      "length": 1.4,
+      "length": 1.45,
       "keys": {
         "swing": {
           "position": [
