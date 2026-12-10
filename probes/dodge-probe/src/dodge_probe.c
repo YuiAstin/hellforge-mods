@@ -4,8 +4,10 @@
  * The dive is the Helldiver's `dodge` animation event (the engine unit API's trigger, [game+0x3326308]+0x18 slot
  * +0x370, as the Anim Log Probe hooks it). Ctrl+Shift+O cycles three modes (the log says which):
  *   0 watch    the dive as the game does it; the probe logs it (below) and which hits would have been dodged
- *   1 replace  the `dodge` event is not passed on; instead a sidestep: SIDESTEP_SPEED m/s for SIDESTEP_TIME s the way
- *              you move (standing still: backwards), and IFRAMES s of hits that do nothing
+ *   1 replace  the dive never starts: DiveStart (game.dll+0xA50890, its entity at [rcx]) is not run for you; instead a
+ *              sidestep: SIDESTEP_SPEED m/s for SIDESTEP_TIME s the way you move (standing still: backwards), and
+ *              IFRAMES s of hits that do nothing. (0.1.0 held back only the `dodge` animation event: the game still
+ *              ran the dive with no animation, and it ended in a knockdown.)
  *   2 dive+    the game's dive, with the same i-frames from its start
  * Whatever the mode, each dive is logged for 1.5 s: every animation event your Helldiver gets (by name), and where you
  * are every 0.1 s (how far the dive or the sidestep took you, and whether you went down). A hit inside the i-frames is
@@ -24,7 +26,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -82,8 +84,7 @@ static uint64_t TriggerDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
         unsigned long long now = GetTickCount64();
         atomic_store(&g_dodgeMs, now);
         int mode = atomic_load(&g_mode);
-        if (mode != 0) atomic_store(&g_iframesUntilMs, now + (unsigned long long)(IFRAMES * 1000));
-        if (mode == 1) { Push((uint32_t)b, 1); return 0; }
+        if (mode == 2) atomic_store(&g_iframesUntilMs, now + (unsigned long long)(IFRAMES * 1000));
     }
     Push((uint32_t)b, 0);
     return s_trigger(a, b, c, d);
@@ -101,6 +102,29 @@ static void HookTrigger(void)
     g_trigHooked = 1;
     if (hf->hook(self, t, (void*)TriggerDetour, (void**)&s_trigger)) Log("the event trigger (exe+0x%llx) could not be hooked: off", (unsigned long long)(t - x));
     else Log("event trigger hooked: exe+0x%llx", (unsigned long long)(t - x));
+}
+
+/* ---- the dive itself ---- */
+typedef uint64_t (*DiveFn)(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d);
+static DiveFn s_dive;
+static uint64_t DiveDetour(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    if (atomic_load(&g_mode) == 1 && me && ctx && *ctx == me)
+    {
+        unsigned long long now = GetTickCount64();
+        atomic_store(&g_dodgeMs, now);
+        atomic_store(&g_iframesUntilMs, now + (unsigned long long)(IFRAMES * 1000));
+        Push(EV_DODGE, 1);
+        return 0;
+    }
+    return s_dive(ctx, b, c, d);
+}
+static void HookDive(void)
+{
+    if (!hf->code_matches(game + 0xA50890, "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57")) { Log("DiveStart is not the reviewed code: mode 1 off"); return; }
+    if (hf->hook(self, game + 0xA50890, (void*)DiveDetour, (void**)&s_dive)) Log("DiveStart could not be hooked: mode 1 off");
+    else Log("DiveStart hooked (game.dll+0xA50890)");
 }
 
 /* ---- hits on you ---- */
@@ -177,7 +201,7 @@ static void Drain(void)
                 atomic_fetch_add(&g_caught, 1);
                 MoveDir(g_stepDir);
                 g_stepUntil = g_now + SIDESTEP_TIME;
-                Log("dive %u caught: a sidestep %.0f m/s for %.2f s toward %.2f %.2f, i-frames %.2f s", n, (double)SIDESTEP_SPEED, SIDESTEP_TIME,
+                Log("dive %u stopped before it started: a sidestep %.0f m/s for %.2f s toward %.2f %.2f, i-frames %.2f s", n, (double)SIDESTEP_SPEED, SIDESTEP_TIME,
                     (double)g_stepDir[0], (double)g_stepDir[1], IFRAMES);
             }
             else Log("dive %u (%s)", n, mode == 2 ? "the game's, with i-frames" : "the game's, watched");
@@ -255,6 +279,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     KbWorldInstall();
     kb_hit_taken = HitTaken;
     HitsInstall("the i-frames");
+    HookDive();
     Log("ready: dive in a mission (mode 0 watch); Ctrl+Shift+O cycles 0 watch, 1 replace with a sidestep, 2 the dive with i-frames");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
