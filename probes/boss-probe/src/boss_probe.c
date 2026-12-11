@@ -35,7 +35,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.8"
+#define VERSION "0.8.9"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -509,15 +509,7 @@ static unsigned g_rowCalls;
 static void Row(uint8_t* r, uint32_t ability, float minM, float maxM, float cdMin, float cdMax)
 {
     memcpy(r, &ability, 4);
-    uint32_t zero = 0;
-    /* 0.8.4: started plainly (kind 0: StartAbility on the unit; type 0, no flags): the grenade row it was copied from
-     * starts with the target and its position (kind 1), and its picks were dropped or caught as the other marker */
-    memcpy(r + 0x04, &zero, 4);
-    memcpy(r + 0x08, &zero, 4);
-    memcpy(r + 0x5C, &zero, 4);
-    float c0 = 0, c1 = 30;
-    memcpy(r + 0x14, &c0, 4);
-    memcpy(r + 0x18, &c1, 4);
+    uint32_t zero = 0;   /* kind, type and flags stay the copied row's (0.8.9) */
     memcpy(r + 0x0C, &minM, 4);
     memcpy(r + 0x10, &maxM, 4);
     float band = 0;
@@ -548,7 +540,9 @@ static uintptr_t OptionsDetour(uintptr_t ctx, float* weights, uint32_t* count)
         if (a == 2330u && gren < 0) gren = (int)i;
     }
     if (fire < 0 || gren < 0) return rows;
-    memcpy(g_rows + 0x60u * n, g_rows + 0x60u * gren, 0x60);
+    /* 0.8.9: the barrage row is its fire row's copy (0.8.4-0.8.8 forced kind 0, which starts an ability with no target:
+     * it fired without aiming), the grenade row its throw row's; only the ability, range and cooldowns are ours */
+    memcpy(g_rows + 0x60u * n, g_rows + 0x60u * fire, 0x60);
     Row(g_rows + 0x60u * n, MARK_BARRAGE, 0.0f, 45.0f, 9.0f, 12.0f);
     memcpy(g_rows + 0x60u * (n + 1), g_rows + 0x60u * gren, 0x60);
     Row(g_rows + 0x60u * (n + 1), MARK_GRENADE, 6.0f, 30.0f, 12.0f, 16.0f);
@@ -629,6 +623,7 @@ static void MarkFrame(void)
     if (!m || !g_boss.entity) return;
     PickFired((uint32_t)m, "caught (the mod's own)");
     g_aim = BossTarget();
+    if (!g_aim) { Log("its own attack: no target, nothing fired"); return; }
     {
         uint8_t td[24];
         float tp[3], bp[3];
@@ -775,6 +770,9 @@ static void AnimWatch(void)
     {
         uint32_t h = g_eq[g_eqTail % EQN];
         g_eqTail++;
+        /* 0.8.9: its walking and shooting filled 0.8.8's 400 lines before the bots staggered it */
+        if (h == 0xAE6CC371u || h == 0xFF6F5373u || h == 0x6337D460u || h == 0xF8B62730u || h == 0x2113EA75u || h == 0x1ED3F014u ||
+            h == 0xCC4DCD6Cu || h == 0x1D235AB1u || h == 0x49CC8DB1u || h == 0x282D892Cu) continue;
         if (shown++ >= 400) continue;
         const char* nm = EvName(h);
         Log("  its animation: %s (%08x)", nm ? nm : "?", h);
