@@ -3,8 +3,9 @@
  * its side? Changes nothing else.
  *
  * 1.0.0, the hybrid: the boss is Hina (an entity copy of the SEAF on her own model and bones, the local "Hina Boss
- * Model" pack; a plain SEAF when the pack is off). The SEAF's AI keeps only its legs and eyes (path finding, targets):
- * its attack menu holds only her two attacks, its reactions stay refused, and every animation is hers.
+ * Model" pack; a plain SEAF when the pack is off). The SEAF's AI keeps only its legs and eyes (path finding, targets,
+ * its moves): in its menu its own fire and grenade weigh 0 beside her two attacks, its reactions stay refused, and
+ * every animation is hers.
  *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
  *               mask; none known: mask 2), taking a twentieth of every hit (a stand-in for boss health)
@@ -39,7 +40,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "1.0.0"
+#define VERSION "1.0.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -560,13 +561,13 @@ static uintptr_t OptionsDetour(uintptr_t ctx, float* weights, uint32_t* count)
     /* 0.8.3 weighted them as its rifle, which was 0 nearly always (it was rarely in a position to shoot anyone):
      * now they count whenever it has a target, above its other moves, and go at that target */
     float w = BossTarget() ? 3.5f : 0.0f;   /* a third side: at whoever it is fighting */
-    /* 1.0.0: her menu is only her two attacks (the hybrid): the stock rows go, so the SEAF's own fire and moves never
-     * come up; moving and finding targets are not in the menu and stay the SEAF's */
-    memmove(g_rows, g_rows + 0x60u * n, 2 * 0x60u);
-    n = 0;
-    weights[0] = w;
-    weights[1] = w;
-    *count = 2;
+    /* 1.0.1: the SEAF's fire (2317) and grenade (2330) rows weigh 0, so its only attacks are hers. 1.0.0 dropped
+     * every stock row and she stood still: the others (2318-2350, 2411) are its moves */
+    weights[fire] = 0;
+    weights[gren] = 0;
+    weights[n] = w;
+    weights[n + 1] = w;
+    *count = n + 2;
     static double told;
     if (g_rowCalls++ < 3 || g_now - told > 5)
     {
