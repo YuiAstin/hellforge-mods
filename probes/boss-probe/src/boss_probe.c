@@ -40,7 +40,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "1.0.1"
+#define VERSION "1.0.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -190,6 +190,9 @@ static uint64_t StartDetour(void* abilities, uint32_t entity, uint32_t ability, 
          * SEAF's own ability in its place, its rifle fire for the barrage (2317) and its grenade throw for the grenade
          * (2330), so the game aims and animates it; the mod's rounds or blast go with it. */
         InterlockedExchange(&g_markHit, (LONG)ability);
+        /* 1.0.2: not for Hina. She has none of the SEAF's animations, and its rifle fire on her lurched her about
+         * (Yui; Custom AI Probe's trooper did the same): her rounds and blast are the mod's alone */
+        if (g_bossRes != SEAF) return s_start(abilities, entity, ability, mode, speed, s6, s7);
         return s_start(abilities, entity, ability == MARK_BARRAGE ? 2317u : 2330u, mode, speed, s6, s7);
     }
     /* 0.8.5: still staggered and knocked about with the hit reaction refused (Yui): the SEAF's flinches and falls are
