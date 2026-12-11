@@ -35,7 +35,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.9.0"
+#define VERSION "0.9.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -682,8 +682,48 @@ static uintptr_t CalcDetour(uintptr_t a, void* out, const void* hit)
     }
     return r;
 }
+/* 0.9.1: some pushes still got through (Yui): explosions reach a unit through the explosion dispatch (0x129D180) and
+ * the emission (0x129DD30), not only the hit calculation (kb_hits hooks all three) */
+typedef void (*BlastFn2)(uintptr_t a, void* out, const void* hit);
+typedef uintptr_t (*EmitFn2)(uintptr_t a, void* result, const void* hit, uint32_t mode);
+static BlastFn2 s_blast;
+static EmitFn2 s_emit;
+static void ClearPush(void* out, const void* hit)
+{
+    uint32_t target = 0;
+    if (!g_stunProof || !out || !hit || !g_boss.entity || !ReadAt((uintptr_t)hit + 0x20, &target, 4) || target != g_boss.entity) return;
+    uint8_t* o = (uint8_t*)out;
+    if (o[0x1E] || o[0x1F] || Word(o + 0x0C) || Word(o + 0x10)) InterlockedIncrement(&g_pushesRefused);
+    memset(o + 0x0C, 0, 4);
+    memset(o + 0x10, 0, 4);
+    o[0x1E] = 0;
+    o[0x1F] = 0;
+}
+static void BlastDetour(uintptr_t a, void* out, const void* hit) { s_blast(a, out, hit); ClearPush(out, hit); }
+static uintptr_t EmitDetour(uintptr_t a, void* result, const void* hit, uint32_t mode) { ClearPush(result, hit); return s_emit(a, result, hit, mode); }
+
+/* 0.9.1: Yui: hold off the enemy spawns during the fight. DirectorSpawnAllowed (game.dll+0x952EB0, -> al) is the gate
+ * every director spawn asks (squads, patrols, breaches, drops, fabricators; game-director.md): it answers no while a
+ * boss is out. Enemies already there stay. */
+typedef uint8_t (*AllowFn)(uintptr_t ctx, uint32_t channel, uint8_t flag);
+static AllowFn s_allow;
+static volatile LONG g_spawnsHeld;
+static uint8_t AllowDetour(uintptr_t ctx, uint32_t channel, uint8_t flag)
+{
+    if (g_boss.entity) { InterlockedIncrement(&g_spawnsHeld); return 0; }
+    return s_allow(ctx, channel, flag);
+}
 static void HookCalc(void)
 {
+    if (hf->code_matches(game + 0x129D180, "48 89 4c 24 08 53 55 56 57 41 55 48 83 ec 60 41 8b 40 20 33 f6 3b 05 85 6a 1e 02 49 8b f8 44 0f") &&
+        !hf->hook(self, game + 0x129D180, (void*)BlastDetour, (void**)&s_blast)) Log("push-proof: explosion dispatch hooked");
+    else Log("explosion dispatch not hooked: explosions can still push it");
+    if (hf->code_matches(game + 0x129DD30, "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 81 ec a0 00 00 00 44") &&
+        !hf->hook(self, game + 0x129DD30, (void*)EmitDetour, (void**)&s_emit)) Log("push-proof: emission hooked");
+    else Log("emission not hooked");
+    if (hf->code_matches(game + 0x952EB0, "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 4c 8b 15 a2 35 9d 02 45 33") &&
+        !hf->hook(self, game + 0x952EB0, (void*)AllowDetour, (void**)&s_allow)) Log("spawns held while a boss is out: DirectorSpawnAllowed hooked");
+    else Log("DirectorSpawnAllowed not hooked: enemies keep spawning during the fight");
     if (!hf->code_matches(game + 0x129DC30, "48 89 5c 24 08 57 48 83 ec 30 33 c0 0f 57 c0 0f 11 02 49 8b f8 48 8b da 0f 11 42 10 89 42 20 41")) { Log("hit calculation is not the reviewed code: it can still be pushed"); return; }
     if (hf->hook(self, game + 0x129DC30, (void*)CalcDetour, (void**)&s_calc)) Log("hit calculation could not be hooked: it can still be pushed");
     else Log("push-proof: hit calculation (game.dll+0x129DC30) hooked");
@@ -854,9 +894,9 @@ static void Report(const char* why)
     int has = MaskOf(g_boss.entity, &mask);
     PerceiverText(g_boss.entity, per, sizeof per);
     Log("boss %u (%s): %.1f m from you, moved %.1f m; mask %s%u (wanted %u, rewritten %u times), %s; hit you %u, hit others %u; "
-        "hit by you %u, by others %u; damage taken %.0f (after the 1/20, 1/100 from others on its own side); stuns refused %ld, staggers refused %ld, hits with push/stagger cleared %ld",
+        "hit by you %u, by others %u; damage taken %.0f (after the 1/20, 1/100 from others on its own side); stuns refused %ld, staggers refused %ld, hits with push/stagger cleared %ld; spawns held %ld",
         g_boss.entity, why, haveMe ? sqrtf(Dist2(p, me)) : -1.0f, sqrtf(Dist2(p, g_boss.start)), has ? "" : "? ", mask, g_boss.mask,
-        g_boss.rewrites, per, g_boss.toPlayer, g_boss.toOthers, g_boss.fromPlayer, g_boss.fromOthers, g_boss.taken, (long)g_stunsRefused, (long)g_staggersRefused, (long)g_pushesRefused);
+        g_boss.rewrites, per, g_boss.toPlayer, g_boss.toOthers, g_boss.fromPlayer, g_boss.fromOthers, g_boss.taken, (long)g_stunsRefused, (long)g_staggersRefused, (long)g_pushesRefused, (long)g_spawnsHeld);
     char ref[200] = "";
     static long shown;
     long total = 0;
