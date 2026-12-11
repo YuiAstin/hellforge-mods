@@ -35,7 +35,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.7"
+#define VERSION "0.8.8"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -174,8 +174,11 @@ static uint64_t StartDetour(void* abilities, uint32_t entity, uint32_t ability, 
 {
     if ((ability == MARK_BARRAGE || ability == MARK_GRENADE) && entity && entity == g_boss.entity)
     {
+        /* 0.8.8: its own attacks played no animation, so it fired without aiming (Yui). The marker now starts the
+         * SEAF's own ability in its place, its rifle fire for the barrage (2317) and its grenade throw for the grenade
+         * (2330), so the game aims and animates it; the mod's rounds or blast go with it. */
         InterlockedExchange(&g_markHit, (LONG)ability);
-        return 0;
+        return s_start(abilities, entity, ability == MARK_BARRAGE ? 2317u : 2330u, mode, speed, s6, s7);
     }
     /* 0.8.5: still staggered and knocked about with the hit reaction refused (Yui): the SEAF's flinches and falls are
      * abilities of their own (2355, 2358, 2364, 2406... in 0.8.3's log: none of them in its menu). The boss starts only
