@@ -35,7 +35,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.6"
+#define VERSION "0.8.7"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -333,11 +333,36 @@ static int CanStrike(void)
     return 1;
 }
 /* where its own attacks go: its AI's target (a third side: whoever it fights), or you */
+/* 0.8.7: aimed at its target's root node, under the floating Overseers and the tall Harvester (Yui: "targeting was
+ * wrong"): now at the middle of its skeleton (the mean of its nodes within 15 m of the root), minus the 1 m the
+ * barrage adds for you */
+static int BodyCentre(uint32_t unit, float out[3])
+{
+    uintptr_t o = UnitObject(unit), nodes;
+    uint32_t count = 0;
+    static float m[128 * 16];
+    if (!o || !ReadAt(o + 0x70, &count, 4) || !count || count > 4096 || !(nodes = Pointer(o + 0x88))) return 0;
+    if (count > 128) count = 128;
+    if (!ReadAt(nodes, m, (size_t)count * 64)) return 0;
+    float sum[3] = {0, 0, 0};
+    int used = 0;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const float* t = m + 16 * i + 12;
+        if (!isfinite(t[0]) || !isfinite(t[1]) || !isfinite(t[2]) || fabsf(t[0] - m[12]) > 15 || fabsf(t[1] - m[13]) > 15 || fabsf(t[2] - m[14]) > 15) continue;
+        for (int k = 0; k < 3; k++) sum[k] += t[k];
+        used++;
+    }
+    if (!used) return 0;
+    for (int k = 0; k < 3; k++) out[k] = sum[k] / used;
+    out[2] -= 1.0f;
+    return 1;
+}
 static int AimAt(float out[3])
 {
     uint8_t d[24];
     uint32_t me = atomic_load(&g_avatar);
-    if (g_aim && g_aim != me && Descriptor(g_aim, d) && UnitNode(Word(d + 12), 0, out)) return 1;
+    if (g_aim && g_aim != me && Descriptor(g_aim, d) && (BodyCentre(Word(d + 12), out) || UnitNode(Word(d + 12), 0, out))) return 1;
     return PlayerPose(out, NULL);
 }
 static void BarrageFrame(void)
@@ -656,8 +681,49 @@ static volatile LONG g_bossUnit;
 #define EQN 512
 static volatile LONG g_eqHead, g_eqTail;
 static uint32_t g_eq[EQN];
+/* 0.8.7: 0.8.6's log named its staggers: hit_medium_front/back/left/right (its flinch from a hit) and suppressed
+ * (its cower under fire); found by hashing names. These, and the same flinch in the other sizes, are not passed on
+ * for the boss; for a moment after one its AiEnemy reaction state (+0x11C) is cleared, so its picker does not wait for
+ * a reaction that never plays. */
+static uint32_t g_swallow[24];
+static int g_nSwallow;
+static volatile LONG g_swallowed;
+static double g_reactClearUntil;
+static uint32_t Thin(const char* s)
+{
+    const uint64_t m = 0xc6a4a7935bd1e995ULL;
+    size_t len = strlen(s), n = len / 8;
+    uint64_t h = len * m;
+    for (size_t i = 0; i < n; i++) { uint64_t k; memcpy(&k, s + 8 * i, 8); k *= m; k ^= k >> 47; k *= m; h ^= k; h *= m; }
+    const unsigned char* t = (const unsigned char*)s + 8 * n;
+    size_t r = len & 7;
+    for (size_t i = r; i > 0; i--) h ^= (uint64_t)t[i - 1] << (8 * (i - 1));
+    if (r) h *= m;
+    h ^= h >> 47; h *= m; h ^= h >> 47;
+    return (uint32_t)(h >> 32);
+}
+static void SwallowInit(void)
+{
+    static const char* sizes[] = {"light", "medium", "heavy", "small", "large"};
+    static const char* dirs[] = {"front", "back", "left", "right"};
+    char b[40];
+    for (int i = 0; i < 5; i++)
+        for (int j = 0; j < 4; j++) { snprintf(b, sizeof b, "hit_%s_%s", sizes[i], dirs[j]); g_swallow[g_nSwallow++] = Thin(b); }
+    g_swallow[g_nSwallow++] = Thin("suppressed");
+    if (Thin("idle") != 0xFF6F5373u) { g_nSwallow = 0; Log("event names: the hash is not the game's: its staggers are not refused"); }
+}
+static int Swallow(uint32_t e)
+{
+    for (int i = 0; i < g_nSwallow; i++) if (g_swallow[i] == e) return 1;
+    return 0;
+}
 static uint64_t TrigDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
 {
+    if (g_bossUnit && (uint32_t)a == (uint32_t)g_bossUnit && g_stunProof && Swallow((uint32_t)b))
+    {
+        InterlockedIncrement(&g_swallowed);
+        return 0;
+    }
     if (g_bossUnit && (uint32_t)a == (uint32_t)g_bossUnit)
     {
         LONG n = InterlockedIncrement(&g_eqHead) - 1;
@@ -683,8 +749,24 @@ static void AnimWatch(void)
         uintptr_t g = Pointer(game + 0x3326308), api = g ? Pointer(g + 0x18) : 0, t = api ? Pointer(api + 0x370) : 0;
         if (t && t >= x && t < x + xs) { hooked = 1; if (hf->hook(self, t, (void*)TrigDetour, (void**)&s_trig)) Log("its animation events: the trigger could not be hooked"); else Log("its animation events: trigger hooked"); }
     }
+    if (!g_nSwallow) SwallowInit();
     uint8_t d[24];
     g_bossUnit = g_boss.entity && Descriptor(g_boss.entity, d) ? (LONG)Word(d + 12) : 0;
+    static LONG seenSwallowed;
+    if (g_swallowed != seenSwallowed)
+    {
+        seenSwallowed = g_swallowed;
+        g_reactClearUntil = g_now + 1.5;
+        static double told;
+        if (g_now - told > 3) { told = g_now; Log("  its stagger refused (%ld so far)", (long)g_swallowed); }
+    }
+    if (g_boss.entity && g_now < g_reactClearUntil)
+    {
+        uintptr_t am = Pointer(game + 0x33266C8), insts;
+        uint32_t i, st = 0, zero = 0;
+        if (am && Lookup(am + 0x2330, g_boss.entity, 1u << 16, &i) && (insts = Pointer(am + 0x2350)) && ReadAt(insts + 0xA50u * i + 0x11C, &st, 4) && st)
+            hf->write(insts + 0xA50u * i + 0x11C, &zero, 4);
+    }
     static unsigned shown;
     while (g_eqTail < g_eqHead)
     {
