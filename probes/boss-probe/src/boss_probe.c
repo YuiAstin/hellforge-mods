@@ -35,7 +35,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.9"
+#define VERSION "0.9.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -661,6 +661,33 @@ static uint64_t ReactDetour(void* mgr, uint32_t entity, void* dir, uint32_t stag
     if (entity && entity == g_boss.entity) { InterlockedIncrement(&g_staggersRefused); return 0; }
     return s_react(mgr, entity, dir, stagger, a5, a6, a7);
 }
+/* 0.9.0: bots still staggered it (Yui) with its flinches refused: their rockets and cannons push it. Each hit's
+ * outcome comes from the hit calculation (game.dll+0x129DC30: out, hit; kb_hits.h); for a hit on the boss its stagger
+ * (+0x0C), push (+0x10), knockdown (+0x1E) and hit reaction (+0x1F) are cleared, its damage kept. */
+typedef uintptr_t (*CalcFn)(uintptr_t a, void* out, const void* hit);
+static CalcFn s_calc;
+static volatile LONG g_pushesRefused;
+static uintptr_t CalcDetour(uintptr_t a, void* out, const void* hit)
+{
+    uintptr_t r = s_calc(a, out, hit);
+    uint32_t target = 0;
+    if (g_stunProof && out && hit && g_boss.entity && ReadAt((uintptr_t)hit + 0x20, &target, 4) && target == g_boss.entity)
+    {
+        uint8_t* o = (uint8_t*)out;
+        if (o[0x1E] || o[0x1F] || Word(o + 0x0C) || Word(o + 0x10)) InterlockedIncrement(&g_pushesRefused);
+        memset(o + 0x0C, 0, 4);
+        memset(o + 0x10, 0, 4);
+        o[0x1E] = 0;
+        o[0x1F] = 0;
+    }
+    return r;
+}
+static void HookCalc(void)
+{
+    if (!hf->code_matches(game + 0x129DC30, "48 89 5c 24 08 57 48 83 ec 30 33 c0 0f 57 c0 0f 11 02 49 8b f8 48 8b da 0f 11 42 10 89 42 20 41")) { Log("hit calculation is not the reviewed code: it can still be pushed"); return; }
+    if (hf->hook(self, game + 0x129DC30, (void*)CalcDetour, (void**)&s_calc)) Log("hit calculation could not be hooked: it can still be pushed");
+    else Log("push-proof: hit calculation (game.dll+0x129DC30) hooked");
+}
 static void HookReact(void)
 {
     if (!hf->code_matches(game + 0x941A20, "48 8B C4 44 89 48 20 4C 89 40 18 48 89 48 08 53 41 57 48 83 EC 78 3B 15")) { Log("hit reaction is not the reviewed code: it can still be staggered"); return; }
@@ -827,9 +854,9 @@ static void Report(const char* why)
     int has = MaskOf(g_boss.entity, &mask);
     PerceiverText(g_boss.entity, per, sizeof per);
     Log("boss %u (%s): %.1f m from you, moved %.1f m; mask %s%u (wanted %u, rewritten %u times), %s; hit you %u, hit others %u; "
-        "hit by you %u, by others %u; damage taken %.0f (after the 1/20, 1/100 from others on its own side); stuns refused %ld, staggers refused %ld",
+        "hit by you %u, by others %u; damage taken %.0f (after the 1/20, 1/100 from others on its own side); stuns refused %ld, staggers refused %ld, hits with push/stagger cleared %ld",
         g_boss.entity, why, haveMe ? sqrtf(Dist2(p, me)) : -1.0f, sqrtf(Dist2(p, g_boss.start)), has ? "" : "? ", mask, g_boss.mask,
-        g_boss.rewrites, per, g_boss.toPlayer, g_boss.toOthers, g_boss.fromPlayer, g_boss.fromOthers, g_boss.taken, (long)g_stunsRefused, (long)g_staggersRefused);
+        g_boss.rewrites, per, g_boss.toPlayer, g_boss.toOthers, g_boss.fromPlayer, g_boss.fromOthers, g_boss.taken, (long)g_stunsRefused, (long)g_staggersRefused, (long)g_pushesRefused);
     char ref[200] = "";
     static long shown;
     long total = 0;
@@ -1086,6 +1113,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     KbWorldInstall();
     HookRows();
     HookReact();
+    HookCalc();
     if (hf->code_matches(game + 0x8D61C0, "41 56 48 83 ec 20 3b 15 ?? ?? ?? ?? 45 8b f0 4c 8b 15 e2 0a a5 02") &&
         hf->code_matches(game + 0x8D625B, "ba bf 2c 08 d7 49 8b 82 78 20 01 00 44 89 34 88"))
         g_setMask = (SetMaskFn)(game + 0x8D61C0);
