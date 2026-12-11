@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/hina-boss/package",
+      "load": "session",
+      "resources": [
+        { "type": "unit", "copy": "0x75F7E96AF7DCD303", "name": "yui/hina-boss/rig" },
+        { "animations": "animations/hina.json", "unit": "yui/hina-boss/rig" }
+      ]
+    }
+  ]
+}

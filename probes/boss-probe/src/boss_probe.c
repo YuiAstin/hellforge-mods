@@ -2,6 +2,10 @@
  * mod spawn a SEAF trooper that fights for the enemy: shoots the Helldivers, is left alone by the enemies, and keeps
  * its side? Changes nothing else.
  *
+ * 1.0.0, the hybrid: the boss is Hina (an entity copy of the SEAF on her own model and bones, the local "Hina Boss
+ * Model" pack; a plain SEAF when the pack is off). The SEAF's AI keeps only its legs and eyes (path finding, targets):
+ * its attack menu holds only her two attacks, its reactions stay refused, and every animation is hers.
+ *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
  *               mask; none known: mask 2), taking a twentieth of every hit (a stand-in for boss health)
  *   Ctrl+Alt+G  spawn the boss on a side of its own (0.3.0): a faction bit neither yours nor the nearest enemy's, so
@@ -35,7 +39,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.9.1"
+#define VERSION "1.0.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -43,6 +47,7 @@
 #include "kitbase/kb_world.h"
 #include "kitbase/kb_spawn.h"
 #include "anim_names.h"
+
 
 static int g_barrageAi;   /* the running barrage is its AI's own (0.7.1): it stops when the boss can no longer strike */
 static uint32_t g_aim;   /* 0.8.4: what its own attacks aim at: its AI's target when picked (you if 0) */
@@ -53,6 +58,12 @@ static unsigned g_picks, g_fired, g_dropped;
 static void PickFired(uint32_t a, const char* how);
 
 #define SEAF UINT64_C(0x75F7E96AF7DCD303)   /* cha_battlefront_seaf, the SEAF trooper */
+/* Hina's entity copy: the SEAF's records on her unit (the pack's), whose header points at the bones and state
+ * machine this mod's data builds for yui/hina-boss/rig */
+#define HINA_UNIT "yui/hina-boss/hina"
+static const HfEntityDef kHina = {.size = sizeof(HfEntityDef), .name = "yui/hina-boss/hina_entity", .base = SEAF, .unit = HINA_UNIT};
+static HfRef g_hinaRes;
+static uint64_t g_bossRes = SEAF;   /* what the boss spawns as: Hina when her pack is in, else the SEAF */
 #define TOUGHNESS 0.05f                     /* the boss takes this share of every hit */
 
 typedef void (*SetMaskFn)(void* unused, uint32_t entity, uint32_t mask);
@@ -223,7 +234,7 @@ static void DrainAbilities(void)
         for (k = 0; k < g_nseen; k++) if (g_seen[k].res == res && g_seen[k].ability == a) break;
         if (k == g_nseen && g_nseen < SEEN) { g_seen[k].res = res; g_seen[k].ability = a; g_seen[k].count = 0; g_nseen++; }
         uint32_t count = k < SEEN ? ++g_seen[k].count : 0;
-        if (res && res != AVATAR && res != SEAF && FoeKind(res)) { g_lastEnemyAbility = a; g_lastEnemyRes = res; }
+        if (res && res != AVATAR && res != SEAF && res != g_bossRes && FoeKind(res)) { g_lastEnemyAbility = a; g_lastEnemyRes = res; }
         if (boss && (a == CUE_FIRE || a == CUE_FIRE2)) g_aiCue = a;
         if (boss) PickFired(a, "started");
         if (boss || count <= 3)
@@ -235,7 +246,7 @@ static void KeyList(void)
 {
     Log("abilities seen so far (%d kinds):", g_nseen);
     for (int k = 0; k < g_nseen; k++)
-        Log("  0x%016llX%s ability %u x%u", (unsigned long long)g_seen[k].res, g_seen[k].res == SEAF ? " (SEAF)" : g_seen[k].res == AVATAR ? " (Helldiver)" : "",
+        Log("  0x%016llX%s ability %u x%u", (unsigned long long)g_seen[k].res, g_seen[k].res == SEAF ? " (SEAF)" : g_seen[k].res == g_bossRes ? " (Hina)" : g_seen[k].res == AVATAR ? " (Helldiver)" : "",
             g_seen[k].ability, g_seen[k].count);
 }
 /* 0.5.0: an enemy's ability started on the boss returned and showed nothing (973 and 997, a bot's, in 0.4.0's log): an
@@ -248,7 +259,7 @@ static void KeyOwnAbility(void)
     if (!g_boss.entity) { Log("Ctrl+Alt+L: no boss out"); return; }
     if (!s_start || !mgr) { Log("Ctrl+Alt+L: StartAbility is not hooked"); return; }
     int own[SEEN], n = 0;
-    for (int k = 0; k < g_nseen; k++) if (g_seen[k].res == SEAF) own[n++] = k;
+    for (int k = 0; k < g_nseen; k++) if (g_seen[k].res == g_bossRes) own[n++] = k;
     if (!n) { Log("Ctrl+Alt+L: no SEAF ability seen yet (let the boss fight a little first)"); return; }
     int k = own[g_ownNext++ % n];
     uint32_t a = g_seen[k].ability;
@@ -549,9 +560,13 @@ static uintptr_t OptionsDetour(uintptr_t ctx, float* weights, uint32_t* count)
     /* 0.8.3 weighted them as its rifle, which was 0 nearly always (it was rarely in a position to shoot anyone):
      * now they count whenever it has a target, above its other moves, and go at that target */
     float w = BossTarget() ? 3.5f : 0.0f;   /* a third side: at whoever it is fighting */
-    weights[n] = w;
-    weights[n + 1] = w;
-    *count = n + 2;
+    /* 1.0.0: her menu is only her two attacks (the hybrid): the stock rows go, so the SEAF's own fire and moves never
+     * come up; moving and finding targets are not in the menu and stay the SEAF's */
+    memmove(g_rows, g_rows + 0x60u * n, 2 * 0x60u);
+    n = 0;
+    weights[0] = w;
+    weights[1] = w;
+    *count = 2;
     static double told;
     if (g_rowCalls++ < 3 || g_now - told > 5)
     {
@@ -890,7 +905,7 @@ static void Report(const char* why)
     uint32_t mask = 0;
     char per[64];
     int haveMe = PlayerPose(me, NULL);
-    if (!Descriptor(g_boss.entity, d) || Quad(d) != SEAF || !UnitNode(Word(d + 12), 0, p)) { Log("boss %u: gone (%s)", g_boss.entity, why); g_boss.entity = 0; return; }
+    if (!Descriptor(g_boss.entity, d) || Quad(d) != g_bossRes || !UnitNode(Word(d + 12), 0, p)) { Log("boss %u: gone (%s)", g_boss.entity, why); g_boss.entity = 0; return; }
     int has = MaskOf(g_boss.entity, &mask);
     PerceiverText(g_boss.entity, per, sizeof per);
     Log("boss %u (%s): %.1f m from you, moved %.1f m; mask %s%u (wanted %u, rewritten %u times), %s; hit you %u, hit others %u; "
@@ -970,6 +985,8 @@ static void KeySpawn(int rogue)
     float me[3], aim[3];
     uint64_t res = 0;
     if (g_boss.entity) { Log("Ctrl+Alt+H: a boss is out already (Ctrl+Alt+J takes it away)"); return; }
+    g_bossRes = g_hinaRes && KbUnitLoaded(hf->resource_hash(HINA_UNIT)) ? g_hinaRes : SEAF;
+    if (g_bossRes == SEAF) Log("the boss: %s, so a plain SEAF", g_hinaRes ? "Hina's model is not loaded (is the Hina Boss Model pack on?)" : "Hina's entity copy was refused");
     if (!PlayerPose(me, aim)) { Log("Ctrl+Alt+H: you are not readable (fire a shot first)"); return; }
     g_pendingMask = 2;
     uint32_t enemy = 0;
@@ -1010,11 +1027,11 @@ static void KeySpawn(int rogue)
 static void SpawnFrame(void)
 {
     if (!g_pending) return;
-    int r = KbLoadFor(SEAF);
+    int r = KbLoadFor(g_bossRes);
     if (r == HF_PACKAGE_LOADING && g_now < g_pendingUntil) return;
     g_pending = 0;
     if (r != HF_PACKAGE_RESIDENT) { Log("boss: the SEAF trooper's package did not load (%d)", r); return; }
-    uint32_t e = KbSpawnEntity(SEAF, g_pendingAt, "the boss");
+    uint32_t e = KbSpawnEntity(g_bossRes, g_pendingAt, g_bossRes == SEAF ? "the boss (a SEAF)" : "the boss (Hina)");
     if (!e) return;
     uint32_t before = 0;
     char per[64];
@@ -1035,7 +1052,7 @@ static void KeyRemove(void)
 {
     if (!g_boss.entity) { Log("Ctrl+Alt+J: no boss out"); return; }
     Report("taken away");
-    if (!KbRemoveEntity(g_boss.entity, SEAF)) Log("Ctrl+Alt+J: boss %u could not be taken away", g_boss.entity);
+    if (!KbRemoveEntity(g_boss.entity, g_bossRes)) Log("Ctrl+Alt+J: boss %u could not be taken away", g_boss.entity);
     g_boss.entity = 0;
 }
 
@@ -1172,8 +1189,10 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
     self = mod;
-    if (!api || api->version < 16 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
-    Log("Boss Probe " VERSION ": a SEAF trooper on the enemy's side (research)");
+    if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
+    Log("Boss Probe " VERSION ": Hina on the SEAF's legs and eyes, her own attacks and animations (research)");
+    g_hinaRes = api->register_entity(mod, &kHina);
+    Log(g_hinaRes ? "Hina's entity copy: 0x%016llX on " HINA_UNIT : "Hina's entity copy was refused (0x%016llX)", (unsigned long long)g_hinaRes);
     if (hf_hook_StartAbility(mod, (HfFn_StartAbility)StartDetour, (HfFn_StartAbility*)&s_start, 0)) Log("StartAbility by name refused: hooked by address once the game loads");
     else { g_startByName = 1; Log("StartAbility hooked by name"); }
     if (hf_hook_ApplyStatus(mod, StatusDetour, &s_status, 0)) Log("ApplyStatus by name refused: it can still be stunned");
