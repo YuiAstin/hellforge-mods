@@ -40,7 +40,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "1.0.2"
+#define VERSION "1.0.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -675,6 +675,28 @@ static void StatusDetour(void* receivers, uint32_t entity, uint32_t type, uint32
     }
     s_status(receivers, entity, type, r9, buildup, s6, s7);
 }
+/* 1.0.3: she went down like a wounded SEAF, prone with a stim prompt (Yui): that is life state 1, downed. Refused for
+ * the boss; at no health it becomes death (2), so she still dies. */
+static HfFn_SetLifeState s_life;
+static volatile LONG g_downsRefused;
+static uint32_t BossHealthIndex(uintptr_t mgr)
+{
+    uint8_t h[88];
+    uintptr_t rec = HealthRec(g_boss.entity);
+    if (!rec || !ReadAt(mgr + 4112, h, sizeof h) || rec < (uintptr_t)Quad(h + 72)) return UINT32_MAX;
+    return (uint32_t)((rec - (uintptr_t)Quad(h + 72)) / 440u);
+}
+static void LifeDetour(void* health, uint32_t index, uint32_t state, uint32_t kind, uint32_t element)
+{
+    if (state == 1 && g_boss.entity && health && index == BossHealthIndex((uintptr_t)health))
+    {
+        int32_t hp = 0;
+        InterlockedIncrement(&g_downsRefused);
+        if (!HealthOf(g_boss.entity, &hp, NULL) || hp > 0) return;
+        state = 2;
+    }
+    s_life(health, index, state, kind, element);
+}
 static uint64_t ReactDetour(void* mgr, uint32_t entity, void* dir, uint32_t stagger, uint64_t a5, uint64_t a6, uint64_t a7)
 {
     if (entity && entity == g_boss.entity) { InterlockedIncrement(&g_staggersRefused); return 0; }
@@ -913,9 +935,9 @@ static void Report(const char* why)
     int has = MaskOf(g_boss.entity, &mask);
     PerceiverText(g_boss.entity, per, sizeof per);
     Log("boss %u (%s): %.1f m from you, moved %.1f m; mask %s%u (wanted %u, rewritten %u times), %s; hit you %u, hit others %u; "
-        "hit by you %u, by others %u; damage taken %.0f (after the 1/20, 1/100 from others on its own side); stuns refused %ld, staggers refused %ld, hits with push/stagger cleared %ld; spawns held %ld",
+        "hit by you %u, by others %u; damage taken %.0f (after the 1/20, 1/100 from others on its own side); stuns refused %ld, staggers refused %ld, downs refused %ld, hits with push/stagger cleared %ld; spawns held %ld",
         g_boss.entity, why, haveMe ? sqrtf(Dist2(p, me)) : -1.0f, sqrtf(Dist2(p, g_boss.start)), has ? "" : "? ", mask, g_boss.mask,
-        g_boss.rewrites, per, g_boss.toPlayer, g_boss.toOthers, g_boss.fromPlayer, g_boss.fromOthers, g_boss.taken, (long)g_stunsRefused, (long)g_staggersRefused, (long)g_pushesRefused, (long)g_spawnsHeld);
+        g_boss.rewrites, per, g_boss.toPlayer, g_boss.toOthers, g_boss.fromPlayer, g_boss.fromOthers, g_boss.taken, (long)g_stunsRefused, (long)g_staggersRefused, (long)g_downsRefused, (long)g_pushesRefused, (long)g_spawnsHeld);
     char ref[200] = "";
     static long shown;
     long total = 0;
@@ -1201,6 +1223,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     else { g_startByName = 1; Log("StartAbility hooked by name"); }
     if (hf_hook_ApplyStatus(mod, StatusDetour, &s_status, 0)) Log("ApplyStatus by name refused: it can still be stunned");
     else Log("stun-proof: ApplyStatus hooked by name");
+    if (hf_hook_SetLifeState(mod, LifeDetour, &s_life, 0)) Log("SetLifeState by name refused: she can still be downed");
+    else Log("down-proof: SetLifeState hooked by name");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     int ok = api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) &&
