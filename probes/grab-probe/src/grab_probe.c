@@ -19,6 +19,8 @@
  *   sets the hit result's knockdown flag, the one Primed Sure Footed clears on the player; it is still placed at the
  *   hand each frame: does the ragdoll follow?), 3 frozen, then flung when let go (pushed 12 m/s ahead and 5 up, and its
  *   hits in the next 1.5 s knock it down). Keep swinging while it is held: the flag rides on a hit.
+ * 0.2.3 (Yui: the held one's body moved her about): she and the held one no longer collide (kb_nocollide.h: the
+ *   physics pair check drops their pairs); the log counts the contacts dropped.
  * 0.2.2: no more cycling: Ctrl+Shift+U grabs and ragdolls it in hand (mode 2), Ctrl+Shift+I grabs and flings it when let go
  *   (mode 3).
  * 0.2.1 (0.2.0 played only in modes 0 and 1; Yui: a velocity for one frame does nothing): it starts in mode 2, and the
@@ -37,13 +39,14 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.2"
+#define VERSION "0.2.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_world.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_hits.h"
+#include "kitbase/kb_nocollide.h"
 
 #define REACH 3.0f
 #define HOLD 1.5
@@ -291,10 +294,11 @@ static void Release(const char* why)
     }
     Freeze(0, 0, 0);
     VolumeOff();
+    NoCollide(0, 0);
     atomic_store(&g_held, 0);
-    Log("RELEASED (%s) after %.2f s: %u hits on it, health %d of %d at the grab, %s; the volume hit %u times in all; frozen: animation %u frames, abilities %u; knocked down %u of the hits on it",
+    Log("RELEASED (%s) after %.2f s: %u hits on it, health %d of %d at the grab, %s; the volume hit %u times in all; frozen: animation %u frames, abilities %u; knocked down %u of the hits on it; contacts with you dropped %u",
         why, g_now - g_start, atomic_load(&g_hits), hp, g_hp0, Alive(e) ? "alive" : "dead", atomic_load(&g_volHits),
-        atomic_exchange(&g_animFrozen, 0), atomic_exchange(&g_abilFrozen, 0), atomic_exchange(&g_knocked, 0));
+        atomic_exchange(&g_animFrozen, 0), atomic_exchange(&g_abilFrozen, 0), atomic_exchange(&g_knocked, 0), atomic_exchange(&g_ncDropped, 0));
 }
 static void Grab(void)
 {
@@ -338,6 +342,7 @@ static void Grab(void)
     int mode = atomic_load(&g_mode);
     atomic_store(&g_held, pick);
     if (mode == 1 || mode == 3) Freeze(pick, g_heldUnit, 1);
+    NoCollide(MyUnit(), g_heldUnit);   /* 0.2.3 (Yui: its body seemed to shove her about): it and she no longer collide */
     Log("GRAB: entity %u (%016llx), %.1f m away, health %d, its middle %.2f m over its root, %s; walks %d; held: %s", pick, (unsigned long long)pickRes,
         (double)sqrtf(best), g_hp0, (double)g_mid, UnitTop(g_heldUnit, root) > 2.5f ? "a big one" : "small or medium", Walks(pick),
         kModes[mode]);
@@ -482,6 +487,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     KbWorldInstall();
     kb_hit_after = HitAfter;
     HitsInstall("the knockdown on the held one");
+    NoCollideInstall();
     FreezeInstall();
     s_node = (NodeFn)hf_fn_UnitNode(self);
     s_hasNode = hf_fn_UnitHasNode(self);
