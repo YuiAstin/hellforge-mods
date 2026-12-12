@@ -64,6 +64,9 @@ static const char* const kModes[4] = {"placed only (its animation and abilities 
 static float g_flingV[3], g_flingFrom[3];
 static double g_flingPushUntil;
 static unsigned g_flingFrames;
+static atomic_uint g_fling;               /* the one let go, to knock down (mode 3) */
+static atomic_ullong g_flingUntilMs;
+static atomic_uint g_knocked, g_knockSeen;
 /* 0.2.1: the push every frame (0.2.0's one frame of velocity: the game's own movement took it back at once) */
 static void FlingFrame(void)
 {
@@ -79,9 +82,6 @@ static void FlingFrame(void)
     }
     if (g_setVelocity && Walks(e)) { g_setVelocity(NULL, e, g_flingV); g_flingFrames++; }
 }
-static atomic_uint g_fling;               /* the one let go, to knock down (mode 3) */
-static atomic_ullong g_flingUntilMs;
-static atomic_uint g_knocked, g_knockSeen;
 static atomic_uint g_held;               /* the held enemy (0: none) */
 static uint32_t g_heldUnit;
 static uint64_t g_heldRes;
