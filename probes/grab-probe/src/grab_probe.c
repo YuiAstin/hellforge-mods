@@ -19,6 +19,7 @@
  *   sets the hit result's knockdown flag, the one Primed Sure Footed clears on the player; it is still placed at the
  *   hand each frame: does the ragdoll follow?), 3 frozen, then flung when let go (pushed 12 m/s ahead and 5 up, and its
  *   hits in the next 1.5 s knock it down). Keep swinging while it is held: the flag rides on a hit.
+ * 0.2.4 (Yui: one that lives sinks into the ground): never held under the ground, and set down on it when let go.
  * 0.2.3 (Yui: the held one's body moved her about): she and the held one no longer collide (kb_nocollide.h: the
  *   physics pair check drops their pairs); the log counts the contacts dropped.
  * 0.2.2: no more cycling: Ctrl+Shift+U grabs and ragdolls it in hand (mode 2), Ctrl+Shift+I grabs and flings it when let go
@@ -39,7 +40,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.3"
+#define VERSION "0.2.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -266,6 +267,16 @@ static void SendAnim(uint32_t entity, uint32_t event)
     if (anim && mgr) anim(mgr, entity, event, 0, 1);
 }
 
+static float g_heldLast[3];
+static float GroundUnder(float x, float y, float z, uint32_t skipEntity)
+{
+    float from[3] = {x, y, z}, down[3] = {0, 0, -1};
+    int bodies = g_rayBodies;
+    g_rayBodies = 1;
+    float d = RayWith(UnitOf(skipEntity), from, down, 4.0f, 0, 0x80000009u, NULL);
+    g_rayBodies = bodies;
+    return d >= 0 && d <= 4.0f ? z - d : NAN;
+}
 /* ---- the grab ---- */
 static void Release(const char* why)
 {
@@ -291,6 +302,13 @@ static void Release(const char* why)
         atomic_store(&g_flingUntilMs, GetTickCount64() + 1500);
         Log("  flung: pushed %.0f m/s ahead and %.0f up every frame for %.1f s; its hits in 1.5 s knock it down", (double)FLING_SPEED, (double)FLING_UP,
             (double)FLING_PUSH_TIME);
+    }
+    if (Alive(e) && g_setPosition && Walks(e) && QueryIdle() && atomic_load(&g_mode) != 3)
+    {
+        float gz = GroundUnder(g_heldLast[0], g_heldLast[1], g_heldLast[2] + 1.5f, e), p[3] = {g_heldLast[0], g_heldLast[1], g_heldLast[2]};
+        if (isfinite(gz)) p[2] = gz + 0.05f;
+        g_setPosition(NULL, e, p);
+        Log("  set down on the ground (%.2f m under where it was held)", (double)(g_heldLast[2] - p[2]));
     }
     Freeze(0, 0, 0);
     VolumeOff();
@@ -365,6 +383,10 @@ static void HoldFrame(void)
     want[0] = hand[0] + fx * AHEAD;
     want[1] = hand[1] + fy * AHEAD;
     want[2] = hand[2] - g_mid;
+    /* 0.2.4 (Yui: one that lives sinks into the ground): never under the ground where it is held */
+    float gz = GroundUnder(want[0], want[1], hand[2] + 0.5f, e);
+    if (isfinite(gz) && want[2] < gz) want[2] = gz;
+    memcpy(g_heldLast, want, sizeof want);
     static const float zero[3] = {0, 0, 0};
     int walks = Walks(e);
     if (g_setPosition && g_setVelocity && walks && QueryIdle())

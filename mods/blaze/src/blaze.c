@@ -1,6 +1,11 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.11 (0.1.10 played: the slides ran 2-5 m/s; the held one that lived sank into the ground): the game's slide carries
+ *   her moving speed (SlideUpdate reads it each frame and slows it), which the swing's lunge had raised: it is set to
+ *   dodge_speed (8) as the slide starts; slide_boost back to 1 (it changed nothing). The held one is never put under the
+ *   ground, and one that lives is set down on the ground when let go.
+ *
  * 0.1.10 (Yui: keep the faster slide after a swing, it looks right; the held enemy's body moves her about): the swing
  *   cancel is off (cancel_swing 0); each game slide logs her speed every 0.1 s and whether a swing was running, to make
  *   every slide like that one; the held enemy and she no longer collide (kb_nocollide.h).
@@ -79,7 +84,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.10"
+#define VERSION "0.1.11"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -103,9 +108,9 @@ KB_OPTIONS_EXPORTS(blaze)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_sawDamage = 1.5f, s_sawAp = 1, s_heatLow = 0.6f, s_heatHigh = 1.5f, s_heatSpeed = 0.3f, s_heatFill = 4, s_heatWait = 2, s_heatDrain = 3;
 static int s_dodge = 1, s_gameSlide = 1;
-static float s_slideBoost = 1.5f;
+static float s_slideBoost = 1.0f;
 static int s_cancelSwing = 0;
-static float s_dodgeSpeed = 15, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
+static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static float s_grabReach = 3, s_grabDamage = 1500, s_grabTime = 1.5f, s_grabKillCap = 2000;
 static float s_psEvery = 3, s_psMult = 2.9f;
 static float s_xCharge = 60, s_xMult = 2, s_xTaken = 0.35f;
@@ -271,7 +276,7 @@ typedef uint8_t (*SlideAskFn)(void* ctx);
 static SlideFn s_slideStart;
 static SlideAskFn s_canSlide, s_isSliding;
 static atomic_uint g_gameSlides, g_gameRefused;
-static atomic_int g_slideV0 = -1;
+static atomic_int g_slideV0 = -1, g_slideVBefore = -1;
 static void MoveDir(float out[2]);
 static int InManager(uintptr_t mgr, uint32_t entity, uint32_t* index);
 static int GameSlide(uint32_t* diveCtx, uint32_t me)
@@ -305,6 +310,23 @@ static int GameSlide(uint32_t* diveCtx, uint32_t me)
             float v1 = v0 * s_slideBoost;
             hf->write(srec + 20ull * si + 4, &v1, 4);
             atomic_store(&g_slideV0, (int)(v0 * 1000));
+        }
+    }
+    /* 0.1.11: her moving speed, which the slide carries and slows each frame (SlideUpdate, 0xA71390, reads it at
+     * +0xA7AC8 of her movement state: [game+0x3326D20] +0x150 + 0xA7AEC per entity, its entity map at +0xF8): the
+     * swing's lunge raised it, which is why a swing just before took her further. Set to dodge_speed the way she moves. */
+    uintptr_t act = Pointer(game + 0x3326D20);
+    uint32_t mi = 0;
+    if (act && InManager(act + 0xE0, me, &mi) && mi < 64)
+    {
+        uintptr_t vel = act + 0x150 + 0xA7AECull * mi + 0xA7AC8;
+        float v[3];
+        if (ReadAt(vel, v, sizeof v) && isfinite(v[0]))
+        {
+            atomic_store(&g_slideVBefore, (int)(sqrtf(v[0] * v[0] + v[1] * v[1]) * 1000));
+            v[0] = dir[0] * s_dodgeSpeed;
+            v[1] = dir[1] * s_dodgeSpeed;
+            hf->write(vel, v, 8);
         }
     }
     atomic_fetch_add(&g_gameSlides, 1);
@@ -470,7 +492,8 @@ static void DodgeFrame(void)
             g_sampleAt = g_now;
             g_sampleOk = PlayerPose(g_sampleLast, NULL);
             int v0 = atomic_load(&g_slideV0);
-            if (toldG++ < 16) Log("the slide: the game's own, from %.0f m/s; its slide value %.3f, x%.2f", (double)s_dodgeSpeed, v0 / 1000.0, (double)s_slideBoost);
+            if (toldG++ < 16) Log("the slide: the game's own; her speed %.1f m/s set to %.1f; its slide value %.3f, x%.2f", atomic_load(&g_slideVBefore) / 1000.0,
+                                  (double)s_dodgeSpeed, v0 / 1000.0, (double)s_slideBoost);
             seenGame = gs;
         }
         static unsigned seenInt;
@@ -629,10 +652,28 @@ static uint32_t g_heldUnit;
 static double g_grabUntil, g_grabStart;
 static float g_heldMid;
 static atomic_int g_grabFinish;
+/* The ground's height under (x, y), looking down from z for 4 m past the held one's own body (NAN: none) */
+static float g_heldLast[3];
+static float GroundUnder(float x, float y, float z, uint32_t skipEntity)
+{
+    float from[3] = {x, y, z}, down[3] = {0, 0, -1};
+    int bodies = g_rayBodies;
+    g_rayBodies = 1;   /* bodies, ragdolls and enemies are no ground */
+    float d = RayWith(UnitOf(skipEntity), from, down, 4.0f, 0, 0x80000009u, NULL);
+    g_rayBodies = bodies;
+    return d >= 0 && d <= 4.0f ? z - d : NAN;
+}
 static void GrabRelease(const char* why)
 {
     uint32_t e = atomic_load(&g_held);
     if (!e) return;
+    /* one that lives is set down on the ground under where it was held */
+    if (Alive(e) && g_setPosition && Walks(e) && QueryIdle())
+    {
+        float g = GroundUnder(g_heldLast[0], g_heldLast[1], g_heldLast[2] + 1.5f, e), p[3] = {g_heldLast[0], g_heldLast[1], g_heldLast[2]};
+        if (isfinite(g)) p[2] = g + 0.05f;
+        g_setPosition(NULL, e, p);
+    }
     Freeze(0, 0, 0);
     NoCollide(0, 0);
     if (g_volOn) { s_vStop(NULL, g_volOn, g_vol); g_volOn = 0; }
@@ -689,6 +730,10 @@ static void GrabFrame(void)
     float hand[3], me[3], fwd[2];
     if (!Hand(hand) || !Me(me, fwd)) { GrabRelease("her hand is not found"); return; }
     float want[3] = {hand[0] + fwd[0] * 0.25f, hand[1] + fwd[1] * 0.25f, hand[2] - g_heldMid};
+    /* 0.1.11 (Yui: one that lives sinks into the ground): never under the ground where it is held */
+    float g = GroundUnder(want[0], want[1], hand[2] + 0.5f, e);
+    if (isfinite(g) && want[2] < g) want[2] = g;
+    g_heldLast[0] = want[0]; g_heldLast[1] = want[1]; g_heldLast[2] = want[2];
     static const float zero[3] = {0, 0, 0};
     if (g_setPosition && g_setVelocity && Walks(e) && QueryIdle()) { g_setVelocity(NULL, e, zero); g_setPosition(NULL, e, want); }
 }

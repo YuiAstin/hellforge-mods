@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.grab-probe",
   "name": "Grab Probe (research)",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Research only, for Blaze's counter: grabs the nearest enemy in front of you and holds it at your left hand for 1.5 s. Ctrl+Shift+U: it is knocked down (ragdolled) by every hit while held. Ctrl+Shift+I: it is flung ahead of you and knocked down when let go. Keep swinging while it is held. The log says where it was held and what it took. Solo or host. Turn off when done.",
   "gameplay": true,
   "code": {
