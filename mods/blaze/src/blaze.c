@@ -1,6 +1,9 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.1 (0.1.0 crashed the game on Z: the chainsaw spawned before its model was in): Z loads the CQC-9's own package
+ *   (at the mission start too) and spawns only once the game has its model.
+ *
  * 0.1.0 (untested, 2026-12-12): the whole kit, first build.
  *   Z: her chainsaw (key_s1): a copy of the CQC-9 Defoliation Tool of her own (no armory entry, in no loadout) put in
  *     her support slot, her support weapon back on the second press (Mostima's wand). Unlimited fuel. Its hits deal
@@ -43,7 +46,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -522,6 +525,16 @@ static void SawAbort(const char* why)
     g_saw = g_wNew = 0;
     g_w = W_IDLE;
 }
+/* the CQC-9's LoadoutPackage (packages/generated/loadout/...), loaded and kept for the session once asked for */
+static uint64_t g_sawPkg;
+static int SawPackage(void)
+{
+    if (!g_sawPkg && !LoadoutPackage(HF_ENTITY_CQC9_DEFOLIATION_TOOL, &g_sawPkg)) return 0;
+    int st = hf->load_package(self, g_sawPkg);
+    static int told;
+    if (!told && st == HF_PACKAGE_RESIDENT) { told = 1; Log("her chainsaw: the CQC-9's package %016llx is in", (unsigned long long)g_sawPkg); }
+    return st;
+}
 static void ZPress(void)
 {
     uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
@@ -556,9 +569,12 @@ static void SawFrame(void)
     {
     case W_PACKAGE:
     {
-        int st = EntityReady(g_sawEntity);
-        if (st == HF_PACKAGE_LOADING) { if (g_now > g_wAt) SawAbort("its package did not load"); break; }
-        if (!st) { SawAbort("the game can't have its model"); break; }
+        /* 0.1.1: the CQC-9's own package, asked for by name and waited for (0.1.0 asked through the copy's record, got
+         * nothing, spawned a chainsaw whose model the game did not have, and the game crashed) */
+        int st = SawPackage();
+        if (st == HF_PACKAGE_LOADING) { if (g_now > g_wAt) SawAbort("the CQC-9's package did not load in 8 s"); break; }
+        if (st != HF_PACKAGE_RESIDENT) { SawAbort("the CQC-9's package can't be loaded"); break; }
+        if (EntityLoaded(HF_ENTITY_CQC9_DEFOLIATION_TOOL) != 1) { if (g_now > g_wAt) SawAbort("the game does not have the CQC-9's model"); break; }
         if (!(g_saw = SpawnNear(g_sawEntity, "her chainsaw"))) { SawAbort("no chainsaw came"); break; }
         g_w = W_SPAWNED;
         g_wAt = g_now + 0.75;
@@ -903,7 +919,7 @@ static void Reset(const char* why)
     atomic_store(&g_defibFloor, 0);
     g_swings = g_psSwings = g_psHits = g_sawHits = g_dodges = g_perfect = g_grabs = g_grabKills = g_defibs = g_cCasts = g_xCasts = g_swOns = 0;
     g_lastTarget = 0;
-    if (start) g_avatarNet = 0;
+    if (start) { g_avatarNet = 0; if (g_sawEntity && SawPackage() == 0) Log("her chainsaw: the CQC-9's package was not found: Z can't give it"); }
     memset(g_foe, 0, sizeof g_foe);
     memset(g_foeRes, 0, sizeof g_foeRes);
 }
