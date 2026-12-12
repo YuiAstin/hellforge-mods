@@ -1,11 +1,14 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.2 (0.1.1 crashed as the chainsaw spawned: its entity copy lacked a component HellForge could not copy): her
+ *   chainsaw is a CQC-9 of the game's own, hers by its entity (the one Z spawned); its stats were the kit's hit hooks' anyway.
+ *
  * 0.1.1 (0.1.0 crashed the game on Z: the chainsaw spawned before its model was in): Z loads the CQC-9's own package
  *   (at the mission start too) and spawns only once the game has its model.
  *
  * 0.1.0 (untested, 2026-12-12): the whole kit, first build.
- *   Z: her chainsaw (key_s1): a copy of the CQC-9 Defoliation Tool of her own (no armory entry, in no loadout) put in
+ *   Z: her chainsaw (key_s1): a CQC-9 Defoliation Tool (0.1.0: an entity copy; 0.1.2: the game's own, hers by entity) put in
  *     her support slot, her support weapon back on the second press (Mostima's wand). Unlimited fuel. Its hits deal
  *     saw_damage x the CQC-9's and pierce saw_ap more. Heat: it builds while her saw keeps landing hits (full in
  *     heat_fill s), from heat_low to heat_high x damage and up to heat_speed faster swings; it drains heat_wait s after
@@ -46,7 +49,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -135,7 +138,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
 }
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
-static uint64_t g_sawEntity;                  /* her chainsaw (an entity copy of the CQC-9) */
+static uint64_t g_sawEntity;                  /* the CQC-9 (her chainsaw is the one Z spawned: g_saw) */
 static atomic_int g_sawHeld;                  /* it is in her hands */
 static double g_heat, g_lastSawHit = -100;    /* heat 0 .. 1 */
 static atomic_int g_heatPct;                  /* for the hit thread: heat x 1000 */
@@ -862,7 +865,7 @@ static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
 {
     OnWeapon(mod, info, user);
     const HfWeaponEvent* w = (const HfWeaponEvent*)info;
-    if (w->avatar && w->avatar == atomic_load(&g_avatar)) atomic_store(&g_sawHeld, w->entity && g_sawEntity && w->resource == g_sawEntity);
+    if (w->avatar && w->avatar == atomic_load(&g_avatar)) atomic_store(&g_sawHeld, w->entity && g_saw && w->entity == g_saw);
 }
 static void OnHeal(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -1133,16 +1136,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     api->log(mod, "Blaze %s: keys %s / %s / %s (her chainsaw, Chainsaw Extension Module, Boiling Burst)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
     if (s_badKey) api->log(mod, "blaze.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
-    /* her chainsaw: an entity copy of the CQC-9 with records of its own (no armory entry, in no loadout) */
-    HfEntity saw = {sizeof saw};
-    saw.base = HF_ENTITY_CQC9_DEFOLIATION_TOOL;
-    saw.name = "yui/blaze/chainsaw";
-    saw.own_all = 1;
-    saw.designation = "BLZ-1";
-    saw.title = "Blaze's Chainsaw";
-    saw.description = "Blaze's chainsaw. It bites harder the longer it runs, and never runs dry.";
-    g_sawEntity = api->add_entity ? api->add_entity(mod, &saw) : 0;
-    api->log(mod, g_sawEntity ? "her chainsaw is entity %016llx" : "her chainsaw was not added: Z does nothing", (unsigned long long)g_sawEntity);
+    /* her chainsaw: a CQC-9 Defoliation Tool of the game's own, told from any other by its entity (0.1.1's entity copy
+     * crashed the game as it spawned: HellForge could not copy one of its components, 54) */
+    g_sawEntity = HF_ENTITY_CQC9_DEFOLIATION_TOOL;
     /* Boiling Burst's blast */
     HfDamage blastDamage = {sizeof blastDamage};
     blastDamage.base = 335;   /* the Frag's damage row */
