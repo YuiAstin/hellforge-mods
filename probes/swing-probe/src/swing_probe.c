@@ -52,6 +52,11 @@
  * 0.6.1 (0.6.0 played: mode 1 was picked with the pistol in hand, so it swapped for the pistol and put the game's
  *   clips back when the chainsaw came out): mode 1 swaps while the CQC-9 Defoliation Tool (bf4cfd2aeabfb5a4) is in
  *   hand, whatever was held when the mode was picked.
+ *
+ * 0.6.2 (0.6.1 played: her swing shows, but she stops walking while swinging): the body states on layer 1 blend 10
+ *   clips, standing plus 8 move directions (move_speed, move_angle). Her clip is a standing swing, so by default it now
+ *   takes only the standing slot; the 9 moving slots keep the game's walking swings (moving = 0 in swing-probe.ini;
+ *   moving = 1 puts hers in all of them, as 0.6.x did).
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -66,7 +71,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.1"
+#define VERSION "0.6.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -116,7 +121,7 @@ static const Target kTargets[] = {
 #define NTARGET (int)(sizeof kTargets / sizeof kTargets[0])
 static uint64_t g_saved[NTARGET][NCLIP];   /* the game's clips of each list, read before the first swap */
 static int g_haveSaved;
-static int g_handClip = 1;
+static int g_handClip = 1, g_moving = 0;
 /* the stand-in: the two-hand weapon swing's standing clip, in every slot */
 #define STANDIN_GENERIC UINT64_C(0xD06D126B61B72316)
 static void StandIn(const Target* t, uint64_t* out)
@@ -124,8 +129,10 @@ static void StandIn(const Target* t, uint64_t* out)
     uint64_t b = g_swingB ? g_swingB : g_swingA;
     uint64_t own = t->game == kSaw1 || t->from == -3 ? g_swingA : t->game == kSaw2 || t->from == -4 ? b : 0;
     int hand = t->game == kSaw1 || t->game == kSaw2;
+    int ti = (int)(t - kTargets);
     for (uint32_t i = 0; i < t->n; i++)
-        out[i] = t->from >= 0 ? kClips[t->from][i] : t->from == -2 ? t->game[i] : (hand && !g_handClip) ? t->game[i] : own ? own : STANDIN_GENERIC;
+        if ((t->from == -3 || t->from == -4) && t->n == NCLIP && i > 0 && !g_moving && g_haveSaved) out[i] = g_saved[ti][i];
+        else out[i] = t->from >= 0 ? kClips[t->from][i] : t->from == -2 ? t->game[i] : (hand && !g_handClip) ? t->game[i] : own ? own : STANDIN_GENERIC;
 }
 static const int32_t kLayers[] = {0, 1, 2, 8, 18};
 #define NLAYERS (int)(sizeof kLayers / sizeof kLayers[0])
@@ -410,6 +417,9 @@ static void ReadIni(void)
     const char* h = strstr(text, "\nhand_clip");
     if (h) { h += 10; while (*h == ' ' || *h == '=') h++; g_handClip = atoi(h) != 0; }
     Log("hand slots: %s", g_handClip ? "her clip" : "the game's");
+    const char* mv = strstr(text, "\nmoving");
+    if (mv) { mv += 7; while (*mv == ' ' || *mv == '=') mv++; g_moving = atoi(mv) != 0; }
+    Log("moving swings: %s", g_moving ? "her clip" : "the game's (hers only when standing)");
     const char* k = strstr(text, "\nleft_ik");
     if (k) { k += 8; while (*k == ' ' || *k == '=') k++; g_leftIk = strtof(k, NULL); if (!(g_leftIk >= 0 && g_leftIk <= 1)) g_leftIk = 0; }
     Log("swing A: %s %016llx, swing B: %s %016llx", g_swingA ? "Yui's" : "the stand-in", (unsigned long long)(g_swingA ? g_swingA : STANDIN_GENERIC),
