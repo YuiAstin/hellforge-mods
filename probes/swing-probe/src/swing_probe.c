@@ -16,6 +16,13 @@
  *   2 play   the state machine is left alone. On each melee event your Helldiver also gets the other set's standing
  *            clip played directly (UnitCrossfadeAnimation, outside the state machine) on layer L. Ctrl+Shift+K cycles
  *            L through 0, 1, 2, 8, 18. Whether it shows, or the state machine overrides it, is the question.
+ *
+ * 0.2.0 (0.1.0 played: the CQC-9, held in the support slot, sends melee_generic, none of the four; the scan took 80 s
+ *   and UnitCrossfadeAnimation was not mapped by name): melee_generic's states join the swap: layer 18's upper-body
+ *   states 4, 20, 46, 62 (5 clips blended by aim_horizontal) and 32, 42 (one clip) play the two-hand swing's standing
+ *   clip instead. The scan starts on its own at the first mission (mode 1 swaps once it is done; the log says when).
+ *   UnitCrossfadeAnimation is found by its code when HellForge does not map it. Every event to your Helldiver is
+ *   logged now (repeats folded), so the chainsaw's own sawing (fire) shows too.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -30,21 +37,18 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "anim_names.h"
 
-#define WATCH 1.5
 #define NSTATE 4
 #define NCLIP 10
 
 /* the four melee weapon states of layer 8, from the game's file (offsets from state 323's clip list) */
 static const uint32_t kEvent[NSTATE] = {0x8383E730u, 0x3C7794BBu, 0x857D4A53u, 0x37042E4Fu};
 static const char* kStateName[NSTATE] = {"lat (323)", "one hand (324)", "two hand (325)", "shoulder-mounted (326)"};
-static const uint32_t kDelta[NSTATE] = {0x0, 0x1560, 0x2AC0, 0x4020};
-static const int kSwapFrom[NSTATE] = {2, 2, 1, 1};   /* which state's clips each plays in mode 1 and 2 */
 static const uint64_t kClips[NSTATE][NCLIP] = {
     {UINT64_C(0x392084A6E95789F2), UINT64_C(0xC36EBDD506F380F4), UINT64_C(0x44C3A101FD11392E), UINT64_C(0x690629AD604B2051), UINT64_C(0xE13280C59B10573E),
      UINT64_C(0x1FB1B25C63AFBEAC), UINT64_C(0xA81B8FB128C2394E), UINT64_C(0x7681FEF7500CD789), UINT64_C(0xC07B6D5967ECEF20), UINT64_C(0xC36EBDD506F380F4)},
@@ -55,6 +59,27 @@ static const uint64_t kClips[NSTATE][NCLIP] = {
     {UINT64_C(0x5E022A4B005F4539), UINT64_C(0x9C2D2DE942D0B440), UINT64_C(0x690EF32C957B8E74), UINT64_C(0xBBCBF0161DCA698D), UINT64_C(0x6E01A730DB1091A4),
      UINT64_C(0x227808D4A6727646), UINT64_C(0x24E07912F8FF51C0), UINT64_C(0x267F7898448CF2E5), UINT64_C(0xA2FA0E93604562EE), UINT64_C(0x9C2D2DE942D0B440)},
 };
+static const int kSwapFrom[NSTATE] = {2, 2, 1, 1};   /* which state's clips each plays in mode 1 and 2 */
+#define EV_MELEE_GENERIC 0x1B0C7B25u
+static const uint64_t kGeneric5[5] = {UINT64_C(0xC3E1A362BB7510B3), UINT64_C(0xE9B286B4E68EBE26), UINT64_C(0x68C8B07069CDDEE8), UINT64_C(0xE9F72B52EEC5036B), UINT64_C(0xC3E1A362BB7510B3)};
+static const uint64_t kGeneric1[1] = {UINT64_C(0xACBA7052F11802C8)};
+
+/* every clip list the swap changes: where (from state 323's list), how many, the game's clips, the stand-in */
+typedef struct { uint32_t delta, n; const uint64_t* game; int from; const char* what; } Target;
+static const Target kTargets[] = {
+    {0x0, NCLIP, kClips[0], 2, "L8 S323 lat"}, {0x1560, NCLIP, kClips[1], 1, "L8 S324 one hand"},
+    {0x2AC0, NCLIP, kClips[2], 1, "L8 S325 two hand"}, {0x4020, NCLIP, kClips[3], 1, "L8 S326 shoulder-mounted"},
+    {0x870E00, 5, kGeneric5, -1, "L18 S4 melee_generic"}, {0x873C50, 5, kGeneric5, -1, "L18 S20 melee_generic"},
+    {0x875A38, 1, kGeneric1, -1, "L18 S32 melee_generic"}, {0x8770C0, 1, kGeneric1, -1, "L18 S42 melee_generic"},
+    {0x877B18, 5, kGeneric5, -1, "L18 S46 melee_generic"}, {0x87A980, 5, kGeneric5, -1, "L18 S62 melee_generic"},
+};
+#define NTARGET (int)(sizeof kTargets / sizeof kTargets[0])
+/* the stand-in for melee_generic: the two-hand weapon swing's standing clip, in every slot */
+#define STANDIN_GENERIC UINT64_C(0xD06D126B61B72316)
+static void StandIn(const Target* t, uint64_t* out)
+{
+    for (uint32_t i = 0; i < t->n; i++) out[i] = t->from >= 0 ? kClips[t->from][i] : STANDIN_GENERIC;
+}
 static const int32_t kLayers[] = {0, 1, 2, 8, 18};
 #define NLAYERS (int)(sizeof kLayers / sizeof kLayers[0])
 
@@ -150,8 +175,8 @@ static DWORD WINAPI ScanThread(LPVOID arg)
                         uintptr_t cand = at + i;
                         int ok = 1;
                         uint64_t got[NCLIP];
-                        for (int s = 1; s < NSTATE && ok; s++)
-                            ok = !hf->read(cand + kDelta[s], got, sizeof got) && !memcmp(got, kClips[s], sizeof got);
+                        for (int s = 1; s < NTARGET && ok; s++)
+                            ok = !hf->read(cand + kTargets[s].delta, got, 8 * kTargets[s].n) && !memcmp(got, kTargets[s].game, 8 * kTargets[s].n);
                         if (ok) { found = cand; break; }
                     }
             }
@@ -183,20 +208,29 @@ static void Swap(int on)
     uintptr_t lists = atomic_load(&g_lists);
     if (on == g_swapped || !lists) return;
     int bad = 0;
-    for (int s = 0; s < NSTATE; s++)
-        bad |= hf->write(lists + kDelta[s], on ? kClips[kSwapFrom[s]] : kClips[s], sizeof kClips[s]) != 0;
-    uint64_t check[NCLIP];
-    int ok = !bad && !hf->read(lists + kDelta[2], check, sizeof check) && !memcmp(check, on ? kClips[kSwapFrom[2]] : kClips[2], sizeof check);
+    for (int i = 0; i < NTARGET; i++)
+    {
+        uint64_t want[NCLIP], got[NCLIP];
+        const Target* t = &kTargets[i];
+        if (on) StandIn(t, want);
+        else memcpy(want, t->game, 8 * t->n);
+        if (hf->write(lists + t->delta, want, 8 * t->n) || hf->read(lists + t->delta, got, 8 * t->n) || memcmp(got, want, 8 * t->n))
+        {
+            bad++;
+            Log("  %s: the write FAILED or did not stick", t->what);
+        }
+    }
     g_swapped = on;
-    Log("%s%s", on ? "SWAPPED: the melee states now play the other set's clips (two hand <-> one hand)" : "the game's clips are back",
-        ok ? "" : " (a write FAILED or did not stick)");
+    Log("%s%s", on ? "SWAPPED: melee_generic plays the two-hand swing's clip; two hand <-> one hand" : "the game's clips are back",
+        bad ? " (some writes failed)" : "");
 }
 
 /* ---- the log and the direct play ---- */
-static double g_watchUntil;
 static int g_pendingPlay = -1;
 static void Drain(void)
 {
+    static uint32_t last;
+    static unsigned repeats;
     while (g_tail < atomic_load(&g_head))
     {
         int slot = (int)(g_tail % QN);
@@ -204,28 +238,31 @@ static void Drain(void)
         uint32_t ev = g_q[slot];
         atomic_store(&g_qUsed[slot], 0);
         g_tail++;
+        if (ev == last) { repeats++; continue; }
+        if (repeats) Log("    (x%u more)", repeats);
+        repeats = 0;
+        last = ev;
         const char* name = EventName(ev);
         int st = MeleeState(ev);
-        if (st >= 0 || ev == 0xE6201CE8u || ev == 0x1B0C7B25u)
+        if (st >= 0 || ev == 0xE6201CE8u || ev == EV_MELEE_GENERIC)
         {
             Log("MELEE %s (%08x)%s%s, held weapon %016llx, mode %d%s", name ? name : "#?", ev, st >= 0 ? ": state " : "", st >= 0 ? kStateName[st] : "",
                 (unsigned long long)g_heldRes, atomic_load(&g_mode), g_swapped ? " (swapped)" : "");
-            g_watchUntil = g_now + WATCH;
-            if (st >= 0 && atomic_load(&g_mode) == 2) g_pendingPlay = st;
+            if (atomic_load(&g_mode) == 2) g_pendingPlay = st >= 0 ? kSwapFrom[st] : 2;
         }
-        else if (g_now < g_watchUntil) Log("  event %s%s (%08x)", name ? name : "#", name ? "" : "?", ev);
+        else Log("  event %s%s (%08x)", name ? name : "#", name ? "" : "?", ev);
     }
 }
 static void PlayDirect(uint32_t unit)
 {
     if (g_pendingPlay < 0) return;
-    int st = g_pendingPlay;
+    int set = g_pendingPlay;
     g_pendingPlay = -1;
-    if (!s_crossfade || !unit) { Log("  play: UnitCrossfadeAnimation is not mapped"); return; }
-    uint64_t clip = kClips[kSwapFrom[st]][0];
+    if (!s_crossfade || !unit) { Log("  play: UnitCrossfadeAnimation is not there"); return; }
+    uint64_t clip = kClips[set][0];
     int32_t layer = kLayers[g_layer];
     int32_t id = s_crossfade(unit, clip, layer, 0.1f, 0, 0);
-    Log("  play: %016llx (the %s standing clip) on layer %d: returned %d", (unsigned long long)clip, kStateName[kSwapFrom[st]], layer, id);
+    Log("  play: %016llx (the %s standing clip) on layer %d: returned %d", (unsigned long long)clip, kStateName[set], layer, id);
 }
 
 static void OnWeaponProbe(HfMod* mod, const HfEventInfo* info, void* user)
@@ -255,17 +292,18 @@ static void Tick(HfMod* mod, float dt, void* user)
     uint32_t av = atomic_load(&g_avatar), unit = av && Descriptor(av, d) && Quad(d) == AVATAR ? Word(d + 12) : 0;
     atomic_store(&g_unit, g_inMission ? unit : 0);
     if (!g_inMission) { Swap(0); return; }
+    StartScan();
     int j = KeyDown('J'), k = KeyDown('K');
     if (j && !prevJ)
     {
         int m = (atomic_load(&g_mode) + 1) % 3;
         atomic_store(&g_mode, m);
         Swap(0);
-        if (m == 1) { g_swapRes = g_heldRes; StartScan(); }
+        if (m == 1) g_swapRes = g_heldRes;
         static const char* kNames[3] = {"0 watch: the game's swings, logged", "1 swap: other clips in the state machine while this weapon is in hand",
                                          "2 play: the other set's clip played directly on each swing"};
         Log("Ctrl+Shift+J: mode %s%s", kNames[m], m == 1 ? (g_swapRes ? "" : " (no weapon in hand: hold the chainsaw and pick mode 1 again)") : "");
-        if (m == 1 && g_swapRes) Log("  swaps while %016llx is in hand", (unsigned long long)g_swapRes);
+        if (m == 1 && g_swapRes) Log("  swaps while %016llx is in hand%s", (unsigned long long)g_swapRes, atomic_load(&g_scan) == 2 ? "" : " (once the scan is done)");
     }
     if (k && !prevK)
     {
@@ -287,8 +325,10 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     s_crossfade = hf_fn_UnitCrossfadeAnimation(self);
+    if (!s_crossfade && hf->code_matches(x + 0x200D80, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 81 EC 90 00 00 00 0F 29 B4 24 80 00 00 00"))
+        s_crossfade = (HfFn_UnitCrossfadeAnimation)(x + 0x200D80);
     Log("ready: swing a melee weapon in a mission (mode 0 watch); Ctrl+Shift+J cycles 0 watch, 1 swap, 2 play; Ctrl+Shift+K the layer for 2%s",
-        s_crossfade ? "" : " (UnitCrossfadeAnimation not mapped: mode 2 off)");
+        s_crossfade ? "" : " (UnitCrossfadeAnimation not found: mode 2 off)");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {

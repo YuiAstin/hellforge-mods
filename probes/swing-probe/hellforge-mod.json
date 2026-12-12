@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.swing-probe",
   "name": "Swing Probe (research)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Research only, for Blaze's own chainsaw swings: can one weapon play other swing clips without changing everyone's? Swing a melee weapon in a mission: the probe logs which melee move it plays. Ctrl+Shift+J cycles: watch, swap the clips while that weapon is in hand, or play another clip directly; Ctrl+Shift+K picks the layer for the last. Solo or host. Turn off when done.",
   "gameplay": true,
   "code": {
