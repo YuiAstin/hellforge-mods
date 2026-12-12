@@ -26,6 +26,7 @@ static const OpRow kOpRows[] = {
     {"heat_wait", "Her Chainsaw", "Heat Holds", OP_SLIDER, 0, 10, 0.5f, "Seconds the heat holds after her last hit.", NULL, 1, OP_LIVE},
     {"heat_drain", "Her Chainsaw", "Heat Drains", OP_SLIDER, 0.5f, 10, 0.5f, "Seconds from full heat to none once it drains.", NULL, 1, OP_LIVE},
     {"saw_ap", "Her Chainsaw", "Extra Penetration", OP_SLIDER, 0, 5, 1, "Armour penetration her chainsaw adds.", NULL, 1, OP_LIVE},
+    {"slide_boost", "Dodge", "Slide Boost", OP_SLIDER, 0.5f, 4, 0.05f, "The game's slide speed times this."},
     {"dodge_speed", "Dodge", "Slide Speed", OP_SLIDER, 2, 20, 0.5f, "Metres a second of the slide.", NULL, 1, OP_LIVE},
     {"dodge_time", "Dodge", "Slide Time", OP_SLIDER, 0.1f, 1, 0.05f, "Seconds of the slide.", NULL, 1, OP_LIVE},
     {"grab_reach", "Dodge", "Grab Reach", OP_SLIDER, 1, 6, 0.5f, "Metres in front of her the grab reaches.", NULL, 1, OP_LIVE},
