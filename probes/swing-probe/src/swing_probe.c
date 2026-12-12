@@ -38,6 +38,10 @@
  * 0.5.0 (0.4.0 played: her swing shows, oddly; Yui: the left-arm IK): the chainsaw's four swing states hold IK chain 4
  *   (the left arm onto the weapon) at weight 1.0, so the game pulled her left hand back to the saw through her
  *   one-handed swing. While swapped, their chain-4 weight is 0 (left_ik in swing-probe.ini: 0 to 1, default 0).
+ *
+ * 0.5.1 (0.5.0's session ended 4 s after the scan found the machine: the swap never ran): the scan reads with
+ *   ReadProcessMemory (one kernel copy per 4 MB, not a checked read per call) and starts as soon as your Helldiver is
+ *   there, on the ship too, so it is done before the drop. Its progress is logged every 2 GB.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -52,7 +56,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.5.0"
+#define VERSION "0.5.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -185,7 +189,9 @@ static DWORD WINAPI ScanThread(LPVOID arg)
             for (uintptr_t at = base; at < end && !found; at += chunk)
             {
                 size_t n = end - at < chunk + wantLen ? end - at : chunk + wantLen;
-                if (n < wantLen || hf->read(at, buf, n)) continue;
+                SIZE_T got = 0;
+                if (n < wantLen || !ReadProcessMemory(GetCurrentProcess(), (LPCVOID)at, buf, n, &got) || got != n) continue;
+                if ((scanned >> 31) != ((scanned + n) >> 31)) Log("  scan: %.0f GB read", (scanned + n) / 1e9);
                 scanned += n;
                 for (size_t i = 0; i + wantLen <= n; i += 8)
                     if (Quad(buf + i) == kClips[0][0] && !memcmp(buf + i, want, wantLen))
@@ -316,8 +322,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     uint8_t d[24];
     uint32_t av = atomic_load(&g_avatar), unit = av && Descriptor(av, d) && Quad(d) == AVATAR ? Word(d + 12) : 0;
     atomic_store(&g_unit, g_inMission ? unit : 0);
+    if (unit) StartScan();
     if (!g_inMission) { Swap(0); return; }
-    StartScan();
     int j = KeyDown('J'), k = KeyDown('K');
     if (j && !prevJ)
     {
