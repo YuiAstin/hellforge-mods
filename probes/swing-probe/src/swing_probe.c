@@ -6,7 +6,7 @@
  * melee_weapon_two_hand (325), melee_weapon_shouldermounted (326). Each is a blend of 10 clips by move direction
  * (standing, then 8 directions). Which one the CQC-9 Defoliation Tool sends is the first thing this logs.
  *
- * Ctrl+Shift+J cycles three modes (the log says which):
+ * Ctrl+Shift+Y cycles three modes (the log says which):
  *   0 watch  nothing changed. Each melee event to your Helldiver is logged by name with the held weapon's resource, and
  *            every other event in the next 1.5 s.
  *   1 swap   the four states' clip lists in the loaded state machine are pointed at another state's clips (two-hand
@@ -14,7 +14,7 @@
  *            while the weapon you held when you picked mode 1 is in your hands. Put it away: the game's clips are back.
  *            The state machine is found once by a memory scan for state 323's clip list (in the background, logged).
  *   2 play   the state machine is left alone. On each melee event your Helldiver also gets the other set's standing
- *            clip played directly (UnitCrossfadeAnimation, outside the state machine) on layer L. Ctrl+Shift+K cycles
+ *            clip played directly (UnitCrossfadeAnimation, outside the state machine) on layer L. Ctrl+Shift+T cycles
  *            L through 0, 1, 2, 8, 18. Whether it shows, or the state machine overrides it, is the question.
  *
  * 0.2.0 (0.1.0 played: the CQC-9, held in the support slot, sends melee_generic, none of the four; the scan took 80 s
@@ -107,6 +107,8 @@
  *   the arms, neck and head match it to 0-3, so no other layer moves her spine): constraints, applied after the clips.
  *   Her body swing states on layer 1 each name constraint 3 in their 0x70 list, the hand states on layer 9 constraint 0.
  *   With no_constraint = 1 those lists are emptied (count 0) while swapped, to see whether one of them turns her spine.
+ * 0.7.9: the keys are Ctrl+Shift+Y (mode) and T (layer): J and K are the Boss Probe's. (0.7.8 showed the turn was her
+ *   clip's spine1, not a constraint.)
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -121,7 +123,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.8"
+#define VERSION "0.7.9"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -772,7 +774,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     atomic_store(&g_unit, g_inMission ? unit : 0);
     if (unit) FindMachine();
     if (!g_inMission) { Swap(0); return; }
-    int j = KeyDown('J'), k = KeyDown('K');
+    int j = KeyDown('Y'), k = KeyDown('T');
     if (j && !prevJ)
     {
         int m = (atomic_load(&g_mode) + 1) % 3;
@@ -781,13 +783,13 @@ static void Tick(HfMod* mod, float dt, void* user)
         if (m == 1) g_swapRes = UINT64_C(0xBF4CFD2AEABFB5A4);   /* the CQC-9 Defoliation Tool */
         static const char* kNames[3] = {"0 watch: the game's swings, logged", "1 swap: her clips while the CQC-9 is in hand",
                                          "2 play: the other set's clip played directly on each swing"};
-        Log("Ctrl+Shift+J: mode %s", kNames[m]);
+        Log("Ctrl+Shift+Y: mode %s", kNames[m]);
         if (m == 1 && g_swapRes) Log("  swaps while %016llx is in hand%s", (unsigned long long)g_swapRes, atomic_load(&g_scan) == 2 ? "" : " (once the scan is done)");
     }
     if (k && !prevK)
     {
         g_layer = (g_layer + 1) % NLAYERS;
-        Log("Ctrl+Shift+K: mode 2 plays on layer %d", kLayers[g_layer]);
+        Log("Ctrl+Shift+T: mode 2 plays on layer %d", kLayers[g_layer]);
     }
     prevJ = j;
     prevK = k;
@@ -890,7 +892,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     s_crossfade = hf_fn_UnitCrossfadeAnimation(self);
     if (!s_crossfade && hf->code_matches(x + 0x200D80, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 81 EC 90 00 00 00 0F 29 B4 24 80 00 00 00"))
         s_crossfade = (HfFn_UnitCrossfadeAnimation)(x + 0x200D80);
-    Log("ready: swing a melee weapon in a mission (mode 0 watch); Ctrl+Shift+J cycles 0 watch, 1 swap, 2 play; Ctrl+Shift+K the layer for 2%s",
+    Log("ready: swing a melee weapon in a mission (mode 0 watch); Ctrl+Shift+Y cycles 0 watch, 1 swap, 2 play; Ctrl+Shift+T the layer for 2%s",
         s_crossfade ? "" : " (UnitCrossfadeAnimation not found: mode 2 off)");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
