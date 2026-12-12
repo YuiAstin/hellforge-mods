@@ -23,6 +23,13 @@
  *   clip instead. The scan starts on its own at the first mission (mode 1 swaps once it is done; the log says when).
  *   UnitCrossfadeAnimation is found by its code when HellForge does not map it. Every event to your Helldiver is
  *   logged now (repeats folded), so the chainsaw's own sawing (fire) shows too.
+ *
+ * 0.3.0 (0.2.0 played: swapped, still the old swing): the CQC-9's swings are their own moves. Each swing sends a pair of
+ *   events, alternating (#3beedd43 + #a8a77297, then #eba137f8 + #46a591eb): one plays the swing on the upper body
+ *   (layer 9: states 226 and 230 clip 0xCB9A5AD7E030B0A4, states 228 and 232 clip 0x952AADD5222D97C4, mask 40), the
+ *   other the step under it (layers 0 and 1). Mode 1 now swaps the two upper-body swing clips for the two-hand weapon
+ *   swing's standing clip (a big, plain difference) and leaves everything else alone. The scan looks at large regions
+ *   first.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -37,7 +44,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.3.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -61,24 +68,21 @@ static const uint64_t kClips[NSTATE][NCLIP] = {
 };
 static const int kSwapFrom[NSTATE] = {2, 2, 1, 1};   /* which state's clips each plays in mode 1 and 2 */
 #define EV_MELEE_GENERIC 0x1B0C7B25u
-static const uint64_t kGeneric5[5] = {UINT64_C(0xC3E1A362BB7510B3), UINT64_C(0xE9B286B4E68EBE26), UINT64_C(0x68C8B07069CDDEE8), UINT64_C(0xE9F72B52EEC5036B), UINT64_C(0xC3E1A362BB7510B3)};
-static const uint64_t kGeneric1[1] = {UINT64_C(0xACBA7052F11802C8)};
 
 /* every clip list the swap changes: where (from state 323's list), how many, the game's clips, the stand-in */
 typedef struct { uint32_t delta, n; const uint64_t* game; int from; const char* what; } Target;
+static const uint64_t kSaw1[1] = {UINT64_C(0xCB9A5AD7E030B0A4)}, kSaw2[1] = {UINT64_C(0x952AADD5222D97C4)};
 static const Target kTargets[] = {
-    {0x0, NCLIP, kClips[0], 2, "L8 S323 lat"}, {0x1560, NCLIP, kClips[1], 1, "L8 S324 one hand"},
-    {0x2AC0, NCLIP, kClips[2], 1, "L8 S325 two hand"}, {0x4020, NCLIP, kClips[3], 1, "L8 S326 shoulder-mounted"},
-    {0x870E00, 5, kGeneric5, -1, "L18 S4 melee_generic"}, {0x873C50, 5, kGeneric5, -1, "L18 S20 melee_generic"},
-    {0x875A38, 1, kGeneric1, -1, "L18 S32 melee_generic"}, {0x8770C0, 1, kGeneric1, -1, "L18 S42 melee_generic"},
-    {0x877B18, 5, kGeneric5, -1, "L18 S46 melee_generic"}, {0x87A980, 5, kGeneric5, -1, "L18 S62 melee_generic"},
+    {0x0, NCLIP, kClips[0], -2, "L8 S323 lat (the scan's anchor, never written)"},
+    {0x49428, 1, kSaw1, -1, "L9 S226 chainsaw swing A"}, {0x4A378, 1, kSaw1, -1, "L9 S230 chainsaw swing A"},
+    {0x49BD0, 1, kSaw2, -1, "L9 S228 chainsaw swing B"}, {0x4AB20, 1, kSaw2, -1, "L9 S232 chainsaw swing B"},
 };
 #define NTARGET (int)(sizeof kTargets / sizeof kTargets[0])
-/* the stand-in for melee_generic: the two-hand weapon swing's standing clip, in every slot */
+/* the stand-in: the two-hand weapon swing's standing clip, in every slot */
 #define STANDIN_GENERIC UINT64_C(0xD06D126B61B72316)
 static void StandIn(const Target* t, uint64_t* out)
 {
-    for (uint32_t i = 0; i < t->n; i++) out[i] = t->from >= 0 ? kClips[t->from][i] : STANDIN_GENERIC;
+    for (uint32_t i = 0; i < t->n; i++) out[i] = t->from >= 0 ? kClips[t->from][i] : t->from == -2 ? t->game[i] : STANDIN_GENERIC;
 }
 static const int32_t kLayers[] = {0, 1, 2, 8, 18};
 #define NLAYERS (int)(sizeof kLayers / sizeof kLayers[0])
@@ -155,13 +159,15 @@ static DWORD WINAPI ScanThread(LPVOID arg)
     unsigned long long scanned = 0, hits = 0;
     ULONGLONG t0 = GetTickCount64();
     MEMORY_BASIC_INFORMATION mi;
-    while (buf && a < UINT64_C(0x7FFFFFFF0000) && VirtualQuery((LPCVOID)a, &mi, sizeof mi) == sizeof mi)
+    for (int pass = 0; pass < 2 && !found; pass++)
+    for (a = 0x10000; buf && !found && a < UINT64_C(0x7FFFFFFF0000) && VirtualQuery((LPCVOID)a, &mi, sizeof mi) == sizeof mi;)
     {
         uintptr_t base = (uintptr_t)mi.BaseAddress, end = base + mi.RegionSize;
         DWORD p = mi.Protect & 0xFF;
         int readable = mi.State == MEM_COMMIT && !(mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) &&
                        (p == PAGE_READWRITE || p == PAGE_READONLY || p == PAGE_WRITECOPY);
-        if (readable && mi.RegionSize >= wantLen)
+        int big = mi.RegionSize >= (8u << 20);
+        if (readable && mi.RegionSize >= wantLen && (pass == 0 ? big : !big))
         {
             for (uintptr_t at = base; at < end && !found; at += chunk)
             {
@@ -208,7 +214,7 @@ static void Swap(int on)
     uintptr_t lists = atomic_load(&g_lists);
     if (on == g_swapped || !lists) return;
     int bad = 0;
-    for (int i = 0; i < NTARGET; i++)
+    for (int i = 1; i < NTARGET; i++)
     {
         uint64_t want[NCLIP], got[NCLIP];
         const Target* t = &kTargets[i];
@@ -221,7 +227,7 @@ static void Swap(int on)
         }
     }
     g_swapped = on;
-    Log("%s%s", on ? "SWAPPED: melee_generic plays the two-hand swing's clip; two hand <-> one hand" : "the game's clips are back",
+    Log("%s%s", on ? "SWAPPED: the chainsaw's two swings play the two-hand weapon swing's clip" : "the game's clips are back",
         bad ? " (some writes failed)" : "");
 }
 
