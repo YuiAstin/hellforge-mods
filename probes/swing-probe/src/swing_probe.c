@@ -80,6 +80,13 @@
  *   the game sweeping aim_horizontal through the swing. POSE lines now carry aim_horizontal and aim_vertical, and the
  *   probe hooks UnitAnimationSetVariable: with hold_aim = 1 (swing-probe.ini) aim_horizontal is held at its value from
  *   the swing's start for 1.5 s while swapped. The log counts the calls it saw, to tell whether the game sets it there.
+ *
+ * 0.7.4 (0.7.3 played: aim_horizontal stays at ~0.42 through every swing, and SetVariable never sees it, so no sweep;
+ *   with weapon_aim held still in her patch the right hand still follows the game's swing for 0.1-0.3 s): the hip-aim
+ *   layers. Each swing sends aim_hip, which puts layer 3 in a hip-aim state picked by weapon_selected; most have masks
+ *   over the right arm (18: right arm and head; 44, 61). With free_right_arm = 1 every non-empty state of layers 2 and 3
+ *   whose mask moves the right arm (82 states, arm_states.h) gets mask 40 while swapped. POSE lines carry
+ *   weapon_selected too, to pick the one state later.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -94,11 +101,12 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.3"
+#define VERSION "0.7.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "anim_names.h"
+#include "arm_states.h"
 
 #define NSTATE 4
 #define NCLIP 10
@@ -129,6 +137,9 @@ static const uint32_t kIkWeight[4] = {0x4975C, 0x49F04, 0x4A6AC, 0x4AE54};
 /* layer 18's melee_generic states: their blend-mask field (state +0x6C), offsets from state 323's clip list */
 static const uint32_t kGenericMask[6] = {0x870DC4, 0x873C14, 0x8759FC, 0x877084, 0x877ADC, 0x87A944};
 static int32_t g_genericMask = 40;
+#define NARM (int)(sizeof kArmMask / sizeof kArmMask[0])
+static int32_t g_armSaved[NARM];
+static int g_armHave, g_freeArm = 1;
 static const uint64_t kStepA0[5] = {UINT64_C(0x8E608EDBA425A259)}, kStepB0[5] = {UINT64_C(0x8A59CC2FC7950DF1)};
 static const Target kTargets[] = {
     {0x0, NCLIP, kClips[0], -2, "L8 S323 lat (the scan's anchor, never written)"},
@@ -469,6 +480,24 @@ static void Swap(int on)
         if (hf->write(lists + kGenericMask[i], &m, 4) || hf->read(lists + kGenericMask[i], &got, 4) || got != m) { bad++; Log("  melee_generic mask %d: the write FAILED", i); }
     }
     if (on) Log("  melee_generic's arm layer (L18): mask %d (the game's 41)", (int)g_genericMask);
+    if (!g_armHave)
+    {
+        int ok = 1;
+        for (int i = 0; i < NARM && ok; i++) ok = !hf->read(lists + (uintptr_t)(intptr_t)kArmMask[i], &g_armSaved[i], 4);
+        g_armHave = ok;
+        if (!ok) Log("  the hip-aim masks could not be read: left alone");
+    }
+    if (g_armHave && (g_freeArm || !on))
+    {
+        int changed = 0;
+        for (int i = 0; i < NARM; i++)
+        {
+            int32_t m = on ? 40 : g_armSaved[i];
+            if (hf->write(lists + (uintptr_t)(intptr_t)kArmMask[i], &m, 4)) bad++;
+            else changed++;
+        }
+        if (on) Log("  hip-aim layers 2 and 3: %d right-arm states masked to 40", changed);
+    }
     g_swapped = on;
     Log("%s%s", on ? "SWAPPED: the chainsaw's two swings, body and hand, play the clips named above" : "the game's clips are back",
         bad ? " (some writes failed)" : "");
@@ -485,7 +514,7 @@ static WorldPoseFn s_worldPose;
 static HfFn_UnitAnimationFindVariable s_findVar;
 static HfFn_UnitAnimationGetVariable s_getVar;
 static HfFn_UnitAnimationSetVariable o_setVar;
-static int32_t g_aimH = -1, g_aimV = -1;
+static int32_t g_aimH = -1, g_aimV = -1, g_ws = -1;
 static atomic_int g_holdAim;                  /* hold_aim in the .ini */
 static atomic_uint g_holdUnit;
 static _Atomic float g_holdValue;
@@ -539,7 +568,7 @@ static void PoseNodes(uint32_t unit)
         found += g_poseNode[i] >= 0;
     }
     Log("pose capture: %d of %d bones found on your Helldiver", found, NPOSE);
-    if (s_findVar && unit) { g_aimH = s_findVar(unit, Murmur32("aim_horizontal")); g_aimV = s_findVar(unit, Murmur32("aim_vertical")); }
+    if (s_findVar && unit) { g_aimH = s_findVar(unit, Murmur32("aim_horizontal")); g_aimV = s_findVar(unit, Murmur32("aim_vertical")); g_ws = s_findVar(unit, Murmur32("weapon_selected")); }
     atomic_store(&g_holdUnit, unit);
     Log("aim variables: aim_horizontal %d, aim_vertical %d", (int)g_aimH, (int)g_aimV);
 }
@@ -571,7 +600,7 @@ static void PoseFrame(uint32_t unit)
     memcpy(root, r, sizeof root);
     char line[2048];
     int n = snprintf(line, sizeof line, "POSE f%d", g_poseFrame);
-    if (s_getVar && g_aimH >= 0) n += snprintf(line + n, sizeof line - n, " aim_h=%.3f aim_v=%.3f", (double)s_getVar(unit, g_aimH), (double)(g_aimV >= 0 ? s_getVar(unit, g_aimV) : 0));
+    if (s_getVar && g_aimH >= 0) n += snprintf(line + n, sizeof line - n, " aim_h=%.3f aim_v=%.3f ws=%.1f", (double)s_getVar(unit, g_aimH), (double)(g_aimV >= 0 ? s_getVar(unit, g_aimV) : 0), (double)(g_ws >= 0 ? s_getVar(unit, g_ws) : -1));
     for (int i = 0; i < NPOSE && n < (int)sizeof line - 64; i++)
     {
         if (g_poseNode[i] < 0) continue;
@@ -709,6 +738,9 @@ static void ReadIni(void)
     const char* h = strstr(text, "\nhand_clip");
     if (h) { h += 10; while (*h == ' ' || *h == '=') h++; g_handClip = atoi(h) != 0; }
     Log("hand slots: %s", g_handClip ? "her clip" : "the game's");
+    const char* fa = strstr(text, "\nfree_right_arm");
+    if (fa) { fa += 15; while (*fa == ' ' || *fa == '=') fa++; g_freeArm = atoi(fa) != 0; }
+    Log("free_right_arm: %d", g_freeArm);
     const char* ha = strstr(text, "\nhold_aim");
     if (ha) { ha += 9; while (*ha == ' ' || *ha == '=') ha++; atomic_store(&g_holdAim, atoi(ha) != 0); }
     Log("hold_aim: %d", atomic_load(&g_holdAim));
