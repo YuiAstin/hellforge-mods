@@ -38,6 +38,10 @@
  * and each of its ticks is given the mark's amount for the time since the last. Where an enemy does not take it, or it
  * does not tick, the spawned-round tick does it as before.
  * 0.3.0, her two keyed skills:
+ * 0.7.8 (Yui, after ElectroDasher's report): War Striders are on her enemy list (their turret record kept them off it:
+ *     they never forgot her); her swings' animation speed goes through her unit's own attack_speed variable (the game's
+ *     entity setter never found her: the swing sped up, its animation did not); not hidden (backpack or support weapon)
+ *     she is drawn as she is; hidden, her gear wears the shimmer as her body does.
  * 0.5.1 (Yui: "do the attack speed first and switch the cloak shimmer on by default"): Penumbral Image (her melee
  *     swings x pi_speed 1.25 while hidden, x d_speed 1.4 during Descent; PenumbraFrame), cloak_shimmer 1 by default.
  * 0.5.0 (Yui: "work on the cloak materials"): cloak_shimmer (off by default, experimental): hidden, her body wears a
@@ -146,8 +150,9 @@
 #include "hellforge_mod.h"
 #include "hellforge_components.h"
 #include "hellforge_content.h"
+#include "hellforge_functions.h"
 
-#define VERSION "0.7.7"
+#define VERSION "0.7.9"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -258,14 +263,14 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; Hearing: an enemy that picks her up without seeing her within noise_window s of her last shot heard it, and\n"
                "; keeps her for heard_hold s (the game decides who hears which gun, and how far).\n"
                "noise_window = %g\nheard_hold = %g\n"
-               "; gear_rule 1: with a backpack on or a support weapon in her hands she is not hidden at all (she still looks it).\n"
+               "; gear_rule 1: with a backpack on or a support weapon in her hands she is not hidden at all (and looks it).\n"
                "gear_rule = %d\n"
                "; Ambusher: while hidden, this share of the hits that still land on her miss (0.5: half).\ndodge = %g\n"
-               "; cloak_visual 1: her body is not drawn while hidden (needs Bingus Shared Loader and HD2Runtime); hide_gear 1: nor\n"
-               "; are her weapons and backpack.\ncloak_visual = %d\nhide_gear = %d\n"
+               "; cloak_visual 1: her body is not drawn while hidden (needs Bingus Shared Loader and HD2Runtime); hide_gear 1: her\n"
+               "; weapons and backpack are hidden with her.\ncloak_visual = %d\nhide_gear = %d\n"
                "; cloak_shimmer 1 (experimental): her body is drawn in a cloak material of the mod's own (a copy of one of the game's\n"
-               "; armour materials, built from your game copy: hellforge-data.json) instead of not at all; her gear stays not\n"
-               "; drawn. shimmer_opacity and shimmer_stealth are that material's two opacities, 0 to 1. Turn it off if the game\n"
+               "; armour materials, built from your game copy: hellforge-data.json) instead of not at all, and her gear\n"
+               "; too. shimmer_opacity and shimmer_stealth are that material's two opacities, 0 to 1. Turn it off if the game\n"
                "; crashes when she hides.\ncloak_shimmer = %d\nshimmer_opacity = %g\nshimmer_stealth = %g\n"
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint.\n"
                "hp_mult = 1\nstamina_mult = 1.2\nhellbomb_on_exhaustion = 0\n",
@@ -289,6 +294,7 @@ static uint32_t UnitOf(uint32_t e)
 #include "as_dash.h"
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
+#define WAR_STRIDER UINT64_C(0xEF570293245A17C2)   /* assault_walker */
 enum { HIDDEN = 0, QUIET = 1 /* unused since 0.1.1 */, REVEALED = 2, GEAR = 3, AWAY = 4, DESCENT = 5 };   /* AWAY: not on the ground */
 static atomic_int g_state = AWAY;
 static atomic_int g_melee;               /* a dedicated melee weapon in her hands */
@@ -898,7 +904,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     g_volPursuit = pursuit;
     g_volOwed = pursuit ? 2 : 1;
     static unsigned told;
-    if (told < 12) { told++; Log("%s of hers (kind %u, %d damage) on entity %u: everyone within %.0f m is struck%s", melee ? "a melee hit" : "a shot", d->kind, d->amount, d->target, (double)Reach(), pursuit ? " (Pursuit: twice, and slowed)" : ""); }
+    if (told < 200) { told++; Log("%s of hers (kind %u, %d damage) on entity %u: everyone within %.0f m is struck%s", melee ? "a melee hit" : "a shot", d->kind, d->amount, d->target, (double)Reach(), pursuit ? " (Pursuit: twice, and slowed)" : ""); }
     if (pursuit)
     {
         if (g_charges == s_pursuitCharges) g_chargeAt = g_now;
@@ -927,6 +933,21 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
  * weapons' animations is not known yet: if not, a swing still lands and recovers sooner and its animation is cut. */
 typedef void (*AnimSetVariableFn)(void*, uint32_t, uint32_t, float, int, uint8_t);
 static AnimSetVariableFn g_animSet;
+/* 0.7.8: her unit's own state machine variable (the engine's UnitAnimationFindVariable / SetVariable, as HellForge
+ * maps them), since the game's entity setter above never found her in its animation manager (no swing looked faster) */
+typedef int32_t (*UnitFindVarFn)(uint32_t unit, uint32_t name);
+typedef void (*UnitSetVarFn)(uint32_t unit, int32_t index, float value);
+static UnitFindVarFn g_unitFindVar;
+static UnitSetVarFn g_unitSetVar;
+static int SetAttackSpeed(uint32_t me, float want)
+{
+    uint32_t unit = UnitOf(me);
+    if (!unit || !g_unitFindVar || !g_unitSetVar) return 0;
+    int32_t i = g_unitFindVar(unit, 0x6E1390F5u);
+    if (i < 0) return 0;
+    g_unitSetVar(unit, i, want);
+    return 1;
+}
 static float g_animSpeedSet = 1;
 static unsigned g_fastSwings;
 static int InManager(uintptr_t mgr, uint32_t entity, uint32_t* index)
@@ -960,9 +981,9 @@ static void PenumbraFrame(int st)
     }
     if (want > 3) want = 3;
     /* the animation's speed, when it changes */
-    if (g_animSet && me && g_alive && fabsf(want - g_animSpeedSet) > 0.001f && InManager(Pointer(game + 0x3326DE8), me, NULL))
+    if (me && g_alive && fabsf(want - g_animSpeedSet) > 0.001f &&
+        (SetAttackSpeed(me, want) || (g_animSet && InManager(Pointer(game + 0x3326DE8), me, NULL) && (g_animSet(NULL, me, 0x6E1390F5u, want, 1, 1), 1))))
     {
-        g_animSet(NULL, me, 0x6E1390F5u, want, 1, 1);
         static unsigned told;
         if (told++ < 12) Log("Penumbral Image: her attack speed x%.2f (%s)", (double)want, want > 1 ? (g_now < g_dUntil ? "Descent" : "hidden") : "as it was");
         g_animSpeedSet = want;
@@ -1188,10 +1209,12 @@ static void AreaFrame(void)
     if (!nc) return;
     if (!second) { memset(&g_vol, 0, sizeof g_vol); g_vol.damage = g_volDamage; g_vol.pursuit = g_volPursuit; g_vol.mult = g_volMult; }
     g_vol.at = g_now;
-    int fired = 0;
+    int fired = 0, blocked = 0;
+    float far2 = 0;
     for (int j = 0; j < nc; j++)
     {
-        if (!ClearShot(from, c[j].q)) continue;
+        if (!ClearShot(from, c[j].q)) { blocked++; continue; }
+        if (c[j].d2 > far2) far2 = c[j].d2;
         float v[3] = {c[j].q[0] - from[0], c[j].q[1] - from[1], c[j].q[2] - from[2]};
         float vn = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
         if (!(vn > 0.1f)) continue;
@@ -1212,7 +1235,13 @@ static void AreaFrame(void)
     {
         g_volleys++;
         static unsigned told;
-        if (told++ < 10) Log("area strike: %d enem%s of the %d within %.0f m (projectile %d)%s", fired, fired == 1 ? "y" : "ies", nc, (double)Reach(), s_areaRound, second ? ", Pursuit's second" : "");
+        if (told++ < 200) Log("area strike%s: %d enem%s of the %d within %.0f m, the farthest %.1f m away; %d with no clear line (projectile %d)%s", g_now < g_dUntil ? " in Descent" : "",
+            fired, fired == 1 ? "y" : "ies", nc, (double)Reach(), sqrt((double)far2), blocked, s_areaRound, second ? ", Pursuit's second" : "");
+    }
+    else if (nc)
+    {
+        static unsigned toldNone;
+        if (toldNone++ < 40) Log("area strike%s: none of the %d within %.0f m had a clear line", g_now < g_dUntil ? " in Descent" : "", nc, (double)Reach());
     }
 }
 
@@ -1220,7 +1249,8 @@ static void AreaFrame(void)
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
-    if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
+    /* the War Strider has a turret record, so the kit base's FoeKind passes it by: it never forgot her (0.7.8) */
+    if (s->resource != AVATAR) { if (FoeKind(s->resource) || s->resource == WAR_STRIDER) AddFoe(s->entity, s->resource); return; }
     if (!s->authority) return;
     g_spawnEntity[g_spawnNext % 8] = s->entity;
     g_spawnNet[g_spawnNext % 8] = s->network;
@@ -1647,7 +1677,8 @@ static void Descent(void)
     if (g_now < g_dUntil || g_now < g_dReady) return;
     g_dUntil = g_now + s_dSeconds;
     g_dCasts++;
-    Log("Descent: %.0f s out of hiding, no hit on her lands, her hits x%.2f; each kill near her adds %.0f s", (double)s_dSeconds, (double)s_dMult, (double)s_dPerKill);
+    Log("Descent: %.0f s out of hiding, no hit on her lands, her hits x%.2f; each kill near her adds %.0f s; her strikes reach %.0f m (%.0f m otherwise)", (double)s_dSeconds, (double)s_dMult, (double)s_dPerKill,
+        (double)(s_dRadius > s_areaRadius ? s_dRadius : s_areaRadius), (double)s_areaRadius);
 }
 /* In-game key bindings (0.4.2): the HUD script registers Endowment, Descent and the dash with Mod Bindings Menu and
  * passes each press here (skill 1 Endowment, 2 Descent, 3 the dash); ascalon_key gives the .ini keys as their defaults. */
@@ -1668,7 +1699,7 @@ static void SkillFrame(void)
         inDescent = 0;
         g_dReady = g_now + s_dCooldown;
         g_sensedUntil = g_now + s_dGrace;      /* hidden again after the grace */
-        Log("Descent over (%u kills so far this mission): hidden again in %.0f s", g_dKills, (double)s_dGrace);
+        Log("Descent over (%u kills so far this mission): hidden again in %.0f s; her strikes reach %.0f m again", g_dKills, (double)s_dGrace, (double)s_areaRadius);
     }
     if (g_now < g_eUntil && s_eSlow > 0 && g_now >= g_eSlowAt && hf->apply_status)
     {
@@ -1779,6 +1810,11 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     else Log("the game's fit test is not the reviewed code: her own checks decide where she may land");
     if (hf->code_matches(game + 0x808AD0, "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57 48 83 ec 30")) g_animSet = (AnimSetVariableFn)(game + 0x808AD0);
     else Log("the animation variable setter is not the reviewed code: Penumbral Image speeds her swings without their animation");
+    g_unitFindVar = (UnitFindVarFn)hf_fn_UnitAnimationFindVariable(self);
+    g_unitSetVar = (UnitSetVarFn)hf_fn_UnitAnimationSetVariable(self);
+    /* HellForge's header names their addresses for this build where its mappings do not (checked: build and sizes above) */
+    if (!g_unitFindVar) g_unitFindVar = (UnitFindVarFn)(exe + 0x201C20);
+    if (!g_unitSetVar) g_unitSetVar = (UnitSetVarFn)(exe + 0x201DF0);
     g_linksOk = hf->code_matches(exe + 0x2BEB9A, "48 8d b9 d8 01 00 00") && hf->code_matches(exe + 0x2BEBFA, "48 81 c7 e0 01 00 00");
     if (!g_linksOk) Log("the engine's unit links are not where the research has them: her gear is found by position (it may stay drawn)");
     g_staminaOk = hf->code_matches(game + 0xA50E2D, "f3 42 0f 11 8c 11 54 78 54 00");
@@ -2011,7 +2047,7 @@ static const KbOpSkill kSkills[] = {
     {1, "ENDOWMENT", "For {e_seconds} s she deals {e_mult} times the damage, enemies around her are slowed, and an enemy "
         "that dies near her spreads its marks to every enemy within {e_spread} m. Cooldown {e_cooldown} s.", NULL},
     {2, "DESCENT", "She steps out of hiding for {d_seconds} s: no hit on her lands, she deals {d_mult} times the damage,"
-        " reaches further and swings faster. Each kill adds {d_per_kill} s (at most {d_cap} s). Cooldown "
+        " her hits strike every enemy within {d_radius} m (not her swing's own reach) and she swings faster. Each kill adds {d_per_kill} s (at most {d_cap} s). Cooldown "
         "{d_cooldown} s.", NULL},
     {-1, "HIDDEN", "While she makes no noise, enemies see her {visual_cut}% less far and forget her, and {dodge%} of the"
         " hits that still land on her miss. With a backpack on or a support weapon in hand she is not hidden.", NULL},

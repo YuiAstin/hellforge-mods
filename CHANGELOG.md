@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-09: Ascalon 0.7.9
+
+- War Striders now lose track of her while she is hidden, like other enemies.
+- While hidden with the shimmer on, her weapons and gear shimmer with her instead of vanishing, so you can still see your gun in first person.
+- When she is not hidden (a backpack on or a support weapon in hand), she is drawn as normal, with no shimmer.
+- Her melee swings now look faster while she is hidden and during Descent, matching their faster timing.
+- Options screen (F9): the character list scrolls with the mouse wheel. "Hidden: Gear Not Drawn" is now "Hidden: Gear Too", and the SKILLS page says Descent widens the radius her strikes reach, not her swing.
+- Thanks to ElectroDasher for the report.
+
 ## 2026-12-07: Koleda 0.5.22
 
 - The FRV Sinveiler is now a car of its own: a new body and wheels over the M-103 FRV, which drives, seats and fights as before. The wheels turn and steer with it, the lamps glow and the tail lights are red. Koleda sits a little smaller while she drives it, so she fits under the roof.
