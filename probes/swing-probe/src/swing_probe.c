@@ -102,6 +102,11 @@
  *   a guessed skeleton was not exact enough to say more): LOCAL lines log each recorded bone's local rotation as the
  *   game evaluated it (UnitLocalPose: its 3x3 rotation, as a quaternion x y z w), to set bone by bone against the
  *   clip's own keys with no skeleton guess in between.
+ *
+ * 0.7.8 (0.7.7 played with layers 2-8 and 10-30 muted: spine1, spine2 and chest still 10-57 degrees off her clip while
+ *   the arms, neck and head match it to 0-3, so no other layer moves her spine): constraints, applied after the clips.
+ *   Her body swing states on layer 1 each name constraint 3 in their 0x70 list, the hand states on layer 9 constraint 0.
+ *   With no_constraint = 1 those lists are emptied (count 0) while swapped, to see whether one of them turns her spine.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -116,7 +121,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.7"
+#define VERSION "0.7.8"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -160,6 +165,12 @@ static int g_armHave, g_freeArm = 1;
 static int32_t g_allSaved[NALL];
 static int g_allHave;
 static uint32_t g_muteLayers;   /* bit per layer */
+/* the swing states' constraint-list counts (state +0x70), offsets from state 323's clip list: L0 51, 52; L1 14-19, 52-57; L9 226-232 */
+static const int32_t kConstraintCount[] = {-2256560, -2255200, -2151504, -2150272, -2149040, -2147296, -2145552, -2143808, -2102936,
+                                           -2101656, -2100376, -2098584, -2096792, -2095000, 300016, 301976, 303936, 305896};
+#define NCON (int)(sizeof kConstraintCount / sizeof kConstraintCount[0])
+static uint32_t g_conSaved[NCON];
+static int g_conHave, g_noConstraint;
 static const uint64_t kStepA0[5] = {UINT64_C(0x8E608EDBA425A259)}, kStepB0[5] = {UINT64_C(0x8A59CC2FC7950DF1)};
 static const Target kTargets[] = {
     {0x0, NCLIP, kClips[0], -2, "L8 S323 lat (the scan's anchor, never written)"},
@@ -524,6 +535,21 @@ static void Swap(int on)
         }
         if (on) Log("  hip-aim layers 2 and 3: %d right-arm states masked to 40", changed);
     }
+    if (!g_conHave)
+    {
+        int ok = 1;
+        for (int i = 0; i < NCON && ok; i++) ok = !hf->read(lists + (uintptr_t)(intptr_t)kConstraintCount[i], &g_conSaved[i], 4);
+        g_conHave = ok;
+    }
+    if (g_conHave && g_noConstraint)
+    {
+        for (int i = 0; i < NCON; i++)
+        {
+            uint32_t c = on ? 0 : g_conSaved[i];
+            if (hf->write(lists + (uintptr_t)(intptr_t)kConstraintCount[i], &c, 4)) bad++;
+        }
+        if (on) Log("  the swing states' constraint lists emptied (%d states)", NCON);
+    }
     if (g_muteLayers)
     {
         int changed = 0;
@@ -796,6 +822,9 @@ static void ReadIni(void)
     const char* h = strstr(text, "\nhand_clip");
     if (h) { h += 10; while (*h == ' ' || *h == '=') h++; g_handClip = atoi(h) != 0; }
     Log("hand slots: %s", g_handClip ? "her clip" : "the game's");
+    const char* nc = strstr(text, "\nno_constraint");
+    if (nc) { nc += 14; while (*nc == ' ' || *nc == '=') nc++; g_noConstraint = atoi(nc) != 0; }
+    Log("no_constraint: %d", g_noConstraint);
     const char* ml = strstr(text, "\nmute_layers");
     if (ml)
     {
