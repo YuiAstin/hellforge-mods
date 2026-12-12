@@ -30,6 +30,10 @@
  *   other the step under it (layers 0 and 1). Mode 1 now swaps the two upper-body swing clips for the two-hand weapon
  *   swing's standing clip (a big, plain difference) and leaves everything else alone. The scan looks at large regions
  *   first.
+ *
+ * 0.4.0 (0.3.0 played: works, the stand-in points the chainsaw back at her head): Yui's own clips. swing-probe.ini names
+ *   them (swing_a, swing_b: clip ids, decimal or 0x hex; 0 keeps the stand-in); their patch goes in data/, as the
+ *   kits ship theirs. A swing set to its own id plays that one; swing_b = 0 with swing_a set plays swing A for both.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -44,7 +48,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.4.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -72,6 +76,7 @@ static const int kSwapFrom[NSTATE] = {2, 2, 1, 1};   /* which state's clips each
 /* every clip list the swap changes: where (from state 323's list), how many, the game's clips, the stand-in */
 typedef struct { uint32_t delta, n; const uint64_t* game; int from; const char* what; } Target;
 static const uint64_t kSaw1[1] = {UINT64_C(0xCB9A5AD7E030B0A4)}, kSaw2[1] = {UINT64_C(0x952AADD5222D97C4)};
+static uint64_t g_swingA, g_swingB;   /* Yui's clips (swing-probe.ini), 0: the stand-in */
 static const Target kTargets[] = {
     {0x0, NCLIP, kClips[0], -2, "L8 S323 lat (the scan's anchor, never written)"},
     {0x49428, 1, kSaw1, -1, "L9 S226 chainsaw swing A"}, {0x4A378, 1, kSaw1, -1, "L9 S230 chainsaw swing A"},
@@ -82,7 +87,8 @@ static const Target kTargets[] = {
 #define STANDIN_GENERIC UINT64_C(0xD06D126B61B72316)
 static void StandIn(const Target* t, uint64_t* out)
 {
-    for (uint32_t i = 0; i < t->n; i++) out[i] = t->from >= 0 ? kClips[t->from][i] : t->from == -2 ? t->game[i] : STANDIN_GENERIC;
+    uint64_t own = t->game == kSaw1 ? g_swingA : t->game == kSaw2 ? (g_swingB ? g_swingB : g_swingA) : 0;
+    for (uint32_t i = 0; i < t->n; i++) out[i] = t->from >= 0 ? kClips[t->from][i] : t->from == -2 ? t->game[i] : own ? own : STANDIN_GENERIC;
 }
 static const int32_t kLayers[] = {0, 1, 2, 8, 18};
 #define NLAYERS (int)(sizeof kLayers / sizeof kLayers[0])
@@ -227,7 +233,7 @@ static void Swap(int on)
         }
     }
     g_swapped = on;
-    Log("%s%s", on ? "SWAPPED: the chainsaw's two swings play the two-hand weapon swing's clip" : "the game's clips are back",
+    Log("%s%s", on ? "SWAPPED: the chainsaw's two swings play the clips named above" : "the game's clips are back",
         bad ? " (some writes failed)" : "");
 }
 
@@ -322,6 +328,31 @@ static void Tick(HfMod* mod, float dt, void* user)
     Drain();
     PlayDirect(unit);
 }
+static uint64_t IniClip(const char* text, const char* key)
+{
+    const char* p = strstr(text, key);
+    while (p && p != text && p[-1] != '\n') p = strstr(p + 1, key);
+    if (!p) return 0;
+    p += strlen(key);
+    while (*p == ' ' || *p == '\t' || *p == '=') p++;
+    return strtoull(p, NULL, 0);
+}
+static void ReadIni(void)
+{
+    char path[1024], text[4096] = {0};
+    const char* dir = hf->mod_folder ? hf->mod_folder(self) : NULL;
+    if (!dir) return;
+    snprintf(path, sizeof path, "%s/swing-probe.ini", dir);
+    FILE* f = fopen(path, "rb");
+    if (!f) { Log("no swing-probe.ini: the stand-in plays"); return; }
+    size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[n] = 0;
+    g_swingA = IniClip(text, "swing_a");
+    g_swingB = IniClip(text, "swing_b");
+    Log("swing A: %s %016llx, swing B: %s %016llx", g_swingA ? "Yui's" : "the stand-in", (unsigned long long)(g_swingA ? g_swingA : STANDIN_GENERIC),
+        g_swingB || g_swingA ? "Yui's" : "the stand-in", (unsigned long long)(g_swingB ? g_swingB : g_swingA ? g_swingA : STANDIN_GENERIC));
+}
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
     (void)mod; (void)event; (void)user;
@@ -330,6 +361,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!g || !x || gs != 74727424u || xs != 60719104u) { Log("REFUSED: not build " BUILD); return; }
     game = g;
     exe = x;
+    ReadIni();
     s_crossfade = hf_fn_UnitCrossfadeAnimation(self);
     if (!s_crossfade && hf->code_matches(x + 0x200D80, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 81 EC 90 00 00 00 0F 29 B4 24 80 00 00 00"))
         s_crossfade = (HfFn_UnitCrossfadeAnimation)(x + 0x200D80);
