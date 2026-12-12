@@ -1,0 +1,1150 @@
+/* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
+ * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
+ *
+ * 0.1.0 (untested, 2026-12-12): the whole kit, first build.
+ *   Z: her chainsaw (key_s1): a copy of the CQC-9 Defoliation Tool of her own (no armory entry, in no loadout) put in
+ *     her support slot, her support weapon back on the second press (Mostima's wand). Unlimited fuel. Its hits deal
+ *     saw_damage x the CQC-9's and pierce saw_ap more. Heat: it builds while her saw keeps landing hits (full in
+ *     heat_fill s), from heat_low to heat_high x damage and up to heat_speed faster swings; it drains heat_wait s after
+ *     her last hit, empty in heat_drain s. Yui's swing clip plays on it (swing_swap.h).
+ *   Dodge (replaces the dive, dodge 1): the Helldiver's slide (Dodge Probe 0.3.2 mode 3, played), dodge_speed m/s for
+ *     dodge_time s the way she moves, iframes s in which hits do nothing. A hit in them is a perfect dodge: a counter
+ *     window of counter_window s.
+ *   Counter: a melee swing in the counter window grabs the nearest enemy within grab_reach m in front of her: held at
+ *     her left hand for grab_time s (placed and frozen: the Grab Probe's way, not played yet) while a hit volume of hers
+ *     saws it for grab_damage over the hold; one of grab_kill_cap health or less at the end dies.
+ *   Power Strike (passive, S1): every ps_every-th swing's hits deal ps_mult x and stagger (Stun Small).
+ *   X Chainsaw Extension Module (key_s2): charges x_charge s from each spawn; pressed once ready, it stays on until she
+ *     dies: melee x x_mult, x_taken less damage taken.
+ *   C Boiling Burst (key_s3): c_seconds s of melee damage and damage resistance ramping up to +c_ramp; at c_blast_at s
+ *     she pays c_cost of her maximum health (never under 1) and a blast c_radius m around her deals c_damage. Cooldown
+ *     c_cooldown s.
+ *   Emergency Defibrillation (passive): a hit that would take her under defib_below of her health heals her to
+ *     defib_to instead, and for defib_hold s her health can't drop under that. Once a life.
+ *   Not yet: the wider arc (Centurion) and X's reach (a hit volume of the chainsaw's own: its template not found yet),
+ *   Harsh Training (no status-duration hook known), the HUD (the heat bar, her cooldowns): the log says what happens.
+ *
+ * Research credit: the hit-result layout, the hooked functions, the entity reads come from Helldiver Survival Rework 0.3.2
+ * by enochlophobianumerophobia (MIT) and Scope of Authority's Apex knockdown notes, whose research used HD2Runtime by
+ * SkyeShade's catalogues (https://github.com/SkyeShade/HD2Runtime). See THIRD_PARTY_NOTICES.md. */
+#include <errno.h>
+#include <math.h>
+#include <stdarg.h>
+#include <ctype.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdatomic.h>
+#include <windows.h>
+#include "hellforge_mod.h"
+#include "hellforge_components.h"
+#include "hellforge_content.h"
+#include "hellforge_functions.h"
+#include "hellforge_globals.h"
+
+#define VERSION "0.1.0"
+#define BUILD "25480438"
+
+#include "kitbase/kb_core.h"
+#include "kitbase/kb_player.h"
+#include "kitbase/kb_friends.h"
+#include "kitbase/kb_world.h"
+#include "kitbase/kb_hits.h"
+#include "kitbase/kb_damage.h"
+#include "kitbase/kb_body.h"
+#include "kitbase/kb_settings.h"
+#include "kitbase/kb_options.h"
+#include "kitbase/kb_roster.h"
+#define ResOf ResOfWield
+#include "kitbase/kb_wield.h"
+#undef ResOf
+
+KB_ROSTER_EXPORTS(blaze)
+KB_OPTIONS_EXPORTS(blaze)
+
+/* ---- settings ------------------------------------------------------------------------------------------------- */
+static float s_sawDamage = 1.5f, s_sawAp = 1, s_heatLow = 0.6f, s_heatHigh = 1.5f, s_heatSpeed = 0.3f, s_heatFill = 4, s_heatWait = 2, s_heatDrain = 3;
+static int s_dodge = 1;
+static float s_dodgeSpeed = 10, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
+static float s_grabReach = 3, s_grabDamage = 1500, s_grabTime = 1.5f, s_grabKillCap = 2000;
+static float s_psEvery = 3, s_psMult = 2.9f;
+static float s_xCharge = 60, s_xMult = 2, s_xTaken = 0.35f;
+static float s_cCd = 70, s_cSeconds = 10, s_cRamp = 0.8f, s_cCost = 0.25f, s_cBlastAt = 9, s_cRadius = 8, s_cDamage = 800;
+static float s_defibBelow = 0.25f, s_defibTo = 0.5f, s_defibHold = 6;
+static int s_optionsKey = 0x78;
+static int s_swingSwap = 1, s_swingConstraint = 0;
+#include "swing_swap.h"
+static const KbSetting kSettings[] = {
+    KB_F("saw_damage", s_sawDamage, 0, 20), KB_F("saw_ap", s_sawAp, 0, 10), KB_F("heat_low", s_heatLow, 0, 5), KB_F("heat_high", s_heatHigh, 0, 10),
+    KB_F("heat_speed", s_heatSpeed, 0, 2), KB_F("heat_fill", s_heatFill, 0.1f, 30), KB_F("heat_wait", s_heatWait, 0, 30), KB_F("heat_drain", s_heatDrain, 0.1f, 30),
+    KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1),
+    KB_I("dodge", s_dodge, 0, 1), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
+    KB_F("counter_window", s_counter, 0, 5),
+    KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
+    KB_F("ps_every", s_psEvery, 1, 10), KB_F("ps_mult", s_psMult, 1, 20),
+    KB_F("x_charge", s_xCharge, 0, 600), KB_F("x_mult", s_xMult, 1, 10), KB_F("x_taken", s_xTaken, 0, 0.95f),
+    KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 60), KB_F("c_ramp", s_cRamp, 0, 5), KB_F("c_cost", s_cCost, 0, 0.9f),
+    KB_F("c_blast_at", s_cBlastAt, 0, 60), KB_F("c_radius", s_cRadius, 1, 30), KB_F("c_damage", s_cDamage, 0, 100000),
+    KB_F("defib_below", s_defibBelow, 0, 0.9f), KB_F("defib_to", s_defibTo, 0.05f, 1), KB_F("defib_hold", s_defibHold, 0, 60),
+    KB_F("hp_mult", s_hpMult, 0.1f, 10), KB_F("stamina_mult", s_staminaMult, 0.1f, 20),
+    KB_I("options_key", s_optionsKey, 0, 255),
+};
+
+/* The default blaze.ini: tools/inigen.py writes the file from this text (the mod never writes it) */
+static __attribute__((unused)) void DefaultIni(FILE* f)
+{
+fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
+               "; combo (Shift+Q), or Shift, Ctrl or Alt alone. The game still sees the keys too, so pick ones it leaves alone.\n"
+               "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
+               "; Z: her chainsaw in her support slot (Z again gives her support weapon back). Its hits deal saw_damage x the\n"
+               "; CQC-9's and pierce saw_ap more armour. Heat builds while it keeps hitting (full in heat_fill s): heat_low to\n"
+               "; heat_high x damage, up to heat_speed faster swings; it drains heat_wait s after her last hit, empty in heat_drain s.\n"
+               "saw_damage = %g\nsaw_ap = %g\nheat_low = %g\nheat_high = %g\nheat_speed = %g\nheat_fill = %g\nheat_wait = %g\nheat_drain = %g\n"
+               "; swing_swap 1: her own swing plays on her chainsaw. swing_constraint 1 keeps the swing states' constraints.\n"
+               "swing_swap = %d\nswing_constraint = %d\n"
+               "; The dodge (dodge 1): a slide in place of the dive, dodge_speed m/s for dodge_time s, iframes s in which hits do\n"
+               "; nothing. A hit in them opens a counter window of counter_window s: a melee swing in it grabs the enemy in front.\n"
+               "dodge = %d\ndodge_speed = %g\ndodge_time = %g\niframes = %g\ncounter_window = %g\n"
+               "; The grab: the nearest enemy within grab_reach m in front of her, held grab_time s while sawn for grab_damage; at\n"
+               "; the end one of grab_kill_cap health or less dies.\n"
+               "grab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
+               "; Power Strike: every ps_every-th swing's hits deal ps_mult x and stagger.\n"
+               "ps_every = %g\nps_mult = %g\n"
+               "; X, Chainsaw Extension Module: ready x_charge s after she spawns; on until she dies: melee x x_mult, x_taken less\n"
+               "; damage taken (0.35: 35%% less).\n"
+               "x_charge = %g\nx_mult = %g\nx_taken = %g\n"
+               "; C, Boiling Burst: c_seconds s of melee damage and damage resistance ramping up to +c_ramp (0.8: +80%%); at\n"
+               "; c_blast_at s she pays c_cost of her health (never under 1) and a blast c_radius m around her deals c_damage.\n"
+               "c_cooldown = %g\nc_seconds = %g\nc_ramp = %g\nc_cost = %g\nc_blast_at = %g\nc_radius = %g\nc_damage = %g\n"
+               "; Emergency Defibrillation: a hit taking her under defib_below of her health heals her to defib_to instead, and for\n"
+               "; defib_hold s she can't drop under that. Once a life.\n"
+               "defib_below = %g\ndefib_to = %g\ndefib_hold = %g\n"
+               "; Her body (Arknights rules): health and sprint times the Helldiver's.\n"
+               "hp_mult = %g\nstamina_mult = %g\n"
+               "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
+        VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sawDamage, (double)s_sawAp, (double)s_heatLow, (double)s_heatHigh,
+        (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_dodge, (double)s_dodgeSpeed,
+        (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
+        (double)s_psEvery, (double)s_psMult, (double)s_xCharge, (double)s_xMult, (double)s_xTaken, (double)s_cCd, (double)s_cSeconds, (double)s_cRamp,
+        (double)s_cCost, (double)s_cBlastAt, (double)s_cRadius, (double)s_cDamage, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
+        (double)s_hpMult, (double)s_staminaMult, s_optionsKey);
+}
+
+/* ---- state ---------------------------------------------------------------------------------------------------- */
+static uint64_t g_sawEntity;                  /* her chainsaw (an entity copy of the CQC-9) */
+static atomic_int g_sawHeld;                  /* it is in her hands */
+static double g_heat, g_lastSawHit = -100;    /* heat 0 .. 1 */
+static atomic_int g_heatPct;                  /* for the hit thread: heat x 1000 */
+static atomic_uint g_unit;                    /* her Helldiver's scene unit (the trigger hook's) */
+static double g_xReadyAt;                     /* X charges from each spawn */
+static int g_xOn;
+static double g_cLeft, g_cStart, g_cUntil;
+static int g_cBlasted;
+static atomic_int g_cRampPct;                 /* C's ramp now x 1000 (for the hit thread) */
+static int g_defibUsed;
+static double g_defibUntil;
+static atomic_int g_defibFloor;               /* her health floor while Defibrillation holds (0: none) */
+static atomic_int g_defibPending;             /* the heal to give on the game thread */
+static int32_t g_maxHp;
+static uint32_t g_blastType, g_blastDamage;
+static unsigned g_swings, g_psSwings, g_psHits, g_sawHits, g_dodges, g_perfect, g_grabs, g_grabKills, g_defibs, g_cCasts, g_xCasts;
+static atomic_int g_psOn;                     /* the swing now is a Power Strike */
+static atomic_uint g_psTargets[8];            /* staggered this Power Strike */
+
+static int Me(float p[3], float fwd[2])
+{
+    float aim[3];
+    if (!PlayerPose(p, aim)) return 0;
+    float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+    if (fwd) { if (h > 0.01f) { fwd[0] = aim[0] / h; fwd[1] = aim[1] / h; } else { fwd[0] = 1; fwd[1] = 0; } }
+    return 1;
+}
+static int32_t MaxHealth(void)
+{
+    if (g_maxHp > 0) return g_maxHp;
+    HfField f = HF_FIELD(Health, health);
+    HfLiveValue v;
+    memset(&v, 0, sizeof v);
+    if (hf->get_live(self, AVATAR, &f, &v) && v.now.number >= 1 && v.now.number < 1000000) return (int32_t)v.now.number;
+    return 0;
+}
+
+/* ---- the event trigger (the Dodge Probe's): her swings and the dive ---------------------------------------------- */
+#define EV_DODGE 0xDA2AA4D7u
+#define EV_MELEE_GENERIC 0x1B0C7B25u
+#define EV_SLIDE 0x3064EDCCu
+#define EV_SLIDE_EXIT 0xB3AB4072u
+#define EV_STAND 0xF2F926ABu
+#define EV_IDLE 0xFF6F5373u
+#define EV_WALK 0xF8B62730u
+#define EV_JOG 0x6337D460u
+#define EV_SAW_A1 0x3BEEDD43u
+#define EV_SAW_A2 0xA8A77297u
+typedef uint64_t (*Fn4)(uint64_t a, uint64_t b, uint64_t c, uint64_t d);
+static Fn4 s_trigger;
+static atomic_uint g_swingEvents;             /* melee_generic on her, counted by the hook */
+static uint64_t TriggerDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
+{
+    uint32_t unit = atomic_load(&g_unit);
+    if (unit && (uint32_t)a == unit && (uint32_t)b == EV_MELEE_GENERIC) atomic_fetch_add(&g_swingEvents, 1);
+    return s_trigger(a, b, c, d);
+}
+static void HookTrigger(void)
+{
+    static int done;
+    static double next;
+    if (done || g_now < next) return;
+    next = g_now + 2;
+    size_t xs = 0;
+    uintptr_t x = hf->module_base("helldivers2.exe", &xs);
+    uintptr_t g = Pointer(game + 0x3326308), unitApi = g ? Pointer(g + 0x18) : 0, t = unitApi ? Pointer(unitApi + 0x370) : 0;
+    if (!t || t < x || t >= x + xs) return;
+    done = 1;
+    if (hf->hook(self, t, (void*)TriggerDetour, (void**)&s_trigger)) Log("her swings can't be counted (the event trigger could not be hooked): no Power Strike, no counter");
+}
+typedef void (*AnimEventFn)(void* mgr, uint32_t entity, uint32_t event, uint8_t flag, uint32_t one);
+static void SendAnim(uint32_t entity, uint32_t event)
+{
+    static AnimEventFn anim;
+    if (!anim && hf->code_matches(game + 0x808810, "48 89 5C 24 18 56 57 41 57 48 83 EC 20 3B 15")) anim = (AnimEventFn)(game + 0x808810);
+    void* mgr = (void*)Pointer(game + 0x3326DE8);
+    if (anim && mgr && entity) anim(mgr, entity, event, 0, 1);
+}
+
+/* ---- the dodge: the dive replaced by a slide, with i-frames (Dodge Probe 0.3.2 mode 3) ---------------------------- */
+static atomic_ullong g_iframesUntilMs, g_counterUntilMs;
+static atomic_uint g_dodgeAsk, g_perfectHits;
+typedef uint64_t (*DiveFn)(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d);
+static DiveFn s_dive;
+static uint64_t DiveDetour(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    if (s_dodge && kb_kit_on && me && ctx && *ctx == me)
+    {
+        unsigned long long now = GetTickCount64();
+        atomic_store(&g_iframesUntilMs, now + (unsigned long long)(s_iframes * 1000));
+        atomic_fetch_add(&g_dodgeAsk, 1);
+        return 0;
+    }
+    return s_dive(ctx, b, c, d);
+}
+static int HitTaken(const uint8_t* h, void* result, unsigned long long now)
+{
+    uint32_t dealer = Word(h + 0x80), owner = Word(h + 0x100), me = atomic_load(&g_avatar);
+    if (me && (dealer == me || owner == me)) return 0;   /* her own bleeding is no attack */
+    if (now < atomic_load(&g_iframesUntilMs))
+    {
+        memset(result, 0, RESULT_SIZE);
+        atomic_fetch_add(&g_perfectHits, 1);
+        atomic_store(&g_counterUntilMs, now + (unsigned long long)(s_counter * 1000));
+        return 1;
+    }
+    return 0;
+}
+static double g_stepUntil, g_slideExitAt, g_standAt;
+static float g_stepDir[2];
+static float g_hist[8][3];
+static double g_histAt[8];
+static int g_histN;
+static void History(void)
+{
+    float me[3];
+    if (!PlayerPose(me, NULL)) return;
+    memmove(&g_hist[1], &g_hist[0], sizeof g_hist[0] * 7);
+    memmove(&g_histAt[1], &g_histAt[0], sizeof g_histAt[0] * 7);
+    memcpy(g_hist[0], me, sizeof me);
+    g_histAt[0] = g_now;
+    if (g_histN < 8) g_histN++;
+}
+static void MoveDir(float out[2])
+{
+    float me[3], fwd[2];
+    out[0] = out[1] = 0;
+    if (!Me(me, fwd)) return;
+    for (int i = 0; i < g_histN; i++)
+    {
+        double age = g_now - g_histAt[i];
+        if (age < 0.1 || age > 0.5) continue;
+        float d[2] = {me[0] - g_hist[i][0], me[1] - g_hist[i][1]};
+        float n = sqrtf(d[0] * d[0] + d[1] * d[1]);
+        if (n / (float)age >= 1.5f) { out[0] = d[0] / n; out[1] = d[1] / n; return; }
+    }
+    out[0] = fwd[0];
+    out[1] = fwd[1];
+}
+static void DodgeFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    static unsigned seenAsk, seenPerfect;
+    unsigned ask = atomic_load(&g_dodgeAsk);
+    if (ask != seenAsk)
+    {
+        seenAsk = ask;
+        g_dodges++;
+        MoveDir(g_stepDir);
+        g_stepUntil = g_now + s_dodgeTime;
+        SendAnim(me, EV_SLIDE);
+        g_slideExitAt = g_now + s_dodgeTime + 0.1;
+    }
+    if (g_now < g_stepUntil && me && g_setVelocity)
+    {
+        float v[3] = {g_stepDir[0] * s_dodgeSpeed, g_stepDir[1] * s_dodgeSpeed, 0};
+        g_setVelocity(NULL, me, v);
+    }
+    if (g_slideExitAt && g_now >= g_slideExitAt) { g_slideExitAt = 0; g_standAt = g_now + 0.05; SendAnim(me, EV_SLIDE_EXIT); }
+    if (g_standAt && g_now >= g_standAt)
+    {
+        g_standAt = 0;
+        float v = 0;
+        if (g_histN >= 2 && g_histAt[0] > g_histAt[1]) v = sqrtf(Dist2(g_hist[0], g_hist[1])) / (float)(g_histAt[0] - g_histAt[1]);
+        SendAnim(me, EV_STAND);
+        SendAnim(me, v > 1.0f ? EV_WALK : EV_IDLE);
+        if (v > 1.0f) SendAnim(me, EV_JOG);
+    }
+    unsigned perfect = atomic_load(&g_perfectHits);
+    if (perfect != seenPerfect)
+    {
+        static unsigned told;
+        g_perfect++;
+        if (told++ < 12) Log("perfect dodge: %u hit(s) dodged; the counter window is open %.1f s", perfect - seenPerfect, (double)s_counter);
+        seenPerfect = perfect;
+    }
+}
+
+/* ---- the grab (Grab Probe 0.1.0's way: placed at her left hand and frozen, a hit volume of hers on) ---------------- */
+typedef uint32_t (*NodeFn)(uint32_t unit, uint32_t name);
+static NodeFn s_node;
+static HfFn_UnitHasNode s_hasNode;
+static uint32_t Murmur32(const char* str)
+{
+    const uint64_t m = UINT64_C(0xC6A4A7935BD1E995);
+    size_t len = strlen(str), whole = len / 8 * 8;
+    uint64_t h = (uint64_t)len * m;
+    for (size_t i = 0; i < whole; i += 8)
+    {
+        uint64_t k;
+        memcpy(&k, str + i, 8);
+        k *= m; k ^= k >> 47; k *= m;
+        h ^= k; h *= m;
+    }
+    if (whole != len) { uint64_t t = 0; memcpy(&t, str + whole, len - whole); h ^= t; h *= m; }
+    h ^= h >> 47; h *= m; h ^= h >> 47;
+    return (uint32_t)(h >> 32);
+}
+static int Hand(float out[3])
+{
+    static uint32_t unit;
+    static int32_t node = -1;
+    uint32_t u = atomic_load(&g_unit);
+    if (!u || !s_node || !s_hasNode) return 0;
+    if (u != unit) { uint32_t h = Murmur32("attach_hand_l"); unit = u; node = s_hasNode(u, h) ? (int32_t)s_node(u, h) : -1; }
+    return node >= 0 && UnitNode(u, (uint32_t)node, out);
+}
+typedef uint64_t (*AsmUpdateFn)(void* machine, float dt, void* job);
+typedef uint64_t (*AsmAfterFn)(void* machine, float dt);
+typedef void* (*UnitPtrFn)(uint32_t id);
+typedef void (*AbilityUpdateFn)(void* mgr, float dt);
+static AsmUpdateFn o_asmUpdate;
+static AsmAfterFn o_asmAfter;
+static AbilityUpdateFn o_abilityUpdate;
+static UnitPtrFn g_unitPtr;
+static int g_animReady, g_abilityReady;
+static void* _Atomic g_frozenAsm;
+static atomic_uint g_frozenEnt, g_frozenPrev;
+static uint64_t DAsmUpdate(void* m, float dt, void* job)
+{
+    if (m && m == atomic_load_explicit(&g_frozenAsm, memory_order_relaxed)) dt = 0;
+    return o_asmUpdate(m, dt, job);
+}
+static uint64_t DAsmAfter(void* m, float dt)
+{
+    if (m && m == atomic_load_explicit(&g_frozenAsm, memory_order_relaxed)) dt = 0;
+    return o_asmAfter(m, dt);
+}
+static void AbilitySpeedOf(uintptr_t mgr, uint32_t e, float speed)
+{
+    uint32_t idx, count = 0;
+    uintptr_t recs = Pointer(mgr + 0x38);
+    uint8_t r[0x14];
+    if (!recs || !ReadAt(mgr + 0xC, &count, 4) || !Lookup(mgr + 0x18, e, 1u << 20, &idx) || idx >= count) return;
+    uintptr_t rec = recs + 0xE0ull * idx;
+    if (!ReadAt(rec, r, sizeof r) || !r[0x10] || !AddressOk(rec + 0xC, 4) || *(float*)(r + 0xC) == speed) return;
+    *(volatile float*)(rec + 0xC) = speed;
+}
+static void DAbilityUpdate(void* mgr, float dt)
+{
+    uint32_t now = atomic_load_explicit(&g_frozenEnt, memory_order_relaxed), was = atomic_load_explicit(&g_frozenPrev, memory_order_relaxed);
+    if (was && was != now) AbilitySpeedOf((uintptr_t)mgr, was, 1.0f);
+    if (now) AbilitySpeedOf((uintptr_t)mgr, now, 0.0f);
+    atomic_store_explicit(&g_frozenPrev, now, memory_order_relaxed);
+    o_abilityUpdate(mgr, dt);
+}
+static void FreezeInstall(void)
+{
+    if (hf->code_matches(exe + 0x5530C0, "48 8b c4 4c 89 40 18 55 41 54 48 8d a8 28 ff ff ff 48 81 ec c8 01 00 00") &&
+        hf->code_matches(exe + 0x54DAC0, "48 8b c4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 54 41 55 41 56 41 57 48 8d a8 b8 f7 ff ff") &&
+        hf->code_matches(exe + 0x9D8C0, "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 48 8b 35 ?? ?? ?? ?? 8b d9 48 8d 8e d0 00 00 00 ff 15") &&
+        !hf->hook(self, exe + 0x5530C0, (void*)DAsmUpdate, (void**)&o_asmUpdate) && !hf->hook(self, exe + 0x54DAC0, (void*)DAsmAfter, (void**)&o_asmAfter))
+    {
+        g_unitPtr = (UnitPtrFn)(exe + 0x9D8C0);
+        g_animReady = 1;
+    }
+    if (hf->code_matches(game + 0x7C8840, "40 55 41 55 48 8d ac 24 48 ff ff ff 48 81 ec b8 01 00 00") &&
+        hf->code_matches(game + 0x7C8921, "49 8b 7d 38 8b c8 49 8b 45 30 48 69 d9 e0 00 00 00 4c 8b 3c c8 80 7c 3b 10 00") &&
+        !hf->hook(self, game + 0x7C8840, (void*)DAbilityUpdate, (void**)&o_abilityUpdate))
+        g_abilityReady = 1;
+}
+static void Freeze(uint32_t e, uint32_t unit, int on)
+{
+    void* m = NULL;
+    if (on && g_animReady && unit) { uintptr_t u = (uintptr_t)g_unitPtr(unit); if (AddressOk(u, 0x180)) m = (void*)Pointer(u + 0x178); }
+    atomic_store(&g_frozenAsm, m);
+    atomic_store(&g_frozenEnt, on && g_abilityReady ? e : 0);
+}
+#define SABER_VOLUME 0x3487690u
+#define VOLUME_SIZE 248
+typedef uint8_t (*VStartFn)(void* unused, uint32_t entity, const void* tmpl);
+typedef void (*VStopFn)(void* unused, uint32_t entity, const void* tmpl);
+static VStartFn s_vStart;
+static VStopFn s_vStop;
+static uint8_t g_vol[VOLUME_SIZE];
+static uint32_t g_volOn;
+static int VolumeReady(void)
+{
+    static int ready;
+    if (ready) return ready > 0;
+    ready = -1;
+    if (!hf->code_matches(game + 0x7D38D0, "48 89 5C 24 10 48 89 7C 24 18 55 41 56 41 57 48 8D AC 24 40 FC FF FF 48 81 EC C0 04 00 00 4C 8B 15 3B") ||
+        !hf->code_matches(game + 0x7D3C50, "4C 8B DC 55 53 56 57 49 8D AB E8 FB FF FF 48 81 EC F8 04 00 00") || !ReadAt(game + SABER_VOLUME, g_vol, sizeof g_vol))
+        return 0;
+    s_vStart = (VStartFn)(game + 0x7D38D0);
+    s_vStop = (VStopFn)(game + 0x7D3C50);
+    uint32_t id = 0xB1A2E0B1u;
+    memcpy(g_vol, &id, 4);
+    for (int i = 0; i < 3; i++) { float s; memcpy(&s, g_vol + 0x28 + 4 * i, 4); s *= 1.5f; memcpy(g_vol + 0x28 + 4 * i, &s, 4); }
+    float rep = 0.1f;
+    memcpy(g_vol + 0xAC, &rep, 4);
+    ready = 1;
+    return 1;
+}
+static atomic_uint g_held;
+static uint32_t g_heldUnit;
+static double g_grabUntil, g_grabStart;
+static float g_heldMid;
+static atomic_int g_grabFinish;
+static void GrabRelease(const char* why)
+{
+    uint32_t e = atomic_load(&g_held);
+    if (!e) return;
+    Freeze(0, 0, 0);
+    if (g_volOn) { s_vStop(NULL, g_volOn, g_vol); g_volOn = 0; }
+    atomic_store(&g_held, 0);
+    int dead = !Alive(e);
+    g_grabKills += dead;
+    static unsigned told;
+    if (told++ < 16) Log("the grab: let go (%s) after %.1f s, %s", why, g_now - g_grabStart, dead ? "it is dead" : "it lives");
+}
+static void Grab(void)
+{
+    float me[3], fwd[2];
+    if (atomic_load(&g_held) || !Me(me, fwd)) return;
+    float best = s_grabReach * s_grabReach + 1;
+    uint32_t pick = 0;
+    for (int k = 0; k < FOES; k++)
+    {
+        uint32_t e = g_foe[k];
+        float p[3];
+        if (!e || !Alive(e) || !EntityPos(e, p)) continue;
+        float dx = p[0] - me[0], dy = p[1] - me[1], d2 = dx * dx + dy * dy;
+        if (d2 > s_grabReach * s_grabReach || fabsf(p[2] - me[2]) > 2.5f) continue;
+        float n = sqrtf(d2);
+        if (n > 0.3f && (dx * fwd[0] + dy * fwd[1]) / n < 0.5f) continue;
+        if (d2 < best) { best = d2; pick = e; }
+    }
+    if (!pick) { static unsigned told; if (told++ < 8) Log("the counter: no enemy within %.1f m in front of her to grab", (double)s_grabReach); return; }
+    float root[3], off[3] = {0, 0, 1};
+    g_heldUnit = UnitOf(pick);
+    EntityPos(pick, root);
+    BodyOffset(g_heldUnit, root, off);
+    g_heldMid = off[2];
+    g_grabStart = g_now;
+    g_grabUntil = g_now + s_grabTime;
+    atomic_store(&g_grabFinish, 0);
+    atomic_store(&g_held, pick);
+    Freeze(pick, g_heldUnit, 1);
+    uint32_t meE = atomic_load(&g_avatar);
+    if (VolumeReady() && meE && s_vStart(NULL, meE, g_vol)) g_volOn = meE;
+    g_grabs++;
+    atomic_store(&g_counterUntilMs, 0);
+    static unsigned told;
+    if (told++ < 16) Log("the counter: grabbed entity %u, %.1f m in front of her%s", pick, (double)sqrtf(best), g_volOn ? "" : " (her hit volume refused: no damage)");
+}
+static void GrabFrame(void)
+{
+    uint32_t e = atomic_load(&g_held);
+    if (!e) return;
+    if (!g_alive) { GrabRelease("she is down"); return; }
+    if (!Alive(e)) { GrabRelease("it died"); return; }
+    if (g_now >= g_grabUntil) { GrabRelease("its time is up"); return; }
+    if (g_now >= g_grabUntil - 0.25) atomic_store(&g_grabFinish, 1);
+    float hand[3], me[3], fwd[2];
+    if (!Hand(hand) || !Me(me, fwd)) { GrabRelease("her hand is not found"); return; }
+    float want[3] = {hand[0] + fwd[0] * 0.25f, hand[1] + fwd[1] * 0.25f, hand[2] - g_heldMid};
+    static const float zero[3] = {0, 0, 0};
+    if (g_setPosition && g_setVelocity && Walks(e) && QueryIdle()) { g_setVelocity(NULL, e, zero); g_setPosition(NULL, e, want); }
+}
+
+/* ---- Z: her chainsaw (Mostima's wand: spawned at her feet, taken into her support slot, her own back after) -------- */
+enum { W_IDLE, W_PACKAGE, W_SPAWNED, W_HELD, W_BACKPACKAGE, W_BACKSPAWNED };
+static int g_w;
+static uint32_t g_saw, g_wOld, g_wNew, g_wSel;
+static uint64_t g_wOldRes, g_wPkg;
+static double g_wAt, g_wSwapAt;
+static struct { uint32_t e; uint64_t res; double at; } g_wGone[4];
+static void SawRemoveNow(uint32_t e, uint64_t res)
+{
+    HfFn_RemoveEntity remove = hf_fn_RemoveEntity(self);
+    void* em = hf_global_EntityManager(self);
+    if (e && ResOf(e) == res && remove && em) remove(em, e);
+}
+static void SawRemove(uint32_t e, uint64_t res)
+{
+    for (int i = 0; i < 4; i++) if (!g_wGone[i].e) { g_wGone[i].e = e; g_wGone[i].res = res; g_wGone[i].at = g_now + 0.5; return; }
+    SawRemoveNow(e, res);
+}
+static void SawAbort(const char* why)
+{
+    for (int i = 0; i < 4; i++) if (g_wGone[i].e && g_now >= g_wGone[i].at) { SawRemoveNow(g_wGone[i].e, g_wGone[i].res); g_wGone[i].e = 0; }
+    if (!why || g_w == W_IDLE) return;
+    Log("her chainsaw: stopped (%s)", why);
+    if (g_inMission && g_saw) SawRemoveNow(g_saw, g_sawEntity);
+    g_saw = g_wNew = 0;
+    g_w = W_IDLE;
+}
+static void ZPress(void)
+{
+    uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
+    uintptr_t rec;
+    if (g_now < g_wSwapAt + 1.5) return;
+    if (g_w == W_HELD)
+    {
+        g_wPkg = 0;
+        if (g_wOldRes && !LoadoutPackage(g_wOldRes, &g_wPkg)) g_wPkg = 0;
+        g_w = W_BACKPACKAGE;
+        g_wAt = g_now + 8;
+        Log("her chainsaw: put away (her support weapon %016llx back)", (unsigned long long)g_wOldRes);
+        return;
+    }
+    if (g_w != W_IDLE) return;
+    if (!g_sawEntity || !WieldReady()) { Log("her chainsaw: off (no chainsaw, or the game's code is not the reviewed one)"); return; }
+    if (!(rec = InventoryRecord(me)) || !ReadAt(rec, slots, sizeof slots)) { Log("her chainsaw: her inventory was not found"); return; }
+    g_wSel = slots[7] >= 1 && slots[7] <= 3 ? slots[7] : 1;
+    g_wOld = slots[2];
+    g_wOldRes = ResOf(g_wOld);
+    g_w = W_PACKAGE;
+    g_wAt = g_now + 8;
+    Log("her chainsaw: out (her selection %u, her support weapon %u, %016llx)", g_wSel, g_wOld, (unsigned long long)g_wOldRes);
+}
+static void SawFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    SawAbort(NULL);
+    if (g_w == W_IDLE) return;
+    if (!g_alive || !InventoryRecord(me)) { SawAbort("she is down or gone"); return; }
+    switch (g_w)
+    {
+    case W_PACKAGE:
+    {
+        int st = EntityReady(g_sawEntity);
+        if (st == HF_PACKAGE_LOADING) { if (g_now > g_wAt) SawAbort("its package did not load"); break; }
+        if (!st) { SawAbort("the game can't have its model"); break; }
+        if (!(g_saw = SpawnNear(g_sawEntity, "her chainsaw"))) { SawAbort("no chainsaw came"); break; }
+        g_w = W_SPAWNED;
+        g_wAt = g_now + 0.75;
+        break;
+    }
+    case W_BACKPACKAGE:
+    {
+        int st = g_wPkg ? hf->load_package(self, g_wPkg) : HF_PACKAGE_RESIDENT;
+        if (st == HF_PACKAGE_LOADING) { if (g_now > g_wAt) { g_wOldRes = 0; } else break; }
+        if (g_wOldRes && (g_wNew = SpawnNear(g_wOldRes, "a support weapon of her own kind"))) { g_w = W_BACKSPAWNED; g_wAt = g_now + 0.75; break; }
+        WieldDrop(me, g_saw, 0x8);
+        SawRemove(g_saw, g_sawEntity);
+        g_saw = 0;
+        WieldAsk(g_wSel == 3 ? 1 : g_wSel, "her own weapon back in hand");
+        g_w = W_IDLE;
+        g_wSwapAt = g_now;
+        Log("her chainsaw: put away (she had no support weapon)");
+        break;
+    }
+    case W_SPAWNED:
+        if (g_now < g_wAt) break;
+        if (ResOf(g_saw) != g_sawEntity) { SawAbort("the chainsaw does not read as one"); break; }
+        WieldTake(me, g_saw, KB_SLOT_SUPPORT);   /* drops her support weapon */
+        if (g_wOld) SawRemove(g_wOld, g_wOldRes);
+        WieldAsk(KB_SLOT_SUPPORT, "her chainsaw in hand");
+        FillUp(g_saw);
+        g_w = W_HELD;
+        g_wSwapAt = g_now;
+        Log("her chainsaw: in her hands (%u)", g_saw);
+        break;
+    case W_HELD:
+    {
+        static double next;
+        if (ResOf(g_saw) != g_sawEntity) { SawAbort("the chainsaw is gone"); break; }
+        if (g_now < next) break;
+        next = g_now + 0.2;
+        int have = MagRounds(g_saw), cap = MagCapacity(g_saw);   /* unlimited fuel */
+        if (have >= 0 && cap > have) MagAdd(g_saw, cap - have);
+        break;
+    }
+    case W_BACKSPAWNED:
+        if (g_now < g_wAt) break;
+        if (ResOf(g_wNew) != g_wOldRes) { Log("her chainsaw: her new support weapon does not read as one: the chainsaw stays"); g_w = W_HELD; break; }
+        WieldTake(me, g_wNew, KB_SLOT_SUPPORT);   /* drops the chainsaw */
+        SawRemove(g_saw, g_sawEntity);
+        FillUp(g_wNew);
+        WieldAsk(g_wSel == 3 ? 3 : g_wSel, "her own weapon back in hand");
+        Log("her chainsaw: put away, her support weapon %u back", g_wNew);
+        g_wSwapAt = g_now;
+        g_saw = g_wNew = 0;
+        g_w = W_IDLE;
+        break;
+    default: g_w = W_IDLE;
+    }
+}
+
+/* ---- heat, swings, the attack speed ------------------------------------------------------------------------------ */
+static int InManager(uintptr_t mgr, uint32_t entity, uint32_t* index)
+{
+    uintptr_t ents;
+    uint32_t cap = 0, empty = 0, mult = 0;
+    if (!mgr || !(ents = Pointer(mgr + 0x18)) || !ReadAt(mgr + 0x20, &cap, 4) || !ReadAt(mgr + 0x24, &empty, 4) || !ReadAt(mgr + 0x28, &mult, 4) ||
+        !cap || (cap & (cap - 1)) || cap > (1u << 20) || entity == empty) return 0;
+    for (uint32_t i = 0; i < cap; i++)
+    {
+        uint32_t e[2];
+        if (!ReadAt(ents + 8ull * ((i + entity * mult) & (cap - 1)), e, 8)) return 0;
+        if (e[0] == entity) { if (index) *index = e[1]; return e[1] < (1u << 20); }
+        if (e[0] == empty) return 0;
+    }
+    return 0;
+}
+typedef void (*AnimSetVariableFn)(void*, uint32_t, uint32_t, float, int, uint8_t);
+static AnimSetVariableFn g_animSet;
+static float g_animSpeedSet = 1;
+/* Ascalon's Penumbral Image: attack_speed in her state machine and the running swing's ability record (only while it
+ * runs at the game's 1.0: the chainsaw's bite sets its own) */
+static void SpeedFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    float want = 1;
+    if (g_alive && me && atomic_load(&g_sawHeld)) want = 1 + s_heatSpeed * (float)g_heat;
+    if (g_animSet && me && g_alive && fabsf(want - g_animSpeedSet) > 0.02f && InManager(Pointer(game + 0x3326DE8), me, NULL))
+    {
+        g_animSet(NULL, me, 0x6E1390F5u, want, 1, 1);
+        g_animSpeedSet = want;
+    }
+    if (!g_alive || !me) { g_animSpeedSet = 1; return; }
+    if (want <= 1.001f) return;
+    uintptr_t mgr = Pointer(game + 0x3326640), recs;
+    uint32_t idx = 0, ability = 0;
+    uint8_t active = 0;
+    float speed = 0;
+    if (!InManager(mgr, me, &idx) || !(recs = Pointer(mgr + 0x38))) return;
+    uintptr_t rec = recs + 0xE0ull * idx;
+    if (!ReadAt(rec, &ability, 4) || !ReadAt(rec + 0x0C, &speed, 4) || !ReadAt(rec + 0x10, &active, 1)) return;
+    if (!active || ability < 7 || ability > 11 || fabsf(speed - 1.0f) > 0.001f) return;
+    hf->write(rec + 0x0C, &want, 4);
+}
+static void HeatFrame(float dt)
+{
+    int held = atomic_load(&g_sawHeld);
+    if (held && g_now - g_lastSawHit < 0.4) g_heat = fmin(1, g_heat + dt / s_heatFill);
+    else if (g_now - g_lastSawHit > s_heatWait || !held) g_heat = fmax(0, g_heat - dt / s_heatDrain);
+    atomic_store(&g_heatPct, (int)(g_heat * 1000));
+}
+static void SwingFrame(void)
+{
+    static unsigned seen;
+    unsigned n = atomic_load(&g_swingEvents);
+    if (n == seen) return;
+    seen = n;
+    g_swings++;
+    /* the counter: a swing in the window grabs */
+    if (GetTickCount64() < atomic_load(&g_counterUntilMs) && !atomic_load(&g_held)) Grab();
+    int every = (int)(s_psEvery + 0.5f);
+    int ps = every > 0 && g_swings % (unsigned)every == 0;
+    if (ps) { for (int i = 0; i < 8; i++) atomic_store(&g_psTargets[i], 0); g_psSwings++; }
+    atomic_store(&g_psOn, ps);
+}
+
+/* ---- X and C ------------------------------------------------------------------------------------------------------ */
+static void XPress(void)
+{
+    if (g_xOn) { Log("Chainsaw Extension Module: already on"); return; }
+    if (g_now < g_xReadyAt) { Log("Chainsaw Extension Module: %.0f s of charge left", g_xReadyAt - g_now); return; }
+    g_xOn = 1;
+    g_xCasts++;
+    Log("Chainsaw Extension Module: on until she falls (melee x%.1f, %.0f%% less damage taken)", (double)s_xMult, (double)(s_xTaken * 100));
+}
+static void KbOwn(const float at[3])
+{
+    unsigned k = g_ownNext++ % KB_OWN_SLOTS;
+    memcpy(g_ownPos[k], at, 12);
+    atomic_store(&g_ownEmp[k], 0);
+    atomic_store(&g_ownMs[k], GetTickCount64());
+}
+static void Pay(float share)
+{
+    int32_t hp = 0, max = MaxHealth();
+    uint32_t life = 0;
+    if (share <= 0 || max <= 0 || !HealthOf(atomic_load(&g_avatar), &hp, &life) || hp <= 1) return;
+    int32_t want = hp - (int32_t)floor(max * (double)share + 0.5);
+    if (want < 1) want = 1;
+    if (want >= hp) return;
+    uintptr_t r = HealthRec(atomic_load(&g_avatar));
+    int32_t under = want > 1 ? want - 1 : want;
+    if (!r || hf->write(r + 20, &under, 4)) { Log("Boiling Burst: her health could not be written: no price"); return; }
+    if (want > 1) hf->heal(self, 1.0f);   /* the game's own change, which its HUD follows (Destroyer's) */
+}
+static void CPress(void)
+{
+    if (g_cUntil > g_now) { Log("Boiling Burst: still running (%.0f s)", g_cUntil - g_now); return; }
+    if (g_cLeft > 0) { Log("Boiling Burst: %.0f s of cooldown left", g_cLeft); return; }
+    g_cStart = g_now;
+    g_cUntil = g_now + s_cSeconds;
+    g_cBlasted = 0;
+    g_cLeft = s_cCd;
+    g_cCasts++;
+    Log("Boiling Burst: %.0f s, up to +%.0f%%; the blast at %.0f s", (double)s_cSeconds, (double)(s_cRamp * 100), (double)s_cBlastAt);
+}
+static void CFrame(void)
+{
+    double ramp = 0;
+    if (g_cUntil > g_now)
+    {
+        ramp = s_cRamp * fmin(1, (g_now - g_cStart) / fmax(0.1, (double)s_cBlastAt));
+        if (!g_cBlasted && g_now - g_cStart >= s_cBlastAt)
+        {
+            float me[3];
+            g_cBlasted = 1;
+            Pay(s_cCost);
+            if (Me(me, NULL) && g_blastType)
+            {
+                KbOwn(me);
+                int r = hf->spawn_explosion(self, g_blastType, me);
+                Log("Boiling Burst: the blast (%d), %.0f m, %.0f damage", r, (double)s_cRadius, (double)s_cDamage);
+            }
+        }
+    }
+    atomic_store(&g_cRampPct, (int)(ramp * 1000));
+}
+
+/* ---- hits -------------------------------------------------------------------------------------------------------- */
+/* her chainsaw pierces saw_ap more (the hit's penetration by angle, +0x9C, put back after: Ascalon's way) */
+static void HitBefore(KbHitCall* c)
+{
+    if (c->kind != KB_HIT_CALC || s_sawAp <= 0 || !atomic_load(&g_sawHeld)) return;
+    uint32_t me = atomic_load(&g_avatar);
+    uint8_t h[HIT_SIZE];
+    if (!me || !ReadAt((uintptr_t)c->hit, h, sizeof h)) return;
+    uint32_t kind = Word(h), target = Word(h + 0x20), dealer = Word(h + 0x80);
+    if (kind < 5 || kind > 7 || !target || target == me || dealer != me) return;
+    memcpy(c->saved, h + 0x9C, 12);
+    for (int k = 0; k < 3; k++) if (!(c->saved[k] >= 0 && c->saved[k] <= 12)) return;
+    float up[3];
+    for (int k = 0; k < 3; k++) up[k] = fminf(10, c->saved[k] + s_sawAp);
+    memcpy((uint8_t*)c->hit + 0x9C, up, 12);
+    c->restore = 1;
+}
+static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
+{
+    if (d->amount <= 0) return;
+    double mult = 1;
+    if (g_xOn) mult *= 1 - s_xTaken;
+    int ramp = atomic_load(&g_cRampPct);
+    if (ramp > 0) mult /= 1 + ramp / 1000.0;
+    if (mult < 0.999) ScaleDamage(d, mult);
+    /* Emergency Defibrillation: the floor while it holds, or its once-a-life save */
+    int32_t hp = 0, max = MaxHealth();
+    uint32_t life = 0;
+    if (max <= 0 || !HealthOf(me, &hp, &life)) return;
+    int floor_ = atomic_load(&g_defibFloor);
+    if (floor_ > 0)
+    {
+        if (hp - d->amount < floor_) { if (hp <= floor_) e->cancel = 1; else d->amount = hp - floor_; }
+        return;
+    }
+    if (!g_defibUsed && hp - d->amount < max * (double)s_defibBelow)
+    {
+        g_defibUsed = 1;
+        int32_t to = (int32_t)(max * (double)s_defibTo);
+        e->cancel = 1;
+        atomic_store(&g_defibFloor, to);
+        atomic_store(&g_defibPending, to > hp ? to - hp : 0);
+    }
+}
+static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
+{
+    if (e->cancel || d->amount <= 0 || !me || d->target == me || !MineHit(d)) return;
+    float mePos[3];
+    int melee = (d->kind == 5 || d->kind == 6 || d->kind == 7) && PlayerPose(mePos, NULL) && Dist2(d->position, mePos) < 6.0f * 6.0f;
+    uint32_t held = atomic_load(&g_held);
+    if (held && d->target == held)
+    {
+        /* the grab's saw: its damage spread over the hold, and the end for a small or medium one */
+        int32_t hp = 0;
+        uint32_t life = 0;
+        d->amount = (int32_t)fmax(1, s_grabDamage / fmax(0.2, (double)s_grabTime) * 0.1);
+        if (atomic_load(&g_grabFinish) && HealthOf(held, &hp, &life) && hp > 0 && hp <= (int32_t)s_grabKillCap) d->amount = hp + 1;
+        return;
+    }
+    if (!melee) return;
+    NoteTarget(d);
+    double mult = 1;
+    if (atomic_load(&g_sawHeld))
+    {
+        double heat = atomic_load(&g_heatPct) / 1000.0;
+        mult *= s_sawDamage * (s_heatLow + (s_heatHigh - s_heatLow) * heat);
+        g_lastSawHit = g_now;   /* (the game thread reads it: a double written whole is fine for a hint) */
+        g_sawHits++;
+    }
+    if (atomic_load(&g_psOn))
+    {
+        mult *= s_psMult;
+        g_psHits++;
+        int seen = 0, slot = -1;
+        for (int i = 0; i < 8; i++) { uint32_t t = atomic_load(&g_psTargets[i]); if (t == d->target) seen = 1; if (!t && slot < 0) slot = i; }
+        if (!seen && slot >= 0) { atomic_store(&g_psTargets[slot], d->target); hf->apply_status(self, d->target, HF_STATUS_STUN_SMALL, 100); }
+    }
+    if (g_xOn) mult *= s_xMult;
+    int ramp = atomic_load(&g_cRampPct);
+    if (ramp > 0) mult *= 1 + ramp / 1000.0;
+    if (fabs(mult - 1) > 0.001) ScaleDamage(d, mult);
+}
+
+/* ---- events ------------------------------------------------------------------------------------------------------ */
+static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfKillEvent* k = (const HfKillEvent*)info;
+    DropFoe(k->victim);
+    if (k->victim == g_lastTarget) g_lastTarget = 0;
+}
+static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
+    if (!s->authority) return;
+    g_spawnEntity[g_spawnNext % 8] = s->entity;
+    g_spawnNet[g_spawnNext % 8] = s->network;
+    g_spawnNext++;
+    LearnNet();
+}
+static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    OnWeapon(mod, info, user);
+    const HfWeaponEvent* w = (const HfWeaponEvent*)info;
+    if (w->avatar && w->avatar == atomic_load(&g_avatar)) atomic_store(&g_sawHeld, w->entity && g_sawEntity && w->resource == g_sawEntity);
+}
+static void OnHeal(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfHealEvent* h = (const HfHealEvent*)info;
+    if (h->max_health > 0 && h->max_health < 1000000) g_maxHp = h->max_health;
+}
+static void Reset(const char* why);
+static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfPlayerEvent* p = (const HfPlayerEvent*)info;
+    if (!p->local) return;
+    if (info->kind == HF_ON_PLAYER_SPAWN)
+    {
+        if (p->entity && p->entity != atomic_load(&g_avatar)) { atomic_store(&g_avatar, p->entity); g_avatarNet = 0; }
+        g_alive = 1;
+        g_xOn = 0;
+        g_xReadyAt = g_now + s_xCharge;
+        g_defibUsed = 0;
+        g_maxHp = 0;
+        LearnNet();
+    }
+    else
+    {
+        g_alive = 0;
+        g_xOn = 0;
+        g_cUntil = 0;
+        atomic_store(&g_defibFloor, 0);
+        GrabRelease("she is down");
+        SawAbort("she is down");
+        atomic_store(&g_sawHeld, 0);
+    }
+}
+
+static void Reset(const char* why)
+{
+    int start = !strcmp(why, "mission start");
+    if (start) KitDecide();
+    Body(start);
+    if (g_swings || g_dodges)
+        Log("%s: %u swings (%u Power Strikes, %u of their hits), %u saw hits; %u dodges, %u perfect, %u grabs (%u killed); X %u, C %u; Defibrillation %u; her swings on %u times",
+            why, g_swings, g_psSwings, g_psHits, g_sawHits, g_dodges, g_perfect, g_grabs, g_grabKills, g_xCasts, g_cCasts, g_defibs, g_swOns);
+    GrabRelease(why);
+    SawAbort(why);
+    SwingSwap(0);
+    memset(g_wGone, 0, sizeof g_wGone);
+    g_wSwapAt = 0;
+    atomic_store(&g_sawHeld, 0);
+    g_heat = 0;
+    g_xOn = 0;
+    g_xReadyAt = g_now + s_xCharge;
+    g_cLeft = g_cUntil = 0;
+    g_defibUsed = 0;
+    g_defibUntil = 0;
+    atomic_store(&g_defibFloor, 0);
+    g_swings = g_psSwings = g_psHits = g_sawHits = g_dodges = g_perfect = g_grabs = g_grabKills = g_defibs = g_cCasts = g_xCasts = g_swOns = 0;
+    g_lastTarget = 0;
+    if (start) g_avatarNet = 0;
+    memset(g_foe, 0, sizeof g_foe);
+    memset(g_foeRes, 0, sizeof g_foeRes);
+}
+static void Loaded(HfMod* mod, HfEvent event, void* user)
+{
+    size_t gameSize = 0, exeSize = 0;
+    uintptr_t g = hf->module_base("game.dll", &gameSize), x = hf->module_base("helldivers2.exe", &exeSize);
+    if (!g || !x || gameSize != 74727424u || exeSize != 60719104u) { Log("REFUSED: the game's modules are not build " BUILD "'s: her kit stays off"); return; }
+    game = g;
+    exe = x;
+    kb_hit_taken = HitTaken;
+    kb_hit_before = HitBefore;
+    HitsInstall("her i-frames and her chainsaw's bite");
+    KbWorldInstall();
+    WieldPins();
+    FreezeInstall();
+    VolumeReady();
+    if (hf->code_matches(game + 0xA50890, "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57") &&
+        !hf->hook(self, game + 0xA50890, (void*)DiveDetour, (void**)&s_dive)) {}
+    else Log("the dodge: off (the dive's code is not the reviewed one)");
+    s_node = (NodeFn)hf_fn_UnitNode(self);
+    s_hasNode = hf_fn_UnitHasNode(self);
+    if (!s_hasNode && hf->code_matches(x + 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10")) s_hasNode = (HfFn_UnitHasNode)(x + 0x1FE590);
+    if (!s_node && hf->code_matches(x + 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 D3 F2 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44")) s_node = (NodeFn)(x + 0x1FE5E0);
+    if (hf->code_matches(game + 0x808AD0, "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57 48 83 ec 30")) g_animSet = (AnimSetVariableFn)(game + 0x808AD0);
+    Log("ready: her chainsaw on %s, Chainsaw Extension Module on %s, Boiling Burst on %s; the dodge %s; the grab %s; heat's swing speed %s",
+        s_keys[0].label, s_keys[1].label, s_keys[2].label, s_dodge ? "replaces the dive" : "off (dodge 0)", g_animReady && g_abilityReady && s_node ? "ready" : "partly off",
+        g_animSet ? "ready" : "off");
+}
+
+/* ---- for a HUD (layout version 1) ------------------------------------------------------------------------------- */
+typedef struct BlazeHud
+{
+    uint32_t version, in_mission;
+    float cd[3], cd_max[3];     /* her chainsaw (0), X's charge, Boiling Burst */
+    uint32_t saw_held, x_on, c_on;
+    float heat, c_in, counter_in;
+    uint32_t keys[3];
+    char key_label[3][24];
+} BlazeHud;
+static BlazeHud g_hud = {1};
+HF_MOD_EXPORT BlazeHud* blaze_hud_state(void)
+{
+    g_hud.in_mission = (uint32_t)(g_inMission && g_alive && kb_kit_on);
+    g_hud.cd[0] = 0;
+    g_hud.cd_max[0] = 1;
+    g_hud.cd[1] = g_xOn ? 0 : (float)fmax(0, g_xReadyAt - g_now);
+    g_hud.cd_max[1] = s_xCharge > 0 ? s_xCharge : 1;
+    g_hud.cd[2] = (float)fmax(0, g_cLeft);
+    g_hud.cd_max[2] = s_cCd > 0 ? s_cCd : 1;
+    g_hud.saw_held = (uint32_t)atomic_load(&g_sawHeld);
+    g_hud.x_on = (uint32_t)g_xOn;
+    g_hud.c_on = g_cUntil > g_now;
+    g_hud.heat = (float)g_heat;
+    g_hud.c_in = (float)fmax(0, g_cUntil - g_now);
+    unsigned long long now = GetTickCount64(), until = atomic_load(&g_counterUntilMs);
+    g_hud.counter_in = until > now ? (float)(until - now) / 1000.0f : 0;
+    for (int i = 0; i < 3; i++) { g_hud.keys[i] = (uint32_t)s_keys[i].vk; memcpy(g_hud.key_label[i], s_keys[i].label, sizeof g_hud.key_label[i]); }
+    return &g_hud;
+}
+static atomic_int g_bindPress;
+HF_MOD_EXPORT int blaze_input(unsigned version, int skill)
+{
+    if (version != 1) return 0;
+    if (skill >= 1 && skill <= 3) atomic_fetch_or(&g_bindPress, 1 << (skill - 1));
+    return 1;
+}
+HF_MOD_EXPORT int blaze_key(unsigned version, int skill, int* vk, int* mods)
+{
+    if (version != 1 || skill < 1 || skill > 3 || !vk || !mods) return 0;
+    *vk = s_keys[skill - 1].vk;
+    *mods = s_keys[skill - 1].mods;
+    return 1;
+}
+
+static void Tick(HfMod* mod, float dt, void* user)
+{
+    KbOptionsTick();
+    if (!(dt > 0 && dt < 1)) dt = 0;
+    g_now += dt;
+    int inMission = hf->game_state(self) == HF_STATE_MISSION;
+    if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
+    if (!g_inMission || !game || !kb_kit_on) { if (g_swOn) SwingSwap(0); return; }
+    MyItems();
+    HookTrigger();
+    {
+        uint8_t d[24];
+        uint32_t av = atomic_load(&g_avatar);
+        atomic_store(&g_unit, av && Descriptor(av, d) && Quad(d) == AVATAR ? Word(d + 12) : 0);
+    }
+    SwFind();
+    g_cLeft = fmax(0, g_cLeft - dt);
+    /* keys */
+    static int prev[3], armed[3];
+    static double downAt[3];
+    int focused = Focused();
+    int mods = focused ? ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? KM_SHIFT : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? KM_CTRL : 0) |
+                         ((GetAsyncKeyState(VK_MENU) & 0x8000) ? KM_ALT : 0) : 0;
+    int presses = atomic_exchange(&g_bindPress, 0);
+    for (int i = 0; i < 3; i++)
+    {
+        int own = s_keys[i].vk == VK_SHIFT ? KM_SHIFT : s_keys[i].vk == VK_CONTROL ? KM_CTRL : s_keys[i].vk == VK_MENU ? KM_ALT : 0;
+        int down = focused && (GetAsyncKeyState(s_keys[i].vk) & 0x8000) != 0 && (mods & ~own) == s_keys[i].mods;
+        static unsigned long long fired[3];
+        int press = (presses >> i & 1);
+        if (own)
+        {
+            if (down && !prev[i]) { armed[i] = 1; downAt[i] = g_now; }
+            if (!down && prev[i] && armed[i] && g_now - downAt[i] < 0.6) press = 1;
+            if (!down) armed[i] = 0;
+        }
+        else if (down && !prev[i]) { press = 1; for (int j = 0; j < 3; j++) armed[j] = 0; }
+        if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
+        {
+            if (i == 0) ZPress();
+            else if (i == 1) XPress();
+            else CPress();
+        }
+        prev[i] = down;
+    }
+    /* Defibrillation's heal and its hold */
+    int heal = atomic_exchange(&g_defibPending, 0);
+    if (heal > 0 || (atomic_load(&g_defibFloor) > 0 && !g_defibUntil))
+    {
+        if (heal > 0) hf->heal(self, (float)heal);
+        if (!g_defibUntil) { g_defibUntil = g_now + s_defibHold; g_defibs++; Log("Emergency Defibrillation: healed to %.0f%%, held there %.0f s", (double)(s_defibTo * 100), (double)s_defibHold); }
+    }
+    if (g_defibUntil && g_now >= g_defibUntil) { g_defibUntil = 0; atomic_store(&g_defibFloor, 0); }
+    History();
+    if (s_dodge) DodgeFrame();
+    SawFrame();
+    SwingSwap(atomic_load(&g_sawHeld) && g_alive);
+    SwingFrame();
+    GrabFrame();
+    HeatFrame(dt);
+    SpeedFrame();
+    CFrame();
+}
+
+/* ---- settings read and set by name (the options screen, the Mod Options Menu) ------------------------------------- */
+static const KbOption kOptions[] = {
+    {"saw_damage", &s_sawDamage, NULL}, {"saw_ap", &s_sawAp, NULL}, {"heat_low", &s_heatLow, NULL}, {"heat_high", &s_heatHigh, NULL},
+    {"heat_speed", &s_heatSpeed, NULL}, {"heat_fill", &s_heatFill, NULL}, {"heat_wait", &s_heatWait, NULL}, {"heat_drain", &s_heatDrain, NULL},
+    {"swing_swap", NULL, &s_swingSwap}, {"dodge", NULL, &s_dodge}, {"dodge_speed", &s_dodgeSpeed, NULL}, {"dodge_time", &s_dodgeTime, NULL},
+    {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_damage", &s_grabDamage, NULL},
+    {"grab_time", &s_grabTime, NULL}, {"grab_kill_cap", &s_grabKillCap, NULL}, {"ps_every", &s_psEvery, NULL}, {"ps_mult", &s_psMult, NULL},
+    {"x_charge", &s_xCharge, NULL}, {"x_mult", &s_xMult, NULL}, {"x_taken", &s_xTaken, NULL},
+    {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_ramp", &s_cRamp, NULL}, {"c_cost", &s_cCost, NULL}, {"c_blast_at", &s_cBlastAt, NULL},
+    {"c_radius", &s_cRadius, NULL}, {"c_damage", &s_cDamage, NULL},
+    {"defib_below", &s_defibBelow, NULL}, {"defib_to", &s_defibTo, NULL}, {"defib_hold", &s_defibHold, NULL},
+    {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
+};
+HF_MOD_EXPORT int blaze_option_get(const char* name, double* out) { return OptionGet(name, out); }
+HF_MOD_EXPORT int blaze_option_set(const char* name, double value) { return OptionSet(name, value); }
+
+/* Boiling Burst's blast: a copy of the G-6 Frag's (257) at c_radius m dealing c_damage (set once the rows are in) */
+static void BlastReady(HfMod* mod, HfEvent event, void* user)
+{
+    HfDamageInfo* d = g_blastDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_blastDamage) : NULL;
+    if (d)
+    {
+        int standard = d->standard_damage;
+        d->durable_damage = standard > 0 ? (int32_t)((int64_t)s_cDamage * d->durable_damage / standard) : (int32_t)s_cDamage;
+        d->standard_damage = (int32_t)s_cDamage;
+        Log("Boiling Burst: its blast deals %d (durable %d)", d->standard_damage, d->durable_damage);
+    }
+    else Log("Boiling Burst: its blast's damage row was not found: the Frag's damage");
+}
+#include "kit_options.h"
+static const KbOpSkill kSkills[] = {
+    {0, "HER CHAINSAW", "Press to take her chainsaw in hand, press again to give her support weapon back. Its hits deal {saw_damage} x the "
+        "CQC-9's and pierce more armour. It heats up while it keeps hitting: from {heat_low} x to {heat_high} x damage and up to "
+        "{heat_speed%} faster swings in {heat_fill} s, cooling once she stops. Unlimited fuel, and her own swing."},
+    {1, "CHAINSAW EXTENSION MODULE", "Ready {x_charge} s after she lands. Once on, it stays on until she falls: her melee deals "
+        "{x_mult} x damage and she takes {x_taken%} less."},
+    {2, "BOILING BURST", "For {c_seconds} s her melee damage and damage resistance climb up to +{c_ramp%}. At {c_blast_at} s she pays "
+        "{c_cost%} of her health (never her last point) and bursts: a blast {c_radius} m around her for {c_damage}. Cooldown {c_cooldown} s."},
+    {-1, "DODGE AND COUNTER", "Her dive is a slide. A hit in its first {iframes} s does nothing and opens a {counter_window} s window: a "
+        "melee swing in it grabs the enemy in front of her and saws it, {grab_damage} damage; a small or medium one dies."},
+    {-1, "POWER STRIKE", "Every {ps_every}rd swing hits for {ps_mult} x and staggers."},
+    {-1, "EMERGENCY DEFIBRILLATION", "Once a life, a hit taking her under {defib_below%} of her health heals her to {defib_to%} instead, "
+        "and for {defib_hold} s she can't drop under that."},
+};
+#include "kit_icon.h"
+HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
+{
+    hf = api;
+    self = mod;
+    if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global) return 1;
+    if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
+    RosterJoin("blaze", "Blaze");
+    kb_ini = "blaze.ini";
+    kb_key_names[0] = "key_s1";
+    kb_key_names[1] = "key_s2";
+    kb_key_names[2] = "key_s3";
+    /* her body: Arknights rules, no T-Doll Hellbomb (Ascalon's) */
+    s_hpMult = 1.0f;
+    s_staminaMult = 1.2f;
+    s_hellbomb = 0;
+    KB_SETTINGS(kSettings);
+    KB_OPTIONS(kOptions);
+    kb_damage_taken = DamageTaken;
+    kb_damage_dealt = DamageDealt;
+    LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Arknights' Centurion Guard of Rhodes Island. A chainsaw, and the nerve to stand in front with it.";
+    kb_op_portrait = kOpIcon;
+    kb_op_portrait_size = KB_OP_ICON;
+    KbOptionsStart(api, mod, "blaze", "Blaze", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
+    api->log(mod, "Blaze %s: keys %s / %s / %s (her chainsaw, Chainsaw Extension Module, Boiling Burst)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
+    if (s_badKey) api->log(mod, "blaze.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
+    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    /* her chainsaw: an entity copy of the CQC-9 with records of its own (no armory entry, in no loadout) */
+    HfEntity saw = {sizeof saw};
+    saw.base = HF_ENTITY_CQC9_DEFOLIATION_TOOL;
+    saw.name = "yui/blaze/chainsaw";
+    saw.own_all = 1;
+    saw.designation = "BLZ-1";
+    saw.title = "Blaze's Chainsaw";
+    saw.description = "Blaze's chainsaw. It bites harder the longer it runs, and never runs dry.";
+    g_sawEntity = api->add_entity ? api->add_entity(mod, &saw) : 0;
+    api->log(mod, g_sawEntity ? "her chainsaw is entity %016llx" : "her chainsaw was not added: Z does nothing", (unsigned long long)g_sawEntity);
+    /* Boiling Burst's blast */
+    HfDamage blastDamage = {sizeof blastDamage};
+    blastDamage.base = 335;   /* the Frag's damage row */
+    blastDamage.name = "yui/blaze/burst_damage";
+    g_blastDamage = api->add_damage ? api->add_damage(mod, &blastDamage) : 0;
+    HfExplosion blast = {sizeof blast};
+    blast.base = 257;
+    blast.name = "yui/blaze/burst";
+    blast.damage = g_blastDamage;
+    blast.outer_radius = s_cRadius;
+    blast.inner_radius = s_cRadius * 0.5f;
+    blast.shockwave_radius = 1.5f;
+    g_blastType = g_blastDamage && api->add_explosion ? api->add_explosion(mod, &blast) : 0;
+    if (!g_blastType || api->on(mod, HF_EVENT_PROJECTILES_READY, BlastReady, NULL)) api->log(mod, "Boiling Burst: its blast was refused: no blast");
+    int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
+             api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
+             api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) &&
+             api->subscribe(mod, HF_ON_HEAL, OnHeal, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
+    if (!ok) api->log(mod, "events or the game thread are unavailable: Blaze stays off");
+    return 0;
+}

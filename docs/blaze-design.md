@@ -1,6 +1,7 @@
 # Blaze (Arknights): kit design
 
-Status: design. Research so far, played by Yui (2026-12-12): the Dodge Probe's slide (`probes/dodge-probe` 0.3.2,
+Status: first build, Blaze 0.1.0 (`mods/blaze`, 2026-12-12, untested); the grab's hold is researched by the Grab Probe 0.1.0
+(`probes/grab-probe`). Before that: Research so far, played by Yui (2026-12-12): the Dodge Probe's slide (`probes/dodge-probe` 0.3.2,
 branch `dodge-probe`: slide, then straight back to running or standing), the Hitbox Probe (`hitbox-probe`: a copied
 hit volume hits with no melee pressed; `docs/research/melee.md`), and swing speed (Ascalon's: the ability speed works
 when the state machine's `attack_speed` is raised with it). First swing clip: Meshy, retargeted with
@@ -98,3 +99,15 @@ way to find it.
 | Holding the grabbed enemy | Attaching an enemy to her left hand (`attach_hand_l`) for the clip: move it each frame to the hand, or freeze it there (W's time-freeze trick) while it is sawn. |
 | Upper-body swings | Whether the chainsaw's swing clips are upper-body only (she can swing while running). The retarget script has `UPPER_BODY_ONLY` for that. |
 | Engine sound pitch | Whether the chainsaw's engine sound can be pitched by heat, or only swapped (the Weapon Sound Probe swapped a bank's media). |
+
+## 0.1.0: what is in and what is not yet
+
+| Part | 0.1.0 |
+|---|---|
+| Z: her chainsaw | An entity copy of the CQC-9 (`yui/blaze/chainsaw`, own records, no armory entry) put in her support slot, her support weapon respawned on the second press (Mostima's wand). Fuel kept full. Damage x1.5 and +1 penetration on her melee hits while it is held (the hit's penetration raised in the hit calculation, Ascalon's way). |
+| Heat | Builds while her saw lands hits (full in 4 s), 60% to 150% damage; swing speed up to +30% through `attack_speed` and the swing's ability record (only while it runs at 1.0: the chainsaw's bite sets its own). |
+| Her swing | `swing_swap.h`: the Swing Probe 0.7.8 swap, on while her chainsaw is held. Her clip ships in `data/` (swing A on both swings until swing B is made). |
+| Dodge, counter | The Dodge Probe's slide and i-frames; a perfect dodge opens the window; the next swing grabs (the Grab Probe's hold: placed at her left hand and frozen, a Saber-copy hit volume of hers on). |
+| Power Strike | Every third swing (melee_generic on her), not every third hit: the chainsaw's hits come many a second. |
+| X, C, Defibrillation | As the table above. C's blast: a copy of the Frag's at 8 m dealing 800, spared on her by the kit base's own-blast rule. |
+| Not yet | Centurion's wider arc and X's reach (the chainsaw's own hit volume template is not found yet); Harsh Training (no hook on status durations); the HUD (heat bar, cooldowns): the kit exports `blaze_hud_state` for it. |
