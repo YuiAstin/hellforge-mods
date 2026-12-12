@@ -13,6 +13,9 @@
  * refused), turns it with its AI's own face step (0x7F10D0), and starts its barrage or grenade at the target when it
  * faces it and they are ready. Its guard (no stuns, staggers, pushes or going down) stays.
  *   Ctrl+Alt+M  the brain on or off (off: 1.0.3's hybrid; needs a fresh spawn)
+ * 2.0.1: 2.0.0 barely moved her (1 m) and she never attacked (Yui): with her AI off nothing sets her walking speed,
+ * and her facing never came within 25 degrees. The brain now sets her speed (4 m/s), turns her root straight at her
+ * target when the face step has not turned her within 1.5 s, and logs its state every 2 s.
  *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
  *               mask; none known: mask 2), taking a twentieth of every hit (a stand-in for boss health)
@@ -47,7 +50,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "2.0.0"
+#define VERSION "2.0.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -937,6 +940,10 @@ static SetDestFn s_dest;
 static int g_ourDest;
 typedef void (*FaceFn)(void* unused, const void* info, const float* dir);
 static FaceFn s_face;
+typedef void (*SpeedFn)(void* unused, uint32_t entity, float speed);   /* the speed in xmm2 */
+static SpeedFn s_speed;
+static double g_brainOffSince, g_brainStatusAt;
+static int g_brainRootTurns;
 static int Brained(uint32_t e) { return g_brainOn && g_brained && e && e == g_boss.entity && Alive(e); }
 static void StateDetour(uintptr_t a, uintptr_t mgr, uint32_t index, uint32_t state, float dt)
 {
@@ -959,6 +966,7 @@ static void HookBrain(void)
         hf->code_matches(game + 0x5B36C0, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 50") && !hf->hook(self, game + 0x5B36C0, (void*)DestDetour, (void**)&s_dest))
         Log("brain: the AiEnemy update and the destination setter hooked");
     else { g_brainOn = 0; Log("brain: OFF (its hooks are not the reviewed code): the boss runs the hybrid"); }
+    if (hf->code_matches(game + 0x5B3430, "40 53 48 83 EC 30 3B 15")) s_speed = (SpeedFn)(game + 0x5B3430);
     if (hf->code_matches(game + 0x7F10D0, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 30")) s_face = (FaceFn)(game + 0x7F10D0);
     else Log("brain: the face step is not the reviewed code: the boss will not turn");
 }
@@ -1007,6 +1015,8 @@ static void BrainFrame(void)
         if (set) set(NULL, g_boss.entity, 22u);
         g_brained = 1;
         memset(g_brainGoal, 0, sizeof g_brainGoal);
+        g_brainOffSince = 0;
+        if (s_speed) s_speed(NULL, g_boss.entity, 4.0f);
         Log("brain: the boss's own AI is off (its update skipped, its behaviour idle): the mod drives it");
     }
     if (g_now >= g_brainRetarget || !g_brainTarget || !Alive(g_brainTarget))
@@ -1043,6 +1053,31 @@ static void BrainFrame(void)
         s_face(NULL, info, dir);
     }
     float err = FacingErr(unit, dx, dy);
+    /* the face step alone has not turned her: her root straight at the target */
+    if (err > 25)
+    {
+        if (!g_brainOffSince) g_brainOffSince = g_now;
+        if (g_now - g_brainOffSince > 1.5)
+        {
+            HfFn_UnitTeleportLocalRotation turn = hf_fn_UnitTeleportLocalRotation(self);
+            float yaw = atan2f(dy, dx) - 1.5707963f, q[4] = {0, 0, sinf(yaw / 2), cosf(yaw / 2)};
+            if (turn) { turn(unit, 0, q); g_brainRootTurns++; }
+        }
+    }
+    else g_brainOffSince = 0;
+    if (g_now >= g_brainStatusAt)
+    {
+        uint8_t nav[0xA8];
+        uintptr_t nm = Pointer(game + 0x3326418), recs, rec = 0;
+        uint32_t ni;
+        if (nm && Lookup(nm + 0x30, g_boss.entity, 1048576, &ni) && ni < 65536 && (recs = Pointer(nm + 0x50))) rec = recs + 0xA8u * ni;
+        int hasNav = rec && ReadAt(rec, nav, sizeof nav);
+        g_brainStatusAt = g_now + 2;
+        Log("brain: target %u %.0f m, %.0f deg off (root turned %d times); goal %.0f %.0f, nav %s dest %.0f %.0f active %u speed %.1f; %ld updates skipped, %ld destinations refused",
+            g_brainTarget, (double)dist, (double)err, g_brainRootTurns, (double)g_brainGoal[0], (double)g_brainGoal[1], hasNav ? "read" : "NONE",
+            hasNav ? (double)*(float*)(nav + 0x60) : 0.0, hasNav ? (double)*(float*)(nav + 0x64) : 0.0, hasNav ? Word(nav + 0x10) : 0,
+            hasNav ? (double)*(float*)(nav + 0x94) : 0.0, (long)g_brainSkips, (long)g_brainDestsRefused);
+    }
     if (err > 25 || !g_aiOn || g_barrageLeft > 0 || g_grenWhen) return;
     int fit[8], n = 0;
     for (int i = 0; i < NMOVES; i++)
