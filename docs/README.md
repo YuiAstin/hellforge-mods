@@ -25,6 +25,7 @@
 | [research/photomode.md](research/photomode.md) | How War Journalist (DBF_PhotoMode) poses the Helldiver (methods only; its code has no licence). |
 | [research/hd2sdk-animation.md](research/hd2sdk-animation.md) | HD2SDK's animation import and export, and a pipeline from a Blender clip to a Helldiver pose. |
 | [research/animation-system.md](research/animation-system.md) | The animation system: unit, bones, clips and state machine; the SEAF trooper's machine (layers, masks, IK chain, aim constraints, gait speeds); runtime calls; route A for the mobile turrets' own clips. |
+| [research/stingray-docs.md](research/stingray-docs.md) | Index of Autodesk's Stingray help (animation, Lua and C APIs, packages, patches) with what it says about layer override, masks, muted layers, constraints, transitions, resource ids and patch order; notes for the Blaze swing right-arm problem. |
 
 The research notes were written while working, so their file paths point at a scratch folder (`<scratch>`, or `S` / `HF` / `RT` abbreviations defined at the top of each); the findings and addresses are what matter.
 
