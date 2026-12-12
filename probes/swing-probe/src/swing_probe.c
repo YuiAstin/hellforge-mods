@@ -87,6 +87,11 @@
  *   over the right arm (18: right arm and head; 44, 61). With free_right_arm = 1 every non-empty state of layers 2 and 3
  *   whose mask moves the right arm (82 states, arm_states.h) gets mask 40 while swapped. POSE lines carry
  *   weapon_selected too, to pick the one state later.
+ *
+ * 0.7.5 (0.7.4 played: with the hip-aim layers masked the right hand still follows the game's swing; weapon_selected is
+ *   51 for the CQC-9): find the layer by elimination. mute_layers in swing-probe.ini lists layers (e.g. 2-8,10-30) whose
+ *   every state gets mask 40 (only the saw's attach point) while swapped, so they stop moving the body; halve the list
+ *   until the right arm changes. All 2380 states' mask fields are in all_states.h.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -101,12 +106,13 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.4"
+#define VERSION "0.7.5"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "anim_names.h"
 #include "arm_states.h"
+#include "all_states.h"
 
 #define NSTATE 4
 #define NCLIP 10
@@ -140,6 +146,10 @@ static int32_t g_genericMask = 40;
 #define NARM (int)(sizeof kArmMask / sizeof kArmMask[0])
 static int32_t g_armSaved[NARM];
 static int g_armHave, g_freeArm = 1;
+#define NALL (int)(sizeof kAllStates / sizeof kAllStates[0])
+static int32_t g_allSaved[NALL];
+static int g_allHave;
+static uint32_t g_muteLayers;   /* bit per layer */
 static const uint64_t kStepA0[5] = {UINT64_C(0x8E608EDBA425A259)}, kStepB0[5] = {UINT64_C(0x8A59CC2FC7950DF1)};
 static const Target kTargets[] = {
     {0x0, NCLIP, kClips[0], -2, "L8 S323 lat (the scan's anchor, never written)"},
@@ -455,6 +465,12 @@ static void Swap(int on)
             if (hf->read(lists + (uintptr_t)(intptr_t)(int32_t)kTargets[i].delta, g_saved[i], 8 * kTargets[i].n)) { Log("could not read %s: no swap", kTargets[i].what); return; }
         g_haveSaved = 1;
     }
+    if (!g_allHave)   /* every state's mask, before any of this probe's writes */
+    {
+        int ok = 1;
+        for (int i = 0; i < NALL && ok; i++) ok = !hf->read(lists + (uintptr_t)(intptr_t)kAllStates[i].delta, &g_allSaved[i], 4);
+        g_allHave = ok;
+    }
     for (int i = 1; i < NTARGET; i++)
     {
         uint64_t want[NCLIP], got[NCLIP];
@@ -497,6 +513,17 @@ static void Swap(int on)
             else changed++;
         }
         if (on) Log("  hip-aim layers 2 and 3: %d right-arm states masked to 40", changed);
+    }
+    if (g_muteLayers)
+    {
+        int changed = 0;
+        for (int i = 0; g_allHave && i < NALL; i++)
+        {
+            if (!(g_muteLayers >> kAllStates[i].layer & 1)) continue;
+            int32_t m = on ? 40 : g_allSaved[i];
+            if (!hf->write(lists + (uintptr_t)(intptr_t)kAllStates[i].delta, &m, 4)) changed++;
+        }
+        if (on) Log("  muted layers %08x: %d states masked to 40", g_muteLayers, changed);
     }
     g_swapped = on;
     Log("%s%s", on ? "SWAPPED: the chainsaw's two swings, body and hand, play the clips named above" : "the game's clips are back",
@@ -738,6 +765,22 @@ static void ReadIni(void)
     const char* h = strstr(text, "\nhand_clip");
     if (h) { h += 10; while (*h == ' ' || *h == '=') h++; g_handClip = atoi(h) != 0; }
     Log("hand slots: %s", g_handClip ? "her clip" : "the game's");
+    const char* ml = strstr(text, "\nmute_layers");
+    if (ml)
+    {
+        ml += 12;
+        while (*ml == ' ' || *ml == '=') ml++;
+        while (*ml >= '0' && *ml <= '9')
+        {
+            char* e;
+            long a = strtol(ml, &e, 10), b = a;
+            ml = e;
+            if (*ml == '-') { b = strtol(ml + 1, &e, 10); ml = e; }
+            for (long k = a; k <= b && k < 32; k++) if (k >= 0 && k != 9) g_muteLayers |= 1u << k;
+            while (*ml == ',' || *ml == ' ') ml++;
+        }
+    }
+    Log("mute_layers: %08x (layer 9, the saw's own, is never muted)", g_muteLayers);
     const char* fa = strstr(text, "\nfree_right_arm");
     if (fa) { fa += 15; while (*fa == ' ' || *fa == '=') fa++; g_freeArm = atoi(fa) != 0; }
     Log("free_right_arm: %d", g_freeArm);
