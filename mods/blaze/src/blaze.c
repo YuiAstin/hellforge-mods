@@ -1,6 +1,10 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.6 (Yui: see how the game does the slide): the dodge starts the game's own slide (SlideStart, its own animation,
+ *   collision, slopes and end) with her velocity set to dodge_speed the way she moves first; the stepped slide only
+ *   when the game will not slide her (game_slide 0: always).
+ *
  * 0.1.5 (0.1.4 played: eight slides ended "blocked" on open ground, the game's controller overriding her velocity):
  *   the slide steps her itself each frame, looking ahead for walls, structures and enemies and landing each step on the
  *   ground under it (slopes up and down).
@@ -63,7 +67,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -85,7 +89,7 @@ KB_OPTIONS_EXPORTS(blaze)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_sawDamage = 1.5f, s_sawAp = 1, s_heatLow = 0.6f, s_heatHigh = 1.5f, s_heatSpeed = 0.3f, s_heatFill = 4, s_heatWait = 2, s_heatDrain = 3;
-static int s_dodge = 1;
+static int s_dodge = 1, s_gameSlide = 1;
 static float s_dodgeSpeed = 10, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static float s_grabReach = 3, s_grabDamage = 1500, s_grabTime = 1.5f, s_grabKillCap = 2000;
 static float s_psEvery = 3, s_psMult = 2.9f;
@@ -99,7 +103,7 @@ static const KbSetting kSettings[] = {
     KB_F("saw_damage", s_sawDamage, 0, 20), KB_F("saw_ap", s_sawAp, 0, 10), KB_F("heat_low", s_heatLow, 0, 5), KB_F("heat_high", s_heatHigh, 0, 10),
     KB_F("heat_speed", s_heatSpeed, 0, 2), KB_F("heat_fill", s_heatFill, 0.1f, 30), KB_F("heat_wait", s_heatWait, 0, 30), KB_F("heat_drain", s_heatDrain, 0.1f, 30),
     KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1),
-    KB_I("dodge", s_dodge, 0, 1), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
+    KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
     KB_F("counter_window", s_counter, 0, 5),
     KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
     KB_F("ps_every", s_psEvery, 1, 10), KB_F("ps_mult", s_psMult, 1, 20),
@@ -125,7 +129,8 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "swing_swap = %d\nswing_constraint = %d\n"
                "; The dodge (dodge 1): a slide in place of the dive, dodge_speed m/s for dodge_time s, iframes s in which hits do\n"
                "; nothing. A hit in them opens a counter window of counter_window s: a melee swing in it grabs the enemy in front.\n"
-               "dodge = %d\ndodge_speed = %g\ndodge_time = %g\niframes = %g\ncounter_window = %g\n"
+               "; game_slide 1: the game's own slide, started at dodge_speed m/s (0: her own stepped slide).\n"
+               "dodge = %d\ngame_slide = %d\ndodge_speed = %g\ndodge_time = %g\niframes = %g\ncounter_window = %g\n"
                "; The grab: the nearest enemy within grab_reach m in front of her, held grab_time s while sawn for grab_damage; at\n"
                "; the end one of grab_kill_cap health or less dies.\n"
                "grab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
@@ -144,7 +149,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "hp_mult = %g\nstamina_mult = %g\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sawDamage, (double)s_sawAp, (double)s_heatLow, (double)s_heatHigh,
-        (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_dodge, (double)s_dodgeSpeed,
+        (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_dodge, s_gameSlide, (double)s_dodgeSpeed,
         (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
         (double)s_psEvery, (double)s_psMult, (double)s_xCharge, (double)s_xMult, (double)s_xTaken, (double)s_cCd, (double)s_cSeconds, (double)s_cRamp,
         (double)s_cCost, (double)s_cBlastAt, (double)s_cRadius, (double)s_cDamage, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
@@ -237,6 +242,40 @@ static atomic_ullong g_iframesUntilMs, g_counterUntilMs;
 static atomic_uint g_dodgeAsk, g_perfectHits;
 typedef uint64_t (*DiveFn)(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d);
 static DiveFn s_dive;
+/* 0.1.6: the game's own slide (Yui: "see how the game does the slide"). The Helldiver's action dispatcher
+ * (game.dll+0x1097EE0) starts a slide with SlideStart (0xA722E0) on the action context at +0xD58 of the object whose
+ * +0xB84 is the dive's (DiveStart, 0xA50890); CanSlide (0xA71200) and IsSliding (0xA710C0) take the same context, its
+ * entity at +0xC. SlideStart takes its direction and speed from her velocity in the movement records
+ * ([game+0x3326558]: the entity map at +0x48A0, 0x84-byte records at +0x48C8, the velocity first): that is why the
+ * game's slide goes as far as she was going fast. So her velocity there is set first, dodge_speed m/s the way she
+ * moves, and the game slides her: its own animation, collision, slopes and end. */
+typedef uint64_t (*SlideFn)(void* ctx, uint64_t b);
+typedef uint8_t (*SlideAskFn)(void* ctx);
+static SlideFn s_slideStart;
+static SlideAskFn s_canSlide, s_isSliding;
+static atomic_uint g_gameSlides, g_gameRefused;
+static void MoveDir(float out[2]);
+static int InManager(uintptr_t mgr, uint32_t entity, uint32_t* index);
+static int GameSlide(uint32_t* diveCtx, uint32_t me)
+{
+    if (!s_gameSlide || !s_slideStart || !s_canSlide || !s_isSliding) return 0;
+    uint8_t* ctx = (uint8_t*)diveCtx - 0xB84 + 0xD58;
+    uint32_t who = 0, idx = 0;
+    if (!ReadAt((uintptr_t)ctx + 0xC, &who, 4) || who != me) return 0;
+    uintptr_t mgr = Pointer(game + 0x3326558), recs = mgr ? Pointer(mgr + 0x48C8) : 0;
+    float dir[2];
+    MoveDir(dir);
+    if (recs && InManager(mgr + 0x4888, me, &idx))
+    {
+        float v[3] = {dir[0] * s_dodgeSpeed, dir[1] * s_dodgeSpeed, 0};
+        hf->write(recs + 0x84ull * idx, v, sizeof v);
+    }
+    if (!s_canSlide(ctx)) { atomic_fetch_add(&g_gameRefused, 1); return 0; }
+    s_slideStart(ctx, 0);
+    if (!s_isSliding(ctx)) { atomic_fetch_add(&g_gameRefused, 1); return 0; }
+    atomic_fetch_add(&g_gameSlides, 1);
+    return 1;
+}
 static uint64_t DiveDetour(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d)
 {
     uint32_t me = atomic_load(&g_avatar);
@@ -244,7 +283,7 @@ static uint64_t DiveDetour(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d)
     {
         unsigned long long now = GetTickCount64();
         atomic_store(&g_iframesUntilMs, now + (unsigned long long)(s_iframes * 1000));
-        atomic_fetch_add(&g_dodgeAsk, 1);
+        if (!GameSlide(ctx, me)) atomic_fetch_add(&g_dodgeAsk, 1);   /* the game would not: her own stepped slide */
         return 0;
     }
     return s_dive(ctx, b, c, d);
@@ -360,6 +399,13 @@ static void DodgeFrame(void)
         SendAnim(me, EV_STAND);
         SendAnim(me, v > 1.0f ? EV_WALK : EV_IDLE);
         if (v > 1.0f) SendAnim(me, EV_JOG);
+    }
+    {
+        static unsigned seenGame, seenRefused;
+        unsigned gs = atomic_load(&g_gameSlides), gr = atomic_load(&g_gameRefused);
+        static unsigned told;
+        if (gs != seenGame) { g_dodges += gs - seenGame; if (told++ < 8) Log("the slide: the game's own, from %.0f m/s", (double)s_dodgeSpeed); seenGame = gs; }
+        if (gr != seenRefused) { if (told++ < 8) Log("the slide: the game would not slide her now: her own stepped slide"); seenRefused = gr; }
     }
     unsigned perfect = atomic_load(&g_perfectHits);
     if (perfect != seenPerfect)
@@ -996,6 +1042,15 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (hf->code_matches(game + 0xA50890, "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57") &&
         !hf->hook(self, game + 0xA50890, (void*)DiveDetour, (void**)&s_dive)) {}
     else Log("the dodge: off (the dive's code is not the reviewed one)");
+    if (hf->code_matches(game + 0xA722E0, "48 89 5c 24 10 48 89 6c 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57") &&
+        hf->code_matches(game + 0xA71200, "48 83 ec 08 8b 41 0c 3b 05 4f 2a a1 02 0f 84 ce 00 00 00 3b 05 07 2a a1") &&
+        hf->code_matches(game + 0xA710C0, "48 83 ec 08 8b 41 0c 3b 05 8f 2b a1 02 75 07 32 c0 48 83 c4 08 c3 3b 05"))
+    {
+        s_slideStart = (SlideFn)(game + 0xA722E0);
+        s_canSlide = (SlideAskFn)(game + 0xA71200);
+        s_isSliding = (SlideAskFn)(game + 0xA710C0);
+    }
+    else Log("the game's slide: not the reviewed code: her own stepped slide");
     s_node = (NodeFn)hf_fn_UnitNode(self);
     s_hasNode = hf_fn_UnitHasNode(self);
     if (!s_hasNode && hf->code_matches(x + 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10")) s_hasNode = (HfFn_UnitHasNode)(x + 0x1FE590);
@@ -1119,7 +1174,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 static const KbOption kOptions[] = {
     {"saw_damage", &s_sawDamage, NULL}, {"saw_ap", &s_sawAp, NULL}, {"heat_low", &s_heatLow, NULL}, {"heat_high", &s_heatHigh, NULL},
     {"heat_speed", &s_heatSpeed, NULL}, {"heat_fill", &s_heatFill, NULL}, {"heat_wait", &s_heatWait, NULL}, {"heat_drain", &s_heatDrain, NULL},
-    {"swing_swap", NULL, &s_swingSwap}, {"dodge", NULL, &s_dodge}, {"dodge_speed", &s_dodgeSpeed, NULL}, {"dodge_time", &s_dodgeTime, NULL},
+    {"swing_swap", NULL, &s_swingSwap}, {"dodge", NULL, &s_dodge}, {"game_slide", NULL, &s_gameSlide}, {"dodge_speed", &s_dodgeSpeed, NULL}, {"dodge_time", &s_dodgeTime, NULL},
     {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_damage", &s_grabDamage, NULL},
     {"grab_time", &s_grabTime, NULL}, {"grab_kill_cap", &s_grabKillCap, NULL}, {"ps_every", &s_psEvery, NULL}, {"ps_mult", &s_psMult, NULL},
     {"x_charge", &s_xCharge, NULL}, {"x_mult", &s_xMult, NULL}, {"x_taken", &s_xTaken, NULL},
