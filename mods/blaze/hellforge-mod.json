@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.blaze",
   "name": "Blaze",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "icon": "icon.png",
   "description": "Blaze's kit from Arknights for your Helldiver: Rhodes Island's Centurion Guard and her chainsaw. Her Chainsaw (Z): her own CQC-9 Defoliation Tool in her hands, Z again for her support weapon back; it hits harder and pierces more, never runs dry, heats up while it keeps biting (more damage, faster swings), and swings her own swing. Chainsaw Extension Module (X): ready 60 s after she lands, then on until she falls: double melee damage, 35% less damage taken. Boiling Burst (C): 10 s of melee damage and damage resistance climbing to +80%, then a blast around her that costs her a quarter of her health. Her dive is a slide: a hit in its first moment does nothing and opens a counter, a swing that grabs the enemy in front and saws it. Power Strike: every third swing hits for 2.9x and staggers. Emergency Defibrillation: once a life, a hit that would take her under 25% heals her to 50%. Solo or host. Pick Blaze in the character picker on the options screen (F9). Her HUD needs Bingus Shared Loader and HD2Runtime. No character model included.",
   "gameplay": true,
