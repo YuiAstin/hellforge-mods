@@ -48,6 +48,10 @@
  *   of each pair: full-body states on layers 0 and 1 (A: L0 52, L1 15 17 19 53 55 57; B: L0 51, L1 14 16 18 52 54 56;
  *   one clip, or 5 or 10 blended by stance and move direction). Mode 1 now puts Yui's clip in all of them too, so her
  *   whole body plays it. hand_clip in swing-probe.ini: 1 (default) her clip in the hand slots as well, 0 the game's.
+ *
+ * 0.6.1 (0.6.0 played: mode 1 was picked with the pistol in hand, so it swapped for the pistol and put the game's
+ *   clips back when the chainsaw came out): mode 1 swaps while the CQC-9 Defoliation Tool (bf4cfd2aeabfb5a4) is in
+ *   hand, whatever was held when the mode was picked.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -62,7 +66,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.0"
+#define VERSION "0.6.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -364,10 +368,10 @@ static void Tick(HfMod* mod, float dt, void* user)
         int m = (atomic_load(&g_mode) + 1) % 3;
         atomic_store(&g_mode, m);
         Swap(0);
-        if (m == 1) g_swapRes = g_heldRes;
-        static const char* kNames[3] = {"0 watch: the game's swings, logged", "1 swap: other clips in the state machine while this weapon is in hand",
+        if (m == 1) g_swapRes = UINT64_C(0xBF4CFD2AEABFB5A4);   /* the CQC-9 Defoliation Tool */
+        static const char* kNames[3] = {"0 watch: the game's swings, logged", "1 swap: her clips while the CQC-9 is in hand",
                                          "2 play: the other set's clip played directly on each swing"};
-        Log("Ctrl+Shift+J: mode %s%s", kNames[m], m == 1 ? (g_swapRes ? "" : " (no weapon in hand: hold the chainsaw and pick mode 1 again)") : "");
+        Log("Ctrl+Shift+J: mode %s", kNames[m]);
         if (m == 1 && g_swapRes) Log("  swaps while %016llx is in hand%s", (unsigned long long)g_swapRes, atomic_load(&g_scan) == 2 ? "" : " (once the scan is done)");
     }
     if (k && !prevK)
