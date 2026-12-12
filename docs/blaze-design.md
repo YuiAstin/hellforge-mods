@@ -1,8 +1,10 @@
 # Blaze (Arknights): kit design
 
-Status: design. Research only so far: the Dodge Probe (`probes/dodge-probe`, branch `dodge-probe`, 0.3.2 untested),
-melee hit volumes (`docs/research/melee.md`, branch `research-melee`; Hitbox Probe on `hitbox-probe`), and the first
-swing clip (Meshy, retargeted with `Z:\HD2HF\blender\blaze\blaze_retarget.py`, not yet in game).
+Status: design. Research so far, played by Yui (2026-12-12): the Dodge Probe's slide (`probes/dodge-probe` 0.3.2,
+branch `dodge-probe`: slide, then straight back to running or standing), the Hitbox Probe (`hitbox-probe`: a copied
+hit volume hits with no melee pressed; `docs/research/melee.md`), and swing speed (Ascalon's: the ability speed works
+when the state machine's `attack_speed` is raised with it). First swing clip: Meshy, retargeted with
+`Z:\HD2HF\blender\blaze\blaze_retarget.py`, not yet in game.
 Every number below is a starting point for play.
 Source kit: Blaze, Guard (Centurion), E2, skills at M3. Her modules are left out, as Ascalon's are.
 
@@ -62,16 +64,16 @@ made for; no weapon is forbidden.
 
 | Part | From |
 |---|---|
-| Dodge (slide, i-frames, perfect dodge, counter window) | Dodge Probe 0.3.2, mode 3 |
+| Dodge (slide, i-frames, perfect dodge, counter window) | Dodge Probe 0.3.2, mode 3 (played: works) |
 | Melee in hand | Voymastina's melee detection (`kitbase/kb_wield.h`) |
-| Wider arc, reach, keeps hitting, grab catch | Copied hit volumes (`docs/research/melee.md`): `MeleeHitVolumeStart` / `Stop` with a bigger size or a repeat interval |
+| Wider arc, reach, keeps hitting, grab catch | Copied hit volumes (`docs/research/melee.md`; Hitbox Probe played: hits without a melee press): `MeleeHitVolumeStart` / `Stop` with a bigger size or a repeat interval |
 | Every third hit, melee buffs, damage taken | `kitbase/kb_hits.h`, `kitbase/kb_damage.h` |
 | Health floor (Defibrillation) | The hit hook on her (as Texas's parry cancels hits) |
 | Stagger | apply_status (Stun Small) |
 | Boiling Burst blast | spawn_explosion registered as hers (Alva) |
 | Her chainsaw copy and its swings | A copy of the CQC-9 Defoliation Tool (`Melee_Chainsaw_Greatsword`) with its own animation IDs, so other players' chainsaws keep the game's swings |
 | Z toggle into her hands, kept out of the armory | Mostima's wand (Z only, sidearm back on the second press) |
-| Ramp-up swing speed | The ability record's speed and the state machine's `attack_speed` (Ascalon's research, `docs/ascalon-design.md`) |
+| Ramp-up swing speed | Ascalon's: the ability record's speed together with the state machine's `attack_speed` (played: works) |
 | Grab clip | Yui's animation, saved over a slot with HD2SDK (as the Hoshino shield fold) |
 
 ## Open
