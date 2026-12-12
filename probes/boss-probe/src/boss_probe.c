@@ -54,7 +54,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "2.0.2"
+#define VERSION "2.0.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -948,6 +948,30 @@ typedef void (*SpeedFn)(void* unused, uint32_t entity, float speed);   /* the sp
 static SpeedFn s_speed;
 static double g_brainOffSince, g_brainStatusAt;
 static int g_brainRootTurns;
+/* she has no walk animation to carry her, so the motion job's one position write is pushed toward her goal */
+static HfFn_MoveObject s_move;
+static volatile uint32_t g_slideEntity;
+static volatile float g_slideV[2];
+static double g_brainTurnAt, g_brainMovedAt;
+static float g_brainFrom[2];
+static void MoveDetour(void* motion, uint32_t index, float dt, uint64_t r9, uint64_t s5, uint64_t s6)
+{
+    s_move(motion, index, dt, r9, s5, s6);
+    uint32_t e = g_slideEntity;
+    float vx = g_slideV[0], vy = g_slideV[1];
+    if (!e || !motion || (!vx && !vy) || dt <= 0 || dt > 0.1f) return;
+    const uint8_t* const* objects = *(const uint8_t* const**)((uint8_t*)motion + 0x48B8);
+    const uint8_t* object = objects ? objects[index] : NULL;
+    if (!object || *(const uint32_t*)(object + 8) != e) return;
+    float* row = (float*)(*(uint8_t**)((uint8_t*)motion + 0x48D0) + (uintptr_t)index * 0xA4);
+    row[0] += vx * dt; row[1] += vy * dt;
+    /* motion starts each frame from the source row: move it too, unless she rides a parent */
+    if (*(const int32_t*)(*(uint8_t**)((uint8_t*)motion + 0x48C8) + (uintptr_t)index * 0x84 + 0x3C) == -1)
+    {
+        float* src = (float*)(*(uint8_t**)((uint8_t*)motion + 0x48D8) + (uintptr_t)index * 0x2C);
+        src[0] = row[0]; src[1] = row[1];
+    }
+}
 static int Brained(uint32_t e) { return g_brainOn && g_brained && e && e == g_boss.entity && Alive(e); }
 static void StateDetour(uintptr_t a, uintptr_t mgr, uint32_t index, uint32_t state, float dt)
 {
@@ -1011,7 +1035,7 @@ static void BrainFrame(void)
 {
     uint8_t d[24];
     float p[3], t[3];
-    if (!g_boss.entity || !g_brainOn || !s_state || !Alive(g_boss.entity) || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, p)) return;
+    if (!g_boss.entity || !g_brainOn || !s_state || !Alive(g_boss.entity) || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, p)) { g_slideEntity = 0; return; }
     uint32_t unit = Word(d + 12);
     if (!g_brained)
     {
@@ -1032,7 +1056,7 @@ static void BrainFrame(void)
     }
     uint32_t me = atomic_load(&g_avatar);
     g_aim = g_brainTarget == me ? 0 : g_brainTarget;
-    if (!g_brainTarget || !PosOf(g_brainTarget, t)) return;
+    if (!g_brainTarget || !PosOf(g_brainTarget, t)) { g_slideEntity = 0; return; }
     float dx = t[0] - p[0], dy = t[1] - p[1], dist = sqrtf(dx * dx + dy * dy);
     /* keep 12-20 m: walk to 16 m of it along the line between them */
     _Alignas(16) float goal[4] = {p[0], p[1], p[2], 0};
@@ -1049,15 +1073,12 @@ static void BrainFrame(void)
         s_dest(NULL, g_boss.entity, goal);
         g_ourDest = 0;
     }
-    /* she has no walk animation to carry her: her velocity toward the goal, 4 m/s, until within 1.5 m */
+    /* slide 4 m/s toward the goal until within 1.5 m (MoveDetour applies it) */
     {
-        HfFn_SetVelocity vel = hf_fn_SetVelocity(self);
         float gx2 = g_brainGoal[0] - p[0], gy2 = g_brainGoal[1] - p[1], gd = sqrtf(gx2 * gx2 + gy2 * gy2);
-        if (vel && (g_brainGoal[0] || g_brainGoal[1]) && gd > 1.5f)
-        {
-            float v[3] = {gx2 / gd * 4.0f, gy2 / gd * 4.0f, 0};
-            vel(NULL, g_boss.entity, v);
-        }
+        int go = s_move && (g_brainGoal[0] || g_brainGoal[1]) && gd > 1.5f;
+        g_slideV[0] = go ? gx2 / gd * 4.0f : 0; g_slideV[1] = go ? gy2 / gd * 4.0f : 0;
+        g_slideEntity = g_boss.entity;
     }
     if (s_face && dist > 0.5f)
     {
@@ -1071,11 +1092,11 @@ static void BrainFrame(void)
     if (err > 25)
     {
         if (!g_brainOffSince) g_brainOffSince = g_now;
-        if (g_now - g_brainOffSince > 1.5)
+        if (g_now - g_brainOffSince > 1.5 && g_now >= g_brainTurnAt)
         {
             HfFn_UnitTeleportLocalRotation turn = hf_fn_UnitTeleportLocalRotation(self);
             float yaw = atan2f(dy, dx) - 1.5707963f, q[4] = {0, 0, sinf(yaw / 2), cosf(yaw / 2)};
-            if (turn) { turn(unit, 0, q); g_brainRootTurns++; }
+            if (turn) { turn(unit, 0, q); g_brainRootTurns++; g_brainTurnAt = g_now + 0.25; }
         }
     }
     else g_brainOffSince = 0;
@@ -1086,6 +1107,9 @@ static void BrainFrame(void)
         uint32_t ni;
         if (nm && Lookup(nm + 0x30, g_boss.entity, 1048576, &ni) && ni < 65536 && (recs = Pointer(nm + 0x50))) rec = recs + 0xA8u * ni;
         int hasNav = rec && ReadAt(rec, nav, sizeof nav);
+        float mx = p[0] - g_brainFrom[0], my = p[1] - g_brainFrom[1];
+        Log("brain: moved %.1f m in %.0f s", (double)sqrtf(mx * mx + my * my), g_brainMovedAt ? g_now - g_brainMovedAt : 0.0);
+        g_brainFrom[0] = p[0]; g_brainFrom[1] = p[1]; g_brainMovedAt = g_now;
         g_brainStatusAt = g_now + 2;
         Log("brain: target %u %.0f m, %.0f deg off (root turned %d times); goal %.0f %.0f, nav %s dest %.0f %.0f active %u speed %.1f; %ld updates skipped, %ld destinations refused",
             g_brainTarget, (double)dist, (double)err, g_brainRootTurns, (double)g_brainGoal[0], (double)g_brainGoal[1], hasNav ? "read" : "NONE",
@@ -1433,6 +1457,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     else { g_startByName = 1; Log("StartAbility hooked by name"); }
     if (hf_hook_ApplyStatus(mod, StatusDetour, &s_status, 0)) Log("ApplyStatus by name refused: it can still be stunned");
     else Log("stun-proof: ApplyStatus hooked by name");
+    if (hf_hook_MoveObject(mod, MoveDetour, &s_move, 0)) { s_move = NULL; Log("MoveObject by name refused: the brain cannot walk her"); }
+    else Log("walk: MoveObject hooked by name");
     if (hf_hook_SetLifeState(mod, LifeDetour, &s_life, 0)) Log("SetLifeState by name refused: she can still be downed");
     else Log("down-proof: SetLifeState hooked by name");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
