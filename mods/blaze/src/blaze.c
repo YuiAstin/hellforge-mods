@@ -1,6 +1,11 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.3 (0.1.2 played: Z, the swing, X, C, the perfect dodge and the grab work; Yui: the slide's length went by her speed
+ *   before it, and a HUD): the slide is a set path (dodge_speed m/s for dodge_time s, short of a wall); her HUD (hud-src,
+ *   built into data/ by tools/hudpack.py): her skills beside the stratagem list, the heat bar, Boiling Burst and the
+ *   counter at the bottom middle.
+ *
  * 0.1.2 (0.1.1 crashed as the chainsaw spawned: its entity copy lacked a component HellForge could not copy): her
  *   chainsaw is a CQC-9 of the game's own, hers by its entity (the one Z spawned); its stats were the kit's hit hooks' anyway.
  *
@@ -28,7 +33,7 @@
  *   Emergency Defibrillation (passive): a hit that would take her under defib_below of her health heals her to
  *     defib_to instead, and for defib_hold s her health can't drop under that. Once a life.
  *   Not yet: the wider arc (Centurion) and X's reach (a hit volume of the chainsaw's own: its template not found yet),
- *   Harsh Training (no status-duration hook known), the HUD (the heat bar, her cooldowns): the log says what happens.
+ *   Harsh Training (no status-duration hook known).
  *
  * Research credit: the hit-result layout, the hooked functions, the entity reads come from Helldiver Survival Rework 0.3.2
  * by enochlophobianumerophobia (MIT) and Scope of Authority's Apex knockdown notes, whose research used HD2Runtime by
@@ -49,7 +54,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -248,7 +253,9 @@ static int HitTaken(const uint8_t* h, void* result, unsigned long long now)
     }
     return 0;
 }
-static double g_stepUntil, g_slideExitAt, g_standAt;
+static double g_stepUntil, g_stepStart, g_slideExitAt, g_standAt;
+static float g_stepFrom[3], g_stepLen;
+static int g_stepOk;
 static float g_stepDir[2];
 static float g_hist[8][3];
 static double g_histAt[8];
@@ -290,13 +297,34 @@ static void DodgeFrame(void)
         g_dodges++;
         MoveDir(g_stepDir);
         g_stepUntil = g_now + s_dodgeTime;
+        g_stepStart = g_now;
         SendAnim(me, EV_SLIDE);
         g_slideExitAt = g_now + s_dodgeTime + 0.1;
+        /* 0.1.3 (Yui: the slide went as far as she was going fast): a set path, dodge_speed m/s for dodge_time s from
+         * where she stands, short of the first wall on it (a ray at knee height, from 1.2 m behind her: FirstWall leaves
+         * out what is nearer than that) */
+        g_stepLen = s_dodgeSpeed * s_dodgeTime;
+        g_stepOk = PlayerPose(g_stepFrom, NULL);
+        uint32_t id = 0, mu = atomic_load(&g_unit);
+        if (g_stepOk && WorldId(&id))
+        {
+            float from[3] = {g_stepFrom[0] - g_stepDir[0] * 1.2f, g_stepFrom[1] - g_stepDir[1] * 1.2f, g_stepFrom[2] + 0.6f};
+            float dir[3] = {g_stepDir[0], g_stepDir[1], 0};
+            float wall = FirstWall(id, from, dir, g_stepLen + 1.7f, mu, 0, 0, NULL);
+            if (wall <= g_stepLen + 1.7f) g_stepLen = fmaxf(0, wall - 1.2f - 0.5f);
+        }
     }
     if (g_now < g_stepUntil && me && g_setVelocity)
     {
         float v[3] = {g_stepDir[0] * s_dodgeSpeed, g_stepDir[1] * s_dodgeSpeed, 0};
         g_setVelocity(NULL, me, v);
+        float at[3];
+        if (g_stepOk && g_setPosition && PlayerPose(at, NULL) && QueryIdle())
+        {
+            float go = fminf(g_stepLen, (float)(g_now - g_stepStart) * s_dodgeSpeed);
+            float want[3] = {g_stepFrom[0] + g_stepDir[0] * go, g_stepFrom[1] + g_stepDir[1] * go, at[2]};
+            g_setPosition(NULL, me, want);
+        }
     }
     if (g_slideExitAt && g_now >= g_slideExitAt) { g_slideExitAt = 0; g_standAt = g_now + 0.05; SendAnim(me, EV_SLIDE_EXIT); }
     if (g_standAt && g_now >= g_standAt)

@@ -1,18 +1,20 @@
 /* Grab Probe (yui.grab-probe): research for Blaze's counter (docs/blaze-design.md, "The grab"): can a mod hold an
  * enemy at the Helldiver's left hand for a moment while it is sawn, then let it go?
  *
- *   Ctrl+Shift+G  grab: the nearest living enemy within REACH m in front of you (a 120-degree cone) is held at your
+ *   Ctrl+Shift+U  grab: the nearest living enemy within REACH m in front of you (a 120-degree cone) is held at your
  *                 left hand (the attach_hand_l joint) for HOLD s, its body's middle at the hand, and a hit volume of
  *                 yours (a copy of the CQC-2 Saber's, the Hitbox Probe's way, hitting again every 0.1 s) is on you
  *                 meanwhile: each of its hits on the held enemy deals DAMAGE / HOLD x 0.1; in the last 0.25 s a held
  *                 enemy of KILL_CAP health or less is finished. Other enemies the volume reaches take its own damage.
  *                 With the CQC-9 Defoliation Tool in hand, the grab also sends the chainsaw's swing A to your body.
- *   Ctrl+Shift+H  how it is held: 0 placed (the game's SetPosition and SetVelocity each frame, the Warp Pack's),
+ *   Ctrl+Shift+I  how it is held: 0 placed (the game's SetPosition and SetVelocity each frame, the Warp Pack's),
  *                 1 placed and frozen (its animation and its abilities stopped too: Mostima's slow at 100%, so it can't
  *                 strike while held)
  *
  * The log: who was grabbed (its kind, health, how tall), then every 0.1 s where it was wanted and where it is, how far
- * apart, whether it still walks, its health; each hit on it; and how it ended (dead, let go, lost). Solo or host. */
+ * apart, whether it still walks, its health; each hit on it; and how it ended (dead, let go, lost). Solo or host.
+ *
+ * 0.1.1: the keys are Ctrl+Shift+U and I (G and H are the Boss Probe's, and G the grenade). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -26,7 +28,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -243,7 +245,7 @@ static void Release(const char* why)
 static void Grab(void)
 {
     float me[3], aim[3];
-    if (atomic_load(&g_held)) { Release("Ctrl+Shift+G again"); return; }
+    if (atomic_load(&g_held)) { Release("Ctrl+Shift+U again"); return; }
     if (!PlayerPose(me, aim)) { Log("grab: you are not known yet (fire a shot or respawn)"); return; }
     float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
     if (h < 0.01f) return;
@@ -384,13 +386,13 @@ static void Tick(HfMod* mod, float dt, void* user)
         memset(g_foeRes, 0, sizeof g_foeRes);
     }
     if (!g_inMission) return;
-    int g = KeyDown('G'), h = KeyDown('H');
+    int g = KeyDown('U'), h = KeyDown('I');
     if (g && !prevG) Grab();
     if (h && !prevH)
     {
         int m = (atomic_load(&g_mode) + 1) % 2;
         atomic_store(&g_mode, m);
-        Log("Ctrl+Shift+H: held %s", m ? "placed and frozen (it can't strike)" : "placed only (its animation and abilities run)");
+        Log("Ctrl+Shift+I: held %s", m ? "placed and frozen (it can't strike)" : "placed only (its animation and abilities run)");
     }
     prevG = g;
     prevH = h;
@@ -411,7 +413,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!s_hasNode && hf->code_matches(x + 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10")) s_hasNode = (HfFn_UnitHasNode)(x + 0x1FE590);
     if (!s_node && hf->code_matches(x + 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 D3 F2 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44")) s_node = (NodeFn)(x + 0x1FE5E0);
     VolumeReady();
-    Log("ready: place %s, hand %s; in a mission, Ctrl+Shift+G grabs the enemy in front of you, Ctrl+Shift+H how it is held (now: placed and frozen)",
+    Log("ready: place %s, hand %s; in a mission, Ctrl+Shift+U grabs the enemy in front of you, Ctrl+Shift+I how it is held (now: placed and frozen)",
         g_setPosition && g_setVelocity ? "ready" : "OFF", s_node && s_hasNode ? "ready" : "OFF");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)

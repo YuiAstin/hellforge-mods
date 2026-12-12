@@ -7,6 +7,10 @@ licensed: its licence is kept in LICENSE-Helldiver-Survival-Rework.txt. The head
 of Authority's Apex knockdown notes. Their research in turn used **HD2Runtime by SkyeShade**
 (https://github.com/SkyeShade/HD2Runtime).
 
+The settings rows use **Mod Options Menu** by CowboyBingus (0BSD) through its public API. Her HUD uses HD2Runtime's
+public overlay API, and its skill panel follows the stratagem list through **HD2Runtime**'s slot overlay (internal
+modules); it is built from the Mostima HUD.
+
 Her chainsaw swing is an animation by Yui (made with Meshy, retargeted and edited in Blender, saved with HD2SDK).
 
 Blaze is a character of Arknights (Hypergryph / Yostar). This is an unofficial fan mod; no character model is included.

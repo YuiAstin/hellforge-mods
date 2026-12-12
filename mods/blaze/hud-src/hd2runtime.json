@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "Blaze HUD",
+  "resource": "mods/yui/blaze_hud",
+  "guid": "939f6e0a-10b8-4071-af87-86b007a9cc7a",
+  "requires": {
+    "bingus": {
+      "min_release": 15,
+      "api": 1
+    },
+    "hd2runtime": {
+      "min_version": "0.30.0",
+      "api": 1,
+      "module": "mods/skyeshade/hd2runtime"
+    }
+  }
+}
