@@ -57,6 +57,11 @@
  *   clips, standing plus 8 move directions (move_speed, move_angle). Her clip is a standing swing, so by default it now
  *   takes only the standing slot; the 9 moving slots keep the game's walking swings (moving = 0 in swing-probe.ini;
  *   moving = 1 puts hers in all of them, as 0.6.x did).
+ *
+ * 0.7.0 (research: the 75 s scan): the state machine is asked of the engine first (CanGetResource, then
+ *   ResourceManagerGet with its type and name: docs/research/resource-lookup.md), then a quick pass, then the old scan.
+ *   With verify_scan = 1 in swing-probe.ini (the default here) the scan runs anyway and the log compares the addresses
+ *   ("COMPARE: ... SAME"); mode 1 waits for it. verify_scan = 0 skips the scan once the lookup is checked.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -71,7 +76,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.2"
+#define VERSION "0.7.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -196,20 +201,145 @@ static void HookTrigger(void)
     else Log("event trigger hooked: exe+0x%llx", (unsigned long long)(t - x));
 }
 
-/* ---- finding the loaded state machine (a background scan, once) ---- */
+/* ---- finding the loaded state machine ----
+ * 0.7.0: first the engine's own resource lookup (docs/research/resource-lookup.md), on the game thread, in well under a
+ * millisecond: CanGetResource(type, name), then ResourceManagerGet(manager, &type, &name, &resolved), whose result is
+ * where the file's bytes start; state 323's clip list is at file offset 0x236798. If that is not there or does not
+ * check out, a quick pass (the file at +0x80 of each 64 KB boundary, where every scan so far found it), then the old
+ * full scan. verify_scan = 1 in swing-probe.ini (the default in this version) runs the scan too, to compare. */
+#define SM_TYPE UINT64_C(0xA486D4045106165C)
+#define SM_NAME UINT64_C(0x4D1C334D294DFA97)
+#define SM_CLIPS_323 0x236798u        /* state 323's clip list, from the file's start (helldiver_sm.bin) */
+#define SM_FILE_SIZE 0xACC9C0u        /* the file's size */
+static const uint32_t kSmHeader[4] = {0x16, 0x1F, 0x50, 0x50F};   /* the file's first 16 bytes: (?), 31 layers at +0x50, 1295 events */
 static atomic_int g_scan;          /* 0 not started, 1 running, 2 found, 3 not found */
 static atomic_uintptr_t g_lists;   /* state 323's clip list in memory */
+static atomic_uintptr_t g_fastData;   /* where the engine's lookup said the file starts (0: it did not) */
+static int g_verifyScan = 1;
+static atomic_int g_scanRunning;   /* the scan thread is reading (mode 1 waits: a swapped list would not match) */
+/* every list the probe knows checks out at cand (state 323's clip list) */
+static int Verify(uintptr_t cand)
+{
+    uint64_t got[NCLIP], first = 0;
+    if (hf->read(cand, got, sizeof kClips[0]) || memcmp(got, kClips[0], sizeof kClips[0])) return 0;
+    for (int s = 1; s < NTARGET; s++)
+        if (kTargets[s].game && (hf->read(cand + kTargets[s].delta, got, 8 * kTargets[s].n) || memcmp(got, kTargets[s].game, 8 * kTargets[s].n))) return 0;
+    /* the body lists: their first clip must be the game's */
+    if (hf->read(cand + (uintptr_t)(intptr_t)(int32_t)0xFFDD96D8u, &first, 8) || first != kStepA0[0]) return 0;
+    if (hf->read(cand + (uintptr_t)(intptr_t)(int32_t)0xFFDD9188u, &first, 8) || first != kStepB0[0]) return 0;
+    return 1;
+}
+static void LogRegion(const char* what, uintptr_t at)
+{
+    MEMORY_BASIC_INFORMATION mi;
+    if (VirtualQuery((LPCVOID)at, &mi, sizeof mi) != sizeof mi) return;
+    Log("  %s %llx: allocation %llx (+0x%llx), region %llx size 0x%llx, protect %lx", what, (unsigned long long)at,
+        (unsigned long long)(uintptr_t)mi.AllocationBase, (unsigned long long)(at - (uintptr_t)mi.AllocationBase),
+        (unsigned long long)(uintptr_t)mi.BaseAddress, (unsigned long long)mi.RegionSize, (unsigned long)mi.Protect);
+}
+
+/* the engine's lookup (game thread). 1 found, 0 not yet (try again), -1 not available or it did not check out */
+typedef uint8_t (*CanGetFn)(uint64_t type, uint64_t name);
+typedef void* (*GetFn)(void* manager, const uint64_t* type, const uint64_t* name, uint64_t* resolved);
+static int FastLookup(void)
+{
+    static CanGetFn canGet;
+    static GetFn get;
+    static int proven;   /* 0 not tried, 1 ok, -1 refused */
+    if (!proven)
+    {
+        /* CanGetResource's bytes hold EngineCore's cell (exe+0x1A10208, rip-relative) and the manager's +0x3F8 */
+        static const char kCanGet[] = "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D C3 E8 6E 01 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00";
+        static const char kGet[] = "4C 89 44 24 18 48 89 54 24 10 53 55 56 57 41 55 41 56 41 57 48 83 EC 30 44 8B 99 C0 02 00 00 33 F6";
+        canGet = hf->code_matches(exe + 0x321930, kCanGet) ? (CanGetFn)(exe + 0x321930) : NULL;
+        get = hf->code_matches(exe + 0x5F2290, kGet) ? (GetFn)(exe + 0x5F2290) : NULL;
+        proven = canGet && get ? 1 : -1;
+        if (proven < 0) Log("fast lookup: %s%s not the reviewed code: off", canGet ? "" : "CanGetResource (exe+0x321930) ", get ? "" : "ResourceManagerGet (exe+0x5F2290)");
+    }
+    if (proven < 0) return -1;
+    uintptr_t core = Pointer(exe + 0x1A10208), manager = core ? Pointer(core + 0x3F8) : 0;
+    if (!manager) return 0;
+    LARGE_INTEGER f, t0, t1;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t0);
+    if (!canGet(SM_TYPE, SM_NAME)) return 0;
+    uint64_t type = SM_TYPE, name = SM_NAME, resolved = 0;
+    uintptr_t data = (uintptr_t)get((void*)manager, &type, &name, &resolved);
+    QueryPerformanceCounter(&t1);
+    double us = (double)(t1.QuadPart - t0.QuadPart) * 1e6 / (double)f.QuadPart;
+    uint32_t head[8] = {0};
+    int readable = data && ReadAt(data, head, sizeof head);
+    Log("fast lookup: ResourceManagerGet(%llx, state_machine, %016llx) = %llx (resolved %016llx) in %.1f us; first bytes %08x %08x %08x %08x %08x %08x",
+        (unsigned long long)manager, (unsigned long long)SM_NAME, (unsigned long long)data, (unsigned long long)resolved, us,
+        head[0], head[1], head[2], head[3], head[4], head[5]);
+    if (!readable) return -1;
+    atomic_store(&g_fastData, data);
+    if (memcmp(head, kSmHeader, sizeof kSmHeader)) Log("  the header is not the file's (16 00 00 00 1f 00 00 00 50 00 00 00 0f 05 00 00)");
+    if (Verify(data + SM_CLIPS_323))
+    {
+        atomic_store(&g_lists, data + SM_CLIPS_323);
+        Log("  FAST: the file starts there; state 323's clip list at %llx", (unsigned long long)(data + SM_CLIPS_323));
+        LogRegion("data", data);
+        return 1;
+    }
+    /* not the bytes themselves: a pointer to them in the first 0x100 bytes? */
+    for (uint32_t o = 0; o < 0x100; o += 8)
+    {
+        uintptr_t q = Pointer(data + o);
+        if (q && Verify(q + SM_CLIPS_323))
+        {
+            atomic_store(&g_lists, q + SM_CLIPS_323);
+            Log("  FAST (one step): the file starts at [data+0x%x] = %llx; state 323's clip list at %llx", o, (unsigned long long)q, (unsigned long long)(q + SM_CLIPS_323));
+            LogRegion("data", q);
+            return 1;
+        }
+    }
+    Log("  the clip lists are not at data+0x%x, nor behind a pointer in its first 0x100 bytes: the scan decides", SM_CLIPS_323);
+    return -1;
+}
+
+/* the quick pass: the file at +0x80 of a 64 KB boundary (where every scan of 0.5-0.6 found it) */
+static uintptr_t QuickPass(unsigned long long* probes)
+{
+    MEMORY_BASIC_INFORMATION mi;
+    for (uintptr_t a = 0x10000; a < UINT64_C(0x7FFFFFFF0000) && VirtualQuery((LPCVOID)a, &mi, sizeof mi) == sizeof mi;)
+    {
+        uintptr_t base = (uintptr_t)mi.BaseAddress, end = base + mi.RegionSize;
+        DWORD p = mi.Protect & 0xFF;
+        if (mi.State == MEM_COMMIT && !(mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) && (p == PAGE_READWRITE || p == PAGE_READONLY || p == PAGE_WRITECOPY) &&
+            mi.RegionSize >= SM_FILE_SIZE)
+            for (uintptr_t b = (base + 0xFFFF) & ~(uintptr_t)0xFFFF; b + 0x80 + SM_CLIPS_323 + sizeof kClips[0] <= end; b += 0x10000)
+            {
+                uint64_t q = 0;
+                SIZE_T got = 0;
+                (*probes)++;
+                if (ReadProcessMemory(GetCurrentProcess(), (LPCVOID)(b + 0x80 + SM_CLIPS_323), &q, 8, &got) && got == 8 && q == kClips[0][0] &&
+                    Verify(b + 0x80 + SM_CLIPS_323))
+                    return b + 0x80 + SM_CLIPS_323;
+            }
+        if (end <= a) break;
+        a = end;
+    }
+    return 0;
+}
+
 static DWORD WINAPI ScanThread(LPVOID arg)
 {
     (void)arg;
     const uint8_t* want = (const uint8_t*)kClips[0];
     size_t wantLen = sizeof kClips[0], chunk = 4u << 20;
-    uint8_t* buf = (uint8_t*)malloc(chunk + 64);
     uintptr_t found = 0, a = 0x10000;
-    unsigned long long scanned = 0, hits = 0;
+    unsigned long long scanned = 0, hits = 0, probes = 0;
     ULONGLONG t0 = GetTickCount64();
+    found = QuickPass(&probes);
+    Log("quick pass (64 KB boundaries + 0x80): %s after %llu reads in %.3f s", found ? "found" : "not found", probes, (GetTickCount64() - t0) / 1000.0);
+    if (found) Log("  quick: state 323's clip list at %llx", (unsigned long long)found);
+    uintptr_t quick = found;
+    found = 0;
+    t0 = GetTickCount64();
+    uint8_t* buf = (uint8_t*)malloc(chunk + 64);
     MEMORY_BASIC_INFORMATION mi;
-    for (int pass = 0; pass < 2 && !found; pass++)
+    for (int pass = 0; pass < 2 && !found && (!quick || g_verifyScan); pass++)
     for (a = 0x10000; buf && !found && a < UINT64_C(0x7FFFFFFF0000) && VirtualQuery((LPCVOID)a, &mi, sizeof mi) == sizeof mi;)
     {
         uintptr_t base = (uintptr_t)mi.BaseAddress, end = base + mi.RegionSize;
@@ -230,17 +360,7 @@ static DWORD WINAPI ScanThread(LPVOID arg)
                     if (Quad(buf + i) == kClips[0][0] && !memcmp(buf + i, want, wantLen))
                     {
                         hits++;
-                        uintptr_t cand = at + i;
-                        int ok = 1;
-                        uint64_t got[NCLIP];
-                        for (int s = 1; s < NTARGET && ok; s++)
-                            if (kTargets[s].game)
-                                ok = !hf->read(cand + kTargets[s].delta, got, 8 * kTargets[s].n) && !memcmp(got, kTargets[s].game, 8 * kTargets[s].n);
-                        /* the body lists: their first clip must be the game's */
-                        uint64_t first = 0;
-                        if (ok) ok = !hf->read(cand + (uintptr_t)(intptr_t)(int32_t)0xFFDD96D8u, &first, 8) && first == kStepA0[0];
-                        if (ok) ok = !hf->read(cand + (uintptr_t)(intptr_t)(int32_t)0xFFDD9188u, &first, 8) && first == kStepB0[0];
-                        if (ok) { found = cand; break; }
+                        if (Verify(at + i)) { found = at + i; break; }
                     }
             }
         }
@@ -248,20 +368,46 @@ static DWORD WINAPI ScanThread(LPVOID arg)
         a = end;
     }
     free(buf);
-    if (found) { atomic_store(&g_lists, found); atomic_store(&g_scan, 2); }
-    else atomic_store(&g_scan, 3);
-    Log("state machine scan: %s after %.1f GB in %.1f s (%llu partial matches)%s", found ? "found" : "NOT found", scanned / 1e9,
-        (GetTickCount64() - t0) / 1000.0, hits, found ? "" : ": mode 1 can't swap (the clip ids may not be kept as ids once loaded)");
-    if (found) Log("  state 323's clip list at %llx", (unsigned long long)found);
+    if (scanned)
+    {
+        Log("state machine scan: %s after %.1f GB in %.1f s (%llu partial matches)", found ? "found" : "NOT found", scanned / 1e9,
+            (GetTickCount64() - t0) / 1000.0, hits);
+        if (found) { Log("  state 323's clip list at %llx", (unsigned long long)found); LogRegion("clip list", found); }
+    }
+    uintptr_t best = found ? found : quick, fast = atomic_load(&g_lists);
+    uintptr_t data = atomic_load(&g_fastData);
+    if (data && best) Log("COMPARE: fast data %llx + 0x%x = %llx; %s %llx: %s", (unsigned long long)data, SM_CLIPS_323, (unsigned long long)(data + SM_CLIPS_323),
+                          found ? "scan" : "quick pass", (unsigned long long)best, data + SM_CLIPS_323 == best ? "SAME" : "DIFFERENT");
+    if (quick && found && quick != found) Log("COMPARE: the quick pass and the scan differ (%llx, %llx)", (unsigned long long)quick, (unsigned long long)found);
+    if (!fast && best) atomic_store(&g_lists, best);
+    atomic_store(&g_scan, atomic_load(&g_lists) ? 2 : 3);
+    if (!atomic_load(&g_lists)) Log("the Helldiver's state machine was not found: mode 1 can't swap");
+    atomic_store(&g_scanRunning, 0);
     return 0;
 }
 static void StartScan(void)
 {
-    int idle = 0;
-    if (!atomic_compare_exchange_strong(&g_scan, &idle, 1)) return;
+    atomic_store(&g_scanRunning, 1);
     HANDLE h = CreateThread(NULL, 0, ScanThread, NULL, 0, NULL);
-    if (h) { CloseHandle(h); Log("scanning memory for the Helldiver's state machine (in the background)"); }
-    else { atomic_store(&g_scan, 3); Log("the scan thread could not start: mode 1 can't swap"); }
+    if (!h) atomic_store(&g_scanRunning, 0);
+    if (h) { CloseHandle(h); Log("scanning memory for the Helldiver's state machine (in the background)%s", atomic_load(&g_lists) ? ": to compare" : ""); }
+    else { atomic_store(&g_scan, atomic_load(&g_lists) ? 2 : 3); Log("the scan thread could not start%s", atomic_load(&g_lists) ? "" : ": mode 1 can't swap"); }
+}
+/* game thread, while your Helldiver is there: the fast lookup (retried each second for 20 s while the engine says it
+ * cannot have the resource yet), then the scan if it did not answer or to compare */
+static void FindMachine(void)
+{
+    static double next, deadline;
+    int idle = 0;
+    if (atomic_load(&g_scan) != 0 || g_now < next) return;
+    if (!deadline) deadline = g_now + 20;
+    next = g_now + 1;
+    int r = FastLookup();
+    if (r == 0 && g_now < deadline) return;
+    if (r == 0) Log("fast lookup: the engine could not give the state machine in 20 s");
+    if (!atomic_compare_exchange_strong(&g_scan, &idle, 1)) return;
+    if (r == 1) atomic_store(&g_scan, 2);
+    if (r != 1 || g_verifyScan) StartScan();
 }
 
 /* ---- the swap ---- */
@@ -269,7 +415,7 @@ static int g_swapped;
 static void Swap(int on)
 {
     uintptr_t lists = atomic_load(&g_lists);
-    if (on == g_swapped || !lists) return;
+    if (on == g_swapped || !lists || (on && atomic_load(&g_scanRunning))) return;
     int bad = 0;
     if (!g_haveSaved)
     {
@@ -367,7 +513,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     uint8_t d[24];
     uint32_t av = atomic_load(&g_avatar), unit = av && Descriptor(av, d) && Quad(d) == AVATAR ? Word(d + 12) : 0;
     atomic_store(&g_unit, g_inMission ? unit : 0);
-    if (unit) StartScan();
+    if (unit) FindMachine();
     if (!g_inMission) { Swap(0); return; }
     int j = KeyDown('J'), k = KeyDown('K');
     if (j && !prevJ)
@@ -419,6 +565,9 @@ static void ReadIni(void)
     Log("hand slots: %s", g_handClip ? "her clip" : "the game's");
     const char* mv = strstr(text, "\nmoving");
     if (mv) { mv += 7; while (*mv == ' ' || *mv == '=') mv++; g_moving = atoi(mv) != 0; }
+    const char* vs = strstr(text, "\nverify_scan");
+    if (vs) { vs += 12; while (*vs == ' ' || *vs == '=') vs++; g_verifyScan = atoi(vs) != 0; }
+    Log("verify_scan: %s", g_verifyScan ? "the scan runs too, to compare" : "no scan once the fast lookup is checked");
     Log("moving swings: %s", g_moving ? "her clip" : "the game's (hers only when standing)");
     const char* k = strstr(text, "\nleft_ik");
     if (k) { k += 8; while (*k == ' ' || *k == '=') k++; g_leftIk = strtof(k, NULL); if (!(g_leftIk >= 0 && g_leftIk <= 1)) g_leftIk = 0; }
