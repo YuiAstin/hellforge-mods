@@ -73,6 +73,13 @@
  * 0.7.2 (0.7.1 played: the saw in her right hand, but not the pose Yui made): the pose the game actually shows, recorded.
  *   After each melee_generic (the first 4 swings in each mode) the probe logs 45 frames of 20 bones' positions (her unit's
  *   scene graph, UnitWorldPose, relative to her root node) as POSE lines, to set beside what the patch holds.
+ *
+ * 0.7.3 (0.7.2's recording: in mode 1 her chest, hips and left arm follow her clip, but for the first 0.35 s of each
+ *   swing the RIGHT hand and elbow follow the game's swing path to within 0.1-0.35 m, as in mode 0): something other
+ *   than her clip moves the right arm. Suspect: an aim blend (many layers blend right-arm poses by aim_horizontal) with
+ *   the game sweeping aim_horizontal through the swing. POSE lines now carry aim_horizontal and aim_vertical, and the
+ *   probe hooks UnitAnimationSetVariable: with hold_aim = 1 (swing-probe.ini) aim_horizontal is held at its value from
+ *   the swing's start for 1.5 s while swapped. The log counts the calls it saw, to tell whether the game sets it there.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -87,7 +94,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.2"
+#define VERSION "0.7.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -475,6 +482,25 @@ static const char* kPoseBones[] = {"hips", "spine1", "spine2", "chest", "neck", 
 typedef const float* (*WorldPoseFn)(uint32_t unit, int32_t node);
 typedef uint32_t (*NodeFn)(uint32_t unit, uint32_t name);
 static WorldPoseFn s_worldPose;
+static HfFn_UnitAnimationFindVariable s_findVar;
+static HfFn_UnitAnimationGetVariable s_getVar;
+static HfFn_UnitAnimationSetVariable o_setVar;
+static int32_t g_aimH = -1, g_aimV = -1;
+static atomic_int g_holdAim;                  /* hold_aim in the .ini */
+static atomic_uint g_holdUnit;
+static _Atomic float g_holdValue;
+static _Atomic unsigned long long g_holdUntilMs;
+static atomic_uint g_setCalls, g_setAimH, g_setHeld;
+static void SetVarDetour(uint32_t unit, int32_t index, float value)
+{
+    atomic_fetch_add(&g_setCalls, 1);
+    if (index == g_aimH && unit == atomic_load(&g_holdUnit))
+    {
+        atomic_fetch_add(&g_setAimH, 1);
+        if (atomic_load(&g_holdAim) && GetTickCount64() < atomic_load(&g_holdUntilMs)) { atomic_fetch_add(&g_setHeld, 1); value = atomic_load(&g_holdValue); }
+    }
+    o_setVar(unit, index, value);
+}
 static NodeFn s_node;
 static HfFn_UnitHasNode s_hasNode;
 static int32_t g_poseNode[NPOSE];
@@ -513,12 +539,25 @@ static void PoseNodes(uint32_t unit)
         found += g_poseNode[i] >= 0;
     }
     Log("pose capture: %d of %d bones found on your Helldiver", found, NPOSE);
+    if (s_findVar && unit) { g_aimH = s_findVar(unit, Murmur32("aim_horizontal")); g_aimV = s_findVar(unit, Murmur32("aim_vertical")); }
+    atomic_store(&g_holdUnit, unit);
+    Log("aim variables: aim_horizontal %d, aim_vertical %d", (int)g_aimH, (int)g_aimV);
 }
 static void PoseStart(void)
 {
     int m = atomic_load(&g_mode);
+    if (g_swapped && s_getVar && g_aimH >= 0 && g_poseUnit && atomic_load(&g_holdAim))
+    {
+        atomic_store(&g_holdValue, s_getVar(g_poseUnit, g_aimH));
+        atomic_store(&g_holdUntilMs, GetTickCount64() + 1500);
+    }
     if (m > 2 || g_poseShots[m] >= 4 || !s_worldPose) return;
     g_poseShots[m]++;
+    if (g_swapped && s_getVar && g_aimH >= 0 && g_poseUnit)
+    {
+        atomic_store(&g_holdValue, s_getVar(g_poseUnit, g_aimH));
+        atomic_store(&g_holdUntilMs, GetTickCount64() + 1500);
+    }
     g_poseLeft = 45;
     g_poseFrame = 0;
     Log("POSE start: mode %d, swing %d%s", m, g_poseShots[m], g_swapped ? " (swapped)" : "");
@@ -532,6 +571,7 @@ static void PoseFrame(uint32_t unit)
     memcpy(root, r, sizeof root);
     char line[2048];
     int n = snprintf(line, sizeof line, "POSE f%d", g_poseFrame);
+    if (s_getVar && g_aimH >= 0) n += snprintf(line + n, sizeof line - n, " aim_h=%.3f aim_v=%.3f", (double)s_getVar(unit, g_aimH), (double)(g_aimV >= 0 ? s_getVar(unit, g_aimV) : 0));
     for (int i = 0; i < NPOSE && n < (int)sizeof line - 64; i++)
     {
         if (g_poseNode[i] < 0) continue;
@@ -547,6 +587,7 @@ static void PoseFrame(uint32_t unit)
     Log("%s", line);
     g_poseFrame++;
     g_poseLeft--;
+    if (g_poseLeft == 0) Log("POSE end: SetVariable calls seen %u, aim_horizontal on you %u, held %u", atomic_load(&g_setCalls), atomic_load(&g_setAimH), atomic_load(&g_setHeld));
 }
 
 /* ---- the log and the direct play ---- */
@@ -668,6 +709,9 @@ static void ReadIni(void)
     const char* h = strstr(text, "\nhand_clip");
     if (h) { h += 10; while (*h == ' ' || *h == '=') h++; g_handClip = atoi(h) != 0; }
     Log("hand slots: %s", g_handClip ? "her clip" : "the game's");
+    const char* ha = strstr(text, "\nhold_aim");
+    if (ha) { ha += 9; while (*ha == ' ' || *ha == '=') ha++; atomic_store(&g_holdAim, atoi(ha) != 0); }
+    Log("hold_aim: %d", atomic_load(&g_holdAim));
     const char* gm = strstr(text, "\ngeneric_mask");
     if (gm) { gm += 13; while (*gm == ' ' || *gm == '=') gm++; g_genericMask = atoi(gm); if (g_genericMask < 0 || g_genericMask > 80) g_genericMask = 40; }
     const char* mv = strstr(text, "\nmoving");
@@ -696,6 +740,15 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!s_worldPose && hf->code_matches(x + 0x1FD220, "40 53 48 83 EC 20 48 63 DA E8 92 06 EA FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1")) s_worldPose = (WorldPoseFn)(x + 0x1FD220);
     if (!s_hasNode && hf->code_matches(x + 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10")) s_hasNode = (HfFn_UnitHasNode)(x + 0x1FE590);
     if (!s_node && hf->code_matches(x + 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 D3 F2 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44")) s_node = (NodeFn)(x + 0x1FE5E0);
+    s_findVar = hf_fn_UnitAnimationFindVariable(self);
+    s_getVar = hf_fn_UnitAnimationGetVariable(self);
+    if (!s_findVar && hf->code_matches(x + 0x201C20, "48 89 5C 24 08 57 48 83 EC 20 8B DA E8 8F BC E9 FF 48 8B C8 48 8B F8 4C 8B 00 41 FF 90 B0 01 00 00"))
+        s_findVar = (HfFn_UnitAnimationFindVariable)(x + 0x201C20);
+    if (!s_getVar && hf->code_matches(x + 0x201D50, "48 89 5C 24 08 57 48 83 EC 20 8B FA E8 5F BB E9 FF 48 8B C8 48 8B D8 4C 8B 00 41 FF 90 B0 01 00 00"))
+        s_getVar = (HfFn_UnitAnimationGetVariable)(x + 0x201D50);
+    if (hf->code_matches(x + 0x201DF0, "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 28 F2 8B FA E8 B7 BA E9 FF 48 8B C8 48 8B D8 4C 8B 00"))
+        Log("UnitAnimationSetVariable %s", hf->hook(self, x + 0x201DF0, (void*)SetVarDetour, (void**)&o_setVar) ? "could not be hooked" : "hooked");
+    else Log("UnitAnimationSetVariable is not the reviewed code: not hooked");
     Log("pose capture: %s", s_worldPose && s_node && s_hasNode ? "ready" : "off (the node functions were not found)");
     s_crossfade = hf_fn_UnitCrossfadeAnimation(self);
     if (!s_crossfade && hf->code_matches(x + 0x200D80, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 81 EC 90 00 00 00 0F 29 B4 24 80 00 00 00"))
