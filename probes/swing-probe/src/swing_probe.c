@@ -34,6 +34,10 @@
  * 0.4.0 (0.3.0 played: works, the stand-in points the chainsaw back at her head): Yui's own clips. swing-probe.ini names
  *   them (swing_a, swing_b: clip ids, decimal or 0x hex; 0 keeps the stand-in); their patch goes in data/, as the
  *   kits ship theirs. A swing set to its own id plays that one; swing_b = 0 with swing_a set plays swing A for both.
+ *
+ * 0.5.0 (0.4.0 played: her swing shows, oddly; Yui: the left-arm IK): the chainsaw's four swing states hold IK chain 4
+ *   (the left arm onto the weapon) at weight 1.0, so the game pulled her left hand back to the saw through her
+ *   one-handed swing. While swapped, their chain-4 weight is 0 (left_ik in swing-probe.ini: 0 to 1, default 0).
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -48,7 +52,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.4.0"
+#define VERSION "0.5.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -77,6 +81,9 @@ static const int kSwapFrom[NSTATE] = {2, 2, 1, 1};   /* which state's clips each
 typedef struct { uint32_t delta, n; const uint64_t* game; int from; const char* what; } Target;
 static const uint64_t kSaw1[1] = {UINT64_C(0xCB9A5AD7E030B0A4)}, kSaw2[1] = {UINT64_C(0x952AADD5222D97C4)};
 static uint64_t g_swingA, g_swingB;   /* Yui's clips (swing-probe.ini), 0: the stand-in */
+static float g_leftIk = 0.0f;          /* the left-arm IK weight in the swings while swapped (the game's: 1) */
+/* chain 4's weight in the four swing states' IK lists (offsets from state 323's clip list) */
+static const uint32_t kIkWeight[4] = {0x4975C, 0x49F04, 0x4A6AC, 0x4AE54};
 static const Target kTargets[] = {
     {0x0, NCLIP, kClips[0], -2, "L8 S323 lat (the scan's anchor, never written)"},
     {0x49428, 1, kSaw1, -1, "L9 S226 chainsaw swing A"}, {0x4A378, 1, kSaw1, -1, "L9 S230 chainsaw swing A"},
@@ -232,6 +239,12 @@ static void Swap(int on)
             Log("  %s: the write FAILED or did not stick", t->what);
         }
     }
+    for (int i = 0; i < 4; i++)
+    {
+        float w = on ? g_leftIk : 1.0f, got = -1;
+        if (hf->write(lists + kIkWeight[i], &w, 4) || hf->read(lists + kIkWeight[i], &got, 4) || got != w) { bad++; Log("  left-arm IK weight %d: the write FAILED", i); }
+    }
+    if (on) Log("  left-arm IK in the swings: %.2f (the game's 1.00)", (double)g_leftIk);
     g_swapped = on;
     Log("%s%s", on ? "SWAPPED: the chainsaw's two swings play the clips named above" : "the game's clips are back",
         bad ? " (some writes failed)" : "");
@@ -350,6 +363,8 @@ static void ReadIni(void)
     text[n] = 0;
     g_swingA = IniClip(text, "swing_a");
     g_swingB = IniClip(text, "swing_b");
+    const char* k = strstr(text, "\nleft_ik");
+    if (k) { k += 8; while (*k == ' ' || *k == '=') k++; g_leftIk = strtof(k, NULL); if (!(g_leftIk >= 0 && g_leftIk <= 1)) g_leftIk = 0; }
     Log("swing A: %s %016llx, swing B: %s %016llx", g_swingA ? "Yui's" : "the stand-in", (unsigned long long)(g_swingA ? g_swingA : STANDIN_GENERIC),
         g_swingB || g_swingA ? "Yui's" : "the stand-in", (unsigned long long)(g_swingB ? g_swingB : g_swingA ? g_swingA : STANDIN_GENERIC));
 }
