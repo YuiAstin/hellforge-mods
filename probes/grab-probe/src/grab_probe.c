@@ -9,11 +9,16 @@
  *                 With the CQC-9 Defoliation Tool in hand, the grab also sends the chainsaw's swing A to your body.
  *   Ctrl+Shift+I  how it is held: 0 placed (the game's SetPosition and SetVelocity each frame, the Warp Pack's),
  *                 1 placed and frozen (its animation and its abilities stopped too: Mostima's slow at 100%, so it can't
- *                 strike while held)
+ *                 strike while held), 2 ragdolled in hand, 3 frozen then flung when let go (0.2.0, below)
  *
  * The log: who was grabbed (its kind, health, how tall), then every 0.1 s where it was wanted and where it is, how far
  * apart, whether it still walks, its health; each hit on it; and how it ended (dead, let go, lost). Solo or host.
  *
+ * 0.2.0 (0.1.1 held a 750-health one at her hand, 0.15 m off, while her swings killed it; its own hit volume never hit:
+ *   Yui: could it ragdoll in her hand?): two more ways to hold, on Ctrl+Shift+I: 2 ragdolled in hand (every hit on it
+ *   sets the hit result's knockdown flag, the one Primed Sure Footed clears on the player; it is still placed at the
+ *   hand each frame: does the ragdoll follow?), 3 frozen, then flung when let go (pushed 12 m/s ahead and 5 up, and its
+ *   hits in the next 1.5 s knock it down). Keep swinging while it is held: the flag rides on a hit.
  * 0.1.1: the keys are Ctrl+Shift+U and I (G and H are the Boss Probe's, and G the grenade). */
 #include <math.h>
 #include <stdarg.h>
@@ -28,12 +33,13 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_world.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_hits.h"
 
 #define REACH 3.0f
 #define HOLD 1.5
@@ -47,7 +53,14 @@
 #define EV_SAW_A1 0x3BEEDD43u   /* the CQC-9's swing A: the pair of events its swing sends */
 #define EV_SAW_A2 0xA8A77297u
 
-static atomic_int g_mode = 1;            /* 0 placed, 1 placed and frozen */
+static atomic_int g_mode = 1;            /* 0 placed, 1 placed and frozen, 2 ragdolled in hand, 3 flung on release */
+static const char* const kModes[4] = {"placed only (its animation and abilities run)", "placed and frozen (it can't strike)",
+    "ragdolled in her hand (each hit on it knocks it down, still placed at the hand)", "frozen, then flung when let go (knocked down and pushed)"};
+#define FLING_SPEED 12.0f
+#define FLING_UP 5.0f
+static atomic_uint g_fling;               /* the one let go, to knock down (mode 3) */
+static atomic_ullong g_flingUntilMs;
+static atomic_uint g_knocked, g_knockSeen;
 static atomic_uint g_held;               /* the held enemy (0: none) */
 static uint32_t g_heldUnit;
 static uint64_t g_heldRes;
@@ -235,12 +248,25 @@ static void Release(const char* why)
     int32_t hp = -1;
     uint32_t life = 0;
     HealthOf(e, &hp, &life);
+    if (atomic_load(&g_mode) == 3 && Alive(e))
+    {
+        float me[3], aim[3];
+        if (PlayerPose(me, aim) && g_setVelocity && Walks(e))
+        {
+            float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+            float v[3] = {h > 0.01f ? aim[0] / h * FLING_SPEED : 0, h > 0.01f ? aim[1] / h * FLING_SPEED : 0, FLING_UP};
+            g_setVelocity(NULL, e, v);
+        }
+        atomic_store(&g_fling, e);
+        atomic_store(&g_flingUntilMs, GetTickCount64() + 1500);
+        Log("  flung: pushed %.0f m/s ahead and %.0f up; its next hits in 1.5 s knock it down", (double)FLING_SPEED, (double)FLING_UP);
+    }
     Freeze(0, 0, 0);
     VolumeOff();
     atomic_store(&g_held, 0);
-    Log("RELEASED (%s) after %.2f s: %u hits on it, health %d of %d at the grab, %s; the volume hit %u times in all; frozen: animation %u frames, abilities %u",
+    Log("RELEASED (%s) after %.2f s: %u hits on it, health %d of %d at the grab, %s; the volume hit %u times in all; frozen: animation %u frames, abilities %u; knocked down %u of the hits on it",
         why, g_now - g_start, atomic_load(&g_hits), hp, g_hp0, Alive(e) ? "alive" : "dead", atomic_load(&g_volHits),
-        atomic_exchange(&g_animFrozen, 0), atomic_exchange(&g_abilFrozen, 0));
+        atomic_exchange(&g_animFrozen, 0), atomic_exchange(&g_abilFrozen, 0), atomic_exchange(&g_knocked, 0));
 }
 static void Grab(void)
 {
@@ -283,10 +309,10 @@ static void Grab(void)
     g_nextLog = g_now;
     int mode = atomic_load(&g_mode);
     atomic_store(&g_held, pick);
-    if (mode == 1) Freeze(pick, g_heldUnit, 1);
-    Log("GRAB: entity %u (%016llx), %.1f m away, health %d, its middle %.2f m over its root, %s; walks %d; held %s", pick, (unsigned long long)pickRes,
+    if (mode == 1 || mode == 3) Freeze(pick, g_heldUnit, 1);
+    Log("GRAB: entity %u (%016llx), %.1f m away, health %d, its middle %.2f m over its root, %s; walks %d; held: %s", pick, (unsigned long long)pickRes,
         (double)sqrtf(best), g_hp0, (double)g_mid, UnitTop(g_heldUnit, root) > 2.5f ? "a big one" : "small or medium", Walks(pick),
-        mode ? "placed and frozen" : "placed");
+        kModes[mode]);
     uint32_t meE = atomic_load(&g_avatar);
     VolumeOn(meE);
     if (g_handRes == HF_ENTITY_CQC9_DEFOLIATION_TOOL) { SendAnim(meE, EV_SAW_A1); SendAnim(meE, EV_SAW_A2); Log("  the chainsaw's swing A sent to your body"); }
@@ -323,6 +349,28 @@ static void HoldFrame(void)
             (double)(hand[2] - me[2]), walks, hp);
         g_nextLog = g_now + 0.1;
     }
+}
+
+
+/* ---- 0.2.0: the knockdown flag (the hit result's +0x1E, Primed Sure Footed's, set here instead of cleared) on hits on
+ * the held enemy (mode 2) or the one just flung (mode 3); its push (+0x10) and stagger (+0x0C) logged ---- */
+static void HitAfter(KbHitCall* c)
+{
+    uint8_t h[HIT_SIZE], r[RESULT_SIZE];
+    if (!c->out || !ReadAt((uintptr_t)c->hit, h, sizeof h) || !ReadAt((uintptr_t)c->out, r, sizeof r)) return;
+    uint32_t target = Word(h + 0x20), held = atomic_load(&g_held), flung = atomic_load(&g_fling);
+    int mode = atomic_load(&g_mode), knock = 0;
+    if (held && target == held && mode == 2) knock = 1;
+    if (flung && target == flung && GetTickCount64() < atomic_load(&g_flingUntilMs)) knock = 2;
+    if (!knock) return;
+    float stagger, push;
+    memcpy(&stagger, r + 0x0C, 4);
+    memcpy(&push, r + 0x10, 4);
+    ((uint8_t*)c->out)[0x1E] = 1;
+    atomic_fetch_add(&g_knocked, 1);
+    if (atomic_fetch_add(&g_knockSeen, 1) < 30)
+        Log("  knockdown set on a hit on %s (kind %u, %s): it was %u, stagger %.2f, push %.2f", knock == 1 ? "the held one" : "the flung one", Word(h),
+            c->kind == KB_HIT_CALC ? "calculation" : "explosion", r[0x1E], (double)stagger, (double)push);
 }
 
 /* ---- hits ---- */
@@ -390,9 +438,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (g && !prevG) Grab();
     if (h && !prevH)
     {
-        int m = (atomic_load(&g_mode) + 1) % 2;
+        int m = (atomic_load(&g_mode) + 1) % 4;
         atomic_store(&g_mode, m);
-        Log("Ctrl+Shift+I: held %s", m ? "placed and frozen (it can't strike)" : "placed only (its animation and abilities run)");
+        Log("Ctrl+Shift+I: mode %d, %s", m, kModes[m]);
     }
     prevG = g;
     prevH = h;
@@ -407,6 +455,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     KbWorldInstall();
+    kb_hit_after = HitAfter;
+    HitsInstall("the knockdown on the held one");
     FreezeInstall();
     s_node = (NodeFn)hf_fn_UnitNode(self);
     s_hasNode = hf_fn_UnitHasNode(self);

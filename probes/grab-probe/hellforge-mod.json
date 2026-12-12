@@ -2,8 +2,8 @@
   "format": 1,
   "id": "yui.grab-probe",
   "name": "Grab Probe (research)",
-  "version": "0.1.1",
-  "description": "Research only, for Blaze's counter: grabs the nearest enemy in front of you, holds it at your left hand for 1.5 s while a hit volume of yours saws it, then lets go. Ctrl+Shift+U grabs; Ctrl+Shift+I cycles how it is held (placed only, or placed and frozen). The log says where it was held and what it took. Solo or host. Turn off when done.",
+  "version": "0.2.0",
+  "description": "Research only, for Blaze's counter: grabs the nearest enemy in front of you, holds it at your left hand for 1.5 s while a hit volume of yours saws it, then lets go. Ctrl+Shift+U grabs; Ctrl+Shift+I cycles how it is held (placed only; placed and frozen; ragdolled in hand; frozen, then flung when let go). The log says where it was held and what it took. Solo or host. Turn off when done.",
   "gameplay": true,
   "code": {
     "dll": "grab_probe.dll",
