@@ -1,6 +1,11 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.4 (Yui: 0.1.3's slide looked very off, went into a bot fabricator, could not go down or up a slope): the slide is
+ *   velocity alone again, so the game's collision and ground stay; its speed along the path is pulled toward where she
+ *   should be by now (the same 4 m from a stand or a sprint), up and down follow how she actually moves, and she stops
+ *   when something holds her a metre short.
+ *
  * 0.1.3 (0.1.2 played: Z, the swing, X, C, the perfect dodge and the grab work; Yui: the slide's length went by her speed
  *   before it, and a HUD): the slide is a set path (dodge_speed m/s for dodge_time s, short of a wall); her HUD (hud-src,
  *   built into data/ by tools/hudpack.py): her skills beside the stratagem list, the heat bar, Boiling Burst and the
@@ -54,7 +59,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -254,7 +259,8 @@ static int HitTaken(const uint8_t* h, void* result, unsigned long long now)
     return 0;
 }
 static double g_stepUntil, g_stepStart, g_slideExitAt, g_standAt;
-static float g_stepFrom[3], g_stepLen;
+static float g_stepFrom[3], g_stepLen, g_stepZ, g_stepVz;
+static double g_stepZAt;
 static int g_stepOk;
 static float g_stepDir[2];
 static float g_hist[8][3];
@@ -300,31 +306,37 @@ static void DodgeFrame(void)
         g_stepStart = g_now;
         SendAnim(me, EV_SLIDE);
         g_slideExitAt = g_now + s_dodgeTime + 0.1;
-        /* 0.1.3 (Yui: the slide went as far as she was going fast): a set path, dodge_speed m/s for dodge_time s from
-         * where she stands, short of the first wall on it (a ray at knee height, from 1.2 m behind her: FirstWall leaves
-         * out what is nearer than that) */
+        /* 0.1.4: the slide's path, dodge_speed m/s for dodge_time s from where she stands, kept by velocity alone (0.1.3
+         * placed her on it each frame: no collision, through a fabricator, flat on slopes) */
         g_stepLen = s_dodgeSpeed * s_dodgeTime;
         g_stepOk = PlayerPose(g_stepFrom, NULL);
-        uint32_t id = 0, mu = atomic_load(&g_unit);
-        if (g_stepOk && WorldId(&id))
-        {
-            float from[3] = {g_stepFrom[0] - g_stepDir[0] * 1.2f, g_stepFrom[1] - g_stepDir[1] * 1.2f, g_stepFrom[2] + 0.6f};
-            float dir[3] = {g_stepDir[0], g_stepDir[1], 0};
-            float wall = FirstWall(id, from, dir, g_stepLen + 1.7f, mu, 0, 0, NULL);
-            if (wall <= g_stepLen + 1.7f) g_stepLen = fmaxf(0, wall - 1.2f - 0.5f);
-        }
+        g_stepZ = g_stepFrom[2];
+        g_stepZAt = g_now;
+        g_stepVz = 0;
     }
     if (g_now < g_stepUntil && me && g_setVelocity)
     {
-        float v[3] = {g_stepDir[0] * s_dodgeSpeed, g_stepDir[1] * s_dodgeSpeed, 0};
-        g_setVelocity(NULL, me, v);
-        float at[3];
-        if (g_stepOk && g_setPosition && PlayerPose(at, NULL) && QueryIdle())
+        float at[3], v[3] = {g_stepDir[0] * s_dodgeSpeed, g_stepDir[1] * s_dodgeSpeed, 0};
+        if (g_stepOk && PlayerPose(at, NULL))
         {
+            /* along the path: the speed, plus a pull toward where she should be by now (her speed before the slide,
+             * carried by the game's slide, is what the pull takes off); sideways drift pulled back too */
             float go = fminf(g_stepLen, (float)(g_now - g_stepStart) * s_dodgeSpeed);
-            float want[3] = {g_stepFrom[0] + g_stepDir[0] * go, g_stepFrom[1] + g_stepDir[1] * go, at[2]};
-            g_setPosition(NULL, me, want);
+            float ex = g_stepFrom[0] + g_stepDir[0] * go - at[0], ey = g_stepFrom[1] + g_stepDir[1] * go - at[1];
+            float along = ex * g_stepDir[0] + ey * g_stepDir[1], side[2] = {ex - along * g_stepDir[0], ey - along * g_stepDir[1]};
+            if (along > 1.0f) { g_stepUntil = g_now; static unsigned told; if (told++ < 8) Log("the slide: blocked %.1f m short", (double)along); }
+            else
+            {
+                float sp = fmaxf(0, fminf(2 * s_dodgeSpeed, s_dodgeSpeed + 8 * along));
+                v[0] = g_stepDir[0] * sp + 8 * side[0];
+                v[1] = g_stepDir[1] * sp + 8 * side[1];
+            }
+            /* up and down: what the ground does to her (her own climb or fall over the last frames) */
+            double dtz = g_now - g_stepZAt;
+            if (dtz > 0.008) { g_stepVz = fmaxf(-20, fminf(20, (at[2] - g_stepZ) / (float)dtz)); g_stepZ = at[2]; g_stepZAt = g_now; }
+            v[2] = g_stepVz;
         }
+        if (g_now < g_stepUntil) g_setVelocity(NULL, me, v);
     }
     if (g_slideExitAt && g_now >= g_slideExitAt) { g_slideExitAt = 0; g_standAt = g_now + 0.05; SendAnim(me, EV_SLIDE_EXIT); }
     if (g_standAt && g_now >= g_standAt)
