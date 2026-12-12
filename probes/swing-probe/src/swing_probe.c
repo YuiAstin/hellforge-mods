@@ -97,6 +97,11 @@
  *   her clip IS playing: its frame 23-24 at 0.09 s into the swing, frame 44-45 by 0.26 s, then held. The swing state
  *   starts her 1.5 s clip about 0.75 s in and runs it fast, skipping her wind-up): POSE lines now carry the body swing
  *   states' playback speed variables (#0a81dff0, layer 1's swing states' speed; attack_speed).
+ *
+ * 0.7.7 (0.7.6 played: both speed variables stay 1.0, so nothing plays her clip fast; matching world positions through
+ *   a guessed skeleton was not exact enough to say more): LOCAL lines log each recorded bone's local rotation as the
+ *   game evaluated it (UnitLocalPose: its 3x3 rotation, as a quaternion x y z w), to set bone by bone against the
+ *   clip's own keys with no skeleton guess in between.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -111,7 +116,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.6"
+#define VERSION "0.7.7"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -542,7 +547,7 @@ static const char* kPoseBones[] = {"hips", "spine1", "spine2", "chest", "neck", 
 #define NPOSE (int)(sizeof kPoseBones / sizeof kPoseBones[0])
 typedef const float* (*WorldPoseFn)(uint32_t unit, int32_t node);
 typedef uint32_t (*NodeFn)(uint32_t unit, uint32_t name);
-static WorldPoseFn s_worldPose;
+static WorldPoseFn s_worldPose, s_localPose;
 static HfFn_UnitAnimationFindVariable s_findVar;
 static HfFn_UnitAnimationGetVariable s_getVar;
 static HfFn_UnitAnimationSetVariable o_setVar;
@@ -620,7 +625,7 @@ static void PoseStart(void)
         atomic_store(&g_holdValue, s_getVar(g_poseUnit, g_aimH));
         atomic_store(&g_holdUntilMs, GetTickCount64() + 1500);
     }
-    g_poseLeft = 45;
+    g_poseLeft = 110;   /* about 1.6 s at the game's ~70 fps */
     g_poseFrame = 0;
     Log("POSE start: mode %d, swing %d%s", m, g_poseShots[m], g_swapped ? " (swapped)" : "");
 }
@@ -648,6 +653,25 @@ static void PoseFrame(uint32_t unit)
         n += snprintf(line + n, sizeof line - n, " %s=%.3f,%.3f,%.3f", kPoseBones[i], (double)x, (double)y, (double)z);
     }
     Log("%s", line);
+    if (s_localPose)
+    {
+        n = snprintf(line, sizeof line, "LOCAL f%d", g_poseFrame);
+        for (int i = 0; i < NPOSE && n < (int)sizeof line - 80; i++)
+        {
+            if (g_poseNode[i] < 0) continue;
+            const float* m = s_localPose(unit, g_poseNode[i]);
+            if (!m) continue;
+            /* rows of the 3x3 (9 floats) to a quaternion; logged with the 9 raw values' first row to check the layout */
+            float m00 = m[0], m01 = m[1], m02 = m[2], m10 = m[3], m11 = m[4], m12 = m[5], m20 = m[6], m21 = m[7], m22 = m[8];
+            float tr = m00 + m11 + m22, qw, qx, qy, qz;
+            if (tr > 0) { float k = sqrtf(tr + 1.0f) * 2; qw = 0.25f * k; qx = (m21 - m12) / k; qy = (m02 - m20) / k; qz = (m10 - m01) / k; }
+            else if (m00 > m11 && m00 > m22) { float k = sqrtf(1.0f + m00 - m11 - m22) * 2; qw = (m21 - m12) / k; qx = 0.25f * k; qy = (m01 + m10) / k; qz = (m02 + m20) / k; }
+            else if (m11 > m22) { float k = sqrtf(1.0f + m11 - m00 - m22) * 2; qw = (m02 - m20) / k; qx = (m01 + m10) / k; qy = 0.25f * k; qz = (m12 + m21) / k; }
+            else { float k = sqrtf(1.0f + m22 - m00 - m11) * 2; qw = (m10 - m01) / k; qx = (m02 + m20) / k; qy = (m12 + m21) / k; qz = 0.25f * k; }
+            n += snprintf(line + n, sizeof line - n, " %s=%.4f,%.4f,%.4f,%.4f", kPoseBones[i], (double)qx, (double)qy, (double)qz, (double)qw);
+        }
+        Log("%s", line);
+    }
     g_poseFrame++;
     g_poseLeft--;
     if (g_poseLeft == 0) Log("POSE end: SetVariable calls seen %u, aim_horizontal on you %u, held %u", atomic_load(&g_setCalls), atomic_load(&g_setAimH), atomic_load(&g_setHeld));
@@ -818,6 +842,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     ReadIni();
     s_worldPose = (WorldPoseFn)hf_fn_UnitWorldPose(self);
     s_node = (NodeFn)hf_fn_UnitNode(self);
+    s_localPose = (WorldPoseFn)hf_fn_UnitLocalPose(self);
+    if (!s_localPose && hf->code_matches(x + 0x1FC520, "40 53 48 83 EC 20 48 63 DA E8 92 13 EA FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1")) s_localPose = (WorldPoseFn)(x + 0x1FC520);
     s_hasNode = hf_fn_UnitHasNode(self);
     if (!s_worldPose && hf->code_matches(x + 0x1FD220, "40 53 48 83 EC 20 48 63 DA E8 92 06 EA FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1")) s_worldPose = (WorldPoseFn)(x + 0x1FD220);
     if (!s_hasNode && hf->code_matches(x + 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10")) s_hasNode = (HfFn_UnitHasNode)(x + 0x1FE590);
