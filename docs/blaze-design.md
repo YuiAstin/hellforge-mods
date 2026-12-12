@@ -76,11 +76,25 @@ made for; no weapon is forbidden.
 | Ramp-up swing speed | Ascalon's: the ability record's speed together with the state machine's `attack_speed` (played: works) |
 | Grab clip | Yui's animation, saved over a slot with HD2SDK (as the Hoshino shield fold) |
 
+## Her swings (Swing Probe 0.3.0, played 2026-12-12: works)
+
+The CQC-9's two swings are its own moves in the Helldiver's state machine: each swing sends a pair of events, the two
+swings alternating. One plays the swing on the upper body (layer 9, mask 40), the other the step under it (layers 0, 1).
+
+| Swing | Upper-body clip | States (layer 9) |
+|---|---|---|
+| A | `0xCB9A5AD7E030B0A4` (14671138619338567844) | 226, 230 |
+| B | `0x952AADD5222D97C4` (10748594591586162628) | 228, 232 |
+
+The kit points those four states' clip ids at Yui's clips in the loaded state machine while her chainsaw is in her
+hands, and back when it is put away: other players' chainsaws keep the game's swings. Yui's clips go in under new ids
+(HD2SDK Duplicate Entry). The probe finds the machine by a memory scan that takes about 80 s; the kit needs a faster
+way to find it.
+
 ## Open
 
 | Question | Notes |
 |---|---|
-| Her chainsaw copy's own swings | Saving over the chainsaw's clips changes every chainsaw. Her copy needs animation IDs of its own; how a weapon copy points at other clips is not researched yet. |
 | Holding the grabbed enemy | Attaching an enemy to her left hand (`attach_hand_l`) for the clip: move it each frame to the hand, or freeze it there (W's time-freeze trick) while it is sawn. |
 | Upper-body swings | Whether the chainsaw's swing clips are upper-body only (she can swing while running). The retarget script has `UPPER_BODY_ONLY` for that. |
 | Engine sound pitch | Whether the chainsaw's engine sound can be pitched by heat, or only swapped (the Weapon Sound Probe swapped a bank's media). |
