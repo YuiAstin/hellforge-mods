@@ -16,6 +16,10 @@
  * 2.0.1: 2.0.0 barely moved her (1 m) and she never attacked (Yui): with her AI off nothing sets her walking speed,
  * and her facing never came within 25 degrees. The brain now sets her speed (4 m/s), turns her root straight at her
  * target when the face step has not turned her within 1.5 s, and logs its state every 2 s.
+ * 2.0.2: 2.0.1's log: her facing read 180 degrees off every frame (the world rotation call gave nothing back), so she
+ * never attacked; and with her destination set she moved 1.5 m in a minute: a SEAF walks by its walk animation, and
+ * her state machine has none yet. Her facing is now read from her own joints (boss_aim, 2 m ahead of boss), and the
+ * brain walks her itself: her velocity toward the goal at 4 m/s (straight there: walls are not avoided yet).
  *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
  *               mask; none known: mask 2), taking a twentieth of every hit (a stand-in for boss health)
@@ -50,7 +54,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "2.0.1"
+#define VERSION "2.0.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -994,11 +998,11 @@ static uint32_t PickTarget(const float at[3])
 }
 static float FacingErr(uint32_t unit, float dx, float dy)
 {
-    float q[4];
-    HfFn_UnitWorldRotation rot = hf_fn_UnitWorldRotation(self);
+    float hip[3], ahead[3];
     float n = sqrtf(dx * dx + dy * dy);
-    if (!rot || !unit || n < 0.1f || !rot(q, unit, 0)) return 180;
-    float fx = 2 * (q[0] * q[1] - q[3] * q[2]), fy = 1 - 2 * (q[0] * q[0] + q[2] * q[2]), fn = sqrtf(fx * fx + fy * fy);
+    /* boss_aim (joint 11) sits 2 m ahead of boss (joint 10) along her facing */
+    if (n < 0.1f || !UnitNode(unit, 10, hip) || !UnitNode(unit, 11, ahead)) return 180;
+    float fx = ahead[0] - hip[0], fy = ahead[1] - hip[1], fn = sqrtf(fx * fx + fy * fy);
     if (fn < 0.01f) return 180;
     float c = (fx * dx + fy * dy) / (fn * n);
     return acosf(c < -1 ? -1 : c > 1 ? 1 : c) * 57.29578f;
@@ -1044,6 +1048,16 @@ static void BrainFrame(void)
         g_ourDest = 1;
         s_dest(NULL, g_boss.entity, goal);
         g_ourDest = 0;
+    }
+    /* she has no walk animation to carry her: her velocity toward the goal, 4 m/s, until within 1.5 m */
+    {
+        HfFn_SetVelocity vel = hf_fn_SetVelocity(self);
+        float gx2 = g_brainGoal[0] - p[0], gy2 = g_brainGoal[1] - p[1], gd = sqrtf(gx2 * gx2 + gy2 * gy2);
+        if (vel && (g_brainGoal[0] || g_brainGoal[1]) && gd > 1.5f)
+        {
+            float v[3] = {gx2 / gd * 4.0f, gy2 / gd * 4.0f, 0};
+            vel(NULL, g_boss.entity, v);
+        }
     }
     if (s_face && dist > 0.5f)
     {
