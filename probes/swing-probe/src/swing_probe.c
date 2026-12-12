@@ -62,6 +62,13 @@
  *   ResourceManagerGet with its type and name: docs/research/resource-lookup.md), then a quick pass, then the old scan.
  *   With verify_scan = 1 in swing-probe.ini (the default here) the scan runs anyway and the log compares the addresses
  *   ("COMPARE: ... SAME"); mode 1 waits for it. verify_scan = 0 skips the scan once the lookup is checked.
+ *
+ * 0.7.1 (0.6.1 played: her legs follow her clip (she stops walking), but the arms stay spread and sweep left to right
+ *   as the game's; her Blender pose at frame 10 matches what the patch holds): the arms come from a layer above the body.
+ *   melee_generic, which every chainsaw swing also sends, puts layer 18 in an upper-body state (4, 20, 32, 42, 46, 62;
+ *   mask 41: chest, both arms, head) whose clips do not run on their own (speed 0) and are blended by aim_horizontal,
+ *   so the game's arm sweep is likely that variable moving across them. While swapped, those six states get mask
+ *   generic_mask (default 40: only the saw's attach point and aim; 41 the game's), so her clip below shows on the arms.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -76,7 +83,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.0"
+#define VERSION "0.7.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -108,6 +115,9 @@ static uint64_t g_swingA, g_swingB;   /* Yui's clips (swing-probe.ini), 0: the s
 static float g_leftIk = 0.0f;          /* the left-arm IK weight in the swings while swapped (the game's: 1) */
 /* chain 4's weight in the four swing states' IK lists (offsets from state 323's clip list) */
 static const uint32_t kIkWeight[4] = {0x4975C, 0x49F04, 0x4A6AC, 0x4AE54};
+/* layer 18's melee_generic states: their blend-mask field (state +0x6C), offsets from state 323's clip list */
+static const uint32_t kGenericMask[6] = {0x870DC4, 0x873C14, 0x8759FC, 0x877084, 0x877ADC, 0x87A944};
+static int32_t g_genericMask = 40;
 static const uint64_t kStepA0[5] = {UINT64_C(0x8E608EDBA425A259)}, kStepB0[5] = {UINT64_C(0x8A59CC2FC7950DF1)};
 static const Target kTargets[] = {
     {0x0, NCLIP, kClips[0], -2, "L8 S323 lat (the scan's anchor, never written)"},
@@ -442,6 +452,12 @@ static void Swap(int on)
         if (hf->write(lists + kIkWeight[i], &w, 4) || hf->read(lists + kIkWeight[i], &got, 4) || got != w) { bad++; Log("  left-arm IK weight %d: the write FAILED", i); }
     }
     if (on) Log("  left-arm IK in the swings: %.2f (the game's 1.00)", (double)g_leftIk);
+    for (int i = 0; i < 6; i++)
+    {
+        int32_t m = on ? g_genericMask : 41, got = -2;
+        if (hf->write(lists + kGenericMask[i], &m, 4) || hf->read(lists + kGenericMask[i], &got, 4) || got != m) { bad++; Log("  melee_generic mask %d: the write FAILED", i); }
+    }
+    if (on) Log("  melee_generic's arm layer (L18): mask %d (the game's 41)", (int)g_genericMask);
     g_swapped = on;
     Log("%s%s", on ? "SWAPPED: the chainsaw's two swings, body and hand, play the clips named above" : "the game's clips are back",
         bad ? " (some writes failed)" : "");
@@ -563,6 +579,8 @@ static void ReadIni(void)
     const char* h = strstr(text, "\nhand_clip");
     if (h) { h += 10; while (*h == ' ' || *h == '=') h++; g_handClip = atoi(h) != 0; }
     Log("hand slots: %s", g_handClip ? "her clip" : "the game's");
+    const char* gm = strstr(text, "\ngeneric_mask");
+    if (gm) { gm += 13; while (*gm == ' ' || *gm == '=') gm++; g_genericMask = atoi(gm); if (g_genericMask < 0 || g_genericMask > 80) g_genericMask = 40; }
     const char* mv = strstr(text, "\nmoving");
     if (mv) { mv += 7; while (*mv == ' ' || *mv == '=') mv++; g_moving = atoi(mv) != 0; }
     const char* vs = strstr(text, "\nverify_scan");
