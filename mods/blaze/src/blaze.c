@@ -1,6 +1,9 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.9 (Yui: a swing right before the dodge took her further): the dodge interrupts her running swing first (the
+ *   game's ability interrupt, 0x7CB610).
+ *
  * 0.1.8 (Yui: 0.1.7's slide no faster): the game's slide value (Avatar +0x70, set by SlideStart) read, logged and
  *   multiplied by slide_boost (1.5); every refusal of the game's slide logged.
  *
@@ -72,7 +75,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.8"
+#define VERSION "0.1.9"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -300,12 +303,29 @@ static int GameSlide(uint32_t* diveCtx, uint32_t me)
     atomic_fetch_add(&g_gameSlides, 1);
     return 1;
 }
+/* 0.1.9 (Yui: a swing just before the dodge took her further): her running ability (the swing, its lunge) is
+ * interrupted as the dodge starts, the game's own way (0x7CB610 on the ability manager [game+0x3326640], entity, 2, 1:
+ * as a hit reaction interrupts an enemy's) */
+typedef void (*InterruptFn)(void* mgr, uint32_t entity, uint32_t why, uint32_t force);
+static InterruptFn s_interrupt;
+static atomic_uint g_interrupted;
+static void CancelSwing(uint32_t me)
+{
+    uintptr_t mgr = Pointer(game + 0x3326640), recs;
+    uint32_t idx = 0;
+    uint8_t active = 0;
+    if (!s_interrupt || !mgr || !InManager(mgr, me, &idx) || !(recs = Pointer(mgr + 0x38))) return;
+    if (!ReadAt(recs + 0xE0ull * idx + 0x10, &active, 1) || !active) return;
+    s_interrupt((void*)mgr, me, 2, 1);
+    atomic_fetch_add(&g_interrupted, 1);
+}
 static uint64_t DiveDetour(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d)
 {
     uint32_t me = atomic_load(&g_avatar);
     if (s_dodge && kb_kit_on && me && ctx && *ctx == me)
     {
         unsigned long long now = GetTickCount64();
+        CancelSwing(me);
         atomic_store(&g_iframesUntilMs, now + (unsigned long long)(s_iframes * 1000));
         if (!GameSlide(ctx, me)) atomic_fetch_add(&g_dodgeAsk, 1);   /* the game would not: her own stepped slide */
         return 0;
@@ -435,6 +455,9 @@ static void DodgeFrame(void)
             if (toldG++ < 16) Log("the slide: the game's own, from %.0f m/s; its slide value %.3f, x%.2f", (double)s_dodgeSpeed, v0 / 1000.0, (double)s_slideBoost);
             seenGame = gs;
         }
+        static unsigned seenInt;
+        unsigned ni = atomic_load(&g_interrupted);
+        if (ni != seenInt) { static unsigned toldI; if (toldI++ < 12) Log("the dodge: her running swing interrupted (%u so far)", ni); seenInt = ni; }
         if (gr != seenRefused) { if (toldR++ < 30) Log("the slide: the game would not slide her now (%u so far): her own stepped slide", gr); seenRefused = gr; }
     }
     unsigned perfect = atomic_load(&g_perfectHits);
@@ -1081,6 +1104,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         s_isSliding = (SlideAskFn)(game + 0xA710C0);
     }
     else Log("the game's slide: not the reviewed code: her own stepped slide");
+    if (hf->code_matches(game + 0x7CB610, "44 89 4c 24 20 44 89 44 24 18 53 55 56 57 41 55 41 56 41 57 48 81 ec a0")) s_interrupt = (InterruptFn)(game + 0x7CB610);
+    else Log("the dodge: the ability interrupt is not the reviewed code: a swing just before a dodge carries on");
     s_node = (NodeFn)hf_fn_UnitNode(self);
     s_hasNode = hf_fn_UnitHasNode(self);
     if (!s_hasNode && hf->code_matches(x + 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10")) s_hasNode = (HfFn_UnitHasNode)(x + 0x1FE590);
