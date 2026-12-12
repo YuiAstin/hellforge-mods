@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.7 (0.1.6 played: the game's slide every time, at a set speed, too slow): dodge_speed 15 (was 10).
+ *
  * 0.1.6 (Yui: see how the game does the slide): the dodge starts the game's own slide (SlideStart, its own animation,
  *   collision, slopes and end) with her velocity set to dodge_speed the way she moves first; the stepped slide only
  *   when the game will not slide her (game_slide 0: always).
@@ -67,7 +69,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.6"
+#define VERSION "0.1.7"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -90,7 +92,7 @@ KB_OPTIONS_EXPORTS(blaze)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_sawDamage = 1.5f, s_sawAp = 1, s_heatLow = 0.6f, s_heatHigh = 1.5f, s_heatSpeed = 0.3f, s_heatFill = 4, s_heatWait = 2, s_heatDrain = 3;
 static int s_dodge = 1, s_gameSlide = 1;
-static float s_dodgeSpeed = 10, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
+static float s_dodgeSpeed = 15, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static float s_grabReach = 3, s_grabDamage = 1500, s_grabTime = 1.5f, s_grabKillCap = 2000;
 static float s_psEvery = 3, s_psMult = 2.9f;
 static float s_xCharge = 60, s_xMult = 2, s_xTaken = 0.35f;

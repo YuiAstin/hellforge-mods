@@ -19,6 +19,8 @@
  *   sets the hit result's knockdown flag, the one Primed Sure Footed clears on the player; it is still placed at the
  *   hand each frame: does the ragdoll follow?), 3 frozen, then flung when let go (pushed 12 m/s ahead and 5 up, and its
  *   hits in the next 1.5 s knock it down). Keep swinging while it is held: the flag rides on a hit.
+ * 0.2.2: no more cycling: Ctrl+Shift+U grabs and ragdolls it in hand (mode 2), Ctrl+Shift+I grabs and flings it when let go
+ *   (mode 3).
  * 0.2.1 (0.2.0 played only in modes 0 and 1; Yui: a velocity for one frame does nothing): it starts in mode 2, and the
  *   fling pushes every frame for 0.3 s.
  * 0.1.1: the keys are Ctrl+Shift+U and I (G and H are the Boss Probe's, and G the grenade). */
@@ -35,7 +37,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -461,13 +463,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     if (!g_inMission) return;
     int g = KeyDown('U'), h = KeyDown('I');
-    if (g && !prevG) Grab();
-    if (h && !prevH)
-    {
-        int m = (atomic_load(&g_mode) + 1) % 4;
-        atomic_store(&g_mode, m);
-        Log("Ctrl+Shift+I: mode %d, %s", m, kModes[m]);
-    }
+    /* 0.2.2: a key for each test (the cycling on I was lost track of twice: every grab landed in mode 0 or 1) */
+    if (g && !prevG) { atomic_store(&g_mode, 2); Log("Ctrl+Shift+U: grab, %s", kModes[2]); Grab(); }
+    if (h && !prevH) { atomic_store(&g_mode, 3); Log("Ctrl+Shift+I: grab, %s", kModes[3]); Grab(); }
     prevG = g;
     prevH = h;
     HoldFrame();
@@ -490,7 +488,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!s_hasNode && hf->code_matches(x + 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10")) s_hasNode = (HfFn_UnitHasNode)(x + 0x1FE590);
     if (!s_node && hf->code_matches(x + 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 D3 F2 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44")) s_node = (NodeFn)(x + 0x1FE5E0);
     VolumeReady();
-    Log("ready: place %s, hand %s; in a mission, Ctrl+Shift+U grabs the enemy in front of you, Ctrl+Shift+I how it is held (now: mode 2, ragdolled in hand)",
+    Log("ready: place %s, hand %s; in a mission, Ctrl+Shift+U grabs the enemy in front of you and ragdolls it in your hand, Ctrl+Shift+I grabs it and flings it when let go",
         g_setPosition && g_setVelocity ? "ready" : "OFF", s_node && s_hasNode ? "ready" : "OFF");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
