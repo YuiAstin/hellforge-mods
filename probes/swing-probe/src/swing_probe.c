@@ -42,6 +42,12 @@
  * 0.5.1 (0.5.0's session ended 4 s after the scan found the machine: the swap never ran): the scan reads with
  *   ReadProcessMemory (one kernel copy per 4 MB, not a checked read per call) and starts as soon as your Helldiver is
  *   there, on the ship too, so it is done before the drop. Its progress is logged every 2 GB.
+ *
+ * 0.6.0 (0.5.x played: still the game's swing, left to right, arms out): layer 9's swing clips only move the right
+ *   hand's fingers, attach_hand_r and weapon_aim (mask 40), so they hold the saw. The body's swing is the other event
+ *   of each pair: full-body states on layers 0 and 1 (A: L0 52, L1 15 17 19 53 55 57; B: L0 51, L1 14 16 18 52 54 56;
+ *   one clip, or 5 or 10 blended by stance and move direction). Mode 1 now puts Yui's clip in all of them too, so her
+ *   whole body plays it. hand_clip in swing-probe.ini: 1 (default) her clip in the hand slots as well, 0 the game's.
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -56,7 +62,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.5.1"
+#define VERSION "0.6.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -88,18 +94,34 @@ static uint64_t g_swingA, g_swingB;   /* Yui's clips (swing-probe.ini), 0: the s
 static float g_leftIk = 0.0f;          /* the left-arm IK weight in the swings while swapped (the game's: 1) */
 /* chain 4's weight in the four swing states' IK lists (offsets from state 323's clip list) */
 static const uint32_t kIkWeight[4] = {0x4975C, 0x49F04, 0x4A6AC, 0x4AE54};
+static const uint64_t kStepA0[5] = {UINT64_C(0x8E608EDBA425A259)}, kStepB0[5] = {UINT64_C(0x8A59CC2FC7950DF1)};
 static const Target kTargets[] = {
     {0x0, NCLIP, kClips[0], -2, "L8 S323 lat (the scan's anchor, never written)"},
     {0x49428, 1, kSaw1, -1, "L9 S226 chainsaw swing A"}, {0x4A378, 1, kSaw1, -1, "L9 S230 chainsaw swing A"},
     {0x49BD0, 1, kSaw2, -1, "L9 S228 chainsaw swing B"}, {0x4AB20, 1, kSaw2, -1, "L9 S232 chainsaw swing B"},
+    /* the body: full-body states (the game's clips are read from memory before the first swap) */
+    {(uint32_t)-0x226928, 5, NULL, -3, "L0 S52 body A"}, {(uint32_t)-0x20CF48, 1, NULL, -3, "L1 S15 body A"},
+    {(uint32_t)-0x20C3A8, 10, NULL, -3, "L1 S17 body A"}, {(uint32_t)-0x20B608, 10, NULL, -3, "L1 S19 body A"},
+    {(uint32_t)-0x201160, 1, NULL, -3, "L1 S53 body A"}, {(uint32_t)-0x200560, 10, NULL, -3, "L1 S55 body A"},
+    {(uint32_t)-0x1FF760, 10, NULL, -3, "L1 S57 body A"},
+    {(uint32_t)-0x226E78, 5, NULL, -4, "L0 S51 body B"}, {(uint32_t)-0x20D418, 1, NULL, -4, "L1 S14 body B"},
+    {(uint32_t)-0x20CA78, 10, NULL, -4, "L1 S16 body B"}, {(uint32_t)-0x20BCD8, 10, NULL, -4, "L1 S18 body B"},
+    {(uint32_t)-0x201660, 1, NULL, -4, "L1 S52 body B"}, {(uint32_t)-0x200C60, 10, NULL, -4, "L1 S54 body B"},
+    {(uint32_t)-0x1FFE60, 10, NULL, -4, "L1 S56 body B"},
 };
 #define NTARGET (int)(sizeof kTargets / sizeof kTargets[0])
+static uint64_t g_saved[NTARGET][NCLIP];   /* the game's clips of each list, read before the first swap */
+static int g_haveSaved;
+static int g_handClip = 1;
 /* the stand-in: the two-hand weapon swing's standing clip, in every slot */
 #define STANDIN_GENERIC UINT64_C(0xD06D126B61B72316)
 static void StandIn(const Target* t, uint64_t* out)
 {
-    uint64_t own = t->game == kSaw1 ? g_swingA : t->game == kSaw2 ? (g_swingB ? g_swingB : g_swingA) : 0;
-    for (uint32_t i = 0; i < t->n; i++) out[i] = t->from >= 0 ? kClips[t->from][i] : t->from == -2 ? t->game[i] : own ? own : STANDIN_GENERIC;
+    uint64_t b = g_swingB ? g_swingB : g_swingA;
+    uint64_t own = t->game == kSaw1 || t->from == -3 ? g_swingA : t->game == kSaw2 || t->from == -4 ? b : 0;
+    int hand = t->game == kSaw1 || t->game == kSaw2;
+    for (uint32_t i = 0; i < t->n; i++)
+        out[i] = t->from >= 0 ? kClips[t->from][i] : t->from == -2 ? t->game[i] : (hand && !g_handClip) ? t->game[i] : own ? own : STANDIN_GENERIC;
 }
 static const int32_t kLayers[] = {0, 1, 2, 8, 18};
 #define NLAYERS (int)(sizeof kLayers / sizeof kLayers[0])
@@ -201,7 +223,12 @@ static DWORD WINAPI ScanThread(LPVOID arg)
                         int ok = 1;
                         uint64_t got[NCLIP];
                         for (int s = 1; s < NTARGET && ok; s++)
-                            ok = !hf->read(cand + kTargets[s].delta, got, 8 * kTargets[s].n) && !memcmp(got, kTargets[s].game, 8 * kTargets[s].n);
+                            if (kTargets[s].game)
+                                ok = !hf->read(cand + kTargets[s].delta, got, 8 * kTargets[s].n) && !memcmp(got, kTargets[s].game, 8 * kTargets[s].n);
+                        /* the body lists: their first clip must be the game's */
+                        uint64_t first = 0;
+                        if (ok) ok = !hf->read(cand + (uintptr_t)(intptr_t)(int32_t)0xFFDD96D8u, &first, 8) && first == kStepA0[0];
+                        if (ok) ok = !hf->read(cand + (uintptr_t)(intptr_t)(int32_t)0xFFDD9188u, &first, 8) && first == kStepB0[0];
                         if (ok) { found = cand; break; }
                     }
             }
@@ -233,13 +260,20 @@ static void Swap(int on)
     uintptr_t lists = atomic_load(&g_lists);
     if (on == g_swapped || !lists) return;
     int bad = 0;
+    if (!g_haveSaved)
+    {
+        for (int i = 0; i < NTARGET; i++)
+            if (hf->read(lists + (uintptr_t)(intptr_t)(int32_t)kTargets[i].delta, g_saved[i], 8 * kTargets[i].n)) { Log("could not read %s: no swap", kTargets[i].what); return; }
+        g_haveSaved = 1;
+    }
     for (int i = 1; i < NTARGET; i++)
     {
         uint64_t want[NCLIP], got[NCLIP];
         const Target* t = &kTargets[i];
+        uintptr_t at = lists + (uintptr_t)(intptr_t)(int32_t)t->delta;
         if (on) StandIn(t, want);
-        else memcpy(want, t->game, 8 * t->n);
-        if (hf->write(lists + t->delta, want, 8 * t->n) || hf->read(lists + t->delta, got, 8 * t->n) || memcmp(got, want, 8 * t->n))
+        else memcpy(want, g_saved[i], 8 * t->n);
+        if (hf->write(at, want, 8 * t->n) || hf->read(at, got, 8 * t->n) || memcmp(got, want, 8 * t->n))
         {
             bad++;
             Log("  %s: the write FAILED or did not stick", t->what);
@@ -252,7 +286,7 @@ static void Swap(int on)
     }
     if (on) Log("  left-arm IK in the swings: %.2f (the game's 1.00)", (double)g_leftIk);
     g_swapped = on;
-    Log("%s%s", on ? "SWAPPED: the chainsaw's two swings play the clips named above" : "the game's clips are back",
+    Log("%s%s", on ? "SWAPPED: the chainsaw's two swings, body and hand, play the clips named above" : "the game's clips are back",
         bad ? " (some writes failed)" : "");
 }
 
@@ -369,6 +403,9 @@ static void ReadIni(void)
     text[n] = 0;
     g_swingA = IniClip(text, "swing_a");
     g_swingB = IniClip(text, "swing_b");
+    const char* h = strstr(text, "\nhand_clip");
+    if (h) { h += 10; while (*h == ' ' || *h == '=') h++; g_handClip = atoi(h) != 0; }
+    Log("hand slots: %s", g_handClip ? "her clip" : "the game's");
     const char* k = strstr(text, "\nleft_ik");
     if (k) { k += 8; while (*k == ' ' || *k == '=') k++; g_leftIk = strtof(k, NULL); if (!(g_leftIk >= 0 && g_leftIk <= 1)) g_leftIk = 0; }
     Log("swing A: %s %016llx, swing B: %s %016llx", g_swingA ? "Yui's" : "the stand-in", (unsigned long long)(g_swingA ? g_swingA : STANDIN_GENERIC),
