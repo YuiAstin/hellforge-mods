@@ -92,6 +92,11 @@
  *   51 for the CQC-9): find the layer by elimination. mute_layers in swing-probe.ini lists layers (e.g. 2-8,10-30) whose
  *   every state gets mask 40 (only the saw's attach point) while swapped, so they stop moving the body; halve the list
  *   until the right arm changes. All 2380 states' mask fields are in all_states.h.
+ *
+ * 0.7.6 (0.7.5 played: with every other layer muted her right hand still sweeps early; but matched frame by frame,
+ *   her clip IS playing: its frame 23-24 at 0.09 s into the swing, frame 44-45 by 0.26 s, then held. The swing state
+ *   starts her 1.5 s clip about 0.75 s in and runs it fast, skipping her wind-up): POSE lines now carry the body swing
+ *   states' playback speed variables (#0a81dff0, layer 1's swing states' speed; attack_speed).
  * Changing mode or leaving the mission puts the game's clips back (the change lives only in memory). Solo or host. */
 #include <math.h>
 #include <stdarg.h>
@@ -106,7 +111,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.5"
+#define VERSION "0.7.6"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -541,7 +546,7 @@ static WorldPoseFn s_worldPose;
 static HfFn_UnitAnimationFindVariable s_findVar;
 static HfFn_UnitAnimationGetVariable s_getVar;
 static HfFn_UnitAnimationSetVariable o_setVar;
-static int32_t g_aimH = -1, g_aimV = -1, g_ws = -1;
+static int32_t g_aimH = -1, g_aimV = -1, g_ws = -1, g_spd = -1, g_atk = -1;
 static atomic_int g_holdAim;                  /* hold_aim in the .ini */
 static atomic_uint g_holdUnit;
 static _Atomic float g_holdValue;
@@ -595,7 +600,8 @@ static void PoseNodes(uint32_t unit)
         found += g_poseNode[i] >= 0;
     }
     Log("pose capture: %d of %d bones found on your Helldiver", found, NPOSE);
-    if (s_findVar && unit) { g_aimH = s_findVar(unit, Murmur32("aim_horizontal")); g_aimV = s_findVar(unit, Murmur32("aim_vertical")); g_ws = s_findVar(unit, Murmur32("weapon_selected")); }
+    if (s_findVar && unit) { g_aimH = s_findVar(unit, Murmur32("aim_horizontal")); g_aimV = s_findVar(unit, Murmur32("aim_vertical")); g_ws = s_findVar(unit, Murmur32("weapon_selected"));
+                              g_spd = s_findVar(unit, 0x0A81DFF0u); g_atk = s_findVar(unit, Murmur32("attack_speed")); }
     atomic_store(&g_holdUnit, unit);
     Log("aim variables: aim_horizontal %d, aim_vertical %d", (int)g_aimH, (int)g_aimV);
 }
@@ -628,6 +634,7 @@ static void PoseFrame(uint32_t unit)
     char line[2048];
     int n = snprintf(line, sizeof line, "POSE f%d", g_poseFrame);
     if (s_getVar && g_aimH >= 0) n += snprintf(line + n, sizeof line - n, " aim_h=%.3f aim_v=%.3f ws=%.1f", (double)s_getVar(unit, g_aimH), (double)(g_aimV >= 0 ? s_getVar(unit, g_aimV) : 0), (double)(g_ws >= 0 ? s_getVar(unit, g_ws) : -1));
+    if (s_getVar) n += snprintf(line + n, sizeof line - n, " spd=%.3f atk=%.3f", (double)(g_spd >= 0 ? s_getVar(unit, g_spd) : -1), (double)(g_atk >= 0 ? s_getVar(unit, g_atk) : -1));
     for (int i = 0; i < NPOSE && n < (int)sizeof line - 64; i++)
     {
         if (g_poseNode[i] < 0) continue;
