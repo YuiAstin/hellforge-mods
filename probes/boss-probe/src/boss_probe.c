@@ -7,6 +7,13 @@
  * its moves): in its menu its own fire and grenade weigh 0 beside her two attacks, its reactions stay refused, and
  * every animation is hers.
  *
+ * 2.0.0, the mod's brain (Custom AI Probe's: its AI off, the mod drives it): with the brain on (at the start), the
+ * SEAF's AiEnemy update is skipped for the boss and its behaviour set to an idle one; each frame the mod picks the
+ * nearest of you and the enemies around, walks it to 12-20 m of its target (the navigation destination, others'
+ * refused), turns it with its AI's own face step (0x7F10D0), and starts its barrage or grenade at the target when it
+ * faces it and they are ready. Its guard (no stuns, staggers, pushes or going down) stays.
+ *   Ctrl+Alt+M  the brain on or off (off: 1.0.3's hybrid; needs a fresh spawn)
+ *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
  *               mask; none known: mask 2), taking a twentieth of every hit (a stand-in for boss health)
  *   Ctrl+Alt+G  spawn the boss on a side of its own (0.3.0): a faction bit neither yours nor the nearest enemy's, so
@@ -40,7 +47,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "1.0.3"
+#define VERSION "2.0.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -916,6 +923,149 @@ static void AiFrame(void)
     if (cue) Log("its AI opened fire (%u): it uses its %s at you, %.0f m away (%u times)", cue, g_moves[i].name, m, g_moves[i].used);
     else Log("its AI was quiet %.0f s: it uses its %s at you, %.0f m away (%u times)", QUIET, g_moves[i].name, m, g_moves[i].used);
 }
+
+/* ---- 2.0.0: the mod's brain ---- */
+static int g_brainOn = 1, g_brained;
+static uint32_t g_brainTarget;
+static double g_brainRetarget, g_brainTold;
+static float g_brainGoal[3];
+static volatile LONG g_brainSkips, g_brainDestsRefused;
+typedef void (*StateFn)(uintptr_t a, uintptr_t mgr, uint32_t index, uint32_t state, float dt);
+static StateFn s_state;
+typedef void (*SetDestFn)(void* unused, uint32_t entity, const float* pos);
+static SetDestFn s_dest;
+static int g_ourDest;
+typedef void (*FaceFn)(void* unused, const void* info, const float* dir);
+static FaceFn s_face;
+static int Brained(uint32_t e) { return g_brainOn && g_brained && e && e == g_boss.entity && Alive(e); }
+static void StateDetour(uintptr_t a, uintptr_t mgr, uint32_t index, uint32_t state, float dt)
+{
+    if (g_brained && g_boss.entity && mgr)
+    {
+        uintptr_t infos = Pointer(mgr + 0x2348), info = infos ? Pointer(infos + 8u * index) : 0;
+        uint32_t e = 0;
+        if (info && ReadAt(info + 8, &e, 4) && Brained(e)) { InterlockedIncrement(&g_brainSkips); return; }
+    }
+    s_state(a, mgr, index, state, dt);
+}
+static void DestDetour(void* unused, uint32_t entity, const float* pos)
+{
+    if (!g_ourDest && Brained(entity)) { InterlockedIncrement(&g_brainDestsRefused); return; }
+    s_dest(unused, entity, pos);
+}
+static void HookBrain(void)
+{
+    if (hf->code_matches(game + 0xAA9B20, "40 56 48 83 EC 40 41 83 C1 FE 48 8B F2 41 83 F9 0D") && !hf->hook(self, game + 0xAA9B20, (void*)StateDetour, (void**)&s_state) &&
+        hf->code_matches(game + 0x5B36C0, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 50") && !hf->hook(self, game + 0x5B36C0, (void*)DestDetour, (void**)&s_dest))
+        Log("brain: the AiEnemy update and the destination setter hooked");
+    else { g_brainOn = 0; Log("brain: OFF (its hooks are not the reviewed code): the boss runs the hybrid"); }
+    if (hf->code_matches(game + 0x7F10D0, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 30")) s_face = (FaceFn)(game + 0x7F10D0);
+    else Log("brain: the face step is not the reviewed code: the boss will not turn");
+}
+/* the boss and a body's position: its root, and its body centre for aiming */
+static int PosOf(uint32_t e, float out[3])
+{
+    uint8_t d[24];
+    return e && Descriptor(e, d) && UnitNode(Word(d + 12), 0, out);
+}
+/* the nearest of you and the enemies the mod has seen spawn, alive and within 60 m */
+static uint32_t PickTarget(const float at[3])
+{
+    uint32_t me = atomic_load(&g_avatar), best = 0;
+    float bd = 60.0f * 60.0f, p[3];
+    if (me && Alive(me) && PosOf(me, p) && Dist2(p, at) < bd) { best = me; bd = Dist2(p, at); }
+    for (int i = 0; i < FOES; i++)
+    {
+        uint32_t e = g_foe[i];
+        uint8_t d[24];
+        if (!e || !Descriptor(e, d) || Quad(d) != g_foeRes[i] || !Alive(e) || !PosOf(e, p)) continue;
+        float d2 = Dist2(p, at);
+        if (d2 < bd) { best = e; bd = d2; }
+    }
+    return best;
+}
+static float FacingErr(uint32_t unit, float dx, float dy)
+{
+    float q[4];
+    HfFn_UnitWorldRotation rot = hf_fn_UnitWorldRotation(self);
+    float n = sqrtf(dx * dx + dy * dy);
+    if (!rot || !unit || n < 0.1f || !rot(q, unit, 0)) return 180;
+    float fx = 2 * (q[0] * q[1] - q[3] * q[2]), fy = 1 - 2 * (q[0] * q[0] + q[2] * q[2]), fn = sqrtf(fx * fx + fy * fy);
+    if (fn < 0.01f) return 180;
+    float c = (fx * dx + fy * dy) / (fn * n);
+    return acosf(c < -1 ? -1 : c > 1 ? 1 : c) * 57.29578f;
+}
+static void BrainFrame(void)
+{
+    uint8_t d[24];
+    float p[3], t[3];
+    if (!g_boss.entity || !g_brainOn || !s_state || !Alive(g_boss.entity) || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, p)) return;
+    uint32_t unit = Word(d + 12);
+    if (!g_brained)
+    {
+        HfFn_SetBehaviour set = hf_fn_SetBehaviour(self);
+        if (set) set(NULL, g_boss.entity, 22u);
+        g_brained = 1;
+        memset(g_brainGoal, 0, sizeof g_brainGoal);
+        Log("brain: the boss's own AI is off (its update skipped, its behaviour idle): the mod drives it");
+    }
+    if (g_now >= g_brainRetarget || !g_brainTarget || !Alive(g_brainTarget))
+    {
+        uint32_t was = g_brainTarget;
+        g_brainTarget = PickTarget(p);
+        g_brainRetarget = g_now + 2;
+        if (g_brainTarget != was) Log("brain: target %u (%s)", g_brainTarget, !g_brainTarget ? "none" : g_brainTarget == atomic_load(&g_avatar) ? "you" : "an enemy");
+    }
+    uint32_t me = atomic_load(&g_avatar);
+    g_aim = g_brainTarget == me ? 0 : g_brainTarget;
+    if (!g_brainTarget || !PosOf(g_brainTarget, t)) return;
+    float dx = t[0] - p[0], dy = t[1] - p[1], dist = sqrtf(dx * dx + dy * dy);
+    /* keep 12-20 m: walk to 16 m of it along the line between them */
+    _Alignas(16) float goal[4] = {p[0], p[1], p[2], 0};
+    if (dist > 20 || dist < 12)
+    {
+        float k = (dist - 16) / (dist > 0.1f ? dist : 0.1f);
+        goal[0] = p[0] + dx * k; goal[1] = p[1] + dy * k; goal[2] = t[2];
+    }
+    float gx = goal[0] - g_brainGoal[0], gy = goal[1] - g_brainGoal[1];
+    if (gx * gx + gy * gy > 4 && s_dest)
+    {
+        memcpy(g_brainGoal, goal, 12);
+        g_ourDest = 1;
+        s_dest(NULL, g_boss.entity, goal);
+        g_ourDest = 0;
+    }
+    if (s_face && dist > 0.5f)
+    {
+        uint8_t info[16] = {0};
+        float dir[3] = {dx / dist, dy / dist, 0};
+        memcpy(info + 8, &g_boss.entity, 4);
+        s_face(NULL, info, dir);
+    }
+    float err = FacingErr(unit, dx, dy);
+    if (err > 25 || !g_aiOn || g_barrageLeft > 0 || g_grenWhen) return;
+    int fit[8], n = 0;
+    for (int i = 0; i < NMOVES; i++)
+        if (g_now >= g_moves[i].ready && dist >= g_moves[i].minM && dist <= g_moves[i].maxM) fit[n++] = i;
+    if (!n) return;
+    int i = fit[rand() % n];
+    if (!g_moves[i].start()) return;
+    g_barrageAi = 0;   /* the brain's: not cut short by its AI's line of sight checks */
+    g_moves[i].ready = g_now + g_moves[i].cooldown;
+    g_moves[i].used++;
+    Log("brain: its %s at %s, %.0f m, %.0f deg off (%u times)", g_moves[i].name, g_brainTarget == me ? "you" : "an enemy", dist, err, g_moves[i].used);
+    if (g_now - g_brainTold > 10)
+    {
+        g_brainTold = g_now;
+        Log("brain: %ld updates skipped, %ld other destinations refused", (long)g_brainSkips, (long)g_brainDestsRefused);
+    }
+}
+static void KeyBrain(void)
+{
+    g_brainOn = !g_brainOn;
+    Log("Ctrl+Alt+M: the brain %s", g_brainOn ? "on (from the next spawn)" : "off: the boss gets its AI back (1.0.3's hybrid)");
+    if (!g_brainOn) g_brained = 0;
+}
 static void KeyAi(void)
 {
     g_aiOn = !g_aiOn;
@@ -1063,6 +1213,8 @@ static void SpawnFrame(void)
     char per[64];
     int had = MaskOf(e, &before);
     memset(&g_boss, 0, sizeof g_boss);
+    g_brained = 0;
+    g_brainTarget = 0;
     g_boss.entity = e;
     g_boss.mask = g_pendingMask;
     g_boss.rogue = g_pendingRogue;
@@ -1080,6 +1232,7 @@ static void KeyRemove(void)
     Report("taken away");
     if (!KbRemoveEntity(g_boss.entity, g_bossRes)) Log("Ctrl+Alt+J: boss %u could not be taken away", g_boss.entity);
     g_boss.entity = 0;
+    g_brained = 0;
 }
 
 /* ---- events ---- */
@@ -1131,7 +1284,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission)
     {
-        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); g_pending = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
+        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); g_brained = 0; g_pending = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
         return;
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
@@ -1168,6 +1321,12 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (k[7] && !prev[7]) KeyAi();
     if (k[8] && !prev[8]) KeyLock();
     memcpy(prev, k, sizeof prev);
+    {
+        static int mPrev;
+        int m = mods && (GetAsyncKeyState('M') & 0x8000);
+        if (m && !mPrev) KeyBrain();
+        mPrev = m;
+    }
     DrainAbilities();
     SpawnFrame();
     BossFrame();
@@ -1176,7 +1335,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     AnimWatch();
     PickWatch();
     MarkFrame();
-    AiFrame();
+    if (!g_brainOn) AiFrame();
+    BrainFrame();
     BarrageFrame();
     GrenadeFrame();
     if (g_meAuto && g_meAlone && !g_boss.entity && !g_pending)
@@ -1197,6 +1357,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HookRows();
     HookReact();
     HookCalc();
+    HookBrain();
     if (hf->code_matches(game + 0x8D61C0, "41 56 48 83 ec 20 3b 15 ?? ?? ?? ?? 45 8b f0 4c 8b 15 e2 0a a5 02") &&
         hf->code_matches(game + 0x8D625B, "ba bf 2c 08 d7 49 8b 82 78 20 01 00 44 89 34 88"))
         g_setMask = (SetMaskFn)(game + 0x8D61C0);
