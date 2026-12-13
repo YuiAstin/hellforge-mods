@@ -1,6 +1,10 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.15 (Yui: C's blast too small and it hurt her): full heat during Boiling Burst calls nine 380mm barrage shells in
+ *   front of her, 3 rows of 3 rippling out a row at a time; never on her (her own blasts, and the damage near them
+ *   cancelled); the health cost 0 by default (c_cost); c_heat_bonus heats her saw faster during it (1: off).
+ *
  * 0.1.14 (0.1.13's watch: the slide's first push is her speed over 3 m/s, spent in a frame or two, then ~3 m/s): the push
  *   is kept, slide_extra (4) m/s for slide_push (0.35) s of every slide of hers (F9: Dodge).
  *
@@ -66,8 +70,8 @@
  *   Power Strike (passive, S1): every ps_every-th swing's hits deal ps_mult x and stagger (Stun Small).
  *   X Chainsaw Extension Module (key_s2): charges x_charge s from each spawn; pressed once ready, it stays on until she
  *     dies: melee x x_mult, x_taken less damage taken.
- *   C Boiling Burst (key_s3): c_seconds s of melee damage and damage resistance ramping up to +c_ramp; at c_blast_at s
- *     she pays c_cost of her maximum health (never under 1) and a blast c_radius m around her deals c_damage. Cooldown
+ *   C Boiling Burst (key_s3): c_seconds s of melee damage and damage resistance ramping up to +c_ramp; full heat in it
+ *     calls nine 380mm shells in front of her, three rows of three rippling outward (0.1.15; c_cost of her health). Cooldown
  *     c_cooldown s.
  *   Emergency Defibrillation (passive): a hit that would take her under defib_below of her health heals her to
  *     defib_to instead, and for defib_hold s her health can't drop under that. Once a life.
@@ -93,13 +97,14 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.14"
+#define VERSION "0.1.15"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
+#define KB_OWN_SLOTS 16
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
 #include "kitbase/kb_body.h"
@@ -123,7 +128,8 @@ static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter =
 static float s_grabReach = 3, s_grabDamage = 1500, s_grabTime = 1.5f, s_grabKillCap = 2000;
 static float s_psEvery = 3, s_psMult = 2.9f;
 static float s_xCharge = 60, s_xMult = 2, s_xTaken = 0.35f;
-static float s_cCd = 70, s_cSeconds = 10, s_cRamp = 0.8f, s_cCost = 0.25f, s_cBlastAt = 9, s_cRadius = 8, s_cDamage = 800;
+static float s_cCd = 70, s_cSeconds = 10, s_cRamp = 0.8f, s_cCost = 0, s_cHeatBonus = 1, s_cRowFirst = 8, s_cRowStep = 7, s_cSpread = 7, s_cRowDelay = 0.3f;
+static int s_cShell = 94;   /* HF_EXPLOSION_ORBITAL_380MM_HE_BARRAGE_SHELL_IMPACT */
 static float s_defibBelow = 0.25f, s_defibTo = 0.5f, s_defibHold = 6;
 static int s_optionsKey = 0x78;
 static int s_swingSwap = 1, s_swingConstraint = 0;
@@ -138,7 +144,8 @@ static const KbSetting kSettings[] = {
     KB_F("ps_every", s_psEvery, 1, 10), KB_F("ps_mult", s_psMult, 1, 20),
     KB_F("x_charge", s_xCharge, 0, 600), KB_F("x_mult", s_xMult, 1, 10), KB_F("x_taken", s_xTaken, 0, 0.95f),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 60), KB_F("c_ramp", s_cRamp, 0, 5), KB_F("c_cost", s_cCost, 0, 0.9f),
-    KB_F("c_blast_at", s_cBlastAt, 0, 60), KB_F("c_radius", s_cRadius, 1, 30), KB_F("c_damage", s_cDamage, 0, 100000),
+    KB_F("c_heat_bonus", s_cHeatBonus, 1, 5), KB_F("c_row_first", s_cRowFirst, 0, 50), KB_F("c_row_step", s_cRowStep, 1, 30), KB_F("c_spread", s_cSpread, 1, 30),
+    KB_F("c_row_delay", s_cRowDelay, 0, 3), KB_I("c_shell", s_cShell, 0, 4095),
     KB_F("defib_below", s_defibBelow, 0, 0.9f), KB_F("defib_to", s_defibTo, 0.05f, 1), KB_F("defib_hold", s_defibHold, 0, 60),
     KB_F("hp_mult", s_hpMult, 0.1f, 10), KB_F("stamina_mult", s_staminaMult, 0.1f, 20),
     KB_I("options_key", s_optionsKey, 0, 255),
@@ -172,8 +179,11 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; damage taken (0.35: 35%% less).\n"
                "x_charge = %g\nx_mult = %g\nx_taken = %g\n"
                "; C, Boiling Burst: c_seconds s of melee damage and damage resistance ramping up to +c_ramp (0.8: +80%%); at\n"
-               "; c_blast_at s she pays c_cost of her health (never under 1) and a blast c_radius m around her deals c_damage.\n"
-               "c_cooldown = %g\nc_seconds = %g\nc_ramp = %g\nc_cost = %g\nc_blast_at = %g\nc_radius = %g\nc_damage = %g\n"
+               "; full heat in it calls 9 shells in front of her (c_shell: the 380mm barrage's), 3 rows of 3 rippling out: the first\n"
+               "; c_row_first m ahead, then every c_row_step m, c_spread m apart, c_row_delay s between rows. They never hurt her.\n"
+               "; c_cost: share of her health the shells cost her (0: none). c_heat_bonus: her saw heats this many times faster in it.\n"
+               "c_cooldown = %g\nc_seconds = %g\nc_ramp = %g\nc_cost = %g\nc_heat_bonus = %g\nc_row_first = %g\nc_row_step = %g\nc_spread = %g\n"
+               "c_row_delay = %g\nc_shell = %d\n"
                "; Emergency Defibrillation: a hit taking her under defib_below of her health heals her to defib_to instead, and for\n"
                "; defib_hold s she can't drop under that. Once a life.\n"
                "defib_below = %g\ndefib_to = %g\ndefib_hold = %g\n"
@@ -184,7 +194,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
         (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_slideExtra, (double)s_slidePush, (double)s_dodgeSpeed,
         (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
         (double)s_psEvery, (double)s_psMult, (double)s_xCharge, (double)s_xMult, (double)s_xTaken, (double)s_cCd, (double)s_cSeconds, (double)s_cRamp,
-        (double)s_cCost, (double)s_cBlastAt, (double)s_cRadius, (double)s_cDamage, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
+        (double)s_cCost, (double)s_cHeatBonus, (double)s_cRowFirst, (double)s_cRowStep, (double)s_cSpread, (double)s_cRowDelay, s_cShell, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
         (double)s_hpMult, (double)s_staminaMult, s_optionsKey);
 }
 
@@ -197,14 +207,13 @@ static atomic_uint g_unit;                    /* her Helldiver's scene unit (the
 static double g_xReadyAt;                     /* X charges from each spawn */
 static int g_xOn;
 static double g_cLeft, g_cStart, g_cUntil;
-static int g_cBlasted;
+static int g_cBlasted = 1;
 static atomic_int g_cRampPct;                 /* C's ramp now x 1000 (for the hit thread) */
 static int g_defibUsed;
 static double g_defibUntil;
 static atomic_int g_defibFloor;               /* her health floor while Defibrillation holds (0: none) */
 static atomic_int g_defibPending;             /* the heal to give on the game thread */
 static int32_t g_maxHp;
-static uint32_t g_blastType, g_blastDamage;
 static unsigned g_swings, g_psSwings, g_psHits, g_sawHits, g_dodges, g_perfect, g_grabs, g_grabKills, g_defibs, g_cCasts, g_xCasts;
 static atomic_int g_psOn;                     /* the swing now is a Power Strike */
 static atomic_uint g_psTargets[8];            /* staggered this Power Strike */
@@ -1003,7 +1012,7 @@ static void SpeedFrame(void)
 static void HeatFrame(float dt)
 {
     int held = atomic_load(&g_sawHeld);
-    if (held && g_now - g_lastSawHit < 0.4) g_heat = fmin(1, g_heat + dt / s_heatFill);
+    if (held && g_now - g_lastSawHit < 0.4) g_heat = fmin(1, g_heat + dt / s_heatFill * (g_cUntil > g_now ? s_cHeatBonus : 1));
     else if (g_now - g_lastSawHit > s_heatWait || !held) g_heat = fmax(0, g_heat - dt / s_heatDrain);
     atomic_store(&g_heatPct, (int)(g_heat * 1000));
 }
@@ -1060,28 +1069,70 @@ static void CPress(void)
     g_cBlasted = 0;
     g_cLeft = s_cCd;
     g_cCasts++;
-    Log("Boiling Burst: %.0f s, up to +%.0f%%; the blast at %.0f s", (double)s_cSeconds, (double)(s_cRamp * 100), (double)s_cBlastAt);
+    Log("Boiling Burst: %.0f s, up to +%.0f%%; full heat in it calls the shells (heat x%.1f faster)", (double)s_cSeconds, (double)(s_cRamp * 100),
+        (double)s_cHeatBonus);
+}
+/* 0.1.15 (Yui: the blast too small, and it hurt her): nine shells of the 380mm barrage (c_shell) in front of her, three
+ * rows of three rippling outward a row at a time, called when her saw reaches full heat while Boiling Burst runs (she is
+ * sawing something tougher than the saw); each shell's spot is one of her own blasts (they spare her), and the damage
+ * event of an explosion near one of them is cancelled on her too. */
+static int g_rowNext;
+static double g_rowAt;
+static float g_rowFrom[3], g_rowDir[2];
+static void Shells(int row)
+{
+    float side[2] = {-g_rowDir[1], g_rowDir[0]}, d = s_cRowFirst + s_cRowStep * row;
+    for (int k = -1; k <= 1; k++)
+    {
+        float p[3] = {g_rowFrom[0] + g_rowDir[0] * d + side[0] * s_cSpread * k, g_rowFrom[1] + g_rowDir[1] * d + side[1] * s_cSpread * k, g_rowFrom[2]};
+        uint32_t mu = atomic_load(&g_unit);
+        float top[3] = {p[0], p[1], p[2] + 6}, down[3] = {0, 0, -1};
+        float g = RayWith(mu, top, down, 20, 0, 0x80000009u, NULL);
+        if (g >= 0 && g <= 20) p[2] = top[2] - g;   /* on the ground there */
+        KbOwn(p);
+        int r = hf->spawn_explosion(self, (uint32_t)s_cShell, p);
+        static unsigned told;
+        if (told++ < 9) Log("Boiling Burst: shell row %d (%d)", row + 1, r);
+    }
 }
 static void CFrame(void)
 {
     double ramp = 0;
     if (g_cUntil > g_now)
     {
-        ramp = s_cRamp * fmin(1, (g_now - g_cStart) / fmax(0.1, (double)s_cBlastAt));
-        if (!g_cBlasted && g_now - g_cStart >= s_cBlastAt)
+        ramp = s_cRamp * fmin(1, (g_now - g_cStart) / fmax(0.1, (double)s_cSeconds * 0.9));
+        if (!g_cBlasted && g_heat >= 0.999)
         {
-            float me[3];
             g_cBlasted = 1;
             Pay(s_cCost);
-            if (Me(me, NULL) && g_blastType)
+            float fwd[2];
+            if (Me(g_rowFrom, fwd))
             {
-                KbOwn(me);
-                int r = hf->spawn_explosion(self, g_blastType, me);
-                Log("Boiling Burst: the blast (%d), %.0f m, %.0f damage", r, (double)s_cRadius, (double)s_cDamage);
+                g_rowDir[0] = fwd[0];
+                g_rowDir[1] = fwd[1];
+                g_rowNext = 0;
+                g_rowAt = g_now;
+                Log("Boiling Burst: full heat: the shells");
             }
         }
     }
+    if (g_rowNext < 3 && g_cBlasted && g_now >= g_rowAt)
+    {
+        Shells(g_rowNext++);
+        g_rowAt = g_now + s_cRowDelay;
+    }
     atomic_store(&g_cRampPct, (int)(ramp * 1000));
+}
+/* an explosion's damage on her near one of her own blasts of the last 2 s: none */
+static int NearOwnBlast(const float at[3])
+{
+    unsigned long long now = GetTickCount64();
+    for (int i = 0; i < KB_OWN_SLOTS; i++)
+    {
+        unsigned long long t = atomic_load(&g_ownMs[i]);
+        if (t && now - t < 2000 && Dist2(at, g_ownPos[i]) < 30.0f * 30.0f) return 1;
+    }
+    return 0;
 }
 
 /* ---- hits -------------------------------------------------------------------------------------------------------- */
@@ -1104,6 +1155,7 @@ static void HitBefore(KbHitCall* c)
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
     if (d->amount <= 0) return;
+    if (d->kind == 4 && NearOwnBlast(d->position)) { e->cancel = 1; return; }   /* her own shells */
     double mult = 1;
     if (g_xOn) mult *= 1 - s_xTaken;
     int ramp = atomic_load(&g_cRampPct);
@@ -1409,27 +1461,14 @@ static const KbOption kOptions[] = {
     {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_damage", &s_grabDamage, NULL},
     {"grab_time", &s_grabTime, NULL}, {"grab_kill_cap", &s_grabKillCap, NULL}, {"ps_every", &s_psEvery, NULL}, {"ps_mult", &s_psMult, NULL},
     {"x_charge", &s_xCharge, NULL}, {"x_mult", &s_xMult, NULL}, {"x_taken", &s_xTaken, NULL},
-    {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_ramp", &s_cRamp, NULL}, {"c_cost", &s_cCost, NULL}, {"c_blast_at", &s_cBlastAt, NULL},
-    {"c_radius", &s_cRadius, NULL}, {"c_damage", &s_cDamage, NULL},
+    {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_ramp", &s_cRamp, NULL}, {"c_cost", &s_cCost, NULL}, {"c_heat_bonus", &s_cHeatBonus, NULL},
+    {"c_row_first", &s_cRowFirst, NULL}, {"c_row_step", &s_cRowStep, NULL}, {"c_spread", &s_cSpread, NULL}, {"c_row_delay", &s_cRowDelay, NULL},
     {"defib_below", &s_defibBelow, NULL}, {"defib_to", &s_defibTo, NULL}, {"defib_hold", &s_defibHold, NULL},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
 };
 HF_MOD_EXPORT int blaze_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int blaze_option_set(const char* name, double value) { return OptionSet(name, value); }
 
-/* Boiling Burst's blast: a copy of the G-6 Frag's (257) at c_radius m dealing c_damage (set once the rows are in) */
-static void BlastReady(HfMod* mod, HfEvent event, void* user)
-{
-    HfDamageInfo* d = g_blastDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_blastDamage) : NULL;
-    if (d)
-    {
-        int standard = d->standard_damage;
-        d->durable_damage = standard > 0 ? (int32_t)((int64_t)s_cDamage * d->durable_damage / standard) : (int32_t)s_cDamage;
-        d->standard_damage = (int32_t)s_cDamage;
-        Log("Boiling Burst: its blast deals %d (durable %d)", d->standard_damage, d->durable_damage);
-    }
-    else Log("Boiling Burst: its blast's damage row was not found: the Frag's damage");
-}
 #include "kit_options.h"
 static const KbOpSkill kSkills[] = {
     {0, "HER CHAINSAW", "Press to take her chainsaw in hand, press again to give her support weapon back. Its hits deal {saw_damage} x the "
@@ -1437,8 +1476,8 @@ static const KbOpSkill kSkills[] = {
         "{heat_speed%} faster swings in {heat_fill} s, cooling once she stops. Unlimited fuel, and her own swing."},
     {1, "CHAINSAW EXTENSION MODULE", "Ready {x_charge} s after she lands. Once on, it stays on until she falls: her melee deals "
         "{x_mult} x damage and she takes {x_taken%} less."},
-    {2, "BOILING BURST", "For {c_seconds} s her melee damage and damage resistance climb up to +{c_ramp%}. At {c_blast_at} s she pays "
-        "{c_cost%} of her health (never her last point) and bursts: a blast {c_radius} m around her for {c_damage}. Cooldown {c_cooldown} s."},
+    {2, "BOILING BURST", "For {c_seconds} s her melee damage and damage resistance climb up to +{c_ramp%}. If her chainsaw reaches full heat "
+        "in it, nine 380mm shells fall in front of her, three rows of three rippling outward; they never hurt her. Cooldown {c_cooldown} s."},
     {-1, "DODGE AND COUNTER", "Her dive is a slide. A hit in its first {iframes} s does nothing and opens a {counter_window} s window: a "
         "melee swing in it grabs the enemy in front of her and saws it, {grab_damage} damage; a small or medium one dies."},
     {-1, "POWER STRIKE", "Every {ps_every}rd swing hits for {ps_mult} x and staggers."},
@@ -1478,20 +1517,6 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     /* her chainsaw: a CQC-9 Defoliation Tool of the game's own, told from any other by its entity (0.1.1's entity copy
      * crashed the game as it spawned: HellForge could not copy one of its components, 54) */
     g_sawEntity = HF_ENTITY_CQC9_DEFOLIATION_TOOL;
-    /* Boiling Burst's blast */
-    HfDamage blastDamage = {sizeof blastDamage};
-    blastDamage.base = 335;   /* the Frag's damage row */
-    blastDamage.name = "yui/blaze/burst_damage";
-    g_blastDamage = api->add_damage ? api->add_damage(mod, &blastDamage) : 0;
-    HfExplosion blast = {sizeof blast};
-    blast.base = 257;
-    blast.name = "yui/blaze/burst";
-    blast.damage = g_blastDamage;
-    blast.outer_radius = s_cRadius;
-    blast.inner_radius = s_cRadius * 0.5f;
-    blast.shockwave_radius = 1.5f;
-    g_blastType = g_blastDamage && api->add_explosion ? api->add_explosion(mod, &blast) : 0;
-    if (!g_blastType || api->on(mod, HF_EVENT_PROJECTILES_READY, BlastReady, NULL)) api->log(mod, "Boiling Burst: its blast was refused: no blast");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) &&

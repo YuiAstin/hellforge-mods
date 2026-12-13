@@ -464,7 +464,7 @@ local OPTIONS = {
     {'x_taken', 'slider', 'Chainsaw Extension Module: Less Damage Taken', 0, 0.9, 0.05, 'Share of damage she no longer takes.'},
     {'c_cooldown', 'slider', 'Boiling Burst: Cooldown', 0, 300, 1, 'Seconds until it can be used again.', true},
     {'c_ramp', 'slider', 'Boiling Burst: Ramp', 0, 2, 0.05, 'Melee damage and damage resistance it climbs to (0.8: +80%).'},
-    {'c_damage', 'slider', 'Boiling Burst: Blast Damage', 0, 5000, 50, "The blast's damage."},
+    {'c_heat_bonus', 'slider', 'Boiling Burst: Heat Bonus', 1, 5, 0.1, 'Her saw heats this many times faster during it (1: none).'},
     {'dodge', 'toggle', 'Dodge: Slide Dodge', nil, nil, nil, 'Her dive is a slide with a moment in which hits do nothing.', true},
     {'iframes', 'slider', 'Dodge: Dodge Window', 0, 1, 0.05, "Seconds at the slide's start in which hits do nothing."},
     {'counter_window', 'slider', 'Dodge: Counter Window', 0, 3, 0.1, 'Seconds after a perfect dodge in which a swing grabs.'},
