@@ -1,6 +1,7 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.38 (Yui: try 1.0 m, the HD2 scale is odd): step_scale 3.65 (her step 1.0 m).
  * 0.1.37 (Yui: the step only in the animation, she snapped back): the clip's forward travel taken out (boss bone) and
  * her body moved on the same curve for swings started standing.
  * 0.1.36 (Yui: no steps: the legs were isolated): legs free only for a swing started while moving; standing, her clip's
@@ -146,7 +147,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.37"
+#define VERSION "0.1.38"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -175,7 +176,7 @@ static float s_slideBoost = 1.0f, s_slideHold = 0, s_slideExtra = 0, s_slidePush
 static int s_cancelSwing = 0;
 static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static int s_stepCurve = 1;
-static float s_stepScale = 1;
+static float s_stepScale = 3.65f;   /* 0.1.38 (Yui: try 1.0 m): 0.274 m x 3.65 */
 static int s_stepInput = 0, s_inputWatch = 1, s_stepEvents = 1;
 static int g_stepSentWalk;
 static float s_stepAnim = 3, s_step = 0, s_stepTime = 0.2f, s_stepReach = 3.5f, s_hitstop = 0.05f, s_hitstopPs = 0.1f;
