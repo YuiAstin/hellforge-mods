@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.20 (Yui: sometimes no throw, it bursts at the top): the crosshair's line starts past her hand (it met her and the
+ * held one: throws of 0.5 m); draw_grenade, then throw_far, then throw_done; every event logged around a throw.
  * 0.1.19 (Yui: lift her, the grenade toss, throw it straight at her crosshair): the toss (toss 1) after toss_after s of the
  * hold; it lands with explosion toss_blast.
  * 0.1.18 (Yui: the grab still shredded: hold only): the held one takes the grab's first tick (grab_damage 1) and nothing
@@ -106,7 +108,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.19"
+#define VERSION "0.1.20"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -269,6 +271,13 @@ static Fn4 s_trigger;
 static atomic_uint g_swingEvents;             /* melee_generic on her, counted by the hook */
 /* 0.1.19: every event sent to her, the distinct ones logged (to find the grenade throw's own sequence) */
 static atomic_uint g_evN, g_evRing[64];
+static double g_evWatchUntil;
+static void EventWatch(double s) { g_evWatchUntil = g_now + s; }
+static int ThrowEvent(uint32_t ev)
+{
+    return ev == 0x8932E7A7u || ev == 0x2E7EF1C2u || ev == 0xF9EABBE1u || ev == 0x845FF9DAu || ev == 0x2FD99085u || ev == 0x3C133D03u ||
+           ev == 0x99C13207u || ev == 0x23CA2DA3u || ev == 0xE93D7DB2u || ev == 0xF8F0A272u;
+}
 static void EventLogFrame(void)
 {
     static unsigned seen, logged;
@@ -278,6 +287,9 @@ static void EventLogFrame(void)
     for (; seen != n; seen++)
     {
         uint32_t ev = atomic_load(&g_evRing[seen % 64]);
+        static unsigned toldW;
+        if (ThrowEvent(ev) && g_now >= g_evWatchUntil) g_evWatchUntil = g_now + 3;   /* a grenade of hers: watch its order */
+        if (g_now < g_evWatchUntil && toldW < 200) { toldW++; Log("her animation event %08X%s", ev, ThrowEvent(ev) ? " (a throw's)" : ""); }
         int had = 0;
         for (unsigned i = 0; i < logged && i < 160; i++) if (known[i] == ev) { had = 1; break; }
         if (had || logged >= 160) continue;
@@ -943,6 +955,10 @@ static int Grab(float reach, float cone, int quiet)
  * blasts: it spares her) and it is set down there. */
 static void KbOwn(const float at[3]);
 #define EV_THROW_FAR 0x2E7EF1C2u
+#define EV_DRAW_GRENADE 0x8932E7A7u
+#define EV_THROW_DONE 0x99C13207u
+static double g_tossFarAt, g_tossDoneAt;
+static void EventWatch(double s);
 static void TossLand(const char* why)
 {
     uint32_t e = g_tossE;
@@ -963,6 +979,9 @@ static void TossLand(const char* why)
 }
 static void TossFrame(void)
 {
+    uint32_t meA = atomic_load(&g_avatar);
+    if (g_tossFarAt && g_now >= g_tossFarAt) { g_tossFarAt = 0; if (meA) SendAnim(meA, EV_THROW_FAR); g_tossDoneAt = g_now + s_tossRelease + 0.4; }
+    if (g_tossDoneAt && g_now >= g_tossDoneAt) { g_tossDoneAt = 0; if (meA) SendAnim(meA, EV_THROW_DONE); }
     if (!g_tossE) return;
     if (g_tossFlyFrom == 0) return;
     double t = (g_now - g_tossFlyFrom) * s_tossSpeed / fmax(0.1, (double)g_tossLen);
@@ -977,7 +996,11 @@ static void TossAim(const float from[3])
     float cam[3], fwd[3], tgt[3];
     int fp = 0;
     if (!View(cam, fwd, &fp)) { float me[3], f2[2]; Me(me, f2); fwd[0] = f2[0]; fwd[1] = f2[1]; fwd[2] = 0; memcpy(cam, from, sizeof cam); }
-    float start[3] = {cam[0] + fwd[0] * 2, cam[1] + fwd[1] * 2, cam[2] + fwd[2] * 2};
+    /* 0.1.20: the crosshair's ray starts 1.5 m past her hand (0.1.19's from 2 m past the camera met the held one and her,
+     * so most throws went 0.5 to 2 m and burst at the top of her jump) */
+    float along = (from[0] - cam[0]) * fwd[0] + (from[1] - cam[1]) * fwd[1] + (from[2] - cam[2]) * fwd[2] + 1.5f;
+    if (along < 1.5f) along = 1.5f;
+    float start[3] = {cam[0] + fwd[0] * along, cam[1] + fwd[1] * along, cam[2] + fwd[2] * along};
     float hit = RayWith(atomic_load(&g_unit), start, fwd, s_tossRange, 0, 0x80000009u, NULL);
     float reach = hit >= 0 && hit <= s_tossRange ? hit : s_tossRange;
     for (int i = 0; i < 3; i++) tgt[i] = start[i] + fwd[i] * reach;
@@ -985,8 +1008,9 @@ static void TossAim(const float from[3])
     if (n < 0.5f) { v[0] = fwd[0]; v[1] = fwd[1]; v[2] = fwd[2]; n = 1; }
     for (int i = 0; i < 3; i++) g_tossDir[i] = v[i] / n;
     /* a wall or the ground on the way stops it first */
-    float wall = RayWith(g_tossUnit, from, g_tossDir, n, 0, 0x80000009u, NULL);
-    g_tossLen = wall >= 0 && wall < n ? fmaxf(0.5f, wall - 0.4f) : n;
+    float out[3] = {from[0] + g_tossDir[0], from[1] + g_tossDir[1], from[2] + g_tossDir[2]};   /* past its own body and her */
+    float wall = n > 1.5f ? RayWith(atomic_load(&g_unit), out, g_tossDir, n - 1, 0, 0x80000009u, NULL) : -1;
+    g_tossLen = wall >= 0 && wall < n - 1 ? fmaxf(1.5f, 1 + wall - 0.4f) : n;
     memcpy(g_tossS, from, sizeof g_tossS);
 }
 static void TossStep(void)
@@ -1005,8 +1029,12 @@ static void TossStep(void)
             float q[3] = {p[0], p[1], p[2] + lift};
             g_setPosition(NULL, me, q);
         }
-        SendAnim(me, EV_THROW_FAR);
-        g_tossAt = g_now + s_tossRelease;
+        /* 0.1.20: the grenade's own order (draw_grenade, then throw_far; throw_done after): throw_far alone may do nothing
+         * without a grenade drawn */
+        SendAnim(me, EV_DRAW_GRENADE);
+        g_tossFarAt = g_now + 0.1;
+        g_tossAt = g_now + 0.1 + s_tossRelease;
+        EventWatch(3);
         return;
     }
     if (g_tossLifted && g_now >= g_tossAt)
