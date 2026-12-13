@@ -242,6 +242,10 @@ logs lists each chain.
 
 - **For now:** no more than 16 such mods on at once (2026-12-13: Boss Probe, Vector, Voymastina and W turned off, the Grab
   Probe's hit hook dropped).
-- **Ways out:** HellForge's limit raised (a one-line change upstream, `HOOK_LINKS`); or one shared hit hook in kitbase
-  (Shared Mods, which starts first, hooks the calculation once and every kit adds its callbacks to it), which changes
-  every kit, the released ones too.
+- **Ways out:** HellForge's limit raised (a one-line change upstream, `HOOK_LINKS`); or one shared hit hook in kitbase.
+- **Done (2026-12-13): the shared hit hook** (`kb_hits.h`, Yui's idea). The first kit to call `HitsInstall` hosts the
+  three hooks; every later kit finds its hub through a named mapping of the process (`Local\yui.kitbase.hits.<pid>`) and
+  adds its before / after / emission steps. The host runs them in the chain's own order, the game's code once. Each kit's
+  steps run in its own DLL with its own state; the host's and every member's DLL are pinned. A hub of another layout makes
+  a kit hook by itself, as before. All installed kits were rebuilt with it (only `kb_hits.h` changed in each; the older
+  copies differed only by the carried-shield rule, unused by them).
