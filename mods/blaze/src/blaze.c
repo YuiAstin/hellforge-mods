@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.24: each throw's events logged (40 a throw, with the weapon in hand), to find why the throw does not play on her
+ * chainsaw.
  * 0.1.23 (Yui: the apex burst back): lifted as it leaves her hand, she was 6 m over the camera's line, so it flew
  * straight down 1.5 to 3 m; the crosshair's line is now taken from the camera raised as much; the throw is resent on a
  * fall only before the release.
@@ -115,7 +117,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.23"
+#define VERSION "0.1.24"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -304,7 +306,9 @@ static void EventLogFrame(void)
         static unsigned toldW;
         if (ThrowEvent(ev) && g_now >= g_evWatchUntil) g_evWatchUntil = g_now + 3;   /* a grenade of hers: watch its order */
         if (ev == 0x7ACD1186u && g_tossLifted && !atomic_load(&g_tossFallSeen)) atomic_store(&g_tossFallSeen, 1);   /* fall */
-        if (g_now < g_evWatchUntil && toldW < 200) { toldW++; Log("her animation event %08X%s", ev, ThrowEvent(ev) ? " (a throw's)" : ""); }
+        static double winAt;
+        if (g_evWatchUntil != winAt) { winAt = g_evWatchUntil; toldW = 0; Log("her animation events: a throw (weapon in hand: %s)", atomic_load(&g_sawHeld) ? "her chainsaw" : "another"); }
+        if (g_now < g_evWatchUntil && toldW < 40) { toldW++; Log("her animation event %08X%s", ev, ThrowEvent(ev) ? " (a throw's)" : ""); }
         int had = 0;
         for (unsigned i = 0; i < logged && i < 160; i++) if (known[i] == ev) { had = 1; break; }
         if (had || logged >= 160) continue;
