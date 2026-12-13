@@ -19,6 +19,7 @@
  *   sets the hit result's knockdown flag, the one Primed Sure Footed clears on the player; it is still placed at the
  *   hand each frame: does the ragdoll follow?), 3 frozen, then flung when let go (pushed 12 m/s ahead and 5 up, and its
  *   hits in the next 1.5 s knock it down). Keep swinging while it is held: the flag rides on a hit.
+ * 0.2.5 (0.2.4: every one to be flung died to her swings first): in mode 3 her hits on the held one do nothing.
  * 0.2.4 (Yui: one that lives sinks into the ground): never held under the ground, and set down on it when let go.
  * 0.2.3 (Yui: the held one's body moved her about): she and the held one no longer collide (kb_nocollide.h: the
  *   physics pair check drops their pairs); the log counts the contacts dropped.
@@ -40,7 +41,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.4"
+#define VERSION "0.2.5"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -439,6 +440,14 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
     if (!MineHit(d)) return;
     atomic_fetch_add(&g_volHits, 1);
     if (d->target != held) return;
+    if (atomic_load(&g_mode) == 3)
+    {
+        /* 0.2.5: the one to fling is spared while held (0.2.4's all died to her swings before they could be flung) */
+        ev->cancel = 1;
+        unsigned n = atomic_fetch_add(&g_hits, 1);
+        if (n < 6) Log("  hit on it spared (to be flung): kind %u, %d", d->kind, d->amount);
+        return;
+    }
     int32_t was = d->amount, hp = -1;
     uint32_t life = 0;
     d->amount = (int32_t)(DAMAGE / HOLD * 0.1);
