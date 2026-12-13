@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.18 (Yui: the grab still shredded: hold only): the held one takes the grab's first tick (grab_damage 1) and nothing
+ * else; no execution (grab_kill_cap 0); her grab hit volume stops after that tick. A toss animation will deal damage later.
  * 0.1.17 (Yui: the slide is right now; the grab still killed all it held): she grabs the first enemy she runs into during
  * a slide (grab_contact m), no swing needed (grab_on_swing 0); the held one takes only grab_damage over the hold.
  * 0.1.16 (Yui: the slide still slow; the grab killed all it touched): her slide's speed is the game's own slide speed
@@ -102,7 +104,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.17"
+#define VERSION "0.1.18"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -132,7 +134,7 @@ static int s_cancelSwing = 0;
 static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static float s_grabContact = 1.8f;
 static int s_grabOnSwing = 0;
-static float s_grabReach = 3, s_grabDamage = 1500, s_grabTime = 1.5f, s_grabKillCap = 2000;
+static float s_grabReach = 3, s_grabDamage = 1, s_grabTime = 1.5f, s_grabKillCap = 0;
 static float s_psEvery = 3, s_psMult = 2.9f;
 static float s_xCharge = 60, s_xMult = 2, s_xTaken = 0.35f;
 static float s_cCd = 70, s_cSeconds = 10, s_cRamp = 0.8f, s_cCost = 0, s_cHeatBonus = 1, s_cRowFirst = 8, s_cRowStep = 7, s_cSpread = 7, s_cRowDelay = 0.3f;
@@ -179,8 +181,8 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; slide_speed: m/s of the game's slide on flat ground for her (the game's 3; 0 leaves it; slopes scale alike).\n"
                "; slide_time: how long the game's slide lasts, times its own.\n"
                "dodge = %d\ngame_slide = %d\nslide_boost = %g\ncancel_swing = %d\nslide_hold = %g\nslide_extra = %g\nslide_push = %g\nslide_speed = %g\nslide_time = %g\ndodge_speed = %g\ndodge_time = %g\niframes = %g\ncounter_window = %g\n"
-               "; The grab: the nearest enemy within grab_reach m in front of her, held grab_time s while sawn for grab_damage; at\n"
-               "; the end one of grab_kill_cap health or less dies.\n"
+               "; The grab: held at her left hand grab_time s; one tick of grab_damage as she catches it, nothing else; at the end one\n"
+               "; of grab_kill_cap health or less dies (0: none).\n"
                "; grab_contact: metres; the first enemy this close during her slide is grabbed (0: off). grab_on_swing 1: a swing in the counter window grabs too.\n"
                "grab_contact = %g\ngrab_on_swing = %d\ngrab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
                "; Power Strike: every ps_every-th swing's hits deal ps_mult x and stagger.\n"
@@ -913,6 +915,7 @@ static void GrabFrame(void)
     if (!Alive(e)) { GrabRelease("it died"); return; }
     if (g_now >= g_grabUntil) { GrabRelease("its time is up"); return; }
     if (g_now >= g_grabUntil - 0.25) atomic_store(&g_grabFinish, 1);
+    if (g_volOn && (atomic_load(&g_grabDealt) || g_now - g_grabStart > 0.3)) { s_vStop(NULL, g_volOn, g_vol); g_volOn = 0; }   /* one tick only */
     float hand[3], me[3], fwd[2];
     if (!Hand(hand) || !Me(me, fwd)) { GrabRelease("her hand is not found"); return; }
     float want[3] = {hand[0] + fwd[0] * 0.25f, hand[1] + fwd[1] * 0.25f, hand[2] - g_heldMid};
@@ -1280,15 +1283,14 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
         /* 0.1.16 (Yui: the grab killed all it touched): the running chainsaw grinds the held one many times a frame, and
          * its first hits came before her hits were known as hers (the saw's full damage). Now every melee hit on the held
          * one is paced: grab_damage in all over grab_time, the rest cancelled; the end for a small or medium one. */
+        /* 0.1.18 (Yui: hold only; a toss animation will deal the damage later): the grab's first hit deals grab_damage
+         * (1), every other hit on the held one is cancelled; the end kills only one of grab_kill_cap health or less (0:
+         * none) */
         int32_t hp = 0;
         uint32_t life = 0;
-        if (atomic_load(&g_grabFinish) && HealthOf(held, &hp, &life) && hp > 0 && hp <= (int32_t)s_grabKillCap) { d->amount = hp + 1; return; }
-        double el = (double)(GetTickCount64() - atomic_load(&g_grabStartMs)) / 1000.0;
-        double allowed = s_grabDamage * fmin(1, el / fmax(0.2, (double)s_grabTime));
-        int remain = (int)(allowed - atomic_load(&g_grabDealt));
-        if (remain < 1) { e->cancel = 1; return; }
-        d->amount = remain;
-        atomic_fetch_add(&g_grabDealt, remain);
+        if (s_grabKillCap > 0 && atomic_load(&g_grabFinish) && HealthOf(held, &hp, &life) && hp > 0 && hp <= (int32_t)s_grabKillCap) { d->amount = hp + 1; return; }
+        if (atomic_exchange(&g_grabDealt, 1) || s_grabDamage < 1) { e->cancel = 1; return; }
+        d->amount = (int32_t)s_grabDamage;
         return;
     }
     if (!MineHit(d)) return;
