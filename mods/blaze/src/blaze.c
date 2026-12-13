@@ -1,6 +1,9 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.23 (Yui: the apex burst back): lifted as it leaves her hand, she was 6 m over the camera's line, so it flew
+ * straight down 1.5 to 3 m; the crosshair's line is now taken from the camera raised as much; the throw is resent on a
+ * fall only before the release.
  * 0.1.22: the throw on the ground, the lift as it leaves her hand (toss_lift_late 1; fall cut the throw short); a fall
  * during the throw sends it again.
  * 0.1.21 (Yui: thrown ones went through the ground): collision and its own physics back at toss_collide m (4) from her;
@@ -112,7 +115,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.22"
+#define VERSION "0.1.23"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -281,6 +284,7 @@ static atomic_uint g_swingEvents;             /* melee_generic on her, counted b
 static atomic_uint g_evN, g_evRing[64];
 static double g_tossFarAt, g_tossDoneAt;
 static atomic_int g_tossFallSeen;
+static int g_tossLifted;
 static double g_evWatchUntil;
 static void EventWatch(double s) { g_evWatchUntil = g_now + s; }
 static int ThrowEvent(uint32_t ev)
@@ -299,7 +303,7 @@ static void EventLogFrame(void)
         uint32_t ev = atomic_load(&g_evRing[seen % 64]);
         static unsigned toldW;
         if (ThrowEvent(ev) && g_now >= g_evWatchUntil) g_evWatchUntil = g_now + 3;   /* a grenade of hers: watch its order */
-        if (ev == 0x7ACD1186u && g_tossDoneAt && !atomic_load(&g_tossFallSeen)) atomic_store(&g_tossFallSeen, 1);   /* fall */
+        if (ev == 0x7ACD1186u && g_tossLifted && !atomic_load(&g_tossFallSeen)) atomic_store(&g_tossFallSeen, 1);   /* fall */
         if (g_now < g_evWatchUntil && toldW < 200) { toldW++; Log("her animation event %08X%s", ev, ThrowEvent(ev) ? " (a throw's)" : ""); }
         int had = 0;
         for (unsigned i = 0; i < logged && i < 160; i++) if (known[i] == ev) { had = 1; break; }
@@ -886,7 +890,7 @@ static float GroundUnder(float x, float y, float z, uint32_t skipEntity)
 static double g_tossAt, g_tossFlyFrom;
 static uint32_t g_tossE, g_tossUnit;
 static float g_tossS[3], g_tossDir[3], g_tossLen;
-static int g_tossLifted, g_tossCollided;
+static int g_tossCollided;
 static void GrabRelease(const char* why)
 {
     uint32_t e = atomic_load(&g_held);
@@ -991,7 +995,7 @@ static void TossFrame(void)
 {
     uint32_t meA = atomic_load(&g_avatar);
     if (g_tossFarAt && g_now >= g_tossFarAt) { g_tossFarAt = 0; if (meA) SendAnim(meA, EV_THROW_FAR); g_tossDoneAt = g_now + s_tossRelease + 0.4; }
-    if (g_tossDoneAt && atomic_exchange(&g_tossFallSeen, 0) == 1 && meA)
+    if (atomic_exchange(&g_tossFallSeen, 0) == 1 && meA && g_tossLifted && atomic_load(&g_held))   /* only before it leaves her hand */
     {
         SendAnim(meA, EV_THROW_FAR);
         static unsigned toldF;
@@ -1016,11 +1020,12 @@ static void TossFrame(void)
     if (g_setPosition && Walks(g_tossE) && QueryIdle()) g_setPosition(NULL, g_tossE, p);
 }
 /* where her crosshair is, from her hand: the line the held one flies */
-static void TossAim(const float from[3])
+static void TossAim(const float from[3], float camUp)
 {
     float cam[3], fwd[3], tgt[3];
     int fp = 0;
     if (!View(cam, fwd, &fp)) { float me[3], f2[2]; Me(me, f2); fwd[0] = f2[0]; fwd[1] = f2[1]; fwd[2] = 0; memcpy(cam, from, sizeof cam); }
+    cam[2] += camUp;   /* 0.1.23: lifted this frame, her camera not yet: her crosshair's line as it will be once up there */
     /* 0.1.20: the crosshair's ray starts 1.5 m past her hand (0.1.19's from 2 m past the camera met the held one and her,
      * so most throws went 0.5 to 2 m and burst at the top of her jump) */
     float along = (from[0] - cam[0]) * fwd[0] + (from[1] - cam[1]) * fwd[1] + (from[2] - cam[2]) * fwd[2] + 1.5f;
@@ -1073,9 +1078,9 @@ static void TossStep(void)
         /* out of her hand: the hold ends without setting it down; it stays frozen and apart from her until it lands */
         g_tossE = e;
         g_tossUnit = g_heldUnit;
-        float from[3] = {g_heldLast[0], g_heldLast[1], g_heldLast[2]};
-        if (s_tossLiftLate) from[2] += TossLift(me);   /* 0.1.22: up as it leaves her hand */
-        TossAim(from);
+        float from[3] = {g_heldLast[0], g_heldLast[1], g_heldLast[2]}, up = 0;
+        if (s_tossLiftLate) from[2] += up = TossLift(me);   /* 0.1.22: up as it leaves her hand */
+        TossAim(from, up);
         if (g_volOn) { s_vStop(NULL, g_volOn, g_vol); g_volOn = 0; }
         atomic_store(&g_held, 0);
         g_tossFlyFrom = g_now;
