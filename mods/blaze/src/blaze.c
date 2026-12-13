@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.28 (Yui: nothing stowed, the arms broken): the stow is selection 4 by default (nothing learned that session left
+ * her weapon out, and the throw over it broke her arms); no throw animation when nothing was stowed.
  * 0.1.27 (Yui: through the state machine): the draw and holster states play at attack_speed, 1 / toss_switch while the
  * toss runs (their animations faster, not cut).
  * 0.1.26 (Yui: faster stow and draw, stow as she slides): her weapon is stowed as the slide starts (toss_stow_slide;
@@ -124,7 +126,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.27"
+#define VERSION "0.1.28"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -155,7 +157,7 @@ static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter =
 static float s_grabContact = 1.8f, s_tossAfter = 0.35f, s_tossLift = 6, s_tossRelease = 0.25f, s_tossSpeed = 30, s_tossRange = 40;
 static int s_toss = 1, s_tossBlast = 59;
 static float s_tossCollide = 4;
-static int s_tossLiftLate = 1, s_tossStow = 0, s_tossStowSlide = 1;
+static int s_tossLiftLate = 1, s_tossStow = 4, s_tossStowSlide = 1;
 static float s_tossSwitch = 0.35f;
 static int s_grabOnSwing = 0;
 static float s_grabReach = 3, s_grabDamage = 1, s_grabTime = 1.5f, s_grabKillCap = 0;
@@ -212,7 +214,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; flies straight at her crosshair (toss_speed m/s, up to toss_range m) and lands with explosion toss_blast (0: none).\n"
                "; toss_collide: metres from her at which the thrown one collides with her again. toss_lift_late 1: she throws on the\n"
                "; ground and is lifted as it leaves her hand (0: lifted first, then the throw). toss_stow: the selection that stows her\n"
-               "; weapon for the throw (0: the one learned from her own grenade throws). toss_stow_slide 1: stowed as her slide starts\n"
+               "; weapon for the throw (4, the game's; one of her own grenades overrides it). toss_stow_slide 1: stowed as her slide starts\n"
                "; (back if it catches nothing). toss_switch: her weapon's stow and draw times, times this, for the toss.\n"
                "grab_contact = %g\ngrab_on_swing = %d\ntoss = %d\ntoss_after = %g\ntoss_lift = %g\ntoss_release = %g\ntoss_speed = %g\ntoss_range = %g\ntoss_blast = %d\ntoss_collide = %g\ntoss_lift_late = %d\ntoss_stow = %d\ntoss_stow_slide = %d\ntoss_switch = %g\ngrab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
                "; Power Strike: every ps_every-th swing's hits deal ps_mult x and stagger.\n"
@@ -962,7 +964,7 @@ static int TossStow(uint32_t me)
 {
     uintptr_t rec = InventoryRecord(me);
     uint32_t sel = 0;
-    int want = s_tossStow > 0 ? s_tossStow : g_learnedHave ? g_learnedSel : -1;
+    int want = g_learnedHave ? g_learnedSel : s_tossStow > 0 ? s_tossStow : -1;   /* 0.1.28: 4 (Yui's grenade, 0.1.25) unless one of hers says otherwise */
     if (!rec || !ReadAt(rec + 0x1C, &sel, 4)) return 0;
     if (want < 0) { static unsigned t; if (t++ < 4) Log("the toss: her weapon not stowed: throw one grenade of your own first (the game's stow is learned from it)"); return 0; }
     if ((int)sel == want) return 0;
@@ -1184,9 +1186,13 @@ static void TossStep(void)
         /* 0.1.20: the grenade's own order (draw_grenade, then throw_far; throw_done after): throw_far alone may do nothing
          * without a grenade drawn */
         /* 0.1.25: the game's own order (Yui's grenade: arm_grenade and 0xD770D637, throw_far 0.2 s later) */
-        SendAnim(me, EV_ARM_GRENADE);
-        SendAnim(me, EV_THROW_PRE);
-        g_tossFarAt = g_now + 0.2;
+        if (g_tossStowed)
+        {
+            SendAnim(me, EV_ARM_GRENADE);
+            SendAnim(me, EV_THROW_PRE);
+            g_tossFarAt = g_now + 0.2;
+        }
+        else { static unsigned t; if (t++ < 4) Log("the toss: her weapon is not stowed: no throw animation (it would break her arms over it)"); }
         g_tossAt = g_now + 0.2 + s_tossRelease;
         EventWatch(3);
         g_watchOurs = 1;
