@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.35: Yui's new swing A (a step into the hit in the clip itself); the code's step off (step 0) until the clip's
+ * root travel is taken out and moved by code.
  * 0.1.34 (Yui: the swing while moving is not mine): with her legs free, every walking slot of the swing's body states
  * plays her clip (upper body only; the legs keep the game's walk).
  * 0.1.33 (Yui: if the game just sends walk, do the same): the step sends her walk (jog past step_anim 2.5) and idle
@@ -140,7 +142,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.34"
+#define VERSION "0.1.35"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -170,7 +172,7 @@ static int s_cancelSwing = 0;
 static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static int s_stepInput = 0, s_inputWatch = 1, s_stepEvents = 1;
 static int g_stepSentWalk;
-static float s_stepAnim = 3, s_step = 0.6f, s_stepTime = 0.2f, s_stepReach = 3.5f, s_hitstop = 0.05f, s_hitstopPs = 0.1f;
+static float s_stepAnim = 3, s_step = 0, s_stepTime = 0.2f, s_stepReach = 3.5f, s_hitstop = 0.05f, s_hitstopPs = 0.1f;
 static float s_grabContact = 1.8f, s_tossAfter = 0.35f, s_tossLift = 6, s_tossRelease = 0.25f, s_tossSpeed = 30, s_tossRange = 40;
 static int s_toss = 1, s_tossBlast = 59;
 static float s_tossCollide = 4;
