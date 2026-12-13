@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.36 (Yui: no steps: the legs were isolated): legs free only for a swing started while moving; standing, her clip's
+ * own legs and step.
  * 0.1.35: Yui's new swing A (a step into the hit in the clip itself); the code's step off (step 0) until the clip's
  * root travel is taken out and moved by code.
  * 0.1.34 (Yui: the swing while moving is not mine): with her legs free, every walking slot of the swing's body states
@@ -142,7 +144,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.35"
+#define VERSION "0.1.36"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -361,10 +363,19 @@ static void EventLogFrame(void)
         Log("her animation event %08X (new; %u so far)", ev, logged);
     }
 }
+static int SlideRecs(float mv[8], float sl[7]);
 static uint64_t TriggerDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
 {
     uint32_t unit = atomic_load(&g_unit);
     if (unit && (uint32_t)a == unit && (uint32_t)b == EV_MELEE_GENERIC) atomic_fetch_add(&g_swingEvents, 1);
+    /* 0.1.36: her swing starting: legs free only if she is moving (before the event reaches her machine) */
+    if (unit && (uint32_t)a == unit && g_swOn && ((uint32_t)b == EV_SAW_A1 || (uint32_t)b == EV_SAW_A2 || (uint32_t)b == 0x46A591EBu || (uint32_t)b == EV_MELEE_GENERIC))
+    {
+        float mv[8], sl[7];
+        int moving = SlideRecs(mv, sl) && mv[0] * mv[0] + mv[1] * mv[1] > 0.8f * 0.8f;
+        atomic_store(&g_legMoving, moving);
+        SwLegs(atomic_load(&g_lists), s_swingLegs && moving);
+    }
     if (unit && (uint32_t)a == unit) { unsigned n = atomic_fetch_add(&g_evN, 1); atomic_store(&g_evRing[n % 64], (uint32_t)b); }
     return s_trigger(a, b, c, d);
 }

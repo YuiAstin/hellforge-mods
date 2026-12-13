@@ -136,6 +136,31 @@ static int SwWrite(uintptr_t at, const void* v, size_t n)
     uint8_t got[80];
     return n <= sizeof got && !hf->write(at, v, n) && !hf->read(at, got, n) && !memcmp(got, v, n);
 }
+/* 0.1.31: her legs free (legs.h): layer 1's swing states masked off the legs, layer 0 kept out of its swing states.
+ * 0.1.36 (Yui: the new clip steps, but its legs were masked away): decided per swing as it starts: moving, her legs stay
+ * the game's walk; standing, the clip's own legs (its step). */
+static atomic_int g_legMoving = 1;
+static int g_legOn, g_legSeen;
+static int SwLegs(uintptr_t lists, int legWant)
+{
+    int bad = 0;
+    if (!lists) return 0;
+    if (!g_legSeen)
+    {
+        int32_t m = 0;
+        g_legSeen = 1;
+        if (!hf->read(lists + (uintptr_t)(intptr_t)kLegMask[0], &m, 4) && m == 51) g_legOn = 1;   /* ours from before a reload */
+    }
+    if (legWant == g_legOn) return 0;
+    int ok = 1;
+    for (int i = 0; i < 12 && ok; i++) { int32_t m = 0; ok = !hf->read(lists + (uintptr_t)(intptr_t)kLegMask[i], &m, 4) && m == (g_legOn ? 51 : -1); }
+    for (int i = 0; i < 40 && ok; i++) { uint32_t h = 0; ok = !hf->read(lists + (uintptr_t)(intptr_t)kLegEvent[i], &h, 4) && h == kLegEventHash[i] + (g_legOn ? 1u : 0u); }
+    if (!ok) { static unsigned t; if (t++ < 3) Log("her swings: her legs stay as they are (the machine is not as expected there)"); return 0; }
+    for (int i = 0; i < 12; i++) { int32_t m = legWant ? 51 : -1; bad += !SwWrite(lists + (uintptr_t)(intptr_t)kLegMask[i], &m, 4); }
+    for (int i = 0; i < 40; i++) { uint32_t h = kLegEventHash[i] + (legWant ? 1u : 0u); bad += !SwWrite(lists + (uintptr_t)(intptr_t)kLegEvent[i], &h, 4); }
+    g_legOn = legWant;
+    return bad;
+}
 static void SwingSwap(int on)
 {
     uintptr_t lists = atomic_load(&g_lists);
@@ -172,29 +197,7 @@ static void SwingSwap(int on)
     for (int i = 0; i < 6; i++) { int32_t m = on ? 40 : g_maskSaved[i]; bad += !SwWrite(lists + kGenericMask[i], &m, 4); }
     if (!s_swingConstraint || !on)
         for (int i = 0; i < NCON; i++) { uint32_t c = on ? 0 : g_conSaved[i]; bad += !SwWrite(lists + (uintptr_t)(intptr_t)kConstraintCount[i], &c, 4); }
-    /* 0.1.31: her legs free (legs.h): layer 1's swing states masked off the legs, layer 0 kept out of its swing states */
-    static int legOn;
-    int legWant = on && s_swingLegs;
-    static int legSeen;
-    if (!legSeen)
-    {
-        int32_t m = 0;
-        legSeen = 1;
-        if (!hf->read(lists + (uintptr_t)(intptr_t)kLegMask[0], &m, 4) && m == 51) legOn = 1;   /* ours from before a reload */
-    }
-    if (legWant != legOn)
-    {
-        int ok = 1;
-        for (int i = 0; i < 12 && ok; i++) { int32_t m = 0; ok = !hf->read(lists + (uintptr_t)(intptr_t)kLegMask[i], &m, 4) && m == (legOn ? 51 : -1); }
-        for (int i = 0; i < 40 && ok; i++) { uint32_t h = 0; ok = !hf->read(lists + (uintptr_t)(intptr_t)kLegEvent[i], &h, 4) && h == kLegEventHash[i] + (legOn ? 1u : 0u); }
-        if (ok)
-        {
-            for (int i = 0; i < 12; i++) { int32_t m = legWant ? 51 : -1; bad += !SwWrite(lists + (uintptr_t)(intptr_t)kLegMask[i], &m, 4); }
-            for (int i = 0; i < 40; i++) { uint32_t h = kLegEventHash[i] + (legWant ? 1u : 0u); bad += !SwWrite(lists + (uintptr_t)(intptr_t)kLegEvent[i], &h, 4); }
-            legOn = legWant;
-        }
-        else { static unsigned t; if (t++ < 3) Log("her swings: her legs stay locked (the machine is not as expected there)"); }
-    }
+    bad += SwLegs(lists, on && s_swingLegs && atomic_load(&g_legMoving));
     g_swOn = on;
     if (on) g_swOns++;
     static unsigned told;
