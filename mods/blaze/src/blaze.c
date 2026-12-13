@@ -1,6 +1,9 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.14 (0.1.13's watch: the slide's first push is her speed over 3 m/s, spent in a frame or two, then ~3 m/s): the push
+ *   is kept, slide_extra (4) m/s for slide_push (0.35) s of every slide of hers (F9: Dodge).
+ *
  * 0.1.13 (Yui: not a cap: the game's slide from a run is faster): slide_hold 0 (the crouch raise off); every slide of
  *   hers is watched (SlideStart hooked): her movement and slide records and her measured speed, every 0.1 s.
  *
@@ -90,7 +93,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.13"
+#define VERSION "0.1.14"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -114,7 +117,7 @@ KB_OPTIONS_EXPORTS(blaze)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_sawDamage = 1.5f, s_sawAp = 1, s_heatLow = 0.6f, s_heatHigh = 1.5f, s_heatSpeed = 0.3f, s_heatFill = 4, s_heatWait = 2, s_heatDrain = 3;
 static int s_dodge = 1, s_gameSlide = 1;
-static float s_slideBoost = 1.0f, s_slideHold = 0;
+static float s_slideBoost = 1.0f, s_slideHold = 0, s_slideExtra = 4, s_slidePush = 0.35f;
 static int s_cancelSwing = 0;
 static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static float s_grabReach = 3, s_grabDamage = 1500, s_grabTime = 1.5f, s_grabKillCap = 2000;
@@ -129,7 +132,7 @@ static const KbSetting kSettings[] = {
     KB_F("saw_damage", s_sawDamage, 0, 20), KB_F("saw_ap", s_sawAp, 0, 10), KB_F("heat_low", s_heatLow, 0, 5), KB_F("heat_high", s_heatHigh, 0, 10),
     KB_F("heat_speed", s_heatSpeed, 0, 2), KB_F("heat_fill", s_heatFill, 0.1f, 30), KB_F("heat_wait", s_heatWait, 0, 30), KB_F("heat_drain", s_heatDrain, 0.1f, 30),
     KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1),
-    KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0, 3), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
+    KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0, 3), KB_F("slide_extra", s_slideExtra, 0, 20), KB_F("slide_push", s_slidePush, 0, 2), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
     KB_F("counter_window", s_counter, 0, 5),
     KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
     KB_F("ps_every", s_psEvery, 1, 10), KB_F("ps_mult", s_psMult, 1, 20),
@@ -158,8 +161,8 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; game_slide 1: the game's own slide, started at dodge_speed m/s (0: her own stepped slide).\n"
                "; slide_boost: the game's slide value times this (its slide speed, likely). cancel_swing 1: a dodge cancels her running\n"
                "; swing (0: a swing just before it carries her further, as Yui likes). slide_hold: seconds her crouched speeds are\n"
-               "; dodge_speed (the game's slide speed) after a slide starts.\n"
-               "dodge = %d\ngame_slide = %d\nslide_boost = %g\ncancel_swing = %d\nslide_hold = %g\ndodge_speed = %g\ndodge_time = %g\niframes = %g\ncounter_window = %g\n"
+               "; dodge_speed after a slide starts (0: off). slide_extra: m/s on top of the slide's own ~3, kept slide_push s from its start.\n"
+               "dodge = %d\ngame_slide = %d\nslide_boost = %g\ncancel_swing = %d\nslide_hold = %g\nslide_extra = %g\nslide_push = %g\ndodge_speed = %g\ndodge_time = %g\niframes = %g\ncounter_window = %g\n"
                "; The grab: the nearest enemy within grab_reach m in front of her, held grab_time s while sawn for grab_damage; at\n"
                "; the end one of grab_kill_cap health or less dies.\n"
                "grab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
@@ -178,7 +181,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "hp_mult = %g\nstamina_mult = %g\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sawDamage, (double)s_sawAp, (double)s_heatLow, (double)s_heatHigh,
-        (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_dodgeSpeed,
+        (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_slideExtra, (double)s_slidePush, (double)s_dodgeSpeed,
         (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
         (double)s_psEvery, (double)s_psMult, (double)s_xCharge, (double)s_xMult, (double)s_xTaken, (double)s_cCd, (double)s_cSeconds, (double)s_cRamp,
         (double)s_cCost, (double)s_cBlastAt, (double)s_cRadius, (double)s_cDamage, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
@@ -283,7 +286,7 @@ typedef uint8_t (*SlideAskFn)(void* ctx);
 static SlideFn s_slideStart;
 static SlideAskFn s_canSlide, s_isSliding;
 static atomic_uint g_gameSlides, g_gameRefused;
-static atomic_int g_slideV0 = -1, g_slideRaise;
+static atomic_int g_slideV0 = -1, g_slideRaise, g_slidePushAsk;
 static void MoveDir(float out[2]);
 static int InManager(uintptr_t mgr, uint32_t entity, uint32_t* index);
 /* 0.1.13: every slide of hers watched (the dodge's and the game's own, from a run: Yui: those are faster): her movement
@@ -296,7 +299,7 @@ static uint64_t SlideStartDetour(void* ctx, uint64_t b)
 {
     uint64_t r = o_slideStart(ctx, b);
     uint32_t who = 0, me = atomic_load(&g_avatar);
-    if (me && ReadAt((uintptr_t)ctx + 0xC, &who, 4) && who == me) atomic_store(&g_watchAsk, 1);
+    if (me && ReadAt((uintptr_t)ctx + 0xC, &who, 4) && who == me) { atomic_store(&g_watchAsk, 1); atomic_store(&g_slidePushAsk, 1); }
     return r;
 }
 static int g_watchN;
@@ -466,8 +469,26 @@ static void CrouchSpeeds(int on)
     HfValue x = HF_F32(s_dodgeSpeed);
     for (int i = 0; i < 4; i++) hf->set_live(self, AVATAR, &kF[i], on ? &x : NULL, HF_LIVE_SHARED);
 }
+/* 0.1.14: what 0.1.13's watch showed. SlideStart puts her speed over 3 m/s into the slide record (+0xC: 6.1 m/s gave 3.1,
+ * 3.8 gave 0.8); the slide spends it in the first frames (it reads 0 by 0.1 s), then runs at ~3 m/s until she stands.
+ * A run's or a lunge's speed is that first push. So the push is kept: slide_extra m/s written there every frame for
+ * slide_push s of each slide of hers. */
+static double g_pushUntil;
+static unsigned g_pushFrames;
+static void SlidePushFrame(void)
+{
+    if (!g_pushUntil) return;
+    if (g_now >= g_pushUntil || !g_alive) { g_pushUntil = 0; return; }
+    uintptr_t mgr = Pointer(game + 0x3326558), b = mgr ? Pointer(mgr + 0x48C0) : 0;
+    uint32_t idx = 0, me = atomic_load(&g_avatar);
+    if (!b || !InManager(mgr + 0x4888, me, &idx)) return;
+    float cur = 0;
+    if (ReadAt(b + 0x1Cull * idx + 0xC, &cur, 4) && cur < s_slideExtra) { hf->write(b + 0x1Cull * idx + 0xC, &s_slideExtra, 4); g_pushFrames++; }
+}
 static void SlideSpeedFrame(void)
 {
+    if (atomic_exchange(&g_slidePushAsk, 0) && s_slideExtra > 0) { g_pushUntil = g_now + s_slidePush; g_pushFrames = 0; }
+    SlidePushFrame();
     if (atomic_exchange(&g_slideRaise, 0) && s_slideHold > 0)
     {
         if (!g_raisedUntil) CrouchSpeeds(1);
@@ -558,8 +579,7 @@ static void DodgeFrame(void)
             g_sampleAt = g_now;
             g_sampleOk = PlayerPose(g_sampleLast, NULL);
             int v0 = atomic_load(&g_slideV0);
-            if (toldG++ < 16) Log("the slide: the game's own, her crouched speeds %.1f m/s for %.1f s; its slide value %.3f, x%.2f", (double)s_dodgeSpeed,
-                                  (double)s_slideHold, v0 / 1000.0, (double)s_slideBoost);
+            if (toldG++ < 16) Log("the slide: the game's own; +%.1f m/s kept for %.2f s", (double)s_slideExtra, (double)s_slidePush); (void)v0;
             seenGame = gs;
         }
         static unsigned seenInt;
@@ -1385,7 +1405,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 static const KbOption kOptions[] = {
     {"saw_damage", &s_sawDamage, NULL}, {"saw_ap", &s_sawAp, NULL}, {"heat_low", &s_heatLow, NULL}, {"heat_high", &s_heatHigh, NULL},
     {"heat_speed", &s_heatSpeed, NULL}, {"heat_fill", &s_heatFill, NULL}, {"heat_wait", &s_heatWait, NULL}, {"heat_drain", &s_heatDrain, NULL},
-    {"swing_swap", NULL, &s_swingSwap}, {"dodge", NULL, &s_dodge}, {"game_slide", NULL, &s_gameSlide}, {"slide_boost", &s_slideBoost, NULL}, {"cancel_swing", NULL, &s_cancelSwing}, {"slide_hold", &s_slideHold, NULL}, {"dodge_speed", &s_dodgeSpeed, NULL}, {"dodge_time", &s_dodgeTime, NULL},
+    {"swing_swap", NULL, &s_swingSwap}, {"dodge", NULL, &s_dodge}, {"game_slide", NULL, &s_gameSlide}, {"slide_boost", &s_slideBoost, NULL}, {"cancel_swing", NULL, &s_cancelSwing}, {"slide_hold", &s_slideHold, NULL}, {"slide_extra", &s_slideExtra, NULL}, {"slide_push", &s_slidePush, NULL}, {"dodge_speed", &s_dodgeSpeed, NULL}, {"dodge_time", &s_dodgeTime, NULL},
     {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_damage", &s_grabDamage, NULL},
     {"grab_time", &s_grabTime, NULL}, {"grab_kill_cap", &s_grabKillCap, NULL}, {"ps_every", &s_psEvery, NULL}, {"ps_mult", &s_psMult, NULL},
     {"x_charge", &s_xCharge, NULL}, {"x_mult", &s_xMult, NULL}, {"x_taken", &s_xTaken, NULL},

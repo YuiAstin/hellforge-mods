@@ -19,6 +19,7 @@
  *   sets the hit result's knockdown flag, the one Primed Sure Footed clears on the player; it is still placed at the
  *   hand each frame: does the ragdoll follow?), 3 frozen, then flung when let go (pushed 12 m/s ahead and 5 up, and its
  *   hits in the next 1.5 s knock it down). Keep swinging while it is held: the flag rides on a hit.
+ * 0.2.6 (0.2.5's fling by velocity moved it 0.7 m): the fling places it along an arc, 5 m ahead and 1.5 m up over 0.4 s.
  * 0.2.5 (0.2.4: every one to be flung died to her swings first): in mode 3 her hits on the held one do nothing.
  * 0.2.4 (Yui: one that lives sinks into the ground): never held under the ground, and set down on it when let go.
  * 0.2.3 (Yui: the held one's body moved her about): she and the held one no longer collide (kb_nocollide.h: the
@@ -41,7 +42,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.5"
+#define VERSION "0.2.6"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -65,29 +66,38 @@
 static atomic_int g_mode = 2;            /* 0 placed, 1 placed and frozen, 2 ragdolled in hand, 3 flung on release */
 static const char* const kModes[4] = {"placed only (its animation and abilities run)", "placed and frozen (it can't strike)",
     "ragdolled in her hand (each hit on it knocks it down, still placed at the hand)", "frozen, then flung when let go (knocked down and pushed)"};
-#define FLING_SPEED 12.0f
-#define FLING_UP 5.0f
-#define FLING_PUSH_TIME 0.3
-static float g_flingV[3], g_flingFrom[3];
+static float g_flingFrom[3], g_flingLen = 5.0f;
 static double g_flingPushUntil;
 static unsigned g_flingFrames;
 static atomic_uint g_fling;               /* the one let go, to knock down (mode 3) */
 static atomic_ullong g_flingUntilMs;
 static atomic_uint g_knocked, g_knockSeen;
-/* 0.2.1: the push every frame (0.2.0's one frame of velocity: the game's own movement took it back at once) */
+/* 0.2.6 (0.2.5: pushed 13 frames by velocity, it moved 0.7 m: the game's movement takes velocity back): the fling places
+ * it along an arc, FLING_DIST m ahead and FLING_HEIGHT up over FLING_TIME s (stopped short of a wall), then sets it
+ * down on the ground. */
+#define FLING_DIST 5.0f
+#define FLING_HEIGHT 1.5f
+#define FLING_TIME 0.4
+static float g_flingStart[3], g_flingDir[2];
+static float GroundUnder(float x, float y, float z, uint32_t skipEntity);
 static void FlingFrame(void)
 {
     uint32_t e = atomic_load(&g_fling);
     if (!e || !g_flingPushUntil) return;
-    if (g_now >= g_flingPushUntil || !Alive(e))
+    double t = (g_now - (g_flingPushUntil - FLING_TIME)) / FLING_TIME;
+    if (!Alive(e)) { g_flingPushUntil = 0; return; }
+    if (t > 1) t = 1;
+    float d = g_flingLen * (float)t, h = FLING_HEIGHT * 4 * (float)(t * (1 - t));
+    float p[3] = {g_flingStart[0] + g_flingDir[0] * d, g_flingStart[1] + g_flingDir[1] * d, g_flingStart[2] + h};
+    float gz = GroundUnder(p[0], p[1], p[2] + 1.0f, e);
+    if (isfinite(gz) && p[2] < gz) p[2] = gz;
+    if (t >= 1 && isfinite(gz)) p[2] = gz + 0.05f;
+    if (g_setPosition && Walks(e) && QueryIdle()) { g_setPosition(NULL, e, p); g_flingFrames++; }
+    if (t >= 1)
     {
-        float p[3];
-        if (EntityPos(e, p))
-            Log("  flung: pushed %u frames (it walked %s); it ended %.1f m from where you stood", g_flingFrames, Walks(e) ? "yes" : "no", (double)sqrtf(Dist2(p, g_flingFrom)));
+        Log("  flung: placed %u frames along the arc; it ended %.1f m from where it was held", g_flingFrames, (double)sqrtf(Dist2(p, g_flingStart)));
         g_flingPushUntil = 0;
-        return;
     }
-    if (g_setVelocity && Walks(e)) { g_setVelocity(NULL, e, g_flingV); g_flingFrames++; }
 }
 static atomic_uint g_held;               /* the held enemy (0: none) */
 static uint32_t g_heldUnit;
@@ -292,17 +302,25 @@ static void Release(const char* why)
         if (PlayerPose(me, aim))
         {
             float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
-            g_flingV[0] = h > 0.01f ? aim[0] / h * FLING_SPEED : 0;
-            g_flingV[1] = h > 0.01f ? aim[1] / h * FLING_SPEED : 0;
-            g_flingV[2] = FLING_UP;
+            g_flingDir[0] = h > 0.01f ? aim[0] / h : 1;
+            g_flingDir[1] = h > 0.01f ? aim[1] / h : 0;
             memcpy(g_flingFrom, me, sizeof g_flingFrom);
         }
-        g_flingPushUntil = g_now + FLING_PUSH_TIME;
+        memcpy(g_flingStart, g_heldLast, sizeof g_flingStart);
+        /* short of the first wall on the way (knee height) */
+        uint32_t wid = 0;
+        if (WorldId(&wid))
+        {
+            float from[3] = {g_flingStart[0], g_flingStart[1], g_flingStart[2] + 0.5f}, dir[3] = {g_flingDir[0], g_flingDir[1], 0};
+            float wall = RayWith(UnitOf(e), from, dir, FLING_DIST + 0.5f, 0, 0x80000009u, NULL);
+            g_flingLen = wall >= 0 && wall < FLING_DIST + 0.5f ? fmaxf(0, wall - 0.6f) : FLING_DIST;
+        }
+        else g_flingLen = FLING_DIST;
+        g_flingPushUntil = g_now + FLING_TIME;
         g_flingFrames = 0;
         atomic_store(&g_fling, e);
         atomic_store(&g_flingUntilMs, GetTickCount64() + 1500);
-        Log("  flung: pushed %.0f m/s ahead and %.0f up every frame for %.1f s; its hits in 1.5 s knock it down", (double)FLING_SPEED, (double)FLING_UP,
-            (double)FLING_PUSH_TIME);
+        Log("  flung: %.0f m ahead and %.1f up over %.1f s; its hits in 1.5 s knock it down", (double)FLING_DIST, (double)FLING_HEIGHT, FLING_TIME);
     }
     if (Alive(e) && g_setPosition && Walks(e) && QueryIdle() && atomic_load(&g_mode) != 3)
     {
