@@ -1,6 +1,9 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.13 (Yui: not a cap: the game's slide from a run is faster): slide_hold 0 (the crouch raise off); every slide of
+ *   hers is watched (SlideStart hooked): her movement and slide records and her measured speed, every 0.1 s.
+ *
  * 0.1.12 (0.1.11 played: no faster; every slide ~3.0 m/s, then slowing; the value set read 1.0, a direction): that
  *   write is gone; for slide_hold s from each game slide her crouched speeds are dodge_speed (their cap on the slide, likely).
  *
@@ -87,7 +90,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.12"
+#define VERSION "0.1.13"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -111,7 +114,7 @@ KB_OPTIONS_EXPORTS(blaze)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_sawDamage = 1.5f, s_sawAp = 1, s_heatLow = 0.6f, s_heatHigh = 1.5f, s_heatSpeed = 0.3f, s_heatFill = 4, s_heatWait = 2, s_heatDrain = 3;
 static int s_dodge = 1, s_gameSlide = 1;
-static float s_slideBoost = 1.0f, s_slideHold = 0.8f;
+static float s_slideBoost = 1.0f, s_slideHold = 0;
 static int s_cancelSwing = 0;
 static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static float s_grabReach = 3, s_grabDamage = 1500, s_grabTime = 1.5f, s_grabKillCap = 2000;
@@ -126,7 +129,7 @@ static const KbSetting kSettings[] = {
     KB_F("saw_damage", s_sawDamage, 0, 20), KB_F("saw_ap", s_sawAp, 0, 10), KB_F("heat_low", s_heatLow, 0, 5), KB_F("heat_high", s_heatHigh, 0, 10),
     KB_F("heat_speed", s_heatSpeed, 0, 2), KB_F("heat_fill", s_heatFill, 0.1f, 30), KB_F("heat_wait", s_heatWait, 0, 30), KB_F("heat_drain", s_heatDrain, 0.1f, 30),
     KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1),
-    KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0.1f, 3), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
+    KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0, 3), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
     KB_F("counter_window", s_counter, 0, 5),
     KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
     KB_F("ps_every", s_psEvery, 1, 10), KB_F("ps_mult", s_psMult, 1, 20),
@@ -283,6 +286,53 @@ static atomic_uint g_gameSlides, g_gameRefused;
 static atomic_int g_slideV0 = -1, g_slideRaise;
 static void MoveDir(float out[2]);
 static int InManager(uintptr_t mgr, uint32_t entity, uint32_t* index);
+/* 0.1.13: every slide of hers watched (the dodge's and the game's own, from a run: Yui: those are faster): her movement
+ * record (SlideStart reads its first 3 floats as her velocity, +0x14..0x1C another vector) and her slide record
+ * ([game+0x3326558]+0x48C0, 0x1C bytes: the direction, its speed, 3 more) at the start and every 0.1 s, beside her
+ * measured speed: which of them carries the slide's speed. */
+static SlideFn o_slideStart;
+static atomic_int g_watchAsk;
+static uint64_t SlideStartDetour(void* ctx, uint64_t b)
+{
+    uint64_t r = o_slideStart(ctx, b);
+    uint32_t who = 0, me = atomic_load(&g_avatar);
+    if (me && ReadAt((uintptr_t)ctx + 0xC, &who, 4) && who == me) atomic_store(&g_watchAsk, 1);
+    return r;
+}
+static int g_watchN;
+static double g_watchAt;
+static float g_watchLast[3];
+static int SlideRecs(float mv[8], float sl[7])
+{
+    uintptr_t mgr = Pointer(game + 0x3326558), a = mgr ? Pointer(mgr + 0x48C8) : 0, b = mgr ? Pointer(mgr + 0x48C0) : 0;
+    uint32_t idx = 0, me = atomic_load(&g_avatar);
+    if (!a || !b || !InManager(mgr + 0x4888, me, &idx)) return 0;
+    return ReadAt(a + 0x84ull * idx, mv, 32) && ReadAt(b + 0x1Cull * idx, sl, 28);
+}
+static void WatchFrame(void)
+{
+    static unsigned told;
+    float mv[8], sl[7], at[3];
+    if (atomic_exchange(&g_watchAsk, 0) && told < 20)
+    {
+        g_watchN = 1;
+        g_watchAt = g_now;
+        PlayerPose(g_watchLast, NULL);
+        if (SlideRecs(mv, sl))
+            Log("slide watch: start; movement %.2f %.2f %.2f | %.2f %.2f | %.2f %.2f %.2f; slide %.2f %.2f %.2f speed %.2f | %.2f %.2f %.2f", mv[0], mv[1], mv[2],
+                mv[3], mv[4], mv[5], mv[6], mv[7], sl[0], sl[1], sl[2], sl[3], sl[4], sl[5], sl[6]);
+        told++;
+        return;
+    }
+    if (!g_watchN || g_now - g_watchAt < 0.1) return;
+    float sp = 0;
+    if (PlayerPose(at, NULL)) { float dx = at[0] - g_watchLast[0], dy = at[1] - g_watchLast[1]; sp = sqrtf(dx * dx + dy * dy) / (float)(g_now - g_watchAt); memcpy(g_watchLast, at, sizeof at); }
+    g_watchAt = g_now;
+    if (SlideRecs(mv, sl))
+        Log("slide watch +%.1f: her speed %.2f m/s; movement %.2f %.2f %.2f | %.2f %.2f %.2f; slide speed %.2f | %.2f %.2f %.2f", g_watchN * 0.1, (double)sp,
+            mv[0], mv[1], mv[2], mv[5], mv[6], mv[7], sl[3], sl[4], sl[5], sl[6]);
+    if (++g_watchN > 9) g_watchN = 0;
+}
 static int GameSlide(uint32_t* diveCtx, uint32_t me)
 {
     if (!s_gameSlide || !s_slideStart || !s_canSlide || !s_isSliding) return 0;
@@ -418,7 +468,7 @@ static void CrouchSpeeds(int on)
 }
 static void SlideSpeedFrame(void)
 {
-    if (atomic_exchange(&g_slideRaise, 0))
+    if (atomic_exchange(&g_slideRaise, 0) && s_slideHold > 0)
     {
         if (!g_raisedUntil) CrouchSpeeds(1);
         g_raisedUntil = g_now + s_slideHold;
@@ -1203,6 +1253,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         hf->code_matches(game + 0xA710C0, "48 83 ec 08 8b 41 0c 3b 05 8f 2b a1 02 75 07 32 c0 48 83 c4 08 c3 3b 05"))
     {
         s_slideStart = (SlideFn)(game + 0xA722E0);
+        if (hf->hook(self, game + 0xA722E0, (void*)SlideStartDetour, (void**)&o_slideStart)) Log("slide watch: SlideStart could not be hooked");
         s_canSlide = (SlideAskFn)(game + 0xA71200);
         s_isSliding = (SlideAskFn)(game + 0xA710C0);
     }
@@ -1320,6 +1371,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     History();
     if (s_dodge) DodgeFrame();
     SlideSpeedFrame();
+    WatchFrame();
     SawFrame();
     SwingSwap(atomic_load(&g_sawHeld) && g_alive);
     SwingFrame();
