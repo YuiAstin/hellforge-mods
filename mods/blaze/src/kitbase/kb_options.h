@@ -89,7 +89,7 @@ KB_FN KbOpHub* OpHub(void)
 {
     if (kb_ophub) return kb_ophub;
     wchar_t name[64];
-    _snwprintf(name, 64, L"Local\\yui.kitbase.options.%lu", (unsigned long)GetCurrentProcessId());
+    _snwprintf(name, 64, L"Local\\yui.kitbase.options32.%lu", (unsigned long)GetCurrentProcessId());
     HANDLE m = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(KbOpHub), name);
     if (!m) return NULL;
     kb_ophub = (KbOpHub*)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(KbOpHub));
