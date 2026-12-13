@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.22: the throw on the ground, the lift as it leaves her hand (toss_lift_late 1; fall cut the throw short); a fall
+ * during the throw sends it again.
  * 0.1.21 (Yui: thrown ones went through the ground): collision and its own physics back at toss_collide m (4) from her;
  * toss_lift 6.
  * 0.1.20 (Yui: sometimes no throw, it bursts at the top): the crosshair's line starts past her hand (it met her and the
@@ -110,7 +112,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.21"
+#define VERSION "0.1.22"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -141,6 +143,7 @@ static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter =
 static float s_grabContact = 1.8f, s_tossAfter = 0.35f, s_tossLift = 6, s_tossRelease = 0.25f, s_tossSpeed = 30, s_tossRange = 40;
 static int s_toss = 1, s_tossBlast = 59;
 static float s_tossCollide = 4;
+static int s_tossLiftLate = 1;
 static int s_grabOnSwing = 0;
 static float s_grabReach = 3, s_grabDamage = 1, s_grabTime = 1.5f, s_grabKillCap = 0;
 static float s_psEvery = 3, s_psMult = 2.9f;
@@ -157,7 +160,7 @@ static const KbSetting kSettings[] = {
     KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1),
     KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0, 3), KB_F("slide_extra", s_slideExtra, 0, 20), KB_F("slide_push", s_slidePush, 0, 2), KB_F("slide_speed", s_slideSpeed, 0, 30), KB_F("slide_time", s_slideTime, 0.2f, 4), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
     KB_F("counter_window", s_counter, 0, 5),
-    KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_contact", s_grabContact, 0, 5), KB_I("toss", s_toss, 0, 1), KB_F("toss_after", s_tossAfter, 0, 3), KB_F("toss_lift", s_tossLift, 0, 12), KB_F("toss_release", s_tossRelease, 0, 1), KB_F("toss_speed", s_tossSpeed, 2, 100), KB_F("toss_range", s_tossRange, 3, 150), KB_I("toss_blast", s_tossBlast, 0, 200), KB_F("toss_collide", s_tossCollide, 0, 30), KB_I("grab_on_swing", s_grabOnSwing, 0, 1), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
+    KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_contact", s_grabContact, 0, 5), KB_I("toss", s_toss, 0, 1), KB_F("toss_after", s_tossAfter, 0, 3), KB_F("toss_lift", s_tossLift, 0, 12), KB_F("toss_release", s_tossRelease, 0, 1), KB_F("toss_speed", s_tossSpeed, 2, 100), KB_F("toss_range", s_tossRange, 3, 150), KB_I("toss_blast", s_tossBlast, 0, 200), KB_F("toss_collide", s_tossCollide, 0, 30), KB_I("toss_lift_late", s_tossLiftLate, 0, 1), KB_I("grab_on_swing", s_grabOnSwing, 0, 1), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
     KB_F("ps_every", s_psEvery, 1, 10), KB_F("ps_mult", s_psMult, 1, 20),
     KB_F("x_charge", s_xCharge, 0, 600), KB_F("x_mult", s_xMult, 1, 10), KB_F("x_taken", s_xTaken, 0, 0.95f),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 60), KB_F("c_ramp", s_cRamp, 0, 5), KB_F("c_cost", s_cCost, 0, 0.9f),
@@ -194,8 +197,9 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; grab_contact: metres; the first enemy this close during her slide is grabbed (0: off). grab_on_swing 1: a swing in the counter window grabs too.\n"
                "; toss 1: toss_after s into the hold she is lifted toss_lift m and plays the grenade throw; toss_release s later the held one\n"
                "; flies straight at her crosshair (toss_speed m/s, up to toss_range m) and lands with explosion toss_blast (0: none).\n"
-               "; toss_collide: metres from her at which the thrown one collides with her again.\n"
-               "grab_contact = %g\ngrab_on_swing = %d\ntoss = %d\ntoss_after = %g\ntoss_lift = %g\ntoss_release = %g\ntoss_speed = %g\ntoss_range = %g\ntoss_blast = %d\ntoss_collide = %g\ngrab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
+               "; toss_collide: metres from her at which the thrown one collides with her again. toss_lift_late 1: she throws on the\n"
+               "; ground and is lifted as it leaves her hand (0: lifted first, then the throw).\n"
+               "grab_contact = %g\ngrab_on_swing = %d\ntoss = %d\ntoss_after = %g\ntoss_lift = %g\ntoss_release = %g\ntoss_speed = %g\ntoss_range = %g\ntoss_blast = %d\ntoss_collide = %g\ntoss_lift_late = %d\ngrab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
                "; Power Strike: every ps_every-th swing's hits deal ps_mult x and stagger.\n"
                "ps_every = %g\nps_mult = %g\n"
                "; X, Chainsaw Extension Module: ready x_charge s after she spawns; on until she dies: melee x x_mult, x_taken less\n"
@@ -215,7 +219,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sawDamage, (double)s_sawAp, (double)s_heatLow, (double)s_heatHigh,
         (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_slideExtra, (double)s_slidePush, (double)s_slideSpeed, (double)s_slideTime, (double)s_dodgeSpeed,
-        (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_grabContact, s_grabOnSwing, s_toss, (double)s_tossAfter, (double)s_tossLift, (double)s_tossRelease, (double)s_tossSpeed, (double)s_tossRange, s_tossBlast, (double)s_tossCollide, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
+        (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_grabContact, s_grabOnSwing, s_toss, (double)s_tossAfter, (double)s_tossLift, (double)s_tossRelease, (double)s_tossSpeed, (double)s_tossRange, s_tossBlast, (double)s_tossCollide, s_tossLiftLate, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
         (double)s_psEvery, (double)s_psMult, (double)s_xCharge, (double)s_xMult, (double)s_xTaken, (double)s_cCd, (double)s_cSeconds, (double)s_cRamp,
         (double)s_cCost, (double)s_cHeatBonus, (double)s_cRowFirst, (double)s_cRowStep, (double)s_cSpread, (double)s_cRowDelay, s_cShell, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
         (double)s_hpMult, (double)s_staminaMult, s_optionsKey);
@@ -275,6 +279,8 @@ static Fn4 s_trigger;
 static atomic_uint g_swingEvents;             /* melee_generic on her, counted by the hook */
 /* 0.1.19: every event sent to her, the distinct ones logged (to find the grenade throw's own sequence) */
 static atomic_uint g_evN, g_evRing[64];
+static double g_tossFarAt, g_tossDoneAt;
+static atomic_int g_tossFallSeen;
 static double g_evWatchUntil;
 static void EventWatch(double s) { g_evWatchUntil = g_now + s; }
 static int ThrowEvent(uint32_t ev)
@@ -293,6 +299,7 @@ static void EventLogFrame(void)
         uint32_t ev = atomic_load(&g_evRing[seen % 64]);
         static unsigned toldW;
         if (ThrowEvent(ev) && g_now >= g_evWatchUntil) g_evWatchUntil = g_now + 3;   /* a grenade of hers: watch its order */
+        if (ev == 0x7ACD1186u && g_tossDoneAt && !atomic_load(&g_tossFallSeen)) atomic_store(&g_tossFallSeen, 1);   /* fall */
         if (g_now < g_evWatchUntil && toldW < 200) { toldW++; Log("her animation event %08X%s", ev, ThrowEvent(ev) ? " (a throw's)" : ""); }
         int had = 0;
         for (unsigned i = 0; i < logged && i < 160; i++) if (known[i] == ev) { had = 1; break; }
@@ -961,7 +968,6 @@ static void KbOwn(const float at[3]);
 #define EV_THROW_FAR 0x2E7EF1C2u
 #define EV_DRAW_GRENADE 0x8932E7A7u
 #define EV_THROW_DONE 0x99C13207u
-static double g_tossFarAt, g_tossDoneAt;
 static void EventWatch(double s);
 static void TossLand(const char* why)
 {
@@ -985,6 +991,12 @@ static void TossFrame(void)
 {
     uint32_t meA = atomic_load(&g_avatar);
     if (g_tossFarAt && g_now >= g_tossFarAt) { g_tossFarAt = 0; if (meA) SendAnim(meA, EV_THROW_FAR); g_tossDoneAt = g_now + s_tossRelease + 0.4; }
+    if (g_tossDoneAt && atomic_exchange(&g_tossFallSeen, 0) == 1 && meA)
+    {
+        SendAnim(meA, EV_THROW_FAR);
+        static unsigned toldF;
+        if (toldF++ < 8) Log("the toss: she began to fall during the throw: the throw sent again");
+    }
     if (g_tossDoneAt && g_now >= g_tossDoneAt) { g_tossDoneAt = 0; if (meA) SendAnim(meA, EV_THROW_DONE); }
     if (!g_tossE) return;
     if (g_tossFlyFrom == 0) return;
@@ -1026,6 +1038,19 @@ static void TossAim(const float from[3])
     g_tossLen = wall >= 0 && wall < n - 1 ? fmaxf(1.5f, 1 + wall - 0.4f) : n;
     memcpy(g_tossS, from, sizeof g_tossS);
 }
+/* 0.1.22 (the throw was likely cut short: the game sent fall 80 ms after throw_far, as she was 6 m up): by default she
+ * throws on the ground and is lifted as the held one leaves her hand; a fall during the throw sends throw_far again */
+static float TossLift(uint32_t me)
+{
+    float p[3];
+    if (s_tossLift <= 0 || !g_setPosition || !PlayerPose(p, NULL)) return 0;
+    float from[3] = {p[0], p[1], p[2] + 1.8f}, up[3] = {0, 0, 1};
+    float c = RayWith(atomic_load(&g_unit), from, up, s_tossLift + 0.6f, 0, 0x80000009u, NULL);
+    float lift = c >= 0 && c <= s_tossLift + 0.6f ? fmaxf(0, c - 0.6f) : s_tossLift;
+    float q[3] = {p[0], p[1], p[2] + lift};
+    g_setPosition(NULL, me, q);
+    return lift;
+}
 static void TossStep(void)
 {
     uint32_t e = atomic_load(&g_held), me = atomic_load(&g_avatar);
@@ -1033,15 +1058,8 @@ static void TossStep(void)
     if (!g_tossLifted && g_now - g_grabStart >= s_tossAfter)
     {
         g_tossLifted = 1;
-        float p[3];
-        if (s_tossLift > 0 && g_setPosition && PlayerPose(p, NULL))
-        {
-            float from[3] = {p[0], p[1], p[2] + 1.8f}, up[3] = {0, 0, 1};
-            float c = RayWith(atomic_load(&g_unit), from, up, s_tossLift + 0.6f, 0, 0x80000009u, NULL);
-            float lift = c >= 0 && c <= s_tossLift + 0.6f ? fmaxf(0, c - 0.6f) : s_tossLift;
-            float q[3] = {p[0], p[1], p[2] + lift};
-            g_setPosition(NULL, me, q);
-        }
+        g_tossFallSeen = 0;
+        if (!s_tossLiftLate) TossLift(me);
         /* 0.1.20: the grenade's own order (draw_grenade, then throw_far; throw_done after): throw_far alone may do nothing
          * without a grenade drawn */
         SendAnim(me, EV_DRAW_GRENADE);
@@ -1055,7 +1073,9 @@ static void TossStep(void)
         /* out of her hand: the hold ends without setting it down; it stays frozen and apart from her until it lands */
         g_tossE = e;
         g_tossUnit = g_heldUnit;
-        TossAim(g_heldLast);
+        float from[3] = {g_heldLast[0], g_heldLast[1], g_heldLast[2]};
+        if (s_tossLiftLate) from[2] += TossLift(me);   /* 0.1.22: up as it leaves her hand */
+        TossAim(from);
         if (g_volOn) { s_vStop(NULL, g_volOn, g_vol); g_volOn = 0; }
         atomic_store(&g_held, 0);
         g_tossFlyFrom = g_now;
@@ -1723,7 +1743,7 @@ static const KbOption kOptions[] = {
     {"saw_damage", &s_sawDamage, NULL}, {"saw_ap", &s_sawAp, NULL}, {"heat_low", &s_heatLow, NULL}, {"heat_high", &s_heatHigh, NULL},
     {"heat_speed", &s_heatSpeed, NULL}, {"heat_fill", &s_heatFill, NULL}, {"heat_wait", &s_heatWait, NULL}, {"heat_drain", &s_heatDrain, NULL},
     {"swing_swap", NULL, &s_swingSwap}, {"dodge", NULL, &s_dodge}, {"game_slide", NULL, &s_gameSlide}, {"slide_boost", &s_slideBoost, NULL}, {"cancel_swing", NULL, &s_cancelSwing}, {"slide_hold", &s_slideHold, NULL}, {"slide_extra", &s_slideExtra, NULL}, {"slide_push", &s_slidePush, NULL}, {"slide_speed", &s_slideSpeed, NULL}, {"slide_time", &s_slideTime, NULL}, {"dodge_speed", &s_dodgeSpeed, NULL}, {"dodge_time", &s_dodgeTime, NULL},
-    {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_contact", &s_grabContact, NULL}, {"toss", NULL, &s_toss}, {"toss_after", &s_tossAfter, NULL}, {"toss_lift", &s_tossLift, NULL}, {"toss_release", &s_tossRelease, NULL}, {"toss_speed", &s_tossSpeed, NULL}, {"toss_range", &s_tossRange, NULL}, {"toss_blast", NULL, &s_tossBlast}, {"toss_collide", &s_tossCollide, NULL}, {"grab_on_swing", NULL, &s_grabOnSwing}, {"grab_damage", &s_grabDamage, NULL},
+    {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_contact", &s_grabContact, NULL}, {"toss", NULL, &s_toss}, {"toss_after", &s_tossAfter, NULL}, {"toss_lift", &s_tossLift, NULL}, {"toss_release", &s_tossRelease, NULL}, {"toss_speed", &s_tossSpeed, NULL}, {"toss_range", &s_tossRange, NULL}, {"toss_blast", NULL, &s_tossBlast}, {"toss_collide", &s_tossCollide, NULL}, {"toss_lift_late", NULL, &s_tossLiftLate}, {"grab_on_swing", NULL, &s_grabOnSwing}, {"grab_damage", &s_grabDamage, NULL},
     {"grab_time", &s_grabTime, NULL}, {"grab_kill_cap", &s_grabKillCap, NULL}, {"ps_every", &s_psEvery, NULL}, {"ps_mult", &s_psMult, NULL},
     {"x_charge", &s_xCharge, NULL}, {"x_mult", &s_xMult, NULL}, {"x_taken", &s_xTaken, NULL},
     {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_ramp", &s_cRamp, NULL}, {"c_cost", &s_cCost, NULL}, {"c_heat_bonus", &s_cHeatBonus, NULL},

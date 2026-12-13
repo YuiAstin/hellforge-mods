@@ -36,6 +36,7 @@ static const OpRow kOpRows[] = {
     {"toss_after", "Dodge", "Toss Delay", OP_SLIDER, 0, 1.5f, 0.05f, "Seconds of the hold before she jumps and throws."},
     {"toss_release", "Dodge", "Toss Release", OP_SLIDER, 0, 1, 0.05f, "Seconds into the throw before it leaves her hand."},
     {"toss_speed", "Dodge", "Toss Speed", OP_SLIDER, 5, 80, 1, "Metres a second it flies."},
+    {"toss_lift_late", "Dodge", "Toss: Jump on Release", OP_TOGGLE, 0, 1, 1, "She throws on the ground and jumps as it leaves her hand (off: jump first)."},
     {"toss_collide", "Dodge", "Toss Collides From", OP_SLIDER, 0, 15, 0.5f, "Metres from her at which the thrown one collides again."},
     {"toss_blast", "Dodge", "Toss Landing Blast", OP_FIELD, 0, 200, 1, "Explosion where it lands (0: none; 59: crossbow bolt)."},
     {"grab_on_swing", "Dodge", "Grab on Counter Swing", OP_TOGGLE, 0, 1, 1, "Also grab with a swing after a perfect dodge (the old way)."},
