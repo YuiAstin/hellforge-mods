@@ -231,11 +231,6 @@ buttons. At the right, the characters with their mod icons and an Off; a click p
 
 ## Limits
 
-- **Kits on the options screen and the roster: 32** (`KB_ROSTER_MAX`, was 16 until 2026-12-14: Blaze made 18 kits and the
-  ones past 16 fell back to the MODS tab). The shared blocks were renamed (`roster32`, `options32`) so a kit built with 16
-  never shares one with a kit built with 32: every kit installed together must have the same number. Installed locally
-  in all 19 kits; the repo copies of the other kits take it when they are next released.
-
 ### 16 mods on one hooked function (found 2026-12-13)
 
 HellForge chains at most **16 hooks on one function** (`HOOK_LINKS 16` in `native/mod-loader/hooks.c`; the 17th is

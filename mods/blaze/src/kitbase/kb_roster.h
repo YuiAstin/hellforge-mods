@@ -18,7 +18,7 @@
 
 #include "kb_core.h"
 
-#define KB_ROSTER_MAX 32   /* 2026-12-14: 32 (Blaze made 18 kits; the 17th and on fell off the options screen) */
+#define KB_ROSTER_MAX 16
 #define KB_ROSTER_MAGIC 0x52425953u   /* "SYBR" */
 typedef struct KbRoster
 {
@@ -36,7 +36,7 @@ KB_FN KbRoster* Roster(void)
     if (kb_roster) return kb_roster;
     wchar_t name[64], lock[64];
     DWORD pid = GetCurrentProcessId();
-    _snwprintf(name, 64, L"Local\\yui.kitbase.roster32.%lu", (unsigned long)pid);
+    _snwprintf(name, 64, L"Local\\yui.kitbase.roster.%lu", (unsigned long)pid);
     _snwprintf(lock, 64, L"Local\\yui.kitbase.lock.%lu", (unsigned long)pid);
     if (!kb_roster_lock) kb_roster_lock = CreateMutexW(NULL, FALSE, lock);
     HANDLE m = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(KbRoster), name);
