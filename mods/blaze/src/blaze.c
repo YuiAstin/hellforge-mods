@@ -1,6 +1,7 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.44 (Yui: the toss still bursts at the top a lot): its path skips her own body too (it met her legs).
  * 0.1.43 (Yui: no more throws; the step 30% faster): the toss's direction from her hand scaled to its length (it flew
  * 0.04 m); her step on the curve 1.3 times as fast (step_speed).
  * 0.1.42 (Yui: the dump tells how it chews): the bite is the hit volume's own fields; hers take the CQC-9's (arc_bite),
@@ -156,7 +157,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.43"
+#define VERSION "0.1.44"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1300,16 +1301,11 @@ static void TossAim(const float from[3], float camUp)
     /* 0.1.29 (Yui: still bursts at the top sometimes): the ray from her hand skipped her but met the held one's own
      * body (taller than the 1 m it started past), so steep throws stopped at 1.5 m. Its own body is skipped now, and a
      * hit within 1 m of the start (her) is stepped past. */
-    float at = 0.5f, wall = -1;
-    for (int k = 0; k < 4 && at < n; k++)
-    {
-        float o[3] = {from[0] + g_tossDir[0] * at, from[1] + g_tossDir[1] * at, from[2] + g_tossDir[2] * at};
-        float h = RayWith(g_tossUnit, o, g_tossDir, n - at, 0, 0x80000009u, NULL);
-        if (h < 0 || h > n - at) { wall = -1; break; }
-        if (h < 1.0f && at + h < 2.0f) { at += h + 0.3f; continue; }   /* her own body near her hand */
-        wall = at + h;
-        break;
-    }
+    /* 0.1.44 (Yui: still bursts at the top a lot): the throws of 1.5-2.7 m went down past her own legs, 6 m up beside
+     * her (0.1.29 skipped only the thrown one): both her and it are skipped now, and the ground or a wall stops it */
+    uint32_t wid = 0;
+    float wall = WorldId(&wid) ? FirstWall(wid, from, g_tossDir, n, atomic_load(&g_unit), 0, g_tossUnit, NULL) : n + 1;
+    if (wall > n) wall = -1;
     g_tossLen = wall >= 0 && wall < n ? fmaxf(1.5f, wall - 0.4f) : n;
     memcpy(g_tossS, from, sizeof g_tossS);
 }
