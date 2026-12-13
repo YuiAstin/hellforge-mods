@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.30 (Yui: the basics: a step forward with each swing, and hit stop): each melee swing steps her forward (step,
+ * towards an enemy in front); a swing's first hit holds her and the one hit still hitstop s (a Power Strike's longer).
  * 0.1.29 (Yui: still bursts at the top sometimes): the throw's path skips the thrown one's own body (it stopped steep
  * throws at 1.5 m).
  * 0.1.28 (Yui: nothing stowed, the arms broken): the stow is selection 4 by default (nothing learned that session left
@@ -128,7 +130,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.29"
+#define VERSION "0.1.30"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -156,6 +158,7 @@ static int s_dodge = 1, s_gameSlide = 1;
 static float s_slideBoost = 1.0f, s_slideHold = 0, s_slideExtra = 0, s_slidePush = 0.35f, s_slideSpeed = 7, s_slideTime = 1;
 static int s_cancelSwing = 0;
 static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
+static float s_step = 0.6f, s_stepTime = 0.12f, s_stepReach = 3.5f, s_hitstop = 0.05f, s_hitstopPs = 0.1f;
 static float s_grabContact = 1.8f, s_tossAfter = 0.35f, s_tossLift = 6, s_tossRelease = 0.25f, s_tossSpeed = 30, s_tossRange = 40;
 static int s_toss = 1, s_tossBlast = 59;
 static float s_tossCollide = 4;
@@ -177,7 +180,7 @@ static const KbSetting kSettings[] = {
     KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1),
     KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0, 3), KB_F("slide_extra", s_slideExtra, 0, 20), KB_F("slide_push", s_slidePush, 0, 2), KB_F("slide_speed", s_slideSpeed, 0, 30), KB_F("slide_time", s_slideTime, 0.2f, 4), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
     KB_F("counter_window", s_counter, 0, 5),
-    KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_contact", s_grabContact, 0, 5), KB_I("toss", s_toss, 0, 1), KB_F("toss_after", s_tossAfter, 0, 3), KB_F("toss_lift", s_tossLift, 0, 12), KB_F("toss_release", s_tossRelease, 0, 1), KB_F("toss_speed", s_tossSpeed, 2, 100), KB_F("toss_range", s_tossRange, 3, 150), KB_I("toss_blast", s_tossBlast, 0, 200), KB_F("toss_collide", s_tossCollide, 0, 30), KB_I("toss_lift_late", s_tossLiftLate, 0, 1), KB_I("toss_stow", s_tossStow, 0, 16), KB_I("toss_stow_slide", s_tossStowSlide, 0, 1), KB_F("toss_switch", s_tossSwitch, 0.05f, 1), KB_I("grab_on_swing", s_grabOnSwing, 0, 1), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
+    KB_F("step", s_step, 0, 3), KB_F("step_time", s_stepTime, 0.03f, 0.5f), KB_F("step_reach", s_stepReach, 0, 8), KB_F("hitstop", s_hitstop, 0, 0.3f), KB_F("hitstop_ps", s_hitstopPs, 0, 0.5f), KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_contact", s_grabContact, 0, 5), KB_I("toss", s_toss, 0, 1), KB_F("toss_after", s_tossAfter, 0, 3), KB_F("toss_lift", s_tossLift, 0, 12), KB_F("toss_release", s_tossRelease, 0, 1), KB_F("toss_speed", s_tossSpeed, 2, 100), KB_F("toss_range", s_tossRange, 3, 150), KB_I("toss_blast", s_tossBlast, 0, 200), KB_F("toss_collide", s_tossCollide, 0, 30), KB_I("toss_lift_late", s_tossLiftLate, 0, 1), KB_I("toss_stow", s_tossStow, 0, 16), KB_I("toss_stow_slide", s_tossStowSlide, 0, 1), KB_F("toss_switch", s_tossSwitch, 0.05f, 1), KB_I("grab_on_swing", s_grabOnSwing, 0, 1), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
     KB_F("ps_every", s_psEvery, 1, 10), KB_F("ps_mult", s_psMult, 1, 20),
     KB_F("x_charge", s_xCharge, 0, 600), KB_F("x_mult", s_xMult, 1, 10), KB_F("x_taken", s_xTaken, 0, 0.95f),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 60), KB_F("c_ramp", s_cRamp, 0, 5), KB_F("c_cost", s_cCost, 0, 0.9f),
@@ -218,7 +221,10 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; ground and is lifted as it leaves her hand (0: lifted first, then the throw). toss_stow: the selection that stows her\n"
                "; weapon for the throw (4, the game's; one of her own grenades overrides it). toss_stow_slide 1: stowed as her slide starts\n"
                "; (back if it catches nothing). toss_switch: her weapon's stow and draw times, times this, for the toss.\n"
-               "grab_contact = %g\ngrab_on_swing = %d\ntoss = %d\ntoss_after = %g\ntoss_lift = %g\ntoss_release = %g\ntoss_speed = %g\ntoss_range = %g\ntoss_blast = %d\ntoss_collide = %g\ntoss_lift_late = %d\ntoss_stow = %d\ntoss_stow_slide = %d\ntoss_switch = %g\ngrab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
+               "; step: metres she steps forward with each melee swing over step_time s (towards the nearest enemy within\n"
+               "; step_reach m in front, stopping short of it). hitstop / hitstop_ps: seconds she and the one hit freeze on a\n"
+               "; swing's first hit / a Power Strike's (0: off).\n"
+               "step = %g\nstep_time = %g\nstep_reach = %g\nhitstop = %g\nhitstop_ps = %g\ngrab_contact = %g\ngrab_on_swing = %d\ntoss = %d\ntoss_after = %g\ntoss_lift = %g\ntoss_release = %g\ntoss_speed = %g\ntoss_range = %g\ntoss_blast = %d\ntoss_collide = %g\ntoss_lift_late = %d\ntoss_stow = %d\ntoss_stow_slide = %d\ntoss_switch = %g\ngrab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
                "; Power Strike: every ps_every-th swing's hits deal ps_mult x and stagger.\n"
                "ps_every = %g\nps_mult = %g\n"
                "; X, Chainsaw Extension Module: ready x_charge s after she spawns; on until she dies: melee x x_mult, x_taken less\n"
@@ -238,7 +244,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sawDamage, (double)s_sawAp, (double)s_heatLow, (double)s_heatHigh,
         (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_slideExtra, (double)s_slidePush, (double)s_slideSpeed, (double)s_slideTime, (double)s_dodgeSpeed,
-        (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_grabContact, s_grabOnSwing, s_toss, (double)s_tossAfter, (double)s_tossLift, (double)s_tossRelease, (double)s_tossSpeed, (double)s_tossRange, s_tossBlast, (double)s_tossCollide, s_tossLiftLate, s_tossStow, s_tossStowSlide, (double)s_tossSwitch, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
+        (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_step, (double)s_stepTime, (double)s_stepReach, (double)s_hitstop, (double)s_hitstopPs, (double)s_grabContact, s_grabOnSwing, s_toss, (double)s_tossAfter, (double)s_tossLift, (double)s_tossRelease, (double)s_tossSpeed, (double)s_tossRange, s_tossBlast, (double)s_tossCollide, s_tossLiftLate, s_tossStow, s_tossStowSlide, (double)s_tossSwitch, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
         (double)s_psEvery, (double)s_psMult, (double)s_xCharge, (double)s_xMult, (double)s_xTaken, (double)s_cCd, (double)s_cSeconds, (double)s_cRamp,
         (double)s_cCost, (double)s_cHeatBonus, (double)s_cRowFirst, (double)s_cRowStep, (double)s_cSpread, (double)s_cRowDelay, s_cShell, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
         (double)s_hpMult, (double)s_staminaMult, s_optionsKey);
@@ -262,6 +268,8 @@ static atomic_int g_defibPending;             /* the heal to give on the game th
 static int32_t g_maxHp;
 static unsigned g_swings, g_psSwings, g_psHits, g_sawHits, g_dodges, g_perfect, g_grabs, g_grabKills, g_defibs, g_cCasts, g_xCasts;
 static atomic_int g_psOn;                     /* the swing now is a Power Strike */
+static atomic_int g_hsSwingHit = 1, g_hsPs;   /* 0.1.30: the swing's first hit taken for the hit stop; that hit a Power Strike's */
+static atomic_uint g_hsTarget;
 static atomic_uint g_psTargets[8];            /* staggered this Power Strike */
 
 static int Me(float p[3], float fwd[2])
@@ -818,14 +826,26 @@ static UnitPtrFn g_unitPtr;
 static int g_animReady, g_abilityReady;
 static void* _Atomic g_frozenAsm;
 static atomic_uint g_frozenEnt, g_frozenPrev;
+/* 0.1.30 (Yui: hit stop): up to 4 machines held still until a tick (her and the one hit), and their abilities */
+#define HS_N 4
+static void* _Atomic g_hsAsm[HS_N];
+static atomic_uint g_hsEnt[HS_N];
+static atomic_ullong g_hsUntil[HS_N];
+static int HitStopped(void* m)
+{
+    unsigned long long now = GetTickCount64();
+    for (int i = 0; i < HS_N; i++)
+        if (m == atomic_load_explicit(&g_hsAsm[i], memory_order_relaxed) && now < atomic_load_explicit(&g_hsUntil[i], memory_order_relaxed)) return 1;
+    return 0;
+}
 static uint64_t DAsmUpdate(void* m, float dt, void* job)
 {
-    if (m && m == atomic_load_explicit(&g_frozenAsm, memory_order_relaxed)) dt = 0;
+    if (m && (m == atomic_load_explicit(&g_frozenAsm, memory_order_relaxed) || HitStopped(m))) dt = 0;
     return o_asmUpdate(m, dt, job);
 }
 static uint64_t DAsmAfter(void* m, float dt)
 {
-    if (m && m == atomic_load_explicit(&g_frozenAsm, memory_order_relaxed)) dt = 0;
+    if (m && (m == atomic_load_explicit(&g_frozenAsm, memory_order_relaxed) || HitStopped(m))) dt = 0;
     return o_asmAfter(m, dt);
 }
 static void AbilitySpeedOf(uintptr_t mgr, uint32_t e, float speed)
@@ -844,6 +864,27 @@ static void DAbilityUpdate(void* mgr, float dt)
     if (was && was != now) AbilitySpeedOf((uintptr_t)mgr, was, 1.0f);
     if (now) AbilitySpeedOf((uintptr_t)mgr, now, 0.0f);
     atomic_store_explicit(&g_frozenPrev, now, memory_order_relaxed);
+    /* hit stop: their running ability (her swing) held, then given its speed back */
+    static float back[HS_N];
+    static uint32_t held[HS_N];
+    unsigned long long t = GetTickCount64();
+    for (int i = 0; i < HS_N; i++)
+    {
+        uint32_t e = atomic_load_explicit(&g_hsEnt[i], memory_order_relaxed);
+        int on = e && t < atomic_load_explicit(&g_hsUntil[i], memory_order_relaxed);
+        if (on && held[i] != e)
+        {
+            uint32_t idx, count = 0;
+            uintptr_t recs = Pointer((uintptr_t)mgr + 0x38);
+            float sp = 1;
+            if (recs && ReadAt((uintptr_t)mgr + 0xC, &count, 4) && Lookup((uintptr_t)mgr + 0x18, e, 1u << 20, &idx) && idx < count && ReadAt(recs + 0xE0ull * idx + 0xC, &sp, 4) && sp > 0.01f)
+                back[i] = sp;
+            else back[i] = 1;
+            held[i] = e;
+        }
+        if (on) AbilitySpeedOf((uintptr_t)mgr, e, 0.0f);
+        else if (held[i]) { AbilitySpeedOf((uintptr_t)mgr, held[i], back[i]); held[i] = 0; }
+    }
     o_abilityUpdate(mgr, dt);
 }
 static void FreezeInstall(void)
@@ -860,6 +901,23 @@ static void FreezeInstall(void)
         hf->code_matches(game + 0x7C8921, "49 8b 7d 38 8b c8 49 8b 45 30 48 69 d9 e0 00 00 00 4c 8b 3c c8 80 7c 3b 10 00") &&
         !hf->hook(self, game + 0x7C8840, (void*)DAbilityUpdate, (void**)&o_abilityUpdate))
         g_abilityReady = 1;
+}
+static void HitStop(uint32_t e, double seconds)
+{
+    if (!g_animReady || !e || seconds <= 0) return;
+    uint32_t unit = UnitOf(e);
+    uintptr_t u = unit ? (uintptr_t)g_unitPtr(unit) : 0;
+    void* m = AddressOk(u, 0x180) ? (void*)Pointer(u + 0x178) : NULL;
+    if (!m) return;
+    unsigned long long now = GetTickCount64(), until = now + (unsigned long long)(seconds * 1000);
+    int slot = -1;
+    for (int i = 0; i < HS_N; i++) if (atomic_load(&g_hsAsm[i]) == m) { slot = i; break; }
+    for (int i = 0; slot < 0 && i < HS_N; i++) if (now >= atomic_load(&g_hsUntil[i])) slot = i;
+    if (slot < 0) return;
+    atomic_store(&g_hsUntil[slot], 0);
+    atomic_store(&g_hsAsm[slot], m);
+    atomic_store(&g_hsEnt[slot], g_abilityReady ? e : 0);
+    atomic_store(&g_hsUntil[slot], until);
 }
 static void Freeze(uint32_t e, uint32_t unit, int on)
 {
@@ -1458,6 +1516,7 @@ static void HeatFrame(float dt)
     else if (g_now - g_lastSawHit > s_heatWait || !held) g_heat = fmax(0, g_heat - dt / s_heatDrain);
     atomic_store(&g_heatPct, (int)(g_heat * 1000));
 }
+static void StepStart(void);
 static void SwingFrame(void)
 {
     static unsigned seen;
@@ -1471,6 +1530,72 @@ static void SwingFrame(void)
     int ps = every > 0 && g_swings % (unsigned)every == 0;
     if (ps) { for (int i = 0; i < 8; i++) atomic_store(&g_psTargets[i], 0); g_psSwings++; }
     atomic_store(&g_psOn, ps);
+    atomic_store(&g_hsSwingHit, 0);
+    StepStart();
+}
+/* 0.1.30 (Yui: she should step forward a bit with each swing): s_step m along her facing over step_time s, towards the
+ * nearest enemy within step_reach m in front and stopping 1.2 m short of it (none: the full step), placed each frame
+ * with the ground and walls checked; held still during a hit stop */
+static double g_swStepFrom, g_swStepLast;
+static float g_swStepDir[2], g_swStepLen, g_swStepDone;
+static void StepStart(void)
+{
+    float me[3], fwd[2];
+    if (s_step <= 0 || atomic_load(&g_held) || g_tossE || !Me(me, fwd)) return;
+    float len = s_step, best = s_stepReach * s_stepReach;
+    for (int k = 0; k < FOES; k++)
+    {
+        uint32_t e = g_foe[k];
+        float p[3];
+        if (!e || !Alive(e) || !EntityPos(e, p)) continue;
+        float dx = p[0] - me[0], dy = p[1] - me[1], d2 = dx * dx + dy * dy;
+        if (d2 > best || fabsf(p[2] - me[2]) > 2.0f) continue;
+        float n = sqrtf(d2);
+        if (n > 0.3f && (dx * fwd[0] + dy * fwd[1]) / n < 0.7f) continue;
+        best = d2;
+        len = fminf(s_step * 1.5f, fmaxf(0, n - 1.2f));   /* up to it, a little further than a plain step */
+    }
+    g_swStepDir[0] = fwd[0]; g_swStepDir[1] = fwd[1];
+    g_swStepLen = len;
+    g_swStepDone = 0;
+    g_swStepFrom = g_swStepLast = g_now;
+}
+static void StepFrame(void)
+{
+    if (!g_swStepFrom || !g_setPosition) return;
+    uint32_t me = atomic_load(&g_avatar);
+    if (!me || !g_alive || g_swStepDone >= g_swStepLen || g_now - g_swStepFrom > s_stepTime * 3) { g_swStepFrom = 0; return; }
+    double dt = g_now - g_swStepLast;
+    g_swStepLast = g_now;
+    if (atomic_load(&g_hsSwingHit) && g_now - g_swStepFrom < s_stepTime * 3)
+    {
+        /* held still while her hit stop runs */
+        unsigned long long t = GetTickCount64();
+        int stopped = 0;
+        for (int i = 0; i < HS_N; i++) if (atomic_load(&g_hsEnt[i]) == me && t < atomic_load(&g_hsUntil[i])) stopped = 1;
+        if (stopped) { g_swStepFrom += dt; return; }
+    }
+    float d = fminf(g_swStepLen - g_swStepDone, g_swStepLen * (float)(dt / fmax(0.01, (double)s_stepTime)));
+    float p[3];
+    if (d <= 0 || !PlayerPose(p, NULL)) return;
+    float from[3] = {p[0], p[1], p[2] + 1.0f}, dir[3] = {g_swStepDir[0], g_swStepDir[1], 0};
+    float wall = RayWith(atomic_load(&g_unit), from, dir, d + 0.5f, 0, 0x80000009u, NULL);
+    if (wall >= 0 && wall <= d + 0.5f) { g_swStepFrom = 0; return; }   /* a wall or an enemy right there */
+    float q[3] = {p[0] + dir[0] * d, p[1] + dir[1] * d, p[2]};
+    float top[3] = {q[0], q[1], q[2] + 1.0f}, down[3] = {0, 0, -1};
+    float g = RayWith(atomic_load(&g_unit), top, down, 2.0f, 0, 0x80000009u, NULL);
+    if (g >= 0 && g <= 2.0f) q[2] = top[2] - g;
+    g_setPosition(NULL, me, q);
+    g_swStepDone += d;
+}
+static void HitStopFrame(void)
+{
+    uint32_t t = atomic_exchange(&g_hsTarget, 0), me = atomic_load(&g_avatar);
+    if (!t || !me) return;
+    double s = atomic_load(&g_hsPs) ? s_hitstopPs : s_hitstop;
+    if (s <= 0) return;
+    HitStop(me, s);
+    if (Alive(t)) HitStop(t, s * 1.5);   /* the one hit a little longer */
 }
 
 /* ---- X and C ------------------------------------------------------------------------------------------------------ */
@@ -1646,6 +1771,8 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     int melee = (d->kind == 5 || d->kind == 6 || d->kind == 7) && PlayerPose(mePos, NULL) && Dist2(d->position, mePos) < 6.0f * 6.0f;
     if (!melee) return;
     NoteTarget(d);
+    /* 0.1.30: hit stop on a swing's first hit (and a Power Strike's), from the game thread */
+    if (!atomic_exchange(&g_hsSwingHit, 1)) { atomic_store(&g_hsTarget, d->target); atomic_store(&g_hsPs, atomic_load(&g_psOn)); }
     double mult = 1;
     if (atomic_load(&g_sawHeld))
     {
@@ -1901,6 +2028,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     SawFrame();
     SwingSwap(atomic_load(&g_sawHeld) && g_alive);
     SwingFrame();
+    StepFrame();
+    HitStopFrame();
     SlideGrabFrame();
     GrabFrame();
     TossFrame();
@@ -1917,7 +2046,7 @@ static const KbOption kOptions[] = {
     {"saw_damage", &s_sawDamage, NULL}, {"saw_ap", &s_sawAp, NULL}, {"heat_low", &s_heatLow, NULL}, {"heat_high", &s_heatHigh, NULL},
     {"heat_speed", &s_heatSpeed, NULL}, {"heat_fill", &s_heatFill, NULL}, {"heat_wait", &s_heatWait, NULL}, {"heat_drain", &s_heatDrain, NULL},
     {"swing_swap", NULL, &s_swingSwap}, {"dodge", NULL, &s_dodge}, {"game_slide", NULL, &s_gameSlide}, {"slide_boost", &s_slideBoost, NULL}, {"cancel_swing", NULL, &s_cancelSwing}, {"slide_hold", &s_slideHold, NULL}, {"slide_extra", &s_slideExtra, NULL}, {"slide_push", &s_slidePush, NULL}, {"slide_speed", &s_slideSpeed, NULL}, {"slide_time", &s_slideTime, NULL}, {"dodge_speed", &s_dodgeSpeed, NULL}, {"dodge_time", &s_dodgeTime, NULL},
-    {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_contact", &s_grabContact, NULL}, {"toss", NULL, &s_toss}, {"toss_after", &s_tossAfter, NULL}, {"toss_lift", &s_tossLift, NULL}, {"toss_release", &s_tossRelease, NULL}, {"toss_speed", &s_tossSpeed, NULL}, {"toss_range", &s_tossRange, NULL}, {"toss_blast", NULL, &s_tossBlast}, {"toss_collide", &s_tossCollide, NULL}, {"toss_lift_late", NULL, &s_tossLiftLate}, {"toss_stow", NULL, &s_tossStow}, {"toss_stow_slide", NULL, &s_tossStowSlide}, {"toss_switch", &s_tossSwitch, NULL}, {"grab_on_swing", NULL, &s_grabOnSwing}, {"grab_damage", &s_grabDamage, NULL},
+    {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"step", &s_step, NULL}, {"step_time", &s_stepTime, NULL}, {"step_reach", &s_stepReach, NULL}, {"hitstop", &s_hitstop, NULL}, {"hitstop_ps", &s_hitstopPs, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_contact", &s_grabContact, NULL}, {"toss", NULL, &s_toss}, {"toss_after", &s_tossAfter, NULL}, {"toss_lift", &s_tossLift, NULL}, {"toss_release", &s_tossRelease, NULL}, {"toss_speed", &s_tossSpeed, NULL}, {"toss_range", &s_tossRange, NULL}, {"toss_blast", NULL, &s_tossBlast}, {"toss_collide", &s_tossCollide, NULL}, {"toss_lift_late", NULL, &s_tossLiftLate}, {"toss_stow", NULL, &s_tossStow}, {"toss_stow_slide", NULL, &s_tossStowSlide}, {"toss_switch", &s_tossSwitch, NULL}, {"grab_on_swing", NULL, &s_grabOnSwing}, {"grab_damage", &s_grabDamage, NULL},
     {"grab_time", &s_grabTime, NULL}, {"grab_kill_cap", &s_grabKillCap, NULL}, {"ps_every", &s_psEvery, NULL}, {"ps_mult", &s_psMult, NULL},
     {"x_charge", &s_xCharge, NULL}, {"x_mult", &s_xMult, NULL}, {"x_taken", &s_xTaken, NULL},
     {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_ramp", &s_cRamp, NULL}, {"c_cost", &s_cCost, NULL}, {"c_heat_bonus", &s_cHeatBonus, NULL},
