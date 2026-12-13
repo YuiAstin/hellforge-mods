@@ -1,6 +1,7 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.41 (Yui: see how the game makes the saw chew): her running swing's ability record logged every frame (a probe).
  * 0.1.40 (Yui: the arc should stop and grind; the toss measured from her arm): the arc's first hit holds her swing
  * arc_grind s (0.35) with her hit volume grinding on; the toss flies along the crosshair's direction from her hand.
  * 0.1.39 (Yui: the saw hits on the wind-up, not the arc: both): her hit volume through her clip's arc (arc_start 0.55
@@ -151,7 +152,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.40"
+#define VERSION "0.1.41"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -303,7 +304,8 @@ static atomic_int g_defibPending;             /* the heal to give on the game th
 static int32_t g_maxHp;
 static unsigned g_swings, g_psSwings, g_psHits, g_sawHits, g_dodges, g_perfect, g_grabs, g_grabKills, g_defibs, g_cCasts, g_xCasts;
 static atomic_int g_psOn;                     /* the swing now is a Power Strike */
-static atomic_int g_hsSwingHit = 1, g_hsPs;   /* 0.1.30: the swing's first hit taken for the hit stop; that hit a Power Strike's */
+static atomic_int g_hsSwingHit = 1, g_hsPs;
+static atomic_uint g_sawHitTick;   /* 0.1.30: the swing's first hit taken for the hit stop; that hit a Power Strike's */
 static atomic_uint g_hsTarget;
 static atomic_uint g_psTargets[8];            /* staggered this Power Strike */
 
@@ -1796,6 +1798,41 @@ static void InputWatchFrame(void)
     Log("input watch: speed %.2f; +A7AC0: %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f | %.2f %.2f %.2f", (double)sp, a[0], a[1], a[2], a[3], a[4],
         a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13], a[14], a[15]);
 }
+/* 0.1.41 (Yui: see how the game makes the saw chew, so the arc's grind blends in): her running swing's ability record
+ * (the ability manager [game+0x3326640], 0xE0 a record) logged every frame of a swing (ability_watch), with her saw's
+ * hits marked: the bite's own speed, phase and timer fields */
+static int s_abilityWatch = 1;
+static void AbilityWatchFrame(void)
+{
+    static unsigned lines;
+    static uint8_t last[0x60];
+    static unsigned lastHits;
+    uint32_t me = atomic_load(&g_avatar);
+    if (!s_abilityWatch || !me || lines >= 900) return;
+    uintptr_t mgr = Pointer(game + 0x3326640), recs;
+    uint32_t idx = 0;
+    if (!InManager(mgr, me, &idx) || !(recs = Pointer(mgr + 0x38))) return;
+    uint8_t r[0x60];
+    if (!ReadAt(recs + 0xE0ull * idx, r, sizeof r)) return;
+    if (!r[0x10]) { memset(last, 0, sizeof last); return; }
+    unsigned hits = atomic_load(&g_sawHitTick);
+    if (!memcmp(r, last, sizeof r) && hits == lastHits) return;
+    memcpy(last, r, sizeof r);
+    char line[600];
+    int k = snprintf(line, sizeof line, "ability %u%s:", *(uint32_t*)r, hits != lastHits ? " HIT" : "");
+    lastHits = hits;
+    for (int i = 1; i < 0x60 / 4 && k < (int)sizeof line - 24; i++)
+    {
+        uint32_t w = ((uint32_t*)r)[i];
+        float f;
+        memcpy(&f, &w, 4);
+        if (w == 0) k += snprintf(line + k, sizeof line - k, " 0");
+        else if (fabsf(f) > 1e-4f && fabsf(f) < 1e5f) k += snprintf(line + k, sizeof line - k, " %.3f", (double)f);
+        else k += snprintf(line + k, sizeof line - k, " #%X", w);
+    }
+    lines++;
+    Log("%s", line);
+}
 static void HitStopFrame(void)
 {
     uint32_t t = atomic_exchange(&g_hsTarget, 0), me = atomic_load(&g_avatar);
@@ -1986,6 +2023,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     int melee = (d->kind == 5 || d->kind == 6 || d->kind == 7) && PlayerPose(mePos, NULL) && Dist2(d->position, mePos) < 6.0f * 6.0f;
     if (!melee) return;
     NoteTarget(d);
+    atomic_fetch_add(&g_sawHitTick, 1);
     /* 0.1.30: hit stop on a swing's first hit (and a Power Strike's), from the game thread */
     if (!atomic_exchange(&g_hsSwingHit, 1)) { atomic_store(&g_hsTarget, d->target); atomic_store(&g_hsPs, atomic_load(&g_psOn)); }
     double mult = 1;
@@ -2246,6 +2284,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     StepFrame();
     CurveFrame();
     ArcFrame();
+    AbilityWatchFrame();
     HitStopFrame();
     InputWatchFrame();
     SlideGrabFrame();
