@@ -228,3 +228,20 @@ buttons. At the right, the characters with their mod icons and an Off; a click p
   them. Choices are saved to `%LOCALAPPDATA%\HellForgeMods\<kit>.ini` at the screen's close, the pick to `kits.ini`.
 - A kit on the screen answers 1 from `<kit>_options_screen(1)`, and its HUD then leaves its rows off the Mod Options Menu.
 - On a HellForge without screens nothing changes: the Mod Options Menu, as released.
+
+## Limits
+
+### 16 mods on one hooked function (found 2026-12-13)
+
+HellForge chains at most **16 hooks on one function** (`HOOK_LINKS 16` in `native/mod-loader/hooks.c`; the 17th is
+refused: "16 hooks on it already (the most)"). Every kit's `HitsInstall` hooks the hit calculation
+(game.dll+0x129DC30), and so do Shared Mods (Armor Piercing), Primed Sure Footed and some probes. With Blaze in, 21 mods
+asked: the five last to load (Mostima, Primed Sure Footed, Vector, Voymastina, W) were refused, and a refused kit loses
+its i-frames, its own-blast rule and its hit edits; Primed Sure Footed refuses to run at all. `hooks.tsv` in a session's
+logs lists each chain.
+
+- **For now:** no more than 16 such mods on at once (2026-12-13: Boss Probe, Vector, Voymastina and W turned off, the Grab
+  Probe's hit hook dropped).
+- **Ways out:** HellForge's limit raised (a one-line change upstream, `HOOK_LINKS`); or one shared hit hook in kitbase
+  (Shared Mods, which starts first, hooks the calculation once and every kit adds its callbacks to it), which changes
+  every kit, the released ones too.
