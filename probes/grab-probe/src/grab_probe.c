@@ -19,6 +19,7 @@
  *   sets the hit result's knockdown flag, the one Primed Sure Footed clears on the player; it is still placed at the
  *   hand each frame: does the ragdoll follow?), 3 frozen, then flung when let go (pushed 12 m/s ahead and 5 up, and its
  *   hits in the next 1.5 s knock it down). Keep swinging while it is held: the flag rides on a hit.
+ * 0.2.7: the hit hook dropped (it left Primed Sure Footed out: 16 mods at most on the hit calculation); no knockdown.
  * 0.2.6 (0.2.5's fling by velocity moved it 0.7 m): the fling places it along an arc, 5 m ahead and 1.5 m up over 0.4 s.
  * 0.2.5 (0.2.4: every one to be flung died to her swings first): in mode 3 her hits on the held one do nothing.
  * 0.2.4 (Yui: one that lives sinks into the ground): never held under the ground, and set down on it when let go.
@@ -42,7 +43,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.6"
+#define VERSION "0.2.7"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -534,8 +535,9 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     KbWorldInstall();
-    kb_hit_after = HitAfter;
-    HitsInstall("the knockdown on the held one");
+    /* 0.2.7: no hit hook (the hit calculation takes 16 mods at most: this probe and Blaze put Primed Sure Footed over it).
+     * The knockdown on the held or flung one is gone with it (bots have no ragdoll). */
+    (void)HitAfter;
     NoCollideInstall();
     FreezeInstall();
     s_node = (NodeFn)hf_fn_UnitNode(self);
