@@ -16,6 +16,7 @@
  *   the left arm's IK (chain 4) in the four layer-9 states: 0 (her swing is one-handed)
  *   layer 18's melee_generic states: mask 40 (the game's 41 moved her left arm)
  *   swing_constraint 0: the 18 swing states' constraint lists emptied (tested with it; the turn was her clip's spine) */
+#include "legs.h"
 #define SM_TYPE UINT64_C(0xA486D4045106165C)
 #define SM_NAME UINT64_C(0x4D1C334D294DFA97)
 #define SM_CLIPS_323 0x236798u
@@ -167,6 +168,29 @@ static void SwingSwap(int on)
     for (int i = 0; i < 6; i++) { int32_t m = on ? 40 : g_maskSaved[i]; bad += !SwWrite(lists + kGenericMask[i], &m, 4); }
     if (!s_swingConstraint || !on)
         for (int i = 0; i < NCON; i++) { uint32_t c = on ? 0 : g_conSaved[i]; bad += !SwWrite(lists + (uintptr_t)(intptr_t)kConstraintCount[i], &c, 4); }
+    /* 0.1.31: her legs free (legs.h): layer 1's swing states masked off the legs, layer 0 kept out of its swing states */
+    static int legOn;
+    int legWant = on && s_swingLegs;
+    static int legSeen;
+    if (!legSeen)
+    {
+        int32_t m = 0;
+        legSeen = 1;
+        if (!hf->read(lists + (uintptr_t)(intptr_t)kLegMask[0], &m, 4) && m == 51) legOn = 1;   /* ours from before a reload */
+    }
+    if (legWant != legOn)
+    {
+        int ok = 1;
+        for (int i = 0; i < 12 && ok; i++) { int32_t m = 0; ok = !hf->read(lists + (uintptr_t)(intptr_t)kLegMask[i], &m, 4) && m == (legOn ? 51 : -1); }
+        for (int i = 0; i < 40 && ok; i++) { uint32_t h = 0; ok = !hf->read(lists + (uintptr_t)(intptr_t)kLegEvent[i], &h, 4) && h == kLegEventHash[i] + (legOn ? 1u : 0u); }
+        if (ok)
+        {
+            for (int i = 0; i < 12; i++) { int32_t m = legWant ? 51 : -1; bad += !SwWrite(lists + (uintptr_t)(intptr_t)kLegMask[i], &m, 4); }
+            for (int i = 0; i < 40; i++) { uint32_t h = kLegEventHash[i] + (legWant ? 1u : 0u); bad += !SwWrite(lists + (uintptr_t)(intptr_t)kLegEvent[i], &h, 4); }
+            legOn = legWant;
+        }
+        else { static unsigned t; if (t++ < 3) Log("her swings: her legs stay locked (the machine is not as expected there)"); }
+    }
     g_swOn = on;
     if (on) g_swOns++;
     static unsigned told;
