@@ -162,6 +162,10 @@ static void SwingSwap(int on)
         uint64_t want[NCLIP];
         memcpy(want, g_swSaved[i], 8 * kSw[i].n);
         if (on) want[0] = kSw[i].swing && s_swingB ? s_swingB : s_swingA;   /* the hand's clip, and the body's standing slot */
+        /* 0.1.34 (Yui: swinging while moving is not my animation): with her legs free (swing_legs), the body states'
+         * walking slots get her clip too; the mask keeps her legs in the game's walk, her upper body is all hers */
+        if (on && s_swingLegs && !kSw[i].hand)
+            for (uint32_t k = 1; k < kSw[i].n; k++) want[k] = want[0];
         bad += !SwWrite(lists + (uintptr_t)(intptr_t)kSw[i].delta, want, 8 * kSw[i].n);
     }
     for (int i = 0; i < 4; i++) { float w = on ? 0.0f : g_ikSaved[i]; bad += !SwWrite(lists + kIkWeight[i], &w, 4); }

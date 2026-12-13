@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.34 (Yui: the swing while moving is not mine): with her legs free, every walking slot of the swing's body states
+ * plays her clip (upper body only; the legs keep the game's walk).
  * 0.1.33 (Yui: if the game just sends walk, do the same): the step sends her walk (jog past step_anim 2.5) and idle
  * after it, when she stood still (step_events); step_input off.
  * 0.1.32 (Yui: still a slide either way: see how the game makes her walk): her action record's direction logged with
@@ -138,7 +140,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.33"
+#define VERSION "0.1.34"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
