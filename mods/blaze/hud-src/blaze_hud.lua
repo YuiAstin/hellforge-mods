@@ -467,6 +467,8 @@ local OPTIONS = {
     {'c_heat_bonus', 'slider', 'Boiling Burst: Heat Bonus', 1, 5, 0.1, 'Her saw heats this many times faster during it (1: none).'},
     {'dodge', 'toggle', 'Dodge: Slide Dodge', nil, nil, nil, 'Her dive is a slide with a moment in which hits do nothing.', true},
     {'iframes', 'slider', 'Dodge: Dodge Window', 0, 1, 0.05, "Seconds at the slide's start in which hits do nothing."},
+    {'slide_speed', 'slider', 'Dodge: Slide Speed', 0, 15, 0.5, "Metres a second of her slide on flat ground (the game's: 3)."},
+    {'slide_time', 'slider', 'Dodge: Slide Length', 0.5, 3, 0.1, "How long her slide lasts, times the game's."},
     {'counter_window', 'slider', 'Dodge: Counter Window', 0, 3, 0.1, 'Seconds after a perfect dodge in which a swing grabs.'},
     {'grab_damage', 'slider', 'Dodge: Grab Damage', 0, 5000, 50, "Damage the grab's saw deals over the hold."},
     {'ps_mult', 'slider', 'Power Strike: Damage', 1, 6, 0.1, "Every third swing's hits times this.", true},
