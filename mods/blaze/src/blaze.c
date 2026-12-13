@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.17 (Yui: the slide is right now; the grab still killed all it held): she grabs the first enemy she runs into during
+ * a slide (grab_contact m), no swing needed (grab_on_swing 0); the held one takes only grab_damage over the hold.
  * 0.1.16 (Yui: the slide still slow; the grab killed all it touched): her slide's speed is the game's own slide speed
  * in her Avatar settings (slide_speed, 7 m/s; the game's 3), not a push; the grab's damage paced over the hold whatever
  * hits the held one (her running chainsaw ground it); no shells as a mission begins.
@@ -100,7 +102,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.16"
+#define VERSION "0.1.17"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -128,6 +130,8 @@ static int s_dodge = 1, s_gameSlide = 1;
 static float s_slideBoost = 1.0f, s_slideHold = 0, s_slideExtra = 0, s_slidePush = 0.35f, s_slideSpeed = 7, s_slideTime = 1;
 static int s_cancelSwing = 0;
 static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
+static float s_grabContact = 1.8f;
+static int s_grabOnSwing = 0;
 static float s_grabReach = 3, s_grabDamage = 1500, s_grabTime = 1.5f, s_grabKillCap = 2000;
 static float s_psEvery = 3, s_psMult = 2.9f;
 static float s_xCharge = 60, s_xMult = 2, s_xTaken = 0.35f;
@@ -143,7 +147,7 @@ static const KbSetting kSettings[] = {
     KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1),
     KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0, 3), KB_F("slide_extra", s_slideExtra, 0, 20), KB_F("slide_push", s_slidePush, 0, 2), KB_F("slide_speed", s_slideSpeed, 0, 30), KB_F("slide_time", s_slideTime, 0.2f, 4), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
     KB_F("counter_window", s_counter, 0, 5),
-    KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
+    KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_contact", s_grabContact, 0, 5), KB_I("grab_on_swing", s_grabOnSwing, 0, 1), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
     KB_F("ps_every", s_psEvery, 1, 10), KB_F("ps_mult", s_psMult, 1, 20),
     KB_F("x_charge", s_xCharge, 0, 600), KB_F("x_mult", s_xMult, 1, 10), KB_F("x_taken", s_xTaken, 0, 0.95f),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 60), KB_F("c_ramp", s_cRamp, 0, 5), KB_F("c_cost", s_cCost, 0, 0.9f),
@@ -177,7 +181,8 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "dodge = %d\ngame_slide = %d\nslide_boost = %g\ncancel_swing = %d\nslide_hold = %g\nslide_extra = %g\nslide_push = %g\nslide_speed = %g\nslide_time = %g\ndodge_speed = %g\ndodge_time = %g\niframes = %g\ncounter_window = %g\n"
                "; The grab: the nearest enemy within grab_reach m in front of her, held grab_time s while sawn for grab_damage; at\n"
                "; the end one of grab_kill_cap health or less dies.\n"
-               "grab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
+               "; grab_contact: metres; the first enemy this close during her slide is grabbed (0: off). grab_on_swing 1: a swing in the counter window grabs too.\n"
+               "grab_contact = %g\ngrab_on_swing = %d\ngrab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
                "; Power Strike: every ps_every-th swing's hits deal ps_mult x and stagger.\n"
                "ps_every = %g\nps_mult = %g\n"
                "; X, Chainsaw Extension Module: ready x_charge s after she spawns; on until she dies: melee x x_mult, x_taken less\n"
@@ -197,7 +202,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sawDamage, (double)s_sawAp, (double)s_heatLow, (double)s_heatHigh,
         (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_slideExtra, (double)s_slidePush, (double)s_slideSpeed, (double)s_slideTime, (double)s_dodgeSpeed,
-        (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
+        (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_grabContact, s_grabOnSwing, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
         (double)s_psEvery, (double)s_psMult, (double)s_xCharge, (double)s_xMult, (double)s_xTaken, (double)s_cCd, (double)s_cSeconds, (double)s_cRamp,
         (double)s_cCost, (double)s_cHeatBonus, (double)s_cRowFirst, (double)s_cRowStep, (double)s_cSpread, (double)s_cRowDelay, s_cShell, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
         (double)s_hpMult, (double)s_staminaMult, s_optionsKey);
@@ -285,6 +290,7 @@ static void SendAnim(uint32_t entity, uint32_t event)
 
 /* ---- the dodge: the dive replaced by a slide, with i-frames (Dodge Probe 0.3.2 mode 3) ---------------------------- */
 static atomic_ullong g_iframesUntilMs, g_counterUntilMs;
+static atomic_int g_slideGrabAsk;
 static atomic_uint g_dodgeAsk, g_perfectHits;
 typedef uint64_t (*DiveFn)(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d);
 static DiveFn s_dive;
@@ -462,7 +468,9 @@ static uint64_t DiveDetour(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d)
         unsigned long long now = GetTickCount64();
         if (s_cancelSwing) CancelSwing(me);
         atomic_store(&g_iframesUntilMs, now + (unsigned long long)(s_iframes * 1000));
-        if (!GameSlide(ctx, me)) atomic_fetch_add(&g_dodgeAsk, 1);   /* the game would not: her own stepped slide */
+        int game = GameSlide(ctx, me);
+        if (!game) atomic_fetch_add(&g_dodgeAsk, 1);   /* the game would not: her own stepped slide */
+        atomic_store(&g_slideGrabAsk, game ? 1 : 2);
         return 0;
     }
     return s_dive(ctx, b, c, d);
@@ -846,11 +854,23 @@ static void GrabRelease(const char* why)
     static unsigned told;
     if (told++ < 16) Log("the grab: let go (%s) after %.1f s, %s", why, g_now - g_grabStart, dead ? "it is dead" : "it lives");
 }
-static void Grab(void)
+/* 0.1.17 (Yui: grab the first enemy she runs into while sliding, not on a swing after the dodge): through each slide of
+ * hers, the first live enemy within grab_contact m (not behind her) is grabbed and held at her left hand; no swing. */
+static double g_slideGrabUntil;
+static int Grab(float reach, float cone, int quiet);
+static void SlideGrabFrame(void)
+{
+    int ask = atomic_exchange(&g_slideGrabAsk, 0);
+    if (ask) g_slideGrabUntil = g_now + 0.1 + (ask == 1 ? 0.5 * s_slideTime : s_dodgeTime);
+    if (!g_slideGrabUntil) return;
+    if (g_now >= g_slideGrabUntil || !g_alive || s_grabContact <= 0) { g_slideGrabUntil = 0; return; }
+    if (!atomic_load(&g_held) && Grab(s_grabContact, -0.2f, 1)) g_slideGrabUntil = 0;
+}
+static int Grab(float reach, float cone, int quiet)
 {
     float me[3], fwd[2];
-    if (atomic_load(&g_held) || !Me(me, fwd)) return;
-    float best = s_grabReach * s_grabReach + 1;
+    if (atomic_load(&g_held) || !Me(me, fwd)) return 0;
+    float best = reach * reach + 1;
     uint32_t pick = 0;
     for (int k = 0; k < FOES; k++)
     {
@@ -858,12 +878,12 @@ static void Grab(void)
         float p[3];
         if (!e || !Alive(e) || !EntityPos(e, p)) continue;
         float dx = p[0] - me[0], dy = p[1] - me[1], d2 = dx * dx + dy * dy;
-        if (d2 > s_grabReach * s_grabReach || fabsf(p[2] - me[2]) > 2.5f) continue;
+        if (d2 > reach * reach || fabsf(p[2] - me[2]) > 2.5f) continue;
         float n = sqrtf(d2);
-        if (n > 0.3f && (dx * fwd[0] + dy * fwd[1]) / n < 0.5f) continue;
+        if (n > 0.3f && (dx * fwd[0] + dy * fwd[1]) / n < cone) continue;
         if (d2 < best) { best = d2; pick = e; }
     }
-    if (!pick) { static unsigned told; if (told++ < 8) Log("the counter: no enemy within %.1f m in front of her to grab", (double)s_grabReach); return; }
+    if (!pick) { static unsigned told; if (!quiet && told++ < 8) Log("the counter: no enemy within %.1f m in front of her to grab", (double)reach); return 0; }
     float root[3], off[3] = {0, 0, 1};
     g_heldUnit = UnitOf(pick);
     EntityPos(pick, root);
@@ -883,6 +903,7 @@ static void Grab(void)
     atomic_store(&g_counterUntilMs, 0);
     static unsigned told;
     if (told++ < 16) Log("the counter: grabbed entity %u, %.1f m in front of her%s", pick, (double)sqrtf(best), g_volOn ? "" : " (her hit volume refused: no damage)");
+    return 1;
 }
 static void GrabFrame(void)
 {
@@ -1094,7 +1115,7 @@ static void SwingFrame(void)
     seen = n;
     g_swings++;
     /* the counter: a swing in the window grabs */
-    if (GetTickCount64() < atomic_load(&g_counterUntilMs) && !atomic_load(&g_held)) Grab();
+    if (s_grabOnSwing && GetTickCount64() < atomic_load(&g_counterUntilMs) && !atomic_load(&g_held)) Grab(s_grabReach, 0.5f, 0);
     int every = (int)(s_psEvery + 0.5f);
     int ps = every > 0 && g_swings % (unsigned)every == 0;
     if (ps) { for (int i = 0; i < 8; i++) atomic_store(&g_psTargets[i], 0); g_psSwings++; }
@@ -1254,7 +1275,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
     if (e->cancel || d->amount <= 0 || !me || d->target == me) return;
     uint32_t held = atomic_load(&g_held);
-    if (held && d->target == held && (d->kind == 5 || d->kind == 6 || d->kind == 7 || MineHit(d)))
+    if (held && d->target == held)   /* 0.1.17: every hit on it, whoever's (the saw's first ones were not known as hers) */
     {
         /* 0.1.16 (Yui: the grab killed all it touched): the running chainsaw grinds the held one many times a frame, and
          * its first hits came before her hits were known as hers (the saw's full damage). Now every melee hit on the held
@@ -1526,6 +1547,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     SawFrame();
     SwingSwap(atomic_load(&g_sawHeld) && g_alive);
     SwingFrame();
+    SlideGrabFrame();
     GrabFrame();
     HeatFrame(dt);
     SpeedFrame();
@@ -1537,7 +1559,7 @@ static const KbOption kOptions[] = {
     {"saw_damage", &s_sawDamage, NULL}, {"saw_ap", &s_sawAp, NULL}, {"heat_low", &s_heatLow, NULL}, {"heat_high", &s_heatHigh, NULL},
     {"heat_speed", &s_heatSpeed, NULL}, {"heat_fill", &s_heatFill, NULL}, {"heat_wait", &s_heatWait, NULL}, {"heat_drain", &s_heatDrain, NULL},
     {"swing_swap", NULL, &s_swingSwap}, {"dodge", NULL, &s_dodge}, {"game_slide", NULL, &s_gameSlide}, {"slide_boost", &s_slideBoost, NULL}, {"cancel_swing", NULL, &s_cancelSwing}, {"slide_hold", &s_slideHold, NULL}, {"slide_extra", &s_slideExtra, NULL}, {"slide_push", &s_slidePush, NULL}, {"slide_speed", &s_slideSpeed, NULL}, {"slide_time", &s_slideTime, NULL}, {"dodge_speed", &s_dodgeSpeed, NULL}, {"dodge_time", &s_dodgeTime, NULL},
-    {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_damage", &s_grabDamage, NULL},
+    {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_contact", &s_grabContact, NULL}, {"grab_on_swing", NULL, &s_grabOnSwing}, {"grab_damage", &s_grabDamage, NULL},
     {"grab_time", &s_grabTime, NULL}, {"grab_kill_cap", &s_grabKillCap, NULL}, {"ps_every", &s_psEvery, NULL}, {"ps_mult", &s_psMult, NULL},
     {"x_charge", &s_xCharge, NULL}, {"x_mult", &s_xMult, NULL}, {"x_taken", &s_xTaken, NULL},
     {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_ramp", &s_cRamp, NULL}, {"c_cost", &s_cCost, NULL}, {"c_heat_bonus", &s_cHeatBonus, NULL},
