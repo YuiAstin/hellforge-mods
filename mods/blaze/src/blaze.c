@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.29 (Yui: still bursts at the top sometimes): the throw's path skips the thrown one's own body (it stopped steep
+ * throws at 1.5 m).
  * 0.1.28 (Yui: nothing stowed, the arms broken): the stow is selection 4 by default (nothing learned that session left
  * her weapon out, and the throw over it broke her arms); no throw animation when nothing was stowed.
  * 0.1.27 (Yui: through the state machine): the draw and holster states play at attack_speed, 1 / toss_switch while the
@@ -126,7 +128,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.28"
+#define VERSION "0.1.29"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1156,9 +1158,20 @@ static void TossAim(const float from[3], float camUp)
     if (n < 0.5f) { v[0] = fwd[0]; v[1] = fwd[1]; v[2] = fwd[2]; n = 1; }
     for (int i = 0; i < 3; i++) g_tossDir[i] = v[i] / n;
     /* a wall or the ground on the way stops it first */
-    float out[3] = {from[0] + g_tossDir[0], from[1] + g_tossDir[1], from[2] + g_tossDir[2]};   /* past its own body and her */
-    float wall = n > 1.5f ? RayWith(atomic_load(&g_unit), out, g_tossDir, n - 1, 0, 0x80000009u, NULL) : -1;
-    g_tossLen = wall >= 0 && wall < n - 1 ? fmaxf(1.5f, 1 + wall - 0.4f) : n;
+    /* 0.1.29 (Yui: still bursts at the top sometimes): the ray from her hand skipped her but met the held one's own
+     * body (taller than the 1 m it started past), so steep throws stopped at 1.5 m. Its own body is skipped now, and a
+     * hit within 1 m of the start (her) is stepped past. */
+    float at = 0.5f, wall = -1;
+    for (int k = 0; k < 4 && at < n; k++)
+    {
+        float o[3] = {from[0] + g_tossDir[0] * at, from[1] + g_tossDir[1] * at, from[2] + g_tossDir[2] * at};
+        float h = RayWith(g_tossUnit, o, g_tossDir, n - at, 0, 0x80000009u, NULL);
+        if (h < 0 || h > n - at) { wall = -1; break; }
+        if (h < 1.0f && at + h < 2.0f) { at += h + 0.3f; continue; }   /* her own body near her hand */
+        wall = at + h;
+        break;
+    }
+    g_tossLen = wall >= 0 && wall < n ? fmaxf(1.5f, wall - 0.4f) : n;
     memcpy(g_tossS, from, sizeof g_tossS);
 }
 /* 0.1.22 (the throw was likely cut short: the game sent fall 80 ms after throw_far, as she was 6 m up): by default she
