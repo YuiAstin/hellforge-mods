@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.27 (Yui: through the state machine): the draw and holster states play at attack_speed, 1 / toss_switch while the
+ * toss runs (their animations faster, not cut).
  * 0.1.26 (Yui: faster stow and draw, stow as she slides): her weapon is stowed as the slide starts (toss_stow_slide;
  * back if it catches nothing), its holster and wield times x toss_switch (0.35) while the toss runs.
  * 0.1.25 (Yui: stow her weapon, catch it in her right hand, the vanilla throw, her weapon back): the slide's grab stows
@@ -122,7 +124,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.26"
+#define VERSION "0.1.27"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1382,11 +1384,37 @@ static AnimSetVariableFn g_animSet;
 static float g_animSpeedSet = 1;
 /* Ascalon's Penumbral Image: attack_speed in her state machine and the running swing's ability record (only while it
  * runs at the game's 1.0: the chainsaw's bite sets its own) */
+/* 0.1.27 (Yui: speed the stow and draw through the state machine, as Mostima's and Ascalon's attack_speed): every draw
+ * and holster state's playback speed (the constant 1.0) made attack_speed (its default 1: unchanged until set); while
+ * the toss runs, attack_speed is 1 / toss_switch. Checked word by word before each write; the edit is to the loaded
+ * machine every Helldiver shares (theirs follow their own attack_speed). */
+#include "draw_speed.h"
+static int g_drawPatched;
+static void DrawSpeedPatch(void)
+{
+    uintptr_t lists = atomic_load(&g_lists);
+    if (g_drawPatched || !lists) return;
+    g_drawPatched = 1;
+    int n = (int)(sizeof kDrawSpeed / sizeof kDrawSpeed[0]), done = 0, odd = 0;
+    for (int i = 0; i < n; i++)
+    {
+        uint32_t w = 0, var = 0x7F900002u;   /* push variable 2: attack_speed */
+        uintptr_t at = lists + (intptr_t)kDrawSpeed[i];
+        if (!ReadAt(at, &w, 4)) { odd++; continue; }
+        if (w == var) { done++; continue; }
+        if (w != 0x3F800000u) { odd++; continue; }
+        if (!hf->write(at, &var, 4)) done++; else odd++;
+    }
+    Log("the toss: %d of %d draw and holster states follow attack_speed (%d not as expected, left alone)", done, n, odd);
+}
+static int TossBusy(void) { return g_tossStowed || g_tossBackAt || g_quickOffAt; }
 static void SpeedFrame(void)
 {
     uint32_t me = atomic_load(&g_avatar);
     float want = 1;
     if (g_alive && me && atomic_load(&g_sawHeld)) want = 1 + s_heatSpeed * (float)g_heat;
+    DrawSpeedPatch();
+    if (g_alive && me && TossBusy() && g_drawPatched) want = 1 / fmaxf(0.05f, s_tossSwitch);
     if (g_animSet && me && g_alive && fabsf(want - g_animSpeedSet) > 0.02f && InManager(Pointer(game + 0x3326DE8), me, NULL))
     {
         g_animSet(NULL, me, 0x6E1390F5u, want, 1, 1);
