@@ -33,9 +33,16 @@ Tiles become metres at about 3 m a tile, turns become seconds. All numbers are f
 
 ### Searing Brand (key_s1, Z): her rifle
 
-Z puts her own rifle in her hands, as Mostima's wand: an anti-materiel rifle copy kept out of the armory and the
-loadout. Z again puts it away and her weapon comes back. Each of its shots is a Searing Brand: `s1_damage` fire damage
-and the target set alight. With Glowing Embers: double damage, and `s1_insight` (5 s) of critical shots after.
+Z puts her own rifle in her hands, as Mostima's wand: an anti-materiel rifle copy kept out of the loadout. Z again puts
+it away and her weapon comes back. It is made to feel like her DSR-50, a bolt-action .50 rifle:
+
+- `rifle_damage` (2000) per hit, `rifle_durable` (2000) on durable parts, its own copy of the APW-1's round;
+- `rifle_magazine` (3) rounds and `rifle_rpm` (45) shots a minute;
+- after each shot the Eruptor's bolt cycle (`rifle_bolt`, 2660) plays;
+- `rifle_infinite`: her spare magazines never run out, but she still reloads.
+
+Each hit is a Searing Brand: `s1_mult` (1) times, and the target set alight. With Glowing Embers: double damage, and
+`s1_insight` (5 s) of `insight_mult` after.
 
 ### Red-Bound Declaration (key_s2, X)
 

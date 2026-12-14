@@ -1,7 +1,7 @@
 /* loreley: the options screen's rows, hand-written (she has no HUD addon yet, so tools/optgen.py has no OPTIONS table). */
 static const OpRow kOpRows[] = {
     {"s1_mult", "Searing Brand", "Damage", OP_SLIDER, 0.5f, 5, 0.05f,
-     "Her rifle's hits deal this many times their damage."},
+     "Her rifle's hits (2000 damage) deal this many times that."},
     {"embers_mult", "Searing Brand", "Embers Damage", OP_SLIDER, 1, 5, 0.1f,
      "With Glowing Embers her rifle's hits deal this many times more."},
     {"insight_seconds", "Searing Brand", "Insight Time", OP_FIELD, 0, 30, 1,
@@ -9,7 +9,7 @@ static const OpRow kOpRows[] = {
     {"insight_mult", "Searing Brand", "Insight Damage", OP_SLIDER, 1, 5, 0.1f,
      "During Insight her rifle's hits deal this many times more."},
     {"rifle_infinite", "Searing Brand", "Never Runs Dry", OP_TOGGLE, 0, 1, 1,
-     "Her rifle's magazine is kept full."},
+     "Her spare magazines never run out (she still reloads)."},
     {"s2_cooldown", "Red-Bound Declaration", "Cooldown", OP_FIELD, 0, 120, 1,
      "Seconds from Red-Bound Declaration until it can be used again."},
     {"s2_radius", "Red-Bound Declaration", "Radius", OP_SLIDER, 4, 30, 1,

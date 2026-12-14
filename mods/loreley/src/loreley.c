@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -57,8 +57,11 @@ KB_ROSTER_EXPORTS(loreley)
 KB_OPTIONS_EXPORTS(loreley)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
-static float s_s1Mult = 1.3f, s_embersMult = 2, s_insightSeconds = 5, s_insightMult = 1.5f;
+static float s_s1Mult = 1, s_embersMult = 2, s_insightSeconds = 5, s_insightMult = 1.5f;
 static int s_rifleInfinite = 1;
+/* her rifle as a DSR-50: few rounds, heavy hits, a bolt worked after each shot */
+static float s_rifleDamage = 2000, s_rifleDurable = 2000, s_rifleRpm = 45;
+static int s_rifleMagazine = 3, s_rifleBolt = 2660;   /* 2660: the R-36 Eruptor's bolt cycle */
 static float s_s2Cd = 15, s_s2Radius = 12, s_s2Mult = 2;
 static int s_s2Rounds = 60, s_s2Aimed = 3;
 static float s_s2Reach = 30;
@@ -74,6 +77,8 @@ static int s_optionsKey = 0x78;   /* options_key: the key that opens the options
 static const KbSetting kSettings[] = {
     KB_F("s1_mult", s_s1Mult, 0, 20), KB_F("embers_mult", s_embersMult, 1, 10), KB_F("insight_seconds", s_insightSeconds, 0, 60),
     KB_F("insight_mult", s_insightMult, 1, 10), KB_I("rifle_infinite", s_rifleInfinite, 0, 1),
+    KB_F("rifle_damage", s_rifleDamage, 1, 100000), KB_F("rifle_durable", s_rifleDurable, 1, 100000), KB_F("rifle_rpm", s_rifleRpm, 5, 1000),
+    KB_I("rifle_magazine", s_rifleMagazine, 1, 100), KB_I("rifle_bolt", s_rifleBolt, 0, 100000),
     KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("s2_radius", s_s2Radius, 2, 40), KB_F("s2_mult", s_s2Mult, 0, 50), KB_I("s2_rounds", s_s2Rounds, 0, 400), KB_F("s2_reach", s_s2Reach, 0, 80), KB_I("s2_aimed", s_s2Aimed, 0, 20), KB_I("s2_ground", s_s2Ground, 0, 100000),
     KB_F("s3_cooldown", s_s3Cd, 0, 600), KB_F("s3_range", s_s3Range, 5, 100), KB_F("s3_radius", s_s3Radius, 1, 30), KB_F("s3_damage", s_s3Damage, 0, 100000),
     KB_F("ranger_seconds", s_rangerSeconds, 5, 600), KB_F("ranger_pulse", s_rangerPulse, 0.5f, 30), KB_F("ranger_radius", s_rangerRadius, 2, 40),
@@ -93,8 +98,12 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
                "; Searing Brand: Z puts her rifle in her hands (Z again: her own support weapon back). Its hits deal s1_mult times\n"
                "; and set the enemy on fire. With Glowing Embers: embers_mult times more, then insight_seconds s of insight_mult\n"
-               "; on her rifle's hits. rifle_infinite 1: its magazine never runs dry.\n"
+               "; on her rifle's hits. rifle_infinite 1: her spare magazines never run out (she still reloads).\n"
+               "; Her rifle, a DSR-50: rifle_damage per hit (rifle_durable on durable parts), rifle_magazine rounds, rifle_rpm\n"
+               "; shots a minute, and the ability rifle_bolt after each shot (2660: the R-36 Eruptor's bolt cycle; 0 none).\n"
+               "; These take effect when the game starts.\n"
                "s1_mult = %g\nembers_mult = %g\ninsight_seconds = %g\ninsight_mult = %g\nrifle_infinite = %d\n"
+               "rifle_damage = %g\nrifle_durable = %g\nrifle_magazine = %d\nrifle_rpm = %g\nrifle_bolt = %d\n"
                "; Red-Bound Declaration: incendiary rounds (the Breaker Incendiary's) from her: s2_aimed at each enemy she can see\n"
                "; within s2_reach m, and s2_rounds in random directions in a dome. Each hit deals s2_mult times and sets the enemy\n"
                "; on fire. With Glowing Embers: embers_mult times more, and the ground under the enemies within s2_radius m burns\n"
@@ -122,6 +131,7 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
         (double)s_s1Mult, (double)s_embersMult, (double)s_insightSeconds, (double)s_insightMult, s_rifleInfinite,
+        (double)s_rifleDamage, (double)s_rifleDurable, s_rifleMagazine, (double)s_rifleRpm, s_rifleBolt,
         (double)s_s2Cd, (double)s_s2Radius, (double)s_s2Mult, s_s2Rounds, (double)s_s2Reach, s_s2Aimed, s_s2Ground,
         (double)s_s3Cd, (double)s_s3Range, (double)s_s3Radius, (double)s_s3Damage,
         (double)s_rangerSeconds, (double)s_rangerPulse, (double)s_rangerRadius, (double)s_rangerDamage, (double)s_rangerAmp, (double)s_rangerFlame,
@@ -447,9 +457,10 @@ static void RifleFrame(void)
         ReadAt(rec + 8, &support, 4);
         if (support != g_rifle && g_now > g_wSwapAt + 1) { Log("her rifle: no longer in her support slot (dropped or swapped): Z gives a new one"); g_rifle = 0; g_w = W_IDLE; break; }
         if (!s_rifleInfinite || g_now < next) break;
-        next = g_now + 0.1;
-        int have = MagRounds(g_rifle), cap = MagCapacity(g_rifle);
-        if (have >= 0 && cap > have) MagAdd(g_rifle, cap - have);
+        next = g_now + 2;
+        /* her spares topped up (a resupply's refill once); the magazine itself still empties and reloads */
+        HfFn_WeaponRefill refill = hf_fn_WeaponRefill(self);
+        if (refill) refill(0, g_rifle, 1.0f);
         break;
     }
     case W_BACKSPAWNED:
@@ -923,18 +934,39 @@ static void OptionAfter(const char* name, int changed) { (void)name; (void)chang
 HF_MOD_EXPORT int loreley_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int loreley_option_set(const char* name, double value) { return OptionSet(name, value); }
 
+static uint32_t g_rifleRound, g_rifleDamageId;
+static void RoundsReady(HfMod* mod, HfEvent event, void* user)
+{
+    HfDamageInfo* d = g_rifleDamageId ? (HfDamageInfo*)hf->damage_row(g_rifleDamageId) : NULL;
+    if (!d) { Log("her rifle: its damage row was not found: the APW-1's damage stays"); return; }
+    Log("her rifle: damage %d / %d -> %.0f / %.0f", d->standard_damage, d->durable_damage, (double)s_rifleDamage, (double)s_rifleDurable);
+    d->standard_damage = (int32_t)s_rifleDamage;
+    d->durable_damage = (int32_t)s_rifleDurable;
+}
 static void RifleReady(HfMod* mod, HfEvent event, void* user)
 {
-    uint32_t st = 0;
+    uint32_t st = 0, sm = 0, sd = 0;
     HfProjectileWeapon* pw = (HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", g_rifleEntity, &st);
-    Log(pw && st >= sizeof *pw ? "her rifle: its own ProjectileWeapon record (the APW-1's rounds and rate)" : "her rifle: its ProjectileWeapon record is shared with the APW-1");
+    HfWeaponMagazine* mag = (HfWeaponMagazine*)hf->component_record("WeaponMagazineComponentData", g_rifleEntity, &sm);
+    HfWeaponData* wd = (HfWeaponData*)hf->component_record("WeaponDataComponentData", g_rifleEntity, &sd);
+    if (pw && st >= sizeof *pw)
+    {
+        if (g_rifleRound) pw->projectile = g_rifleRound;
+        Log("her rifle: %.0f rounds a minute -> %.0f%s", (double)pw->fire_rate[1], (double)s_rifleRpm, g_rifleRound ? ", its own round" : "");
+        for (int i = 0; i < 3; i++) pw->fire_rate[i] = s_rifleRpm;
+    }
+    else Log("her rifle: no ProjectileWeapon record of its own: the APW-1's round and rate stay");
+    if (mag && sm >= sizeof *mag) { Log("her rifle: magazine %u -> %d", mag->capacity, s_rifleMagazine); mag->capacity = (uint32_t)s_rifleMagazine; }
+    else Log("her rifle: no WeaponMagazine record of its own: 7 rounds stay");
+    if (wd && sd >= sizeof *wd) { Log("her rifle: fire ability %u -> %d (the bolt worked after each shot)", wd->fire_ability, s_rifleBolt); wd->fire_ability = (uint32_t)s_rifleBolt; }
+    else Log("her rifle: no WeaponData record of its own: no bolt cycle");
     if (s_fireElement >= 0) g_fireElem = s_fireElement;
 }
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 /* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
 static const KbOpSkill kSkills[] = {
     {0, "SEARING BRAND", "Press to take her rifle, Nighttide Nocturne, in hand; press again for your own support weapon back. Each hit "
-        "deals {s1_mult} times its damage and sets the enemy on fire. With Glowing Embers its hits deal {embers_mult} times more, "
+        "deals {rifle_damage} damage times {s1_mult} and sets the enemy on fire; {rifle_magazine} rounds, a bolt worked after each shot. With Glowing Embers its hits deal {embers_mult} times more, "
         "and for {insight_seconds} s after, {insight_mult} times."},
     {1, "RED-BOUND DECLARATION", "Incendiary rounds burst out from her: {s2_aimed} at each enemy she can see within {s2_reach} m, and "
         "{s2_rounds} more in a dome. Each hit deals {s2_mult} times its "
@@ -1010,6 +1042,20 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     rifle.designation = "LRL-1";
     rifle.title = "Nighttide Nocturne";
     rifle.description = "Loreley's anti-materiel rifle. Its hits set the enemy on fire.";
+    /* her round: the APW-1's, with damage of its own (set when the rows are ready) */
+    HfDamage dmg = {sizeof dmg};
+    dmg.base = HF_DAMAGE_APW1_ANTIMATERIEL_RIFLE;
+    dmg.name = "yui/loreley/rifle_damage";
+    g_rifleDamageId = api->add_damage ? api->add_damage(mod, &dmg) : 0;
+    if (g_rifleDamageId)
+    {
+        HfProjectile round = {sizeof round};
+        round.base = HF_PROJECTILE_APW1_ANTIMATERIEL_RIFLE;
+        round.name = "yui/loreley/rifle_round";
+        round.damage = g_rifleDamageId;
+        g_rifleRound = api->add_projectile(mod, &round);
+        if (api->on(mod, HF_EVENT_PROJECTILES_READY, RoundsReady, NULL)) api->log(mod, "her rifle: no PROJECTILES_READY: its damage stays the APW-1's");
+    }
     g_rifleEntity = api->add_entity ? api->add_entity(mod, &rifle) : 0;
     if (g_rifleEntity && api->on(mod, HF_EVENT_ENTITIES_READY, RifleReady, NULL)) api->log(mod, "her rifle: no ENTITIES_READY");
     api->log(mod, g_rifleEntity ? "her rifle is entity %016llx" : "her rifle was not added: Searing Brand is off", (unsigned long long)g_rifleEntity);
