@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -62,6 +62,14 @@ static int s_rifleInfinite = 1;
 /* her rifle as a DSR-50: few rounds, heavy hits, a bolt worked after each shot */
 static float s_rifleDamage = 2000, s_rifleDurable = 2000, s_rifleRpm = 45;
 static int s_rifleMagazine = 3, s_rifleBolt = 2660;   /* 2660: the R-36 Eruptor's bolt cycle */
+/* the bolt's sound: a Wwise event of the APW-1's bank (content/audio/wep_sar1_sniper), posted as the bolt starts (a
+ * HellForge ability: the bolt cycle with a sound of its own). rifle_sound_test 1 or 2: each time Z brings the rifle out
+ * it tries the next of the bank's events (7 at a time: HellForge has room for 8 abilities), named in the log. */
+static int s_rifleBoltSound = 0, s_rifleSoundTest = 0;
+static const uint32_t kBankEvents[13] = {40980893u, 245303813u, 650389672u, 664575767u, 916100162u, 1651251597u, 2861822191u,
+                                         2971001010u, 3237243988u, 3402161961u, 3434555407u, 3753186810u, 4101061524u};
+static uint32_t g_boltAbility[7], g_boltEvent[7];
+static int g_boltCount, g_boltNext;
 static float s_s2Cd = 15, s_s2Radius = 12, s_s2Mult = 2;
 static int s_s2Rounds = 60, s_s2Aimed = 3;
 static float s_s2Reach = 30;
@@ -79,6 +87,7 @@ static const KbSetting kSettings[] = {
     KB_F("insight_mult", s_insightMult, 1, 10), KB_I("rifle_infinite", s_rifleInfinite, 0, 1),
     KB_F("rifle_damage", s_rifleDamage, 1, 100000), KB_F("rifle_durable", s_rifleDurable, 1, 100000), KB_F("rifle_rpm", s_rifleRpm, 5, 1000),
     KB_I("rifle_magazine", s_rifleMagazine, 1, 100), KB_I("rifle_bolt", s_rifleBolt, 0, 100000),
+    KB_I("rifle_bolt_sound", s_rifleBoltSound, 0, 0x7FFFFFFF), KB_I("rifle_sound_test", s_rifleSoundTest, 0, 2),
     KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("s2_radius", s_s2Radius, 2, 40), KB_F("s2_mult", s_s2Mult, 0, 50), KB_I("s2_rounds", s_s2Rounds, 0, 400), KB_F("s2_reach", s_s2Reach, 0, 80), KB_I("s2_aimed", s_s2Aimed, 0, 20), KB_I("s2_ground", s_s2Ground, 0, 100000),
     KB_F("s3_cooldown", s_s3Cd, 0, 600), KB_F("s3_range", s_s3Range, 5, 100), KB_F("s3_radius", s_s3Radius, 1, 30), KB_F("s3_damage", s_s3Damage, 0, 100000),
     KB_F("ranger_seconds", s_rangerSeconds, 5, 600), KB_F("ranger_pulse", s_rangerPulse, 0.5f, 30), KB_F("ranger_radius", s_rangerRadius, 2, 40),
@@ -104,6 +113,9 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; These take effect when the game starts.\n"
                "s1_mult = %g\nembers_mult = %g\ninsight_seconds = %g\ninsight_mult = %g\nrifle_infinite = %d\n"
                "rifle_damage = %g\nrifle_durable = %g\nrifle_magazine = %d\nrifle_rpm = %g\nrifle_bolt = %d\n"
+               "; rifle_bolt_sound: the Wwise event played as the bolt starts (0: none). rifle_sound_test 1 or 2 tries the APW-1's\n"
+               "; sounds in turn, the next each time Z brings the rifle out (the log names each); 0 off.\n"
+               "rifle_bolt_sound = %d\nrifle_sound_test = %d\n"
                "; Red-Bound Declaration: incendiary rounds (the Breaker Incendiary's) from her: s2_aimed at each enemy she can see\n"
                "; within s2_reach m, and s2_rounds in random directions in a dome. Each hit deals s2_mult times and sets the enemy\n"
                "; on fire. With Glowing Embers: embers_mult times more, and the ground under the enemies within s2_radius m burns\n"
@@ -132,6 +144,7 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
         (double)s_s1Mult, (double)s_embersMult, (double)s_insightSeconds, (double)s_insightMult, s_rifleInfinite,
         (double)s_rifleDamage, (double)s_rifleDurable, s_rifleMagazine, (double)s_rifleRpm, s_rifleBolt,
+        s_rifleBoltSound, s_rifleSoundTest,
         (double)s_s2Cd, (double)s_s2Radius, (double)s_s2Mult, s_s2Rounds, (double)s_s2Reach, s_s2Aimed, s_s2Ground,
         (double)s_s3Cd, (double)s_s3Range, (double)s_s3Radius, (double)s_s3Damage,
         (double)s_rangerSeconds, (double)s_rangerPulse, (double)s_rangerRadius, (double)s_rangerDamage, (double)s_rangerAmp, (double)s_rangerFlame,
@@ -148,6 +161,7 @@ static double g_flame;
 static unsigned g_casts[3], g_brands, g_ignites, g_ticks, g_tickHits, g_pulses, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared;
 static uint64_t g_heldRes;
 static uint64_t g_rifleEntity;
+static HfWeaponData* g_rifleWd;   /* her rifle's WeaponData record (its fire ability is read at each spawn) */
 static uint32_t g_tickType;                 /* her damage round (a Liberator round copy) */
 static uint32_t g_domeType;                 /* Red-Bound Declaration's round (a Breaker Incendiary pellet copy) */
 static uint64_t g_domePkg;
@@ -366,6 +380,12 @@ static void RifleOut(void)
     g_wOldRes = ResOf(g_wOld);
     if (!g_riflePkg && !LoadoutPackage(HF_ENTITY_APW1_ANTIMATERIEL_RIFLE, &g_riflePkg)) g_riflePkg = ~0ull;
     g_wPkg = g_riflePkg == ~0ull ? 0 : g_riflePkg;
+    if (s_rifleSoundTest && g_boltCount && g_rifleWd)
+    {
+        int k = g_boltNext++ % g_boltCount;
+        g_rifleWd->fire_ability = g_boltAbility[k];
+        Log("bolt sound test: candidate %d of %d, event %u (ability %u)", (s_rifleSoundTest - 1) * 7 + k + 1, 13, g_boltEvent[k], g_boltAbility[k]);
+    }
     g_w = W_PACKAGE;
     g_wAt = g_now + 8;
     g_casts[0]++;
@@ -1020,7 +1040,13 @@ static void RifleReady(HfMod* mod, HfEvent event, void* user)
     else Log("her rifle: no ProjectileWeapon record of its own: the APW-1's round and rate stay");
     if (mag && sm >= sizeof *mag) { Log("her rifle: magazine %u -> %d", mag->capacity, s_rifleMagazine); mag->capacity = (uint32_t)s_rifleMagazine; }
     else Log("her rifle: no WeaponMagazine record of its own: 7 rounds stay");
-    if (wd && sd >= sizeof *wd) { Log("her rifle: fire ability %u -> %d (the bolt worked after each shot)", wd->fire_ability, s_rifleBolt); wd->fire_ability = (uint32_t)s_rifleBolt; }
+    if (wd && sd >= sizeof *wd)
+    {
+        g_rifleWd = wd;
+        uint32_t bolt = g_boltCount == 1 && !s_rifleSoundTest ? g_boltAbility[0] : (uint32_t)s_rifleBolt;
+        Log("her rifle: fire ability %u -> %u (the bolt worked after each shot%s)", wd->fire_ability, bolt, bolt != (uint32_t)s_rifleBolt ? ", with its sound" : "");
+        wd->fire_ability = bolt;
+    }
     else Log("her rifle: no WeaponData record of its own: no bolt cycle");
     if (s_fireElement >= 0) g_fireElem = s_fireElement;
 }
@@ -1119,6 +1145,21 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         if (api->on(mod, HF_EVENT_PROJECTILES_READY, RoundsReady, NULL)) api->log(mod, "her rifle: no PROJECTILES_READY: its damage stays the APW-1's");
     }
     g_rifleEntity = api->add_entity ? api->add_entity(mod, &rifle) : 0;
+    /* the bolt's sound (an ability: the bolt cycle, posting the event as it starts) */
+    if (s_rifleBolt > 0 && api->size >= offsetof(HfApi, add_ability) + sizeof api->add_ability)
+    {
+        int first = s_rifleSoundTest ? (s_rifleSoundTest - 1) * 7 : 0, n = s_rifleSoundTest ? (s_rifleSoundTest == 1 ? 7 : 6) : (s_rifleBoltSound ? 1 : 0);
+        for (int i = 0; i < n; i++)
+        {
+            HfAbility bolt = {sizeof bolt};
+            bolt.base = (uint32_t)s_rifleBolt;
+            bolt.start_event = s_rifleSoundTest ? kBankEvents[first + i] : (uint32_t)s_rifleBoltSound;
+            uint32_t id = api->add_ability(mod, &bolt);
+            if (!id) break;
+            g_boltEvent[g_boltCount] = bolt.start_event;
+            g_boltAbility[g_boltCount++] = id;
+        }
+    }
     if (g_rifleEntity && api->on(mod, HF_EVENT_ENTITIES_READY, RifleReady, NULL)) api->log(mod, "her rifle: no ENTITIES_READY");
     api->log(mod, g_rifleEntity ? "her rifle is entity %016llx" : "her rifle was not added: Searing Brand is off", (unsigned long long)g_rifleEntity);
     /* her damage round: a copy of the Liberator's */
