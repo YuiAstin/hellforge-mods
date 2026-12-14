@@ -57,8 +57,13 @@ hits, and the ground under the enemies within `s2_radius` (12 m) burns. Cooldown
 ### Incineration
 
 Burning ground: `incin_seconds` (10 s) of `incin_damage` (120) a second to each enemy on it, set on fire. Red-Bound
-Declaration with Glowing Embers leaves it `s2_radius` (12 m) around her; Dolorous Grace leaves it `s3_radius` (9 m)
-where the Ranger lands. Helldivers on it take no fire damage.
+Declaration with Glowing Embers leaves an `incin_radius` (4 m) patch where each of its rounds hits an enemy; Dolorous
+Grace leaves `s3_radius` (9 m) where the Ranger lands. Helldivers on it take no fire damage.
+
+Enemies that stay on it get two debuffs for `debuff_seconds` (6 s):
+
+- **Overburn:** `overburn_damage` (60) at once and every second, to the enemy and the enemies within 3 m of it.
+- **Conflagration:** fire damage on it `conflag_mult` (1.2) times.
 
 ### Dolorous Grace (key_s3, C)
 

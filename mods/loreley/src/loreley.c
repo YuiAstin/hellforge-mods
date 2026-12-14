@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.6"
+#define VERSION "0.1.7"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -78,7 +78,10 @@ static float s_s3Cd = 60, s_s3Range = 25, s_s3Radius = 9, s_s3Damage = 900;
 static float s_rangerSeconds = 40, s_rangerPulse = 3, s_rangerRadius = 12, s_rangerDamage = 150, s_rangerAmp = 1.3f, s_rangerFlame = 3;
 /* Incineration: burning ground left by Red-Bound Declaration with Glowing Embers (around her) and by Dolorous Grace
  * (where the Ranger lands): incin_seconds of incin_damage a second to each enemy in it, set on fire */
-static float s_incinSeconds = 10, s_incinDamage = 120;
+static float s_incinSeconds = 10, s_incinDamage = 120, s_incinRadius = 4;
+/* its debuffs on the enemies that stay in it: Overburn (overburn_damage at once and every second, to it and the enemies
+ * within 3 m) and Conflagration (fire damage on it conflag_mult times), each for debuff_seconds */
+static float s_debuffSeconds = 6, s_overburnDamage = 60, s_conflagMult = 1.2f;
 static float s_flameMax = 35, s_flameBurn = 1, s_flameHit = 3, s_embersSeconds = 10;
 static float s_rifleBonus = 0.1f, s_blazeHits = 3, s_blazeWindow = 10, s_blazeRange = 20, s_rangerHaste = 0.25f;
 static float s_saveRange = 20, s_saveSeconds = 3, s_saveShare = 0.4f;
@@ -95,7 +98,8 @@ static const KbSetting kSettings[] = {
     KB_F("s3_cooldown", s_s3Cd, 0, 600), KB_F("s3_range", s_s3Range, 5, 100), KB_F("s3_radius", s_s3Radius, 1, 30), KB_F("s3_damage", s_s3Damage, 0, 100000),
     KB_F("ranger_seconds", s_rangerSeconds, 5, 600), KB_F("ranger_pulse", s_rangerPulse, 0.5f, 30), KB_F("ranger_radius", s_rangerRadius, 2, 40),
     KB_F("ranger_damage", s_rangerDamage, 0, 100000), KB_F("ranger_amp", s_rangerAmp, 1, 10), KB_F("ranger_flame", s_rangerFlame, 0, 100),
-    KB_F("incin_seconds", s_incinSeconds, 0, 120), KB_F("incin_damage", s_incinDamage, 0, 100000),
+    KB_F("incin_seconds", s_incinSeconds, 0, 120), KB_F("incin_damage", s_incinDamage, 0, 100000), KB_F("incin_radius", s_incinRadius, 1, 30),
+    KB_F("debuff_seconds", s_debuffSeconds, 0, 60), KB_F("overburn_damage", s_overburnDamage, 0, 100000), KB_F("conflag_mult", s_conflagMult, 1, 10),
     KB_F("flame_max", s_flameMax, 1, 1000), KB_F("flame_burn", s_flameBurn, 0, 100), KB_F("flame_hit", s_flameHit, 0, 100), KB_F("embers_seconds", s_embersSeconds, 0, 120),
     KB_F("rifle_bonus", s_rifleBonus, 0, 5), KB_F("blaze_hits", s_blazeHits, 0, 50), KB_F("blaze_window", s_blazeWindow, 1, 120), KB_F("blaze_range", s_blazeRange, 0, 100),
     KB_F("ranger_haste", s_rangerHaste, 0, 3), KB_F("save_range", s_saveRange, 0, 100), KB_F("save_seconds", s_saveSeconds, 0, 30), KB_F("save_share", s_saveShare, 0, 1),
@@ -131,10 +135,12 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; reaches one. Helldivers in its reach take no fire damage. C while it is out moves it.\n"
                "s3_cooldown = %g\ns3_range = %g\ns3_radius = %g\ns3_damage = %g\n"
                "ranger_seconds = %g\nranger_pulse = %g\nranger_radius = %g\nranger_damage = %g\nranger_amp = %g\nranger_flame = %g\n"
-               "; Incineration: burning ground left by Red-Bound Declaration with Glowing Embers (around her, s2_radius m) and by\n"
-               "; Dolorous Grace (where the Ranger lands, s3_radius m): incin_seconds s of incin_damage a second to each enemy in\n"
-               "; it, set on fire. Helldivers in it take no fire damage. s2_ground: its look (an explosion row; 0 none).\n"
-               "incin_seconds = %g\nincin_damage = %g\n"
+               "; Incineration: burning ground left by Red-Bound Declaration with Glowing Embers (incin_radius m at each enemy its\n"
+               "; rounds hit) and by Dolorous Grace (where the Ranger lands, s3_radius m): incin_seconds s of incin_damage a second\n"
+               "; to each enemy in it, set on fire, and debuff_seconds s of Overburn (overburn_damage at once and every second, to\n"
+               "; it and the enemies within 3 m) and Conflagration (fire damage on it conflag_mult times). Helldivers in it take no\n"
+               "; fire damage. s2_ground: its look (an explosion row; 0 none).\n"
+               "incin_seconds = %g\nincin_damage = %g\nincin_radius = %g\ndebuff_seconds = %g\noverburn_damage = %g\nconflag_mult = %g\n"
                "; Searing Flame: flame_burn a second for each enemy her fire burns, flame_hit for each of her skills' hits. At\n"
                "; flame_max: Glowing Embers for embers_seconds s.\n"
                "flame_max = %g\nflame_burn = %g\nflame_hit = %g\nembers_seconds = %g\n"
@@ -156,7 +162,7 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         (double)s_s2Cd, (double)s_s2Radius, (double)s_s2Mult, s_s2Rounds, (double)s_s2Reach, s_s2Aimed, s_s2Ground,
         (double)s_s3Cd, (double)s_s3Range, (double)s_s3Radius, (double)s_s3Damage,
         (double)s_rangerSeconds, (double)s_rangerPulse, (double)s_rangerRadius, (double)s_rangerDamage, (double)s_rangerAmp, (double)s_rangerFlame,
-        (double)s_incinSeconds, (double)s_incinDamage,
+        (double)s_incinSeconds, (double)s_incinDamage, (double)s_incinRadius, (double)s_debuffSeconds, (double)s_overburnDamage, (double)s_conflagMult,
         (double)s_flameMax, (double)s_flameBurn, (double)s_flameHit, (double)s_embersSeconds,
         (double)s_rifleBonus, (double)s_blazeHits, (double)s_blazeWindow, (double)s_blazeRange, (double)s_rangerHaste,
         (double)s_saveRange, (double)s_saveSeconds, (double)s_saveShare,
@@ -228,7 +234,7 @@ static int NearOwnBlast(const float at[3])
 
 /* ---- fire: what she lit, what burns, the Ranger's reach on it --------------------------------------------------- */
 #define HEAT 256
-typedef struct Heat { uint32_t e; double litAt, flameAt, rangerUntil; } Heat;
+typedef struct Heat { uint32_t e; double litAt, flameAt, rangerUntil, overburnUntil, overburnNext, conflagUntil; } Heat;
 static Heat g_heat[HEAT];
 static Heat* HeatOf(uint32_t e, int add)
 {
@@ -509,10 +515,10 @@ static void RifleFrame(void)
 }
 
 /* ---- Incineration: burning ground ------------------------------------------------------------------------------ */
-#define ZONES 8
+#define ZONES 32
 typedef struct Zone { float p[3], r; double until, next, lookAt; } Zone;
 static Zone g_zone[ZONES];
-static unsigned g_zones, g_zoneTicks;
+static unsigned g_zones, g_zoneTicks, g_overburns, g_overburnHits;
 static void Incinerate(const float at[3], float r, const char* why)
 {
     if (s_incinSeconds <= 0) return;
@@ -548,9 +554,53 @@ static void ZoneFrame(void)
         z->next = g_now + 1;
         uint32_t foes[64];
         int n = FoesNear(z->p, z->r, foes, 64);
-        for (int k = 0; k < n; k++) { Ignite(foes[k]); Hurt(foes[k], s_incinDamage); }
+        for (int k = 0; k < n; k++)
+        {
+            Ignite(foes[k]);
+            Hurt(foes[k], s_incinDamage);
+            Heat* h = HeatOf(foes[k], 1);
+            if (!h || s_debuffSeconds <= 0) continue;
+            if (h->overburnUntil <= g_now) { h->overburnNext = g_now; g_overburns++; }   /* Overburn's first damage: at once */
+            h->overburnUntil = h->conflagUntil = g_now + s_debuffSeconds;
+        }
         g_zoneTicks++;
     }
+}
+/* Overburn: overburn_damage to the enemy and the enemies within 3 m of it, at once and every second while it lasts */
+static void OverburnFrame(void)
+{
+    if (s_overburnDamage <= 0) return;
+    for (int i = 0; i < HEAT; i++)
+    {
+        Heat* h = &g_heat[i];
+        if (!h->e || h->overburnUntil <= g_now || g_now < h->overburnNext) continue;
+        h->overburnNext = g_now + 1;
+        float p[3];
+        if (!Pos(h->e, p) || !Alive(h->e)) { h->overburnUntil = 0; continue; }
+        uint32_t around[16];
+        int n = FoesNear(p, 3, around, 16);
+        for (int k = 0; k < n; k++) Hurt(around[k], s_overburnDamage);
+        g_overburnHits += (unsigned)n;
+    }
+}
+/* where her dome's rounds hit enemies under Glowing Embers (the damage event's thread), made Incineration here */
+#define HITQ 64
+static float g_hitQ[HITQ][3];
+static atomic_uint g_hitIn, g_hitOut;
+static int g_domeEmbers;
+static void HitQueueFrame(void)
+{
+    unsigned in = atomic_load(&g_hitIn), out = atomic_load(&g_hitOut);
+    if (in - out > HITQ) out = in - HITQ;
+    for (; out != in; out++)
+    {
+        const float* p = g_hitQ[out % HITQ];
+        int taken = 0;   /* one patch per spot: none within its radius already started this cast */
+        for (int i = 0; i < ZONES && !taken; i++)
+            if (g_zone[i].until > g_now && g_now - (g_zone[i].until - s_incinSeconds) < 2.5 && Dist2(p, g_zone[i].p) <= s_incinRadius * s_incinRadius) taken = 1;
+        if (!taken) Incinerate(p, s_incinRadius, "a dome round's hit with Glowing Embers");
+    }
+    atomic_store(&g_hitOut, out);
 }
 static int InZone(const float p[3])
 {
@@ -619,7 +669,7 @@ static void Dome(void)
     }
     g_domeAt = g_now;
     Noted(me);   /* her own rounds spare the Helldivers next to her */
-    if (embers) Incinerate(me, s_s2Radius, "Red-Bound Declaration with Glowing Embers");
+    g_domeEmbers = embers;   /* its hits then leave Incineration where they land */
     Log("Red-Bound Declaration: %d rounds at %d enemies within %.0f m, %d in a dome%s", aimed, targets, (double)s_s2Reach, fired, embers ? " (Glowing Embers: stronger hits, Incineration around her)" : "");
 }
 static void RedBound(void)
@@ -799,7 +849,10 @@ static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
     Heat* h = HeatOf(d->target, 1);
     if (!h) return;
     if (g_now - h->flameAt >= 1) { h->flameAt = g_now; Flame(s_flameBurn, "her fire"); }
-    if (h->rangerUntil > g_now && s_rangerAmp != 1) { ScaleDamage(d, s_rangerAmp); g_amped++; }
+    double amp = 1;
+    if (h->rangerUntil > g_now) amp *= s_rangerAmp;
+    if (h->conflagUntil > g_now) amp *= s_conflagMult;   /* Conflagration */
+    if (amp != 1) { ScaleDamage(d, amp); g_amped++; }
 }
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me) { (void)e; (void)d; (void)me; }
 static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
@@ -822,6 +875,11 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
         Heat* h = HeatOf(d->target, 1);
         if (!h || g_now - h->litAt > 0.5) Ignite(d->target);   /* the pellet's own fire does not always catch */
         if (g_domeHits++ % 4 == 0) Flame(s_flameHit, "Red-Bound Declaration");
+        if (g_domeEmbers)
+        {
+            unsigned k = atomic_fetch_add(&g_hitIn, 1);
+            memcpy(g_hitQ[k % HITQ], d->position, 12);
+        }
         return;
     }
     if (!IsShot(d) || FoeIndex(d->target) < 0) return;
@@ -916,7 +974,9 @@ static void Reset(const char* why)
     g_s2Left = g_s3Left = g_embersUntil = g_insightUntil = g_flame = 0;
     g_rangerOn = 0;
     memset(g_zone, 0, sizeof g_zone);
-    g_zones = g_zoneTicks = 0;
+    g_zones = g_zoneTicks = g_overburns = g_overburnHits = 0;
+    g_domeEmbers = 0;
+    atomic_store(&g_hitOut, atomic_load(&g_hitIn));
     g_blazeLeft = s_blazeHits;
     g_blazeRefill = 0;
     memset(g_tick, 0, sizeof g_tick);
@@ -1054,7 +1114,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     RetryFrame();
     RifleFrame();
     RangerFrame();
+    HitQueueFrame();
     ZoneFrame();
+    OverburnFrame();
     if (g_domePending) Dome();
 }
 
@@ -1116,13 +1178,16 @@ static const KbOpSkill kSkills[] = {
         "and for {insight_seconds} s after, {insight_mult} times."},
     {1, "RED-BOUND DECLARATION", "Incendiary rounds burst out from her: {s2_aimed} at each enemy she can see within {s2_reach} m, and "
         "{s2_rounds} more in a dome. Each hit deals {s2_mult} times its "
-        "damage and sets the enemy on fire. With Glowing Embers its hits deal {embers_mult} times more, and Incineration burns "
-        "the ground {s2_radius} m around her for {incin_seconds} s. Cooldown {s2_cooldown} s."},
+        "damage and sets the enemy on fire. With Glowing Embers its hits deal {embers_mult} times more, and leave Incineration "
+        "where they hit: {incin_seconds} s of burning ground. Cooldown {s2_cooldown} s."},
     {2, "DOLOROUS GRACE", "Calls Ranger Mk.II where she aims: {s3_damage} damage to each enemy within {s3_radius} m, and Incineration burns "
         "the ground there for {incin_seconds} s ({incin_damage} a second). For {ranger_seconds} s it pulses every {ranger_pulse} s: {ranger_damage} damage to the enemies within "
         "{ranger_radius} m, set on fire, and they take {ranger_amp} times fire damage. Helldivers in its reach take no fire "
         "damage. Press again to move it. Joint Immortality: she and the nearest Helldiver each survive one killing hit. "
         "Cooldown {s3_cooldown} s."},
+    {-1, "INCINERATION", "Burning ground for {incin_seconds} s: {incin_damage} damage a second to each enemy in it, kept on fire. "
+        "Enemies that stay in it get Overburn ({overburn_damage} at once and every second, to it and the enemies around it) "
+        "and Conflagration (fire damage on it {conflag_mult} times), for {debuff_seconds} s. Helldivers in it take no fire damage."},
     {-1, "SEARING FLAME", "Her fire and her skills' hits fill it. At {flame_max}, Glowing Embers for {embers_seconds} s."},
     {-1, "QUEEN'S LARGESSE", "Sniper, marksman and anti-materiel rifles deal {rifle_bonus%} more in her hands. Flawless Blaze: "
         "{blaze_hits} hits cancelled every {blaze_window} s on her and the Helldivers within {blaze_range} m. While the Ranger is "
