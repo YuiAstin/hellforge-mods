@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.7"
+#define VERSION "0.1.8"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -58,18 +58,15 @@ KB_OPTIONS_EXPORTS(loreley)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_s1Mult = 1, s_embersMult = 2, s_insightSeconds = 5, s_insightMult = 1.5f;
-static int s_rifleInfinite = 1;
 /* her rifle as a DSR-50: few rounds, heavy hits, a bolt worked after each shot */
 static float s_rifleDamage = 2000, s_rifleDurable = 2000, s_rifleRpm = 45;
 static int s_rifleMagazine = 3, s_rifleBolt = 2660;   /* 2660: the R-36 Eruptor's bolt cycle */
-/* the bolt's sound: a Wwise event of the APW-1's bank (content/audio/wep_sar1_sniper), posted as the bolt starts (a
- * HellForge ability: the bolt cycle with a sound of its own). rifle_sound_test 1 or 2: each time Z brings the rifle out
- * it tries the next of the bank's events (7 at a time: HellForge has room for 8 abilities), named in the log. */
-static int s_rifleBoltSound = 0, s_rifleSoundTest = 0;
-static const uint32_t kBankEvents[13] = {40980893u, 245303813u, 650389672u, 664575767u, 916100162u, 1651251597u, 2861822191u,
-                                         2971001010u, 3237243988u, 3402161961u, 3434555407u, 3753186810u, 4101061524u};
-static uint32_t g_boltAbility[7], g_boltEvent[7];
-static int g_boltCount, g_boltNext;
+/* her rifle as Hina's gun: rifle_rounds rounds in all (its magazines), gone once spent or once it leaves her hands
+ * (rifle_grace s on another weapon), then rifle_cooldown s before Z gives it again. The bolt's sound: sounds/bolt.wav
+ * through Windows (as Orbital Thunderstorm's thunder) rifle_bolt_delay s after each shot, at rifle_bolt_volume times
+ * the game's Master x SFX volume. */
+static int s_rifleRounds = 15;
+static float s_rifleCd = 30, s_rifleGrace = 0.5f, s_boltDelay = 0.3f, s_boltVolume = 1;
 static float s_s2Cd = 15, s_s2Radius = 12, s_s2Mult = 2;
 static int s_s2Rounds = 60, s_s2Aimed = 3;
 static float s_s2Reach = 30;
@@ -90,10 +87,11 @@ static int s_fireStatus = 5, s_fireElement = -1;
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("s1_mult", s_s1Mult, 0, 20), KB_F("embers_mult", s_embersMult, 1, 10), KB_F("insight_seconds", s_insightSeconds, 0, 60),
-    KB_F("insight_mult", s_insightMult, 1, 10), KB_I("rifle_infinite", s_rifleInfinite, 0, 1),
+    KB_F("insight_mult", s_insightMult, 1, 10), KB_I("rifle_rounds", s_rifleRounds, 1, 1000), KB_F("rifle_cooldown", s_rifleCd, 0, 600),
+    KB_F("rifle_grace", s_rifleGrace, 0, 10), KB_F("rifle_bolt_delay", s_boltDelay, 0, 3), KB_F("rifle_bolt_volume", s_boltVolume, 0, 4),
     KB_F("rifle_damage", s_rifleDamage, 1, 100000), KB_F("rifle_durable", s_rifleDurable, 1, 100000), KB_F("rifle_rpm", s_rifleRpm, 5, 1000),
     KB_I("rifle_magazine", s_rifleMagazine, 1, 100), KB_I("rifle_bolt", s_rifleBolt, 0, 100000),
-    KB_I("rifle_bolt_sound", s_rifleBoltSound, 0, 0x7FFFFFFF), KB_I("rifle_sound_test", s_rifleSoundTest, 0, 2),
+
     KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("s2_radius", s_s2Radius, 2, 40), KB_F("s2_mult", s_s2Mult, 0, 50), KB_I("s2_rounds", s_s2Rounds, 0, 400), KB_F("s2_reach", s_s2Reach, 0, 80), KB_I("s2_aimed", s_s2Aimed, 0, 20), KB_I("s2_ground", s_s2Ground, 0, 100000),
     KB_F("s3_cooldown", s_s3Cd, 0, 600), KB_F("s3_range", s_s3Range, 5, 100), KB_F("s3_radius", s_s3Radius, 1, 30), KB_F("s3_damage", s_s3Damage, 0, 100000),
     KB_F("ranger_seconds", s_rangerSeconds, 5, 600), KB_F("ranger_pulse", s_rangerPulse, 0.5f, 30), KB_F("ranger_radius", s_rangerRadius, 2, 40),
@@ -115,15 +113,16 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
                "; Searing Brand: Z puts her rifle in her hands (Z again: her own support weapon back). Its hits deal s1_mult times\n"
                "; and set the enemy on fire. With Glowing Embers: embers_mult times more, then insight_seconds s of insight_mult\n"
-               "; on her rifle's hits. rifle_infinite 1: her spare magazines never run out (she still reloads).\n"
+               "; on her rifle's hits. Her rifle holds rifle_rounds rounds in all; spent, or rifle_grace s on another weapon, it\n"
+               "; is gone, and Z gives it again after rifle_cooldown s. The bolt's sound: sounds/bolt.wav, rifle_bolt_delay s\n"
+               "; after each shot, at rifle_bolt_volume times the game's volume.\n"
                "; Her rifle, a DSR-50: rifle_damage per hit (rifle_durable on durable parts), rifle_magazine rounds, rifle_rpm\n"
                "; shots a minute, and the ability rifle_bolt after each shot (2660: the R-36 Eruptor's bolt cycle; 0 none).\n"
                "; These take effect when the game starts.\n"
-               "s1_mult = %g\nembers_mult = %g\ninsight_seconds = %g\ninsight_mult = %g\nrifle_infinite = %d\n"
+               "s1_mult = %g\nembers_mult = %g\ninsight_seconds = %g\ninsight_mult = %g\nrifle_rounds = %d\nrifle_cooldown = %g\n"
+               "rifle_grace = %g\nrifle_bolt_delay = %g\nrifle_bolt_volume = %g\n"
                "rifle_damage = %g\nrifle_durable = %g\nrifle_magazine = %d\nrifle_rpm = %g\nrifle_bolt = %d\n"
-               "; rifle_bolt_sound: the Wwise event played as the bolt starts (0: none). rifle_sound_test 1 or 2 tries the APW-1's\n"
-               "; sounds in turn, the next each time Z brings the rifle out (the log names each); 0 off.\n"
-               "rifle_bolt_sound = %d\nrifle_sound_test = %d\n"
+
                "; Red-Bound Declaration: incendiary rounds (the Breaker Incendiary's) from her: s2_aimed at each enemy she can see\n"
                "; within s2_reach m, and s2_rounds in random directions in a dome. Each hit deals s2_mult times and sets the enemy\n"
                "; on fire. With Glowing Embers: embers_mult times more, and the ground under the enemies within s2_radius m burns\n"
@@ -156,9 +155,9 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "fire_buildup = %g\nfire_status = %d\nfire_element = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
-        (double)s_s1Mult, (double)s_embersMult, (double)s_insightSeconds, (double)s_insightMult, s_rifleInfinite,
+        (double)s_s1Mult, (double)s_embersMult, (double)s_insightSeconds, (double)s_insightMult, s_rifleRounds, (double)s_rifleCd,
+        (double)s_rifleGrace, (double)s_boltDelay, (double)s_boltVolume,
         (double)s_rifleDamage, (double)s_rifleDurable, s_rifleMagazine, (double)s_rifleRpm, s_rifleBolt,
-        s_rifleBoltSound, s_rifleSoundTest,
         (double)s_s2Cd, (double)s_s2Radius, (double)s_s2Mult, s_s2Rounds, (double)s_s2Reach, s_s2Aimed, s_s2Ground,
         (double)s_s3Cd, (double)s_s3Range, (double)s_s3Radius, (double)s_s3Damage,
         (double)s_rangerSeconds, (double)s_rangerPulse, (double)s_rangerRadius, (double)s_rangerDamage, (double)s_rangerAmp, (double)s_rangerFlame,
@@ -349,11 +348,185 @@ static void NearFrame(void)
     if (g_now >= g_blazeRefill) { g_blazeLeft = s_blazeHits; g_blazeRefill = g_now + s_blazeWindow; }
 }
 
+/* ---- the bolt's sound: sounds/bolt.wav through Windows (waveOut), as Orbital Thunderstorm's thunder ----------------
+ * A HellForge ability's own sound (start_event, the APW-1's bank events) played nothing on her rifle, so the sound is a
+ * WAV of the mod's own at the game's Master x SFX volume (its user_settings.config, re-read now and then). */
+typedef struct Wav { uint8_t* pcm; uint32_t bytes; WAVEFORMATEX fmt; } Wav;
+static Wav g_bolt;
+#define VOICES 4
+typedef struct Voice { HWAVEOUT out; WAVEHDR hdr; int16_t* buf; double started; } Voice;
+static Voice g_voice[VOICES];
+static struct
+{
+    MMRESULT (WINAPI* open)(LPHWAVEOUT, UINT, LPCWAVEFORMATEX, DWORD_PTR, DWORD_PTR, DWORD);
+    MMRESULT (WINAPI* prepare)(HWAVEOUT, LPWAVEHDR, UINT);
+    MMRESULT (WINAPI* unprepare)(HWAVEOUT, LPWAVEHDR, UINT);
+    MMRESULT (WINAPI* write)(HWAVEOUT, LPWAVEHDR, UINT);
+    MMRESULT (WINAPI* reset)(HWAVEOUT);
+} wo;
+static char g_userSettings[MAX_PATH];
+static unsigned g_bolts;
+static uint32_t Le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static int LoadWav(Wav* w, const char* file)
+{
+    char path[MAX_PATH * 2];
+    snprintf(path, sizeof path, "%s\\sounds\\%s", hf->mod_folder(self), file);
+    FILE* f = fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t* b = size > 44 && size < (8 << 20) ? malloc((size_t)size) : NULL;
+    int ok = 0;
+    if (b && fread(b, 1, (size_t)size, f) == (size_t)size && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WAVE", 4))
+    {
+        uint32_t at = 12, pcm16 = 0;
+        while (at + 8 <= (uint32_t)size)
+        {
+            uint32_t len = Le32(b + at + 4);
+            if (!memcmp(b + at, "fmt ", 4) && len >= 16)
+            {
+                pcm16 = b[at + 8] == 1 && b[at + 22] == 16;
+                w->fmt.wFormatTag = WAVE_FORMAT_PCM;
+                w->fmt.nChannels = (WORD)(b[at + 10] | b[at + 11] << 8);
+                w->fmt.nSamplesPerSec = Le32(b + at + 12);
+                w->fmt.wBitsPerSample = 16;
+                w->fmt.nBlockAlign = (WORD)(w->fmt.nChannels * 2);
+                w->fmt.nAvgBytesPerSec = w->fmt.nSamplesPerSec * w->fmt.nBlockAlign;
+            }
+            if (!memcmp(b + at, "data", 4) && pcm16)
+            {
+                uint32_t n = len <= (uint32_t)size - (at + 8) ? len : (uint32_t)size - (at + 8);
+                w->pcm = malloc(n);
+                if (w->pcm) { memcpy(w->pcm, b + at + 8, n); w->bytes = n & ~3u; ok = 1; }
+                break;
+            }
+            at += 8 + len + (len & 1);
+        }
+    }
+    free(b);
+    fclose(f);
+    return ok;
+}
+/* the newest user_settings.config of HellForge's profiles (<installation>\userdata\profiles\<profile>\) */
+static void FindUserSettings(void)
+{
+    char pattern[MAX_PATH], best[MAX_PATH] = "";
+    FILETIME newest = {0, 0};
+    WIN32_FIND_DATAA fd;
+    snprintf(pattern, sizeof pattern, "%s\\..\\..\\userdata\\profiles\\*", hf->mod_folder(self));
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do
+    {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == '.') continue;
+        char path[MAX_PATH];
+        WIN32_FILE_ATTRIBUTE_DATA a;
+        snprintf(path, sizeof path, "%s\\..\\..\\userdata\\profiles\\%s\\user_settings.config", hf->mod_folder(self), fd.cFileName);
+        if (GetFileAttributesExA(path, GetFileExInfoStandard, &a) && CompareFileTime(&a.ftLastWriteTime, &newest) > 0) { newest = a.ftLastWriteTime; memcpy(best, path, sizeof best); }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    memcpy(g_userSettings, best, sizeof best);
+}
+static float GameVolume(void)
+{
+    static char text[16384];
+    float master = 1, sfx = 1;
+    FILE* f = g_userSettings[0] ? fopen(g_userSettings, "rb") : NULL;
+    if (!f) return 1;
+    size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[n] = 0;
+    for (char* line = text; line && *line; line = strchr(line, '\n'), line = line ? line + 1 : NULL)
+    {
+        float v;
+        if (sscanf(line, "audio_volume = %f", &v) == 1) master = v;
+        else if (sscanf(line, "sfx_volume = %f", &v) == 1) sfx = v;
+    }
+    if (master > 1.5f) master /= 100;
+    if (sfx > 1.5f) sfx /= 100;
+    float v = master * sfx;
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+static int Busy(const Voice* v) { return v->out && (v->hdr.dwFlags & WHDR_PREPARED) && !(v->hdr.dwFlags & WHDR_DONE); }
+static void VoiceStop(Voice* v)
+{
+    if (!v->out || !(v->hdr.dwFlags & WHDR_PREPARED)) return;
+    if (!(v->hdr.dwFlags & WHDR_DONE)) wo.reset(v->out);
+    wo.unprepare(v->out, &v->hdr, sizeof v->hdr);
+}
+/* finished buffers given back (polled each frame: waveOut must not be called from its own callback) */
+static void Voices(void)
+{
+    for (int i = 0; i < VOICES; i++)
+        if (g_voice[i].out && (g_voice[i].hdr.dwFlags & WHDR_DONE)) VoiceStop(&g_voice[i]);
+}
+static void BoltSound(void)
+{
+    static float volume = -1;
+    static double volumeAt = -100;
+    if (!g_bolt.pcm || s_boltVolume <= 0 || !wo.open) return;
+    if (g_now - volumeAt > 10 || g_now < volumeAt) { volume = GameVolume(); volumeAt = g_now; }
+    float gain = s_boltVolume * volume;
+    if (gain <= 0.001f) return;
+    Voice* v = NULL;
+    for (int i = 0; i < VOICES && !v; i++) if (v = &g_voice[i], !v->out || Busy(v)) v = NULL;
+    if (!v)
+    {
+        v = &g_voice[0];
+        for (int i = 1; i < VOICES; i++) if (g_voice[i].out && g_voice[i].started < v->started) v = &g_voice[i];
+    }
+    if (!v->out || !v->buf) return;
+    VoiceStop(v);
+    const int16_t* src = (const int16_t*)g_bolt.pcm;
+    for (uint32_t i = 0, n = g_bolt.bytes / 2; i < n; i++)
+    {
+        float x = src[i] * gain;
+        v->buf[i] = (int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+    }
+    memset(&v->hdr, 0, sizeof v->hdr);
+    v->hdr.lpData = (LPSTR)v->buf;
+    v->hdr.dwBufferLength = g_bolt.bytes;
+    v->started = g_now;
+    if (wo.prepare(v->out, &v->hdr, sizeof v->hdr) != MMSYSERR_NOERROR) return;
+    if (wo.write(v->out, &v->hdr, sizeof v->hdr) != MMSYSERR_NOERROR) wo.unprepare(v->out, &v->hdr, sizeof v->hdr);
+    else g_bolts++;
+}
+static void BoltSoundInit(void)
+{
+    HMODULE winmm = LoadLibraryA("winmm.dll");
+    if (winmm)
+    {
+        wo.prepare = (void*)GetProcAddress(winmm, "waveOutPrepareHeader");
+        wo.unprepare = (void*)GetProcAddress(winmm, "waveOutUnprepareHeader");
+        wo.write = (void*)GetProcAddress(winmm, "waveOutWrite");
+        wo.reset = (void*)GetProcAddress(winmm, "waveOutReset");
+        wo.open = (void*)GetProcAddress(winmm, "waveOutOpen");
+        if (!wo.prepare || !wo.unprepare || !wo.write || !wo.reset) wo.open = NULL;
+    }
+    if (!wo.open) { Log("bolt sound: winmm's waveOut not found: no bolt sound"); return; }
+    if (!LoadWav(&g_bolt, "bolt.wav")) { Log("bolt sound: no sounds\\bolt.wav (16-bit PCM): no bolt sound"); return; }
+    FindUserSettings();
+    /* every voice's device opened now: opening one at a shot would hold the game up and the sound late */
+    int opened = 0;
+    for (int i = 0; i < VOICES; i++)
+    {
+        Voice* v = &g_voice[i];
+        v->buf = malloc(g_bolt.bytes);
+        if (v->buf && wo.open(&v->out, WAVE_MAPPER, &g_bolt.fmt, 0, 0, CALLBACK_NULL) == MMSYSERR_NOERROR) opened++;
+        else v->out = NULL;
+    }
+    Log("bolt sound: bolt.wav, %.2f s; %d of %d voices open; the game's volume (Master x SFX) reads %.2f",
+        (double)g_bolt.bytes / (g_bolt.fmt.nAvgBytesPerSec ? g_bolt.fmt.nAvgBytesPerSec : 1), opened, VOICES, (double)GameVolume());
+}
+
 /* ---- Z: Searing Brand, her rifle in her support slot -------------------------------------------------------------
  * The swap is kitbase wield's (Mostima's wand, Hina's gun): the rifle spawned at her feet with its package loaded, the
  * inventory's take into the slot (it drops what the slot held, removed after) and her switch request. Back: a new
  * support weapon of her own kind the same way, or, without one, the rifle dropped and removed. */
 enum { W_IDLE, W_PACKAGE, W_PUTAWAY, W_SPAWNED, W_HELD, W_BACKPACKAGE, W_BACKSPAWNED };
+static int g_pool, g_lastMag = -1;      /* her rounds left in all; the magazine at the last frame */
+static double g_emptySince, g_awaySince, g_boltAt, g_s1Left;
 static int g_w;
 static uint32_t g_rifle, g_wOld, g_wNew, g_wSel;
 static uint64_t g_wOldRes, g_wPkg, g_riflePkg;
@@ -388,6 +561,7 @@ static void RifleOut(void)
 {
     uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
     uintptr_t rec;
+    if (g_s1Left > 0) { Log("Searing Brand: %.1f s of cooldown left", g_s1Left); return; }
     if (!g_rifleEntity || !WieldReady()) { Log("her rifle: the swap is off (no rifle, or the game's code is not the reviewed one)"); return; }
     if (!(rec = InventoryRecord(me)) || !ReadAt(rec, slots, sizeof slots)) { Log("her rifle: her inventory was not found"); return; }
     g_wSel = slots[7] >= 1 && slots[7] <= 3 ? slots[7] : 1;
@@ -395,12 +569,6 @@ static void RifleOut(void)
     g_wOldRes = ResOf(g_wOld);
     if (!g_riflePkg && !LoadoutPackage(HF_ENTITY_APW1_ANTIMATERIEL_RIFLE, &g_riflePkg)) g_riflePkg = ~0ull;
     g_wPkg = g_riflePkg == ~0ull ? 0 : g_riflePkg;
-    if (s_rifleSoundTest && g_boltCount && g_rifleWd)
-    {
-        int k = g_boltNext++ % g_boltCount;
-        g_rifleWd->fire_ability = g_boltAbility[k];
-        Log("bolt sound test: candidate %d of %d, event %u (ability %u)", (s_rifleSoundTest - 1) * 7 + k + 1, 13, g_boltEvent[k], g_boltAbility[k]);
-    }
     g_w = W_PACKAGE;
     g_wAt = g_now + 8;
     g_casts[0]++;
@@ -408,6 +576,7 @@ static void RifleOut(void)
 }
 static void RifleBack(void)
 {
+    g_s1Left = s_rifleCd;
     g_wPkg = 0;
     if (g_wOldRes && !LoadoutPackage(g_wOldRes, &g_wPkg)) g_wPkg = 0;
     g_w = W_BACKPACKAGE;
@@ -478,7 +647,9 @@ static void RifleFrame(void)
         WieldTake(me, g_rifle, KB_SLOT_SUPPORT);   /* drops her support weapon */
         if (g_wOld) RemoveLater(g_wOld, g_wOldRes);
         WieldAsk(KB_SLOT_SUPPORT, "her rifle in hand");
-        FillUp(g_rifle);
+        g_pool = s_rifleRounds;
+        g_lastMag = -1;
+        g_emptySince = g_awaySince = 0;
         g_w = W_HELD;
         g_wSwapAt = g_now;
         Log("her rifle: in her hands (%u), %d rounds", g_rifle, MagRounds(g_rifle));
@@ -486,16 +657,47 @@ static void RifleFrame(void)
     }
     case W_HELD:
     {
-        static double next;
-        uint32_t support = 0;
-        if (ResOf(g_rifle) != g_rifleEntity) { RifleAbort("the rifle is gone"); break; }
+        uint32_t support = 0, sel = 0;
+        if (ResOf(g_rifle) != g_rifleEntity) { RifleAbort("the rifle is gone"); g_s1Left = s_rifleCd; break; }
         ReadAt(rec + 8, &support, 4);
-        if (support != g_rifle && g_now > g_wSwapAt + 1) { Log("her rifle: no longer in her support slot (dropped or swapped): Z gives a new one"); g_rifle = 0; g_w = W_IDLE; break; }
-        if (!s_rifleInfinite || g_now < next) break;
-        next = g_now + 2;
-        /* her spares topped up (a resupply's refill once); the magazine itself still empties and reloads */
-        HfFn_WeaponRefill refill = hf_fn_WeaponRefill(self);
-        if (refill) refill(0, g_rifle, 1.0f);
+        ReadAt(rec + 0x1C, &sel, 4);
+        if (support != g_rifle && g_now > g_wSwapAt + 1)
+        {
+            Log("her rifle: no longer in her support slot (dropped or swapped): gone");
+            RemoveLater(g_rifle, g_rifleEntity);
+            g_rifle = 0; g_w = W_IDLE; g_s1Left = s_rifleCd;
+            break;
+        }
+        /* each shot: one of her rounds spent, and the bolt's sound a moment later */
+        int m = MagRounds(g_rifle);
+        if (m >= 0)
+        {
+            if (g_lastMag >= 0 && m < g_lastMag && g_lastMag - m <= 8)
+            {
+                g_pool -= g_lastMag - m;
+                if (g_pool > 0 && m > 0) g_boltAt = g_now + s_boltDelay;   /* (no bolt on the last round of a magazine: a reload) */
+            }
+            g_lastMag = m;
+        }
+        /* an empty magazine with no reload coming (its spares gone first): spent too */
+        static double zeroSince;
+        if (m != 0) zeroSince = 0;
+        else if (!zeroSince) zeroSince = g_now;
+        else if (g_now - zeroSince > 5) { g_pool = 0; zeroSince = 0; }
+        if (g_pool <= 0)
+        {
+            /* spent: once the last shot's bolt and recoil are over */
+            if (!g_emptySince) g_emptySince = g_now;
+            else if (g_now - g_emptySince > 1.0) { Log("her rifle: its %d rounds are spent", s_rifleRounds); RifleBack(); }
+            break;
+        }
+        /* out of her hands: her primary or secondary held for rifle_grace s (a stratagem, a grenade, an item: not) */
+        if (sel == 1 || sel == 2)
+        {
+            if (!g_awaySince) g_awaySince = g_now;
+            else if (g_now - g_awaySince > s_rifleGrace) { g_wSel = sel; Log("her rifle: she switched to another weapon: gone (%d rounds left)", g_pool); RifleBack(); }
+        }
+        else g_awaySince = 0;
         break;
     }
     case W_BACKSPAWNED:
@@ -971,6 +1173,7 @@ static void Reset(const char* why)
     g_domePending = 0;
     g_domeAt = 0;
     g_domeHits = 0;
+    g_s1Left = g_boltAt = 0;
     g_s2Left = g_s3Left = g_embersUntil = g_insightUntil = g_flame = 0;
     g_rangerOn = 0;
     memset(g_zone, 0, sizeof g_zone);
@@ -999,6 +1202,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     HitsInstall("her hits");
+    BoltSoundInit();
     KbWorldInstall();
     WieldPins();
     Log("ready: Searing Brand on %s, Red-Bound Declaration on %s, Dolorous Grace on %s", s_keys[0].label, s_keys[1].label, s_keys[2].label);
@@ -1023,13 +1227,12 @@ static LoreleyHud g_hud = {1};
 HF_MOD_EXPORT LoreleyHud* loreley_hud_state(void)
 {
     g_hud.in_mission = (uint32_t)(g_inMission && g_alive && kb_kit_on);
-    g_hud.cd[0] = 0; g_hud.cd_max[0] = 1;
+    g_hud.cd[0] = g_w == W_IDLE ? (float)fmax(0, g_s1Left) : 0; g_hud.cd_max[0] = s_rifleCd > 0 ? s_rifleCd : 1;
     g_hud.cd[1] = (float)fmax(0, g_s2Left); g_hud.cd_max[1] = s_s2Cd > 0 ? s_s2Cd : 1;
     g_hud.cd[2] = g_rangerOn ? 0 : (float)fmax(0, g_s3Left); g_hud.cd_max[2] = s_s3Cd > 0 ? s_s3Cd : 1;
     g_hud.rifle_on = (uint32_t)(g_w == W_HELD);
-    int r = g_w == W_HELD ? MagRounds(g_rifle) : 0;
-    g_hud.rounds = (uint32_t)(r > 0 ? r : 0);
-    g_hud.rounds_max = (uint32_t)s_rifleMagazine;
+    g_hud.rounds = (uint32_t)(g_w == W_HELD && g_pool > 0 ? g_pool : 0);   /* her rounds left in all */
+    g_hud.rounds_max = (uint32_t)s_rifleRounds;
     g_hud.flame = (float)g_flame;
     g_hud.flame_max = s_flameMax;
     g_hud.embers_left = (float)fmax(0, g_embersUntil - g_now);
@@ -1075,6 +1278,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     MyItems();
     if (!NetOk(g_avatarNet)) NetFromPlayers();
     double rate = 1 + (g_rangerOn ? s_rangerHaste : 0);
+    g_s1Left = fmax(0, g_s1Left - dt * rate);
     g_s2Left = fmax(0, g_s2Left - dt * rate);
     g_s3Left = fmax(0, g_s3Left - dt * rate);
     int presses = atomic_exchange(&g_bindPress, 0);
@@ -1110,6 +1314,8 @@ static void Tick(HfMod* mod, float dt, void* user)
         }
         prev[i] = down;
     }
+    Voices();
+    if (g_boltAt > 0 && g_now >= g_boltAt) { g_boltAt = 0; BoltSound(); }
     NearFrame();
     RetryFrame();
     RifleFrame();
@@ -1123,7 +1329,8 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"s1_mult", &s_s1Mult, NULL}, {"embers_mult", &s_embersMult, NULL}, {"insight_seconds", &s_insightSeconds, NULL}, {"insight_mult", &s_insightMult, NULL},
-    {"rifle_infinite", NULL, &s_rifleInfinite},
+    {"rifle_rounds", NULL, &s_rifleRounds}, {"rifle_cooldown", &s_rifleCd, NULL}, {"rifle_grace", &s_rifleGrace, NULL},
+    {"rifle_bolt_delay", &s_boltDelay, NULL}, {"rifle_bolt_volume", &s_boltVolume, NULL},
     {"s2_cooldown", &s_s2Cd, NULL}, {"s2_radius", &s_s2Radius, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_rounds", NULL, &s_s2Rounds}, {"s2_reach", &s_s2Reach, NULL}, {"s2_aimed", NULL, &s_s2Aimed}, {"s2_ground", NULL, &s_s2Ground},
     {"s3_cooldown", &s_s3Cd, NULL}, {"s3_range", &s_s3Range, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"s3_damage", &s_s3Damage, NULL},
     {"ranger_seconds", &s_rangerSeconds, NULL}, {"ranger_pulse", &s_rangerPulse, NULL}, {"ranger_radius", &s_rangerRadius, NULL},
@@ -1158,14 +1365,21 @@ static void RifleReady(HfMod* mod, HfEvent event, void* user)
         for (int i = 0; i < 3; i++) pw->fire_rate[i] = s_rifleRpm;
     }
     else Log("her rifle: no ProjectileWeapon record of its own: the APW-1's round and rate stay");
-    if (mag && sm >= sizeof *mag) { Log("her rifle: magazine %u -> %d", mag->capacity, s_rifleMagazine); mag->capacity = (uint32_t)s_rifleMagazine; }
+    if (mag && sm >= sizeof *mag)
+    {
+        /* rifle_rounds in all: a full magazine and enough spares for the rest (none come from a resupply) */
+        uint32_t spares = (uint32_t)((s_rifleRounds + s_rifleMagazine - 1) / s_rifleMagazine) - 1;
+        Log("her rifle: magazine %u -> %d, spares %u / %u -> %u", mag->capacity, s_rifleMagazine, mag->starting_magazines, mag->max_magazines, spares);
+        mag->capacity = (uint32_t)s_rifleMagazine;
+        mag->starting_magazines = mag->max_magazines = spares;
+        mag->magazines_from_supply = 0;
+    }
     else Log("her rifle: no WeaponMagazine record of its own: 7 rounds stay");
     if (wd && sd >= sizeof *wd)
     {
         g_rifleWd = wd;
-        uint32_t bolt = g_boltCount == 1 && !s_rifleSoundTest ? g_boltAbility[0] : (uint32_t)s_rifleBolt;
-        Log("her rifle: fire ability %u -> %u (the bolt worked after each shot%s)", wd->fire_ability, bolt, bolt != (uint32_t)s_rifleBolt ? ", with its sound" : "");
-        wd->fire_ability = bolt;
+        Log("her rifle: fire ability %u -> %d (the bolt worked after each shot)", wd->fire_ability, s_rifleBolt);
+        wd->fire_ability = (uint32_t)s_rifleBolt;
     }
     else Log("her rifle: no WeaponData record of its own: no bolt cycle");
     if (s_fireElement >= 0) g_fireElem = s_fireElement;
@@ -1174,7 +1388,7 @@ static void RifleReady(HfMod* mod, HfEvent event, void* user)
 /* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
 static const KbOpSkill kSkills[] = {
     {0, "SEARING BRAND", "Press to take her rifle, Nighttide Nocturne, in hand; press again for your own support weapon back. Each hit "
-        "deals {rifle_damage} damage times {s1_mult} and sets the enemy on fire; {rifle_magazine} rounds, a bolt worked after each shot. With Glowing Embers its hits deal {embers_mult} times more, "
+        "deals {rifle_damage} damage times {s1_mult} and sets the enemy on fire; {rifle_rounds} rounds in all, {rifle_magazine} a magazine, a bolt worked after each shot. Spent or put away, it comes again after {rifle_cooldown} s. With Glowing Embers its hits deal {embers_mult} times more, "
         "and for {insight_seconds} s after, {insight_mult} times."},
     {1, "RED-BOUND DECLARATION", "Incendiary rounds burst out from her: {s2_aimed} at each enemy she can see within {s2_reach} m, and "
         "{s2_rounds} more in a dome. Each hit deals {s2_mult} times its "
@@ -1268,21 +1482,6 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         if (api->on(mod, HF_EVENT_PROJECTILES_READY, RoundsReady, NULL)) api->log(mod, "her rifle: no PROJECTILES_READY: its damage stays the APW-1's");
     }
     g_rifleEntity = api->add_entity ? api->add_entity(mod, &rifle) : 0;
-    /* the bolt's sound (an ability: the bolt cycle, posting the event as it starts) */
-    if (s_rifleBolt > 0 && api->size >= offsetof(HfApi, add_ability) + sizeof api->add_ability)
-    {
-        int first = s_rifleSoundTest ? (s_rifleSoundTest - 1) * 7 : 0, n = s_rifleSoundTest ? (s_rifleSoundTest == 1 ? 7 : 6) : (s_rifleBoltSound ? 1 : 0);
-        for (int i = 0; i < n; i++)
-        {
-            HfAbility bolt = {sizeof bolt};
-            bolt.base = (uint32_t)s_rifleBolt;
-            bolt.start_event = s_rifleSoundTest ? kBankEvents[first + i] : (uint32_t)s_rifleBoltSound;
-            uint32_t id = api->add_ability(mod, &bolt);
-            if (!id) break;
-            g_boltEvent[g_boltCount] = bolt.start_event;
-            g_boltAbility[g_boltCount++] = id;
-        }
-    }
     if (g_rifleEntity && api->on(mod, HF_EVENT_ENTITIES_READY, RifleReady, NULL)) api->log(mod, "her rifle: no ENTITIES_READY");
     api->log(mod, g_rifleEntity ? "her rifle is entity %016llx" : "her rifle was not added: Searing Brand is off", (unsigned long long)g_rifleEntity);
     /* her damage round: a copy of the Liberator's */
