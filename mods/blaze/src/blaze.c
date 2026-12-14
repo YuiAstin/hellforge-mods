@@ -1,6 +1,7 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.49 (Yui: the push works but small; steps still too small): push 9 m, full strength to 6.75 m; step 1.6 m.
  * 0.1.48 (Yui: the sweep still did nothing, the throw threw a grenade): her source wasn't installed with 0.1.47, so
  *   HellForge rebuilt 0.1.46; the toss stows to selection 0 (empty hands; 4 was her grenade) and never releases a grenade.
  * 0.1.47 (Yui: the sweep did nothing): HellForge would not spawn the added push explosion; a round of hers shot down
@@ -165,7 +166,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.48"
+#define VERSION "0.1.49"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -194,12 +195,12 @@ static float s_slideBoost = 1.0f, s_slideHold = 0, s_slideExtra = 0, s_slidePush
 static int s_cancelSwing = 0;
 static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static int s_stepCurve = 1, s_tossFromHand = 1;
-static float s_arcGrind = 0, s_sweep = 6.0f, s_sweepPush = 1.0f, s_sweepMaxHp = 1500;
+static float s_arcGrind = 0, s_sweep = 9.0f, s_sweepPush = 1.0f, s_sweepMaxHp = 1500;
 static int s_sweepMode = 1;
 static uint32_t g_sweepBlast, g_sweepRound;
 static int s_arcBite = 1;
 static float s_arcStart = 0.55f, s_arcEnd = 0.72f;
-static float s_stepScale = 3.65f, s_stepSpeed = 1.3f;   /* 0.1.38 (Yui: try 1.0 m): 0.274 m x 3.65 */
+static float s_stepScale = 5.84f, s_stepSpeed = 1.3f;   /* 0.1.38 (Yui: try 1.0 m): 0.274 m x 3.65 */
 static int s_stepInput = 0, s_inputWatch = 1, s_stepEvents = 1;
 static int g_stepSentWalk;
 static float s_stepAnim = 3, s_step = 0, s_stepTime = 0.2f, s_stepReach = 3.5f, s_hitstop = 0.05f, s_hitstopPs = 0.1f;
@@ -224,7 +225,7 @@ static const KbSetting kSettings[] = {
     KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1), KB_I("swing_legs", s_swingLegs, 0, 1),
     KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0, 3), KB_F("slide_extra", s_slideExtra, 0, 20), KB_F("slide_push", s_slidePush, 0, 2), KB_F("slide_speed", s_slideSpeed, 0, 30), KB_F("slide_time", s_slideTime, 0.2f, 4), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
     KB_F("counter_window", s_counter, 0, 5),
-    KB_F("step", s_step, 0, 3), KB_I("step_curve", s_stepCurve, 0, 1), KB_F("step_speed", s_stepSpeed, 0.1f, 4), KB_F("arc_start", s_arcStart, 0, 3), KB_F("arc_end", s_arcEnd, 0, 3), KB_F("arc_grind", s_arcGrind, 0, 2), KB_F("sweep", s_sweep, 0, 10), KB_I("sweep_mode", s_sweepMode, 0, 1), KB_F("sweep_push", s_sweepPush, 0, 4), KB_F("sweep_max_hp", s_sweepMaxHp, 0, 100000), KB_I("arc_bite", s_arcBite, 0, 1), KB_I("toss_from_hand", s_tossFromHand, 0, 1), KB_F("step_scale", s_stepScale, 0, 4), KB_I("step_input", s_stepInput, 0, 1), KB_I("step_events", s_stepEvents, 0, 1), KB_I("input_watch", s_inputWatch, 0, 1), KB_F("step_anim", s_stepAnim, 0, 8), KB_F("step_time", s_stepTime, 0.03f, 0.5f), KB_F("step_reach", s_stepReach, 0, 8), KB_F("hitstop", s_hitstop, 0, 0.3f), KB_F("hitstop_ps", s_hitstopPs, 0, 0.5f), KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_contact", s_grabContact, 0, 5), KB_I("toss", s_toss, 0, 1), KB_F("toss_after", s_tossAfter, 0, 3), KB_F("toss_lift", s_tossLift, 0, 12), KB_F("toss_release", s_tossRelease, 0, 1), KB_F("toss_speed", s_tossSpeed, 2, 100), KB_F("toss_range", s_tossRange, 3, 150), KB_I("toss_blast", s_tossBlast, 0, 200), KB_F("toss_collide", s_tossCollide, 0, 30), KB_I("toss_lift_late", s_tossLiftLate, 0, 1), KB_I("toss_stow", s_tossStow, 0, 16), KB_I("toss_stow_slide", s_tossStowSlide, 0, 1), KB_F("toss_switch", s_tossSwitch, 0.05f, 1), KB_I("grab_on_swing", s_grabOnSwing, 0, 1), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
+    KB_F("step", s_step, 0, 3), KB_I("step_curve", s_stepCurve, 0, 1), KB_F("step_speed", s_stepSpeed, 0.1f, 4), KB_F("arc_start", s_arcStart, 0, 3), KB_F("arc_end", s_arcEnd, 0, 3), KB_F("arc_grind", s_arcGrind, 0, 2), KB_F("sweep", s_sweep, 0, 20), KB_I("sweep_mode", s_sweepMode, 0, 1), KB_F("sweep_push", s_sweepPush, 0, 4), KB_F("sweep_max_hp", s_sweepMaxHp, 0, 100000), KB_I("arc_bite", s_arcBite, 0, 1), KB_I("toss_from_hand", s_tossFromHand, 0, 1), KB_F("step_scale", s_stepScale, 0, 12), KB_I("step_input", s_stepInput, 0, 1), KB_I("step_events", s_stepEvents, 0, 1), KB_I("input_watch", s_inputWatch, 0, 1), KB_F("step_anim", s_stepAnim, 0, 8), KB_F("step_time", s_stepTime, 0.03f, 0.5f), KB_F("step_reach", s_stepReach, 0, 8), KB_F("hitstop", s_hitstop, 0, 0.3f), KB_F("hitstop_ps", s_hitstopPs, 0, 0.5f), KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_contact", s_grabContact, 0, 5), KB_I("toss", s_toss, 0, 1), KB_F("toss_after", s_tossAfter, 0, 3), KB_F("toss_lift", s_tossLift, 0, 12), KB_F("toss_release", s_tossRelease, 0, 1), KB_F("toss_speed", s_tossSpeed, 2, 100), KB_F("toss_range", s_tossRange, 3, 150), KB_I("toss_blast", s_tossBlast, 0, 200), KB_F("toss_collide", s_tossCollide, 0, 30), KB_I("toss_lift_late", s_tossLiftLate, 0, 1), KB_I("toss_stow", s_tossStow, 0, 16), KB_I("toss_stow_slide", s_tossStowSlide, 0, 1), KB_F("toss_switch", s_tossSwitch, 0.05f, 1), KB_I("grab_on_swing", s_grabOnSwing, 0, 1), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
     KB_F("ps_every", s_psEvery, 1, 10), KB_F("ps_mult", s_psMult, 1, 20),
     KB_F("x_charge", s_xCharge, 0, 600), KB_F("x_mult", s_xMult, 1, 10), KB_F("x_taken", s_xTaken, 0, 0.95f),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 60), KB_F("c_ramp", s_cRamp, 0, 5), KB_F("c_cost", s_cCost, 0, 0.9f),
@@ -2480,7 +2481,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         HfExplosion sw = {sizeof sw};
         sw.base = HF_EXPLOSION_REINFORCEMENT_LANDING_PUSH;
         sw.name = "yui/blaze/sweep";
-        sw.inner_radius = s_sweep * 0.5f;
+        sw.inner_radius = s_sweep * 0.75f;   /* 0.1.49: full strength out to 3/4 of it */
         sw.outer_radius = s_sweep;
         sw.shockwave_radius = s_sweep;
         g_sweepBlast = s_sweep > 0 && api->add_explosion ? api->add_explosion(mod, &sw) : 0;
