@@ -4,8 +4,9 @@
  *   Searing Brand (key_s1, default Z): her own rifle in her support slot (a copy of the APW-1 Anti-Materiel Rifle, no
  *     armory entry), Z again for her own support weapon back. Each of its hits deals s1_mult times and sets the enemy on
  *     fire. With Glowing Embers: embers_mult times more, and insight_seconds of insight_mult on her rifle's hits after.
- *   Red-Bound Declaration (key_s2, default X): s2_damage split among the enemies within s2_radius m of her, each set on
- *     fire. With Glowing Embers: s2_damage on each, and the ground under each burns (s2_ground explosion).
+ *   Red-Bound Declaration (key_s2, default X): s2_rounds incendiary rounds (the Breaker Incendiary's) fired from her in a
+ *     dome, each hit s2_mult times. With Glowing Embers: embers_mult times more, and the ground under the enemies within
+ *     s2_radius m burns (s2_ground explosion).
  *   Dolorous Grace (key_s3, default C): Ranger Mk.II where she aims (s3_range m at most): s3_damage to each enemy within
  *     s3_radius m and the ground there burning. The Ranger is a device: nothing hits it and it never moves on its own.
  *     It pulses every ranger_pulse s for ranger_seconds s: ranger_damage to each enemy within ranger_radius m, set on
@@ -32,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -58,7 +59,8 @@ KB_OPTIONS_EXPORTS(loreley)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_s1Mult = 1.3f, s_embersMult = 2, s_insightSeconds = 5, s_insightMult = 1.5f;
 static int s_rifleInfinite = 1;
-static float s_s2Cd = 15, s_s2Radius = 12, s_s2Damage = 1200;
+static float s_s2Cd = 15, s_s2Radius = 12, s_s2Mult = 2;
+static int s_s2Rounds = 90;
 static int s_s2Ground = 69;   /* HF_EXPLOSION_G13_INCENDIARY_IMPACT_DETONATION (a number: tools/inigen.py compiles the defaults alone) */
 static float s_s3Cd = 60, s_s3Range = 25, s_s3Radius = 9, s_s3Damage = 900;
 static float s_rangerSeconds = 40, s_rangerPulse = 3, s_rangerRadius = 12, s_rangerDamage = 150, s_rangerAmp = 1.3f, s_rangerFlame = 3;
@@ -71,7 +73,7 @@ static int s_optionsKey = 0x78;   /* options_key: the key that opens the options
 static const KbSetting kSettings[] = {
     KB_F("s1_mult", s_s1Mult, 0, 20), KB_F("embers_mult", s_embersMult, 1, 10), KB_F("insight_seconds", s_insightSeconds, 0, 60),
     KB_F("insight_mult", s_insightMult, 1, 10), KB_I("rifle_infinite", s_rifleInfinite, 0, 1),
-    KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("s2_radius", s_s2Radius, 2, 40), KB_F("s2_damage", s_s2Damage, 0, 100000), KB_I("s2_ground", s_s2Ground, 0, 100000),
+    KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("s2_radius", s_s2Radius, 2, 40), KB_F("s2_mult", s_s2Mult, 0, 50), KB_I("s2_rounds", s_s2Rounds, 1, 400), KB_I("s2_ground", s_s2Ground, 0, 100000),
     KB_F("s3_cooldown", s_s3Cd, 0, 600), KB_F("s3_range", s_s3Range, 5, 100), KB_F("s3_radius", s_s3Radius, 1, 30), KB_F("s3_damage", s_s3Damage, 0, 100000),
     KB_F("ranger_seconds", s_rangerSeconds, 5, 600), KB_F("ranger_pulse", s_rangerPulse, 0.5f, 30), KB_F("ranger_radius", s_rangerRadius, 2, 40),
     KB_F("ranger_damage", s_rangerDamage, 0, 100000), KB_F("ranger_amp", s_rangerAmp, 1, 10), KB_F("ranger_flame", s_rangerFlame, 0, 100),
@@ -92,9 +94,10 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; and set the enemy on fire. With Glowing Embers: embers_mult times more, then insight_seconds s of insight_mult\n"
                "; on her rifle's hits. rifle_infinite 1: its magazine never runs dry.\n"
                "s1_mult = %g\nembers_mult = %g\ninsight_seconds = %g\ninsight_mult = %g\nrifle_infinite = %d\n"
-               "; Red-Bound Declaration: s2_damage split among the enemies within s2_radius m of her, each set on fire. With Glowing\n"
-               "; Embers: s2_damage on each, and the ground under each burns (s2_ground: an explosion row, 69 the G-13's; 0 none).\n"
-               "s2_cooldown = %g\ns2_radius = %g\ns2_damage = %g\ns2_ground = %d\n"
+               "; Red-Bound Declaration: s2_rounds incendiary rounds (the Breaker Incendiary's) fired from her in a dome, each hit\n"
+               "; s2_mult times. With Glowing Embers: embers_mult times more, and the ground under the enemies within s2_radius m\n"
+               "; burns (s2_ground: an explosion row, 69 the G-13's; 0 none).\n"
+               "s2_cooldown = %g\ns2_radius = %g\ns2_mult = %g\ns2_rounds = %d\ns2_ground = %d\n"
                "; Dolorous Grace: Ranger Mk.II where she aims (s3_range m at most), s3_damage to each enemy within s3_radius m and\n"
                "; the ground there burning. For ranger_seconds s it pulses every ranger_pulse s: ranger_damage to each enemy within\n"
                "; ranger_radius m, set on fire, fire damage on them ranger_amp times, ranger_flame Searing Flame a pulse that\n"
@@ -117,7 +120,7 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
         (double)s_s1Mult, (double)s_embersMult, (double)s_insightSeconds, (double)s_insightMult, s_rifleInfinite,
-        (double)s_s2Cd, (double)s_s2Radius, (double)s_s2Damage, s_s2Ground,
+        (double)s_s2Cd, (double)s_s2Radius, (double)s_s2Mult, s_s2Rounds, s_s2Ground,
         (double)s_s3Cd, (double)s_s3Range, (double)s_s3Radius, (double)s_s3Damage,
         (double)s_rangerSeconds, (double)s_rangerPulse, (double)s_rangerRadius, (double)s_rangerDamage, (double)s_rangerAmp, (double)s_rangerFlame,
         (double)s_flameMax, (double)s_flameBurn, (double)s_flameHit, (double)s_embersSeconds,
@@ -134,6 +137,10 @@ static unsigned g_casts[3], g_brands, g_ignites, g_ticks, g_tickHits, g_pulses, 
 static uint64_t g_heldRes;
 static uint64_t g_rifleEntity;
 static uint32_t g_tickType;                 /* her damage round (a Liberator round copy) */
+static uint32_t g_domeType;                 /* Red-Bound Declaration's round (a Breaker Incendiary pellet copy) */
+static uint64_t g_domePkg;
+static double g_domeAt;                     /* her last dome: its hits are hers for 2 s */
+static unsigned g_domeHits;
 static uint32_t g_lookBlast, g_lookPulse;   /* no-damage looks: her blast, the Ranger's pulse */
 static int g_fireElem = -1;
 static int Embers(void) { return g_embersUntil > g_now; }
@@ -459,31 +466,61 @@ static void RifleFrame(void)
     }
 }
 
-/* ---- X: Red-Bound Declaration ----------------------------------------------------------------------------------- */
-static void RedBound(void)
+/* ---- X: Red-Bound Declaration: a dome of incendiary rounds from her --------------------------------------------
+ * The rounds are the Breaker Incendiary's pellet (its package loaded first): the game sets the enemies they hit on fire
+ * itself. They start 0.8 m out from her chest, so none hits her. */
+static int g_domePending;
+static double g_domeUntil;
+static void Dome(void)
 {
     float me[3], aim[3];
+    if (!PlayerPose(me, aim)) { g_domePending = 0; return; }
+    if (g_domePkg && hf->load_package(self, g_domePkg) == HF_PACKAGE_LOADING)
+    {
+        if (g_now > g_domeUntil) { g_domePending = 0; Log("Red-Bound Declaration: the Breaker Incendiary's package did not load"); }
+        return;
+    }
+    g_domePending = 0;
+    float c[3] = {me[0], me[1], me[2] + 1.2f};
+    /* rings from 20 degrees below level to near straight up, more rounds on the lower rings where the enemies are */
+    static const float kElev[] = {-20, -10, 0, 10, 22, 38, 58, 80};
+    static const float kShare[] = {0.16f, 0.17f, 0.17f, 0.15f, 0.13f, 0.10f, 0.08f, 0.04f};
+    int fired = 0, embers = Embers();
+    for (int r = 0; r < 8; r++)
+    {
+        int n = (int)(s_s2Rounds * kShare[r] + 0.5f);
+        if (n < 1) n = 1;
+        float el = kElev[r] * 0.0174533f, off = r * 0.37f;
+        for (int k = 0; k < n; k++)
+        {
+            float az = off + 6.2831853f * k / n;
+            float dir[3] = {cosf(el) * cosf(az), cosf(el) * sinf(az), sinf(el)};
+            float from[3] = {c[0] + dir[0] * 0.8f, c[1] + dir[1] * 0.8f, c[2] + dir[2] * 0.8f};
+            int st = hf->spawn_projectile(self, g_domeType, from, dir);
+            if (st == HF_ACT_DONE || st == HF_ACT_REQUESTED || st == HF_ACT_QUEUED) fired++;
+        }
+    }
+    g_domeAt = g_now;
+    Noted(me);   /* her own rounds spare the Helldivers next to her */
+    int n = 0;
+    if (embers && s_s2Ground > 0)
+    {
+        uint32_t foes[64];
+        n = FoesNear(me, s_s2Radius, foes, 64);
+        for (int i = 0; i < n; i++) { float p[3]; if (Pos(foes[i], p) && Dist2(p, me) > 3.0f * 3.0f) BlastAt((uint32_t)s_s2Ground, p); }
+    }
+    Log("Red-Bound Declaration: %d rounds in a dome%s", fired, embers ? " (Glowing Embers: stronger hits, burning ground under the enemies near her)" : "");
+}
+static void RedBound(void)
+{
     if (g_s2Left > 0) { Log("Red-Bound Declaration: %.0f s of cooldown left", g_s2Left); return; }
-    if (!PlayerPose(me, aim)) return;
-    uint32_t foes[64];
-    int n = FoesNear(me, s_s2Radius, foes, 64), embers = Embers();
-    double each = n ? (embers ? s_s2Damage : s_s2Damage / n) : 0;
-    for (int i = 0; i < n; i++)
-    {
-        Ignite(foes[i]);
-        Hurt(foes[i], each);
-        if (embers && s_s2Ground > 0) { float p[3]; if (Pos(foes[i], p)) BlastAt((uint32_t)s_s2Ground, p); }
-    }
-    /* its look: around her, no damage */
-    for (int j = 0; j < 6 && g_lookBlast; j++)
-    {
-        float a = 6.2831853f * j / 6, p[3] = {me[0] + cosf(a) * s_s2Radius * 0.6f, me[1] + sinf(a) * s_s2Radius * 0.6f, me[2]};
-        BlastAt(g_lookBlast, p);
-    }
-    Flame(s_flameHit * n, "Red-Bound Declaration");
+    if (!g_domeType) { Log("Red-Bound Declaration: its round was refused at start"); return; }
+    if (!g_domePkg && !LoadoutPackage(HF_ENTITY_SG225IE_BREAKER_INCENDIARY, &g_domePkg)) g_domePkg = 0;
+    g_domePending = 1;
+    g_domeUntil = g_now + 3;
     g_s2Left = s_s2Cd;
     g_casts[1]++;
-    Log("Red-Bound Declaration: %d enemies, %.0f each%s", n, each, embers ? " (Glowing Embers: full damage, burning ground)" : "");
+    Dome();
 }
 
 /* ---- C: Dolorous Grace, Ranger Mk.II ------------------------------------------------------------------------------ */
@@ -667,6 +704,15 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
                 g_tickHits++;
                 return;
             }
+    /* a round of her dome */
+    if (d->kind == 0 && MineHit(d) && g_now - g_domeAt <= 2 && FoeIndex(d->target) >= 0)
+    {
+        ScaleDamage(d, s_s2Mult * (Embers() ? s_embersMult : 1));
+        Heat* h = HeatOf(d->target, 1);
+        if (h) h->litAt = g_now;
+        if (g_domeHits++ % 4 == 0) Flame(s_flameHit, "Red-Bound Declaration");
+        return;
+    }
     if (!IsShot(d) || FoeIndex(d->target) < 0) return;
     NoteTarget(d);
     double mult = 1;
@@ -753,6 +799,9 @@ static void Reset(const char* why)
     g_wSwapAt = 0;
     memset(g_casts, 0, sizeof g_casts);
     g_brands = g_ignites = g_ticks = g_tickHits = g_pulses = g_embers = g_blazed = g_saved = g_fireFree = g_amped = g_spared = 0;
+    g_domePending = 0;
+    g_domeAt = 0;
+    g_domeHits = 0;
     g_s2Left = g_s3Left = g_embersUntil = g_insightUntil = g_flame = 0;
     g_rangerOn = 0;
     g_blazeLeft = s_blazeHits;
@@ -830,13 +879,14 @@ static void Tick(HfMod* mod, float dt, void* user)
     RetryFrame();
     RifleFrame();
     RangerFrame();
+    if (g_domePending) Dome();
 }
 
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"s1_mult", &s_s1Mult, NULL}, {"embers_mult", &s_embersMult, NULL}, {"insight_seconds", &s_insightSeconds, NULL}, {"insight_mult", &s_insightMult, NULL},
     {"rifle_infinite", NULL, &s_rifleInfinite},
-    {"s2_cooldown", &s_s2Cd, NULL}, {"s2_radius", &s_s2Radius, NULL}, {"s2_damage", &s_s2Damage, NULL}, {"s2_ground", NULL, &s_s2Ground},
+    {"s2_cooldown", &s_s2Cd, NULL}, {"s2_radius", &s_s2Radius, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_rounds", NULL, &s_s2Rounds}, {"s2_ground", NULL, &s_s2Ground},
     {"s3_cooldown", &s_s3Cd, NULL}, {"s3_range", &s_s3Range, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"s3_damage", &s_s3Damage, NULL},
     {"ranger_seconds", &s_rangerSeconds, NULL}, {"ranger_pulse", &s_rangerPulse, NULL}, {"ranger_radius", &s_rangerRadius, NULL},
     {"ranger_damage", &s_rangerDamage, NULL}, {"ranger_amp", &s_rangerAmp, NULL}, {"ranger_flame", &s_rangerFlame, NULL},
@@ -861,8 +911,9 @@ static const KbOpSkill kSkills[] = {
     {0, "SEARING BRAND", "Press to take her rifle, Nighttide Nocturne, in hand; press again for your own support weapon back. Each hit "
         "deals {s1_mult} times its damage and sets the enemy on fire. With Glowing Embers its hits deal {embers_mult} times more, "
         "and for {insight_seconds} s after, {insight_mult} times."},
-    {1, "RED-BOUND DECLARATION", "{s2_damage} fire damage shared among the enemies within {s2_radius} m of her, each set on fire. With "
-        "Glowing Embers each takes all of it, and the ground under them burns. Cooldown {s2_cooldown} s."},
+    {1, "RED-BOUND DECLARATION", "A dome of {s2_rounds} incendiary rounds bursts out from her; each hit deals {s2_mult} times its "
+        "damage and sets the enemy on fire. With Glowing Embers its hits deal {embers_mult} times more, and the ground under the "
+        "enemies within {s2_radius} m burns. Cooldown {s2_cooldown} s."},
     {2, "DOLOROUS GRACE", "Calls Ranger Mk.II where she aims: {s3_damage} damage to each enemy within {s3_radius} m and the ground "
         "burning. For {ranger_seconds} s it pulses every {ranger_pulse} s: {ranger_damage} damage to the enemies within "
         "{ranger_radius} m, set on fire, and they take {ranger_amp} times fire damage. Helldivers in its reach take no fire "
@@ -942,6 +993,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     tick.name = "yui/loreley/tick";
     g_tickType = api->add_projectile(mod, &tick);
     if (!g_tickType) api->log(mod, "her damage round was refused: her skills set fire but deal no damage of their own");
+    HfProjectile dome = {sizeof dome};
+    dome.base = HF_PROJECTILE_SG225IE_BREAKER_INCENDIARY;
+    dome.name = "yui/loreley/dome";
+    g_domeType = api->add_projectile(mod, &dome);
+    if (!g_domeType) api->log(mod, "her dome round was refused: Red-Bound Declaration is off");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) &&

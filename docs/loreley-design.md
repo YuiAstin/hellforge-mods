@@ -39,8 +39,9 @@ and the target set alight. With Glowing Embers: double damage, and `s1_insight` 
 
 ### Red-Bound Declaration (key_s2, X)
 
-A ring of fire around her, `s2_radius` (12 m): `s2_damage` split among the enemies in it. With Glowing Embers: full
-damage to each, and the ground under each burns (`s2_ground`, the G-13 Incendiary Impact's blast). Cooldown
+A dome of `s2_rounds` (90) incendiary rounds bursts out from her, the Breaker Incendiary's pellets: each hit deals
+`s2_mult` (2) times its damage and sets the enemy on fire. The rounds start 0.8 m out from her, so none hits her. With
+Glowing Embers: `embers_mult` more on its hits, and the ground under the enemies within `s2_radius` (12 m) burns. Cooldown
 `s2_cooldown` (15 s).
 
 ### Dolorous Grace (key_s3, C)
