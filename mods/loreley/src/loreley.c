@@ -268,21 +268,21 @@ static int FoesNear(const float at[3], float r, uint32_t* out, int max)
 static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e, d) && UnitNode(Word(d + 12), 0, p); }
 
 /* ---- the Helldivers near her (game thread), read by the damage event ------------------------------------------- */
-#define NEAR 8
+#define NEARBY 8
 typedef struct Near { uint32_t e; float p[3]; int save; double guardUntil; } Near;
-static Near g_near[NEAR];
+static Near g_near[NEARBY];
 static int g_nnear;
 static double g_blazeLeft, g_blazeRefill;
 static Near* NearOf(uint32_t e) { for (int i = 0; i < g_nnear; i++) if (g_near[i].e == e) return &g_near[i]; return NULL; }
 static void NearFrame(void)
 {
-    Near keep[NEAR];
+    Near keep[NEARBY];
     int n = 0;
     uint32_t me = atomic_load(&g_avatar);
     float mp[3];
     if (!Pos(me, mp)) { g_nnear = 0; return; }
     /* her first, then her allies that are Helldivers (their saves and guards carried over) */
-    for (int i = -1; i < KB_ALLIES && n < NEAR; i++)
+    for (int i = -1; i < KB_ALLIES && n < NEARBY; i++)
     {
         uint32_t e = i < 0 ? me : g_ally[i].e;
         uint8_t d[24];
