@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.9"
+#define VERSION "0.1.10"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -175,7 +175,8 @@ static double g_flame;
 static unsigned g_casts[3], g_brands, g_ignites, g_ticks, g_tickHits, g_pulses, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared;
 static uint64_t g_heldRes;
 static uint64_t g_rifleEntity;
-static HfWeaponData* g_rifleWd;   /* her rifle's WeaponData record (its fire ability is read at each spawn) */
+static HfWeaponData* g_rifleWd;
+static HfWeaponMagazine* g_rifleMag;   /* her rifle's WeaponMagazine record: its spares come from it at pickup, then nothing refills them */   /* her rifle's WeaponData record (its fire ability is read at each spawn) */
 static uint32_t g_tickType;                 /* her damage round (a Liberator round copy) */
 static uint32_t g_domeType;                 /* Red-Bound Declaration's round (a Breaker Incendiary pellet copy) */
 static uint64_t g_domePkg;
@@ -652,10 +653,16 @@ static void RifleFrame(void)
         WieldTake(me, g_rifle, KB_SLOT_SUPPORT);   /* drops her support weapon */
         if (g_wOld) RemoveLater(g_wOld, g_wOldRes);
         WieldAsk(KB_SLOT_SUPPORT, "her rifle in hand");
-        /* her spare magazines (a spawned weapon carries none): one resupply's worth, which her record makes all of them */
+        /* her spare magazines (a spawned weapon carries none): one resupply's worth, her record giving all of them just
+         * for this, then nothing again (so ammo boxes and resupplies refill nothing) */
         {
             HfFn_WeaponRefill refill = hf_fn_WeaponRefill(self);
-            if (refill) refill(0, g_rifle, 1.0f);
+            if (refill && g_rifleMag)
+            {
+                g_rifleMag->magazines_from_supply = g_rifleMag->max_magazines;
+                refill(0, g_rifle, 1.0f);
+                g_rifleMag->magazines_from_supply = 0;
+            }
         }
         g_pool = s_rifleRounds;
         g_lastMag = -1;
@@ -1382,7 +1389,9 @@ static void RifleReady(HfMod* mod, HfEvent event, void* user)
         uint32_t spares = (uint32_t)((s_rifleRounds + s_rifleMagazine - 1) / s_rifleMagazine) - 1;
         Log("her rifle: magazine %u -> %d, spares %u / %u -> %u", mag->capacity, s_rifleMagazine, mag->starting_magazines, mag->max_magazines, spares);
         mag->capacity = (uint32_t)s_rifleMagazine;
-        mag->starting_magazines = mag->max_magazines = mag->magazines_from_supply = spares;   /* (her total is counted by the mod) */
+        mag->starting_magazines = mag->max_magazines = spares;
+        mag->magazines_from_supply = 0;   /* ammo boxes and resupplies give her rifle nothing (the game's own rule) */
+        g_rifleMag = mag;
     }
     else Log("her rifle: no WeaponMagazine record of its own: 7 rounds stay");
     if (wd && sd >= sizeof *wd)
