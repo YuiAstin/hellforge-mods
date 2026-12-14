@@ -31,11 +31,11 @@ Tiles become metres at about 3 m a tile, turns become seconds. All numbers are f
   (3) each. The meter is on the HUD.
 - At 35 the meter empties and **Glowing Embers** is on for `embers_time` (10 s): her skills are stronger, as below.
 
-### Searing Brand (key_s1, Z)
+### Searing Brand (key_s1, Z): her rifle
 
-One shot at the enemy she aims at, within `s1_range` (30 m), from any weapon: `s1_damage` fire damage and sets it
-alight. Lemuen's aim pick, Vector's fire. With Glowing Embers: double damage, and her next `s1_insight` (5 s) of shots
-are critical. Cooldown `s1_cooldown` (8 s).
+Z puts her own rifle in her hands, as Mostima's wand: an anti-materiel rifle copy kept out of the armory and the
+loadout. Z again puts it away and her weapon comes back. Each of its shots is a Searing Brand: `s1_damage` fire damage
+and the target set alight. With Glowing Embers: double damage, and `s1_insight` (5 s) of critical shots after.
 
 ### Red-Bound Declaration (key_s2, X)
 
@@ -47,21 +47,17 @@ damage to each, and the ground burns for `s2_ground` (10 s). Cooldown `s2_cooldo
 Calls Ranger Mk.II down where she aims, within `s3_range` (15 m): a fire blast in `s3_radius` (9 m), burning ground there,
 and the Ranger stays put. C again moves it to where she aims. Cooldown `s3_cooldown` (60 s).
 
-- **Ranger Mk.II** is a fixed emplacement: no walking, no AI of its own. It pulses every `ranger_pulse` (3 s) in
-  `ranger_radius` (12 m): enemies there take `ranger_amp` (+30%) fire damage. Helldivers there are cleansed of fire and
-  gas and gain `ranger_flame` Searing Flame for her.
+- **Ranger Mk.II** is a device, not an ally: it can't be hurt or targeted, and it doesn't fight. It shows as a marker
+  on the ground and on the HUD. It pulses every `ranger_pulse` (3 s) in `ranger_radius` (12 m): `ranger_damage` fire
+  damage to enemies, `ranger_amp` (+30%) fire damage taken by them, and Helldivers there cleansed of fire and gas.
+  Each pulse that burns an enemy adds `ranger_flame` Searing Flame.
 - **Joint Immortality**: when cast, she and the nearest Helldiver within 20 m each get one save. A killing hit leaves
   them at 25% health with 60% less damage for 3 s (Destroyer's Denied Exit).
 
 ### Passive: Queen's Largesse
 
 - Sniper and marksman rifles, and the anti-materiel rifle, deal `rifle_bonus` (+10%) in her hands.
-- **Flawless Blaze**: up to `blaze_hits` (3) hits are cancelled each `blaze_window` (10 s).
+- **Flawless Blaze**: up to `blaze_hits` (3) hits are cancelled each `blaze_window` (10 s), for her and every
+  Helldiver within `blaze_range` (20 m) of her.
 - Extra action while the Ranger is out: her skill cooldowns run `ranger_haste` (25%) faster.
 - Left out: Confectance (her ult is on a cooldown, as on the other kits), Stability and Insight's crit system.
-
-## Questions for Yui
-
-1. **The Ranger's look:** an existing model (a sentry or the Guard Dog's body, sitting still) or a custom one later?
-2. **Her gun:** any weapon, or should Z hand her an anti-materiel rifle of her own, as Mostima's wand?
-3. **Flawless Blaze:** 3 cancelled hits every 10 s on her only, or on every Helldiver near her?
