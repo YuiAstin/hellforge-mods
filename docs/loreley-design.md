@@ -54,6 +54,12 @@ Incendiary rounds burst out from her, the Breaker Incendiary's pellets, starting
 Each hit deals `s2_mult` (2) times its damage and sets the enemy on fire. With Glowing Embers: `embers_mult` more on its
 hits, and the ground under the enemies within `s2_radius` (12 m) burns. Cooldown `s2_cooldown` (15 s).
 
+### Incineration
+
+Burning ground: `incin_seconds` (10 s) of `incin_damage` (120) a second to each enemy on it, set on fire. Red-Bound
+Declaration with Glowing Embers leaves it `s2_radius` (12 m) around her; Dolorous Grace leaves it `s3_radius` (9 m)
+where the Ranger lands. Helldivers on it take no fire damage.
+
 ### Dolorous Grace (key_s3, C)
 
 Calls Ranger Mk.II down where she aims, within `s3_range` (25 m): a fire blast in `s3_radius` (9 m), burning ground there,
