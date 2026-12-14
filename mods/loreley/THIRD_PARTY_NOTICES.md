@@ -13,4 +13,4 @@ character model is included.
 
 | File | Source | Licence |
 |---|---|---|
-| `sounds/bolt.wav` | "Mosin Nagant Bolt Action Cycle" by freesound_community, Pixabay (sound 71670), its first two strokes cut and levelled | [Pixabay Content License](https://pixabay.com/service/license-summary/) |
+| `sounds/bolt_up.wav`, `sounds/bolt_back.wav` | "Mosin Nagant Bolt Action Cycle" by freesound_community, Pixabay (sound 71670), its first two strokes cut apart and levelled | [Pixabay Content License](https://pixabay.com/service/license-summary/) |
