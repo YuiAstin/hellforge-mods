@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.46 (Yui: the game has its own stagger and stumble; a stun holds them in place): the sweep is a Hellpod landing's
+ * push (explosion 123, sweep m wide) at her feet, one of her own blasts (sweep_mode 1).
  * 0.1.45 (Yui: swarms shred her: a hit should stagger the rest): a swing's first hit (and the arc's) staggers every other
  * enemy within sweep m (3.5) and pushes the lighter ones sweep_push m (1.0) away.
  * 0.1.44 (Yui: the toss still bursts at the top a lot): its path skips her own body too (it met her legs).
@@ -159,7 +161,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.45"
+#define VERSION "0.1.46"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -189,6 +191,8 @@ static int s_cancelSwing = 0;
 static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static int s_stepCurve = 1, s_tossFromHand = 1;
 static float s_arcGrind = 0, s_sweep = 3.5f, s_sweepPush = 1.0f, s_sweepMaxHp = 1500;
+static int s_sweepMode = 1;
+static uint32_t g_sweepBlast;
 static int s_arcBite = 1;
 static float s_arcStart = 0.55f, s_arcEnd = 0.72f;
 static float s_stepScale = 3.65f, s_stepSpeed = 1.3f;   /* 0.1.38 (Yui: try 1.0 m): 0.274 m x 3.65 */
@@ -216,7 +220,7 @@ static const KbSetting kSettings[] = {
     KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1), KB_I("swing_legs", s_swingLegs, 0, 1),
     KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0, 3), KB_F("slide_extra", s_slideExtra, 0, 20), KB_F("slide_push", s_slidePush, 0, 2), KB_F("slide_speed", s_slideSpeed, 0, 30), KB_F("slide_time", s_slideTime, 0.2f, 4), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
     KB_F("counter_window", s_counter, 0, 5),
-    KB_F("step", s_step, 0, 3), KB_I("step_curve", s_stepCurve, 0, 1), KB_F("step_speed", s_stepSpeed, 0.1f, 4), KB_F("arc_start", s_arcStart, 0, 3), KB_F("arc_end", s_arcEnd, 0, 3), KB_F("arc_grind", s_arcGrind, 0, 2), KB_F("sweep", s_sweep, 0, 10), KB_F("sweep_push", s_sweepPush, 0, 4), KB_F("sweep_max_hp", s_sweepMaxHp, 0, 100000), KB_I("arc_bite", s_arcBite, 0, 1), KB_I("toss_from_hand", s_tossFromHand, 0, 1), KB_F("step_scale", s_stepScale, 0, 4), KB_I("step_input", s_stepInput, 0, 1), KB_I("step_events", s_stepEvents, 0, 1), KB_I("input_watch", s_inputWatch, 0, 1), KB_F("step_anim", s_stepAnim, 0, 8), KB_F("step_time", s_stepTime, 0.03f, 0.5f), KB_F("step_reach", s_stepReach, 0, 8), KB_F("hitstop", s_hitstop, 0, 0.3f), KB_F("hitstop_ps", s_hitstopPs, 0, 0.5f), KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_contact", s_grabContact, 0, 5), KB_I("toss", s_toss, 0, 1), KB_F("toss_after", s_tossAfter, 0, 3), KB_F("toss_lift", s_tossLift, 0, 12), KB_F("toss_release", s_tossRelease, 0, 1), KB_F("toss_speed", s_tossSpeed, 2, 100), KB_F("toss_range", s_tossRange, 3, 150), KB_I("toss_blast", s_tossBlast, 0, 200), KB_F("toss_collide", s_tossCollide, 0, 30), KB_I("toss_lift_late", s_tossLiftLate, 0, 1), KB_I("toss_stow", s_tossStow, 0, 16), KB_I("toss_stow_slide", s_tossStowSlide, 0, 1), KB_F("toss_switch", s_tossSwitch, 0.05f, 1), KB_I("grab_on_swing", s_grabOnSwing, 0, 1), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
+    KB_F("step", s_step, 0, 3), KB_I("step_curve", s_stepCurve, 0, 1), KB_F("step_speed", s_stepSpeed, 0.1f, 4), KB_F("arc_start", s_arcStart, 0, 3), KB_F("arc_end", s_arcEnd, 0, 3), KB_F("arc_grind", s_arcGrind, 0, 2), KB_F("sweep", s_sweep, 0, 10), KB_I("sweep_mode", s_sweepMode, 0, 1), KB_F("sweep_push", s_sweepPush, 0, 4), KB_F("sweep_max_hp", s_sweepMaxHp, 0, 100000), KB_I("arc_bite", s_arcBite, 0, 1), KB_I("toss_from_hand", s_tossFromHand, 0, 1), KB_F("step_scale", s_stepScale, 0, 4), KB_I("step_input", s_stepInput, 0, 1), KB_I("step_events", s_stepEvents, 0, 1), KB_I("input_watch", s_inputWatch, 0, 1), KB_F("step_anim", s_stepAnim, 0, 8), KB_F("step_time", s_stepTime, 0.03f, 0.5f), KB_F("step_reach", s_stepReach, 0, 8), KB_F("hitstop", s_hitstop, 0, 0.3f), KB_F("hitstop_ps", s_hitstopPs, 0, 0.5f), KB_F("grab_reach", s_grabReach, 0.5f, 10), KB_F("grab_contact", s_grabContact, 0, 5), KB_I("toss", s_toss, 0, 1), KB_F("toss_after", s_tossAfter, 0, 3), KB_F("toss_lift", s_tossLift, 0, 12), KB_F("toss_release", s_tossRelease, 0, 1), KB_F("toss_speed", s_tossSpeed, 2, 100), KB_F("toss_range", s_tossRange, 3, 150), KB_I("toss_blast", s_tossBlast, 0, 200), KB_F("toss_collide", s_tossCollide, 0, 30), KB_I("toss_lift_late", s_tossLiftLate, 0, 1), KB_I("toss_stow", s_tossStow, 0, 16), KB_I("toss_stow_slide", s_tossStowSlide, 0, 1), KB_F("toss_switch", s_tossSwitch, 0.05f, 1), KB_I("grab_on_swing", s_grabOnSwing, 0, 1), KB_F("grab_damage", s_grabDamage, 0, 100000), KB_F("grab_time", s_grabTime, 0.2f, 5), KB_F("grab_kill_cap", s_grabKillCap, 0, 1000000),
     KB_F("ps_every", s_psEvery, 1, 10), KB_F("ps_mult", s_psMult, 1, 20),
     KB_F("x_charge", s_xCharge, 0, 600), KB_F("x_mult", s_xMult, 1, 10), KB_F("x_taken", s_xTaken, 0, 0.95f),
     KB_F("c_cooldown", s_cCd, 0, 600), KB_F("c_seconds", s_cSeconds, 1, 60), KB_F("c_ramp", s_cRamp, 0, 5), KB_F("c_cost", s_cCost, 0, 0.9f),
@@ -268,10 +272,11 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; arc_start / arc_end: seconds into her swing (at her swing speed) her own hit volume runs, the arc of her clip; the\n"
                "; CQC-9's own hits (its wind-up) stay (arc_end 0: off). arc_grind: seconds her swing stops and grinds on the arc's\n"
                "; first hit (her hit volume running on; 0: off). sweep: metres around her in which a swing's first (and arc's first)\n"
-               "; hit staggers every other enemy and pushes it sweep_push m away (those of sweep_max_hp health or less; 0: off).\n"
+               "; hit makes every enemy around her stumble (sweep_mode 1: the push of a Hellpod's landing, sweep m wide, the game's own\n"
+               "; stagger; 0: a stun and her own push of sweep_push m for those of sweep_max_hp health or less; sweep 0: off).\n"
                "; (the arc's grind) arc_bite 1: her hit volume bites as the CQC-9's does (the game's own chew).\n"
                "; toss_from_hand 1: the toss flies along the crosshair's direction from her hand.\n"
-               "step = %g\nstep_curve = %d\narc_start = %g\narc_end = %g\narc_grind = %g\nsweep = %g\nsweep_push = %g\nsweep_max_hp = %g\narc_bite = %d\ntoss_from_hand = %d\nstep_scale = %g\nstep_speed = %g\nstep_input = %d\nstep_events = %d\ninput_watch = %d\nstep_anim = %g\nstep_time = %g\nstep_reach = %g\nhitstop = %g\nhitstop_ps = %g\ngrab_contact = %g\ngrab_on_swing = %d\ntoss = %d\ntoss_after = %g\ntoss_lift = %g\ntoss_release = %g\ntoss_speed = %g\ntoss_range = %g\ntoss_blast = %d\ntoss_collide = %g\ntoss_lift_late = %d\ntoss_stow = %d\ntoss_stow_slide = %d\ntoss_switch = %g\ngrab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
+               "step = %g\nstep_curve = %d\narc_start = %g\narc_end = %g\narc_grind = %g\nsweep = %g\nsweep_mode = %d\nsweep_push = %g\nsweep_max_hp = %g\narc_bite = %d\ntoss_from_hand = %d\nstep_scale = %g\nstep_speed = %g\nstep_input = %d\nstep_events = %d\ninput_watch = %d\nstep_anim = %g\nstep_time = %g\nstep_reach = %g\nhitstop = %g\nhitstop_ps = %g\ngrab_contact = %g\ngrab_on_swing = %d\ntoss = %d\ntoss_after = %g\ntoss_lift = %g\ntoss_release = %g\ntoss_speed = %g\ntoss_range = %g\ntoss_blast = %d\ntoss_collide = %g\ntoss_lift_late = %d\ntoss_stow = %d\ntoss_stow_slide = %d\ntoss_switch = %g\ngrab_reach = %g\ngrab_damage = %g\ngrab_time = %g\ngrab_kill_cap = %g\n"
                "; Power Strike: every ps_every-th swing's hits deal ps_mult x and stagger.\n"
                "ps_every = %g\nps_mult = %g\n"
                "; X, Chainsaw Extension Module: ready x_charge s after she spawns; on until she dies: melee x x_mult, x_taken less\n"
@@ -291,7 +296,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sawDamage, (double)s_sawAp, (double)s_heatLow, (double)s_heatHigh,
         (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_swingLegs, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_slideExtra, (double)s_slidePush, (double)s_slideSpeed, (double)s_slideTime, (double)s_dodgeSpeed,
-        (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_step, s_stepCurve, (double)s_arcStart, (double)s_arcEnd, (double)s_arcGrind, (double)s_sweep, (double)s_sweepPush, (double)s_sweepMaxHp, s_arcBite, s_tossFromHand, (double)s_stepScale, (double)s_stepSpeed, s_stepInput, s_stepEvents, s_inputWatch, (double)s_stepAnim, (double)s_stepTime, (double)s_stepReach, (double)s_hitstop, (double)s_hitstopPs, (double)s_grabContact, s_grabOnSwing, s_toss, (double)s_tossAfter, (double)s_tossLift, (double)s_tossRelease, (double)s_tossSpeed, (double)s_tossRange, s_tossBlast, (double)s_tossCollide, s_tossLiftLate, s_tossStow, s_tossStowSlide, (double)s_tossSwitch, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
+        (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_step, s_stepCurve, (double)s_arcStart, (double)s_arcEnd, (double)s_arcGrind, (double)s_sweep, s_sweepMode, (double)s_sweepPush, (double)s_sweepMaxHp, s_arcBite, s_tossFromHand, (double)s_stepScale, (double)s_stepSpeed, s_stepInput, s_stepEvents, s_inputWatch, (double)s_stepAnim, (double)s_stepTime, (double)s_stepReach, (double)s_hitstop, (double)s_hitstopPs, (double)s_grabContact, s_grabOnSwing, s_toss, (double)s_tossAfter, (double)s_tossLift, (double)s_tossRelease, (double)s_tossSpeed, (double)s_tossRange, s_tossBlast, (double)s_tossCollide, s_tossLiftLate, s_tossStow, s_tossStowSlide, (double)s_tossSwitch, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
         (double)s_psEvery, (double)s_psMult, (double)s_xCharge, (double)s_xMult, (double)s_xTaken, (double)s_cCd, (double)s_cSeconds, (double)s_cRamp,
         (double)s_cCost, (double)s_cHeatBonus, (double)s_cRowFirst, (double)s_cRowStep, (double)s_cSpread, (double)s_cRowDelay, s_cShell, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
         (double)s_hpMult, (double)s_staminaMult, s_optionsKey);
@@ -1891,6 +1896,16 @@ static void Sweep(uint32_t hit)
 {
     float me[3], fwd[2];
     if (s_sweep <= 0 || !Me(me, fwd)) return;
+    /* 0.1.46 (Yui: the game has its own stagger and stumble; the stun holds them in place): a Hellpod landing's push
+     * (explosion 123, sweep m wide), set off at her feet as one of her own blasts */
+    if (s_sweepMode == 1 && g_sweepBlast)
+    {
+        KbOwn(me);
+        int r = hf->spawn_explosion(self, g_sweepBlast, me);
+        static unsigned toldB;
+        if (toldB++ < 12) Log("sweep: the landing push around her (%d)", r);
+        return;
+    }
     int n = 0, pushed = 0;
     for (int k = 0; k < FOES; k++)
     {
@@ -2388,7 +2403,7 @@ static const KbOption kOptions[] = {
     {"saw_damage", &s_sawDamage, NULL}, {"saw_ap", &s_sawAp, NULL}, {"heat_low", &s_heatLow, NULL}, {"heat_high", &s_heatHigh, NULL},
     {"heat_speed", &s_heatSpeed, NULL}, {"heat_fill", &s_heatFill, NULL}, {"heat_wait", &s_heatWait, NULL}, {"heat_drain", &s_heatDrain, NULL},
     {"swing_swap", NULL, &s_swingSwap}, {"swing_legs", NULL, &s_swingLegs}, {"dodge", NULL, &s_dodge}, {"game_slide", NULL, &s_gameSlide}, {"slide_boost", &s_slideBoost, NULL}, {"cancel_swing", NULL, &s_cancelSwing}, {"slide_hold", &s_slideHold, NULL}, {"slide_extra", &s_slideExtra, NULL}, {"slide_push", &s_slidePush, NULL}, {"slide_speed", &s_slideSpeed, NULL}, {"slide_time", &s_slideTime, NULL}, {"dodge_speed", &s_dodgeSpeed, NULL}, {"dodge_time", &s_dodgeTime, NULL},
-    {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"step", &s_step, NULL}, {"step_curve", NULL, &s_stepCurve}, {"step_speed", &s_stepSpeed, NULL}, {"arc_start", &s_arcStart, NULL}, {"arc_end", &s_arcEnd, NULL}, {"arc_grind", &s_arcGrind, NULL}, {"sweep", &s_sweep, NULL}, {"sweep_push", &s_sweepPush, NULL}, {"sweep_max_hp", &s_sweepMaxHp, NULL}, {"arc_bite", NULL, &s_arcBite}, {"toss_from_hand", NULL, &s_tossFromHand}, {"step_scale", &s_stepScale, NULL}, {"step_input", NULL, &s_stepInput}, {"step_events", NULL, &s_stepEvents}, {"input_watch", NULL, &s_inputWatch}, {"step_anim", &s_stepAnim, NULL}, {"step_time", &s_stepTime, NULL}, {"step_reach", &s_stepReach, NULL}, {"hitstop", &s_hitstop, NULL}, {"hitstop_ps", &s_hitstopPs, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_contact", &s_grabContact, NULL}, {"toss", NULL, &s_toss}, {"toss_after", &s_tossAfter, NULL}, {"toss_lift", &s_tossLift, NULL}, {"toss_release", &s_tossRelease, NULL}, {"toss_speed", &s_tossSpeed, NULL}, {"toss_range", &s_tossRange, NULL}, {"toss_blast", NULL, &s_tossBlast}, {"toss_collide", &s_tossCollide, NULL}, {"toss_lift_late", NULL, &s_tossLiftLate}, {"toss_stow", NULL, &s_tossStow}, {"toss_stow_slide", NULL, &s_tossStowSlide}, {"toss_switch", &s_tossSwitch, NULL}, {"grab_on_swing", NULL, &s_grabOnSwing}, {"grab_damage", &s_grabDamage, NULL},
+    {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"step", &s_step, NULL}, {"step_curve", NULL, &s_stepCurve}, {"step_speed", &s_stepSpeed, NULL}, {"arc_start", &s_arcStart, NULL}, {"arc_end", &s_arcEnd, NULL}, {"arc_grind", &s_arcGrind, NULL}, {"sweep", &s_sweep, NULL}, {"sweep_mode", NULL, &s_sweepMode}, {"sweep_push", &s_sweepPush, NULL}, {"sweep_max_hp", &s_sweepMaxHp, NULL}, {"arc_bite", NULL, &s_arcBite}, {"toss_from_hand", NULL, &s_tossFromHand}, {"step_scale", &s_stepScale, NULL}, {"step_input", NULL, &s_stepInput}, {"step_events", NULL, &s_stepEvents}, {"input_watch", NULL, &s_inputWatch}, {"step_anim", &s_stepAnim, NULL}, {"step_time", &s_stepTime, NULL}, {"step_reach", &s_stepReach, NULL}, {"hitstop", &s_hitstop, NULL}, {"hitstop_ps", &s_hitstopPs, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_contact", &s_grabContact, NULL}, {"toss", NULL, &s_toss}, {"toss_after", &s_tossAfter, NULL}, {"toss_lift", &s_tossLift, NULL}, {"toss_release", &s_tossRelease, NULL}, {"toss_speed", &s_tossSpeed, NULL}, {"toss_range", &s_tossRange, NULL}, {"toss_blast", NULL, &s_tossBlast}, {"toss_collide", &s_tossCollide, NULL}, {"toss_lift_late", NULL, &s_tossLiftLate}, {"toss_stow", NULL, &s_tossStow}, {"toss_stow_slide", NULL, &s_tossStowSlide}, {"toss_switch", &s_tossSwitch, NULL}, {"grab_on_swing", NULL, &s_grabOnSwing}, {"grab_damage", &s_grabDamage, NULL},
     {"grab_time", &s_grabTime, NULL}, {"grab_kill_cap", &s_grabKillCap, NULL}, {"ps_every", &s_psEvery, NULL}, {"ps_mult", &s_psMult, NULL},
     {"x_charge", &s_xCharge, NULL}, {"x_mult", &s_xMult, NULL}, {"x_taken", &s_xTaken, NULL},
     {"c_cooldown", &s_cCd, NULL}, {"c_seconds", &s_cSeconds, NULL}, {"c_ramp", &s_cRamp, NULL}, {"c_cost", &s_cCost, NULL}, {"c_heat_bonus", &s_cHeatBonus, NULL},
@@ -2435,6 +2450,15 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_damage_taken = DamageTaken;
     kb_damage_dealt = DamageDealt;
     LoadSettings();
+    {
+        HfExplosion sw = {sizeof sw};
+        sw.base = HF_EXPLOSION_REINFORCEMENT_LANDING_PUSH;
+        sw.name = "yui/blaze/sweep";
+        sw.inner_radius = s_sweep * 0.5f;
+        sw.outer_radius = s_sweep;
+        sw.shockwave_radius = s_sweep;
+        g_sweepBlast = s_sweep > 0 && api->add_explosion ? api->add_explosion(mod, &sw) : 0;
+    }
     kb_op_skills = kSkills;
     kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
     kb_op_role = "Arknights' Centurion Guard of Rhodes Island. A chainsaw, and the nerve to stand in front with it.";
