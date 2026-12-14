@@ -39,10 +39,13 @@ and the target set alight. With Glowing Embers: double damage, and `s1_insight` 
 
 ### Red-Bound Declaration (key_s2, X)
 
-A dome of `s2_rounds` (90) incendiary rounds bursts out from her, the Breaker Incendiary's pellets: each hit deals
-`s2_mult` (2) times its damage and sets the enemy on fire. The rounds start 0.8 m out from her, so none hits her. With
-Glowing Embers: `embers_mult` more on its hits, and the ground under the enemies within `s2_radius` (12 m) burns. Cooldown
-`s2_cooldown` (15 s).
+Incendiary rounds burst out from her, the Breaker Incendiary's pellets, starting 0.8 m out so none hits her:
+
+- `s2_aimed` (3) at each enemy she can see within `s2_reach` (30 m), a little spread (Koleda's way);
+- `s2_rounds` (60) more in random directions in a dome, most of them low.
+
+Each hit deals `s2_mult` (2) times its damage and sets the enemy on fire. With Glowing Embers: `embers_mult` more on its
+hits, and the ground under the enemies within `s2_radius` (12 m) burns. Cooldown `s2_cooldown` (15 s).
 
 ### Dolorous Grace (key_s3, C)
 
