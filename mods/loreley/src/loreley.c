@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -867,6 +867,66 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     Log("ready: Searing Brand on %s, Red-Bound Declaration on %s, Dolorous Grace on %s", s_keys[0].label, s_keys[1].label, s_keys[2].label);
 }
 
+/* ---- for the HUD (read by the Loreley HUD addon through LuaJIT's ffi; layout version 1, the same struct in loreley_hud.lua) */
+typedef struct LoreleyHud
+{
+    uint32_t version, in_mission;
+    float cd[3], cd_max[3];            /* seconds left, full cooldowns: Searing Brand (none), Red-Bound Declaration, Dolorous Grace */
+    uint32_t rifle_on, rounds, rounds_max;
+    float flame, flame_max;            /* Searing Flame */
+    float embers_left, insight_left;   /* Glowing Embers, Insight: seconds left */
+    uint32_t ranger_on;
+    float ranger_left;
+    float blaze_left, blaze_max;       /* Flawless Blaze: hits left to cancel */
+    uint32_t saves;                    /* Joint Immortality: saves held by her and the Helldivers near her */
+    uint32_t keys[3];
+    char key_label[3][24];
+} LoreleyHud;
+static LoreleyHud g_hud = {1};
+HF_MOD_EXPORT LoreleyHud* loreley_hud_state(void)
+{
+    g_hud.in_mission = (uint32_t)(g_inMission && g_alive && kb_kit_on);
+    g_hud.cd[0] = 0; g_hud.cd_max[0] = 1;
+    g_hud.cd[1] = (float)fmax(0, g_s2Left); g_hud.cd_max[1] = s_s2Cd > 0 ? s_s2Cd : 1;
+    g_hud.cd[2] = g_rangerOn ? 0 : (float)fmax(0, g_s3Left); g_hud.cd_max[2] = s_s3Cd > 0 ? s_s3Cd : 1;
+    g_hud.rifle_on = (uint32_t)(g_w == W_HELD);
+    int r = g_w == W_HELD ? MagRounds(g_rifle) : 0;
+    g_hud.rounds = (uint32_t)(r > 0 ? r : 0);
+    g_hud.rounds_max = (uint32_t)s_rifleMagazine;
+    g_hud.flame = (float)g_flame;
+    g_hud.flame_max = s_flameMax;
+    g_hud.embers_left = (float)fmax(0, g_embersUntil - g_now);
+    g_hud.insight_left = (float)fmax(0, g_insightUntil - g_now);
+    g_hud.ranger_on = (uint32_t)g_rangerOn;
+    g_hud.ranger_left = g_rangerOn ? (float)fmax(0, g_rangerUntil - g_now) : 0;
+    g_hud.blaze_left = (float)g_blazeLeft;
+    g_hud.blaze_max = s_blazeHits;
+    uint32_t saves = 0;
+    for (int i = 0; i < g_nnear; i++) saves += g_near[i].save ? 1 : 0;
+    g_hud.saves = saves;
+    for (int i = 0; i < 3; i++)
+    {
+        g_hud.keys[i] = (uint32_t)s_keys[i].vk;
+        memcpy(g_hud.key_label[i], s_keys[i].label, sizeof g_hud.key_label[i]);
+    }
+    return &g_hud;
+}
+/* in-game key bindings: the HUD registers her three skills with Mod Bindings Menu and passes each press here */
+static atomic_int g_bindPress;
+HF_MOD_EXPORT int loreley_input(unsigned version, int skill)
+{
+    if (version != 1) return 0;
+    if (skill >= 1 && skill <= 3) atomic_fetch_or(&g_bindPress, 1 << (skill - 1));
+    return 1;
+}
+HF_MOD_EXPORT int loreley_key(unsigned version, int skill, int* vk, int* mods)
+{
+    if (version != 1 || skill < 1 || skill > 3 || !vk || !mods) return 0;
+    *vk = s_keys[skill - 1].vk;
+    *mods = s_keys[skill - 1].mods;
+    return 1;
+}
+
 static void Tick(HfMod* mod, float dt, void* user)
 {
     KbOptionsTick();   /* the options screen's changes, in a mission or not */
@@ -880,6 +940,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     double rate = 1 + (g_rangerOn ? s_rangerHaste : 0);
     g_s2Left = fmax(0, g_s2Left - dt * rate);
     g_s3Left = fmax(0, g_s3Left - dt * rate);
+    int presses = atomic_exchange(&g_bindPress, 0);
     static int prev[3], armed[3];
     static double downAt[3];
     int focused = Focused();
@@ -903,6 +964,7 @@ static void Tick(HfMod* mod, float dt, void* user)
             press = 1;
             for (int j = 0; j < 3; j++) armed[j] = 0;
         }
+        if (presses & (1 << i)) press = 1;
         if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
         {
             if (i == 0) ZPress();
