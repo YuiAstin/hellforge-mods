@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.12"
+#define VERSION "0.1.13"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -66,7 +66,7 @@ static int s_rifleMagazine = 3, s_rifleBolt = 2693;   /* 2693: the R-2124 Consti
  * (as Orbital Thunderstorm's thunder) at rifle_bolt_volume times the game's Master x SFX volume: sounds/bolt_up.wav
  * rifle_bolt_delay s after each shot, sounds/bolt_back.wav rifle_bolt_delay2 s after it, timed to the bolt's motion. */
 static int s_rifleRounds = 15;
-static float s_rifleCd = 30, s_rifleGrace = 0.5f, s_boltDelay = 0.35f, s_boltDelay2 = 0.85f, s_boltVolume = 1;
+static float s_rifleCd = 30, s_rifleGrace = 0.5f, s_boltDelay = 0.35f, s_boltDelay2 = 0.85f, s_boltVolume = 0.5f;
 static float s_s2Cd = 15, s_s2Radius = 12, s_s2Mult = 2;
 static int s_s2Rounds = 60, s_s2Aimed = 3;
 static float s_s2Reach = 30;
@@ -535,6 +535,7 @@ static int g_pool, g_lastMag = -1;      /* her rounds left in all; the magazine 
 static double g_emptySince, g_awaySince, g_boltAt, g_boltAt2, g_s1Left;
 static atomic_int g_shotsIn;   /* her rifle's shots, from the shots-fired stat (another thread) */
 static int g_shotsSeen;
+static double g_shotAt, g_dropAt;
 static int g_w;
 static uint32_t g_rifle, g_wOld, g_wNew, g_wSel;
 static uint64_t g_wOldRes, g_wPkg, g_riflePkg;
@@ -670,6 +671,7 @@ static void RifleFrame(void)
         g_lastMag = -1;
         atomic_store(&g_shotsIn, 0);
         g_shotsSeen = 0;
+        g_shotAt = g_dropAt = 0;
         g_emptySince = g_awaySince = 0;
         g_w = W_HELD;
         g_wSwapAt = g_now;
@@ -693,18 +695,28 @@ static void RifleFrame(void)
          * sound comes with a round drawn from the magazine into the chamber (the magazine one less): the shot fired with
          * the magazine already empty leaves her rifle empty, and a reload follows instead (0.1.11 played: the
          * second-to-last shot, which chambers the last round, had no sound) */
+        /* A shot and a magazine one less within half a second of each other make a bolt: a reload's chambering takes one
+         * from the magazine with no shot (0.1.12 played: the sound on reloads). */
         int m = MagRounds(g_rifle), shots = atomic_exchange(&g_shotsIn, 0);
-        if (shots > 0 && shots < 20) { g_pool -= shots; g_shotsSeen = 1; }
+        if (shots > 0 && shots < 20) { g_pool -= shots; g_shotsSeen = 1; g_shotAt = g_now; }
         if (m >= 0)
         {
             if (g_lastMag >= 0 && m < g_lastMag && g_lastMag - m <= 8)
             {
-                if (!g_shotsSeen) g_pool -= g_lastMag - m;   /* (no shots counted by the game yet: the magazine's) */
-                g_boltAt = g_now + s_boltDelay;
-                g_boltAt2 = g_now + s_boltDelay2;
+                if (!g_shotsSeen) { g_pool -= g_lastMag - m; g_shotAt = g_now; }   /* (no shots counted by the game yet: the magazine's) */
+                g_dropAt = g_now;
             }
             g_lastMag = m;
         }
+        if (g_shotAt > 0 && g_dropAt > 0 && fabs(g_shotAt - g_dropAt) <= 0.5)
+        {
+            double at = g_shotAt < g_dropAt ? g_shotAt : g_dropAt;
+            g_boltAt = at + s_boltDelay;
+            g_boltAt2 = at + s_boltDelay2;
+            g_shotAt = g_dropAt = 0;
+        }
+        if (g_shotAt > 0 && g_now - g_shotAt > 0.5) g_shotAt = 0;   /* a shot with no round drawn: the last, a reload next */
+        if (g_dropAt > 0 && g_now - g_dropAt > 0.5) g_dropAt = 0;   /* a round drawn with no shot: a reload's chambering */
         /* an empty magazine with no reload coming (its spares gone first): spent too */
         static double zeroSince;
         if (m != 0) zeroSince = 0;
