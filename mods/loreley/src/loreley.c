@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.11"
+#define VERSION "0.1.12"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -533,6 +533,8 @@ static void BoltSoundInit(void)
 enum { W_IDLE, W_PACKAGE, W_PUTAWAY, W_SPAWNED, W_HELD, W_BACKPACKAGE, W_BACKSPAWNED };
 static int g_pool, g_lastMag = -1;      /* her rounds left in all; the magazine at the last frame */
 static double g_emptySince, g_awaySince, g_boltAt, g_boltAt2, g_s1Left;
+static atomic_int g_shotsIn;   /* her rifle's shots, from the shots-fired stat (another thread) */
+static int g_shotsSeen;
 static int g_w;
 static uint32_t g_rifle, g_wOld, g_wNew, g_wSel;
 static uint64_t g_wOldRes, g_wPkg, g_riflePkg;
@@ -666,6 +668,8 @@ static void RifleFrame(void)
         }
         g_pool = s_rifleRounds;
         g_lastMag = -1;
+        atomic_store(&g_shotsIn, 0);
+        g_shotsSeen = 0;
         g_emptySince = g_awaySince = 0;
         g_w = W_HELD;
         g_wSwapAt = g_now;
@@ -685,14 +689,19 @@ static void RifleFrame(void)
             g_rifle = 0; g_w = W_IDLE; g_s1Left = s_rifleCd;
             break;
         }
-        /* each shot: one of her rounds spent, and the bolt's sound a moment later */
-        int m = MagRounds(g_rifle);
+        /* each shot: one of her rounds spent (the game's shots fired, which count the chambered round too). The bolt's
+         * sound comes with a round drawn from the magazine into the chamber (the magazine one less): the shot fired with
+         * the magazine already empty leaves her rifle empty, and a reload follows instead (0.1.11 played: the
+         * second-to-last shot, which chambers the last round, had no sound) */
+        int m = MagRounds(g_rifle), shots = atomic_exchange(&g_shotsIn, 0);
+        if (shots > 0 && shots < 20) { g_pool -= shots; g_shotsSeen = 1; }
         if (m >= 0)
         {
             if (g_lastMag >= 0 && m < g_lastMag && g_lastMag - m <= 8)
             {
-                g_pool -= g_lastMag - m;
-                if (g_pool > 0 && m > 0) { g_boltAt = g_now + s_boltDelay; g_boltAt2 = g_now + s_boltDelay2; }   /* (no bolt on the last round of a magazine: a reload) */
+                if (!g_shotsSeen) g_pool -= g_lastMag - m;   /* (no shots counted by the game yet: the magazine's) */
+                g_boltAt = g_now + s_boltDelay;
+                g_boltAt2 = g_now + s_boltDelay2;
             }
             g_lastMag = m;
         }
@@ -1144,6 +1153,13 @@ static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
     g_heldRes = ((const HfWeaponEvent*)info)->resource;
     OnWeapon(mod, info, user);
 }
+static void OnStat(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfStatEvent* st = (const HfStatEvent*)info;
+    if (st->stat != HF_STAT_SHOTS || !g_rifleEntity) return;
+    for (uint32_t i = 0; i < st->count && i < HF_STAT_SOURCES; i++)
+        if (st->sources[i].resource == g_rifleEntity && st->sources[i].added > 0) atomic_fetch_add(&g_shotsIn, st->sources[i].added);
+}
 static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfPlayerEvent* p = (const HfPlayerEvent*)info;
@@ -1397,8 +1413,11 @@ static void RifleReady(HfMod* mod, HfEvent event, void* user)
     if (wd && sd >= sizeof *wd)
     {
         g_rifleWd = wd;
-        Log("her rifle: fire ability %u -> %d (the bolt worked after each shot)", wd->fire_ability, s_rifleBolt);
+        Log("her rifle: fire ability %u -> %d (the bolt worked after each shot); +0x8C %u -> 3", wd->fire_ability, s_rifleBolt, wd->burst_rounds);
         wd->fire_ability = (uint32_t)s_rifleBolt;
+        /* +0x8C 3: a bolt action (the R-2124 Constitution's value, as the Scope of Authority backport's R-40 gives its copy
+         * for the Constitution's bolt pull to play) */
+        wd->burst_rounds = 3;
     }
     else Log("her rifle: no WeaponData record of its own: no bolt cycle");
     if (s_fireElement >= 0) g_fireElem = s_fireElement;
@@ -1516,7 +1535,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!g_domeType) api->log(mod, "her dome round was refused: Red-Bound Declaration is off");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
-             api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) &&
+             api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) && api->subscribe(mod, HF_ON_STAT, OnStat, NULL, 0) &&
              api->on_game_thread(mod, Tick, NULL);
     if (!ok) api->log(mod, "events or the game thread are unavailable: Loreley stays off");
     return 0;
