@@ -8,3 +8,9 @@ SkyeShade** (https://github.com/SkyeShade/HD2Runtime).
 
 Loreley is a character of Girls' Frontline 2: Exilium (MICA Team / Sunborn). This is an unofficial fan mod; no
 character model is included.
+
+## Sounds
+
+| File | Source | Licence |
+|---|---|---|
+| `sounds/bolt.wav` | "Mosin Nagant Bolt Action Cycle" by freesound_community, Pixabay (sound 71670), one cycle cut and levelled | [Pixabay Content License](https://pixabay.com/service/license-summary/) |
