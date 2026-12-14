@@ -82,6 +82,10 @@
 - Each portal is numbered with where it leads (its HUD draws them: Bingus Shared Loader and HD2Runtime).
 - Co-op: everyone needs the mod; every player sees the same portals in the same order, late joiners included. Not tested in co-op yet.
 
+## 2026-11-28: Commando Plus 0.7.1 (works on HellForge 0.5)
+
+- Fixed: on HellForge 0.5 no base ever counted as cleared, so no ammo boxes were banked for the Outpost Caches and the Super Destroyer's window never grew. 0.5 keeps the game's entities in a larger table of its own, so the mod could not find where the enemy spawners were; it now finds them through the game's own lookup there. Still works on HellForge 0.4.
+
 ## 2026-11-28: Hina 0.1.4 (first release, for HellForge 0.5)
 
 - First release: Sorasaki Hina's kit from Blue Archive for your Helldiver, the Gehenna Prefect who puts as many rounds down range as possible. Solo or host; no character model included. It needs HellForge 0.5.
