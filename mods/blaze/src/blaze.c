@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.47 (Yui: the sweep did nothing): HellForge would not spawn the added push explosion; a round of hers shot down
+ *   at her feet carries it now (the vanilla push if that fails); 6 m wide.
  * 0.1.46 (Yui: the game has its own stagger and stumble; a stun holds them in place): the sweep is a Hellpod landing's
  * push (explosion 123, sweep m wide) at her feet, one of her own blasts (sweep_mode 1).
  * 0.1.45 (Yui: swarms shred her: a hit should stagger the rest): a swing's first hit (and the arc's) staggers every other
@@ -161,7 +163,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.46"
+#define VERSION "0.1.47"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -190,9 +192,9 @@ static float s_slideBoost = 1.0f, s_slideHold = 0, s_slideExtra = 0, s_slidePush
 static int s_cancelSwing = 0;
 static float s_dodgeSpeed = 8, s_dodgeTime = 0.4f, s_iframes = 0.3f, s_counter = 1.0f;
 static int s_stepCurve = 1, s_tossFromHand = 1;
-static float s_arcGrind = 0, s_sweep = 3.5f, s_sweepPush = 1.0f, s_sweepMaxHp = 1500;
+static float s_arcGrind = 0, s_sweep = 6.0f, s_sweepPush = 1.0f, s_sweepMaxHp = 1500;
 static int s_sweepMode = 1;
-static uint32_t g_sweepBlast;
+static uint32_t g_sweepBlast, g_sweepRound;
 static int s_arcBite = 1;
 static float s_arcStart = 0.55f, s_arcEnd = 0.72f;
 static float s_stepScale = 3.65f, s_stepSpeed = 1.3f;   /* 0.1.38 (Yui: try 1.0 m): 0.274 m x 3.65 */
@@ -1900,10 +1902,19 @@ static void Sweep(uint32_t hit)
      * (explosion 123, sweep m wide), set off at her feet as one of her own blasts */
     if (s_sweepMode == 1 && g_sweepBlast)
     {
+        /* 0.1.47: HellForge won't spawn an added explosion on its own (its packages aren't in the catalogue), so a
+         * round of hers carries it: shot straight down at her feet, the push goes off where it lands */
         KbOwn(me);
-        int r = hf->spawn_explosion(self, g_sweepBlast, me);
+        int r = 0, how = 0;
+        if (g_sweepRound && hf->spawn_projectile)
+        {
+            float from[3] = {me[0], me[1], me[2] + 0.6f}, down[3] = {0, 0, -1};
+            r = hf->spawn_projectile(self, g_sweepRound, from, down);
+            how = 1;
+        }
+        if (!r) { r = hf->spawn_explosion(self, HF_EXPLOSION_REINFORCEMENT_LANDING_PUSH, me); how = 2; }
         static unsigned toldB;
-        if (toldB++ < 12) Log("sweep: the landing push around her (%d)", r);
+        if (toldB++ < 12) Log("sweep: the landing push around her, %.1f m, by %s (%d)", (double)s_sweep, how == 1 ? "her round" : "the vanilla push", r);
         return;
     }
     int n = 0, pushed = 0;
@@ -2458,6 +2469,15 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         sw.outer_radius = s_sweep;
         sw.shockwave_radius = s_sweep;
         g_sweepBlast = s_sweep > 0 && api->add_explosion ? api->add_explosion(mod, &sw) : 0;
+        if (g_sweepBlast && api->add_projectile)
+        {
+            HfProjectile pr = {sizeof pr};
+            pr.base = HF_PROJECTILE_AR23_LIBERATOR;
+            pr.name = "yui/blaze/sweep_round";
+            pr.impact_explosion = g_sweepBlast;
+            pr.expiry_explosion = g_sweepBlast;
+            g_sweepRound = api->add_projectile(mod, &pr);
+        }
     }
     kb_op_skills = kSkills;
     kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
