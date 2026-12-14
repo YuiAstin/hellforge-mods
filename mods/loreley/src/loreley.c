@@ -1,0 +1,951 @@
+/* Loreley (yui.loreley): Loreley's kit from Girls' Frontline 2 (the rifle Doll, Burn support) as abilities on keys, for
+ * your own Helldiver (solo or host), built on the kit base (kitbase/, docs/kit-base.md, docs/loreley-design.md).
+ *
+ *   Searing Brand (key_s1, default Z): her own rifle in her support slot (a copy of the APW-1 Anti-Materiel Rifle, no
+ *     armory entry), Z again for her own support weapon back. Each of its hits deals s1_mult times and sets the enemy on
+ *     fire. With Glowing Embers: embers_mult times more, and insight_seconds of insight_mult on her rifle's hits after.
+ *   Red-Bound Declaration (key_s2, default X): s2_damage split among the enemies within s2_radius m of her, each set on
+ *     fire. With Glowing Embers: s2_damage on each, and the ground under each burns (s2_ground explosion).
+ *   Dolorous Grace (key_s3, default C): Ranger Mk.II where she aims (s3_range m at most): s3_damage to each enemy within
+ *     s3_radius m and the ground there burning. The Ranger is a device: nothing hits it and it never moves on its own.
+ *     It pulses every ranger_pulse s for ranger_seconds s: ranger_damage to each enemy within ranger_radius m, set on
+ *     fire, and fire damage on them ranger_amp times. Helldivers in its reach take no fire damage. C while it is out
+ *     moves it. Joint Immortality: she and the nearest Helldiver within 20 m each get one save from a killing hit.
+ *   Searing Flame: her fire's damage and her skills' hits fill it; at flame_max, Glowing Embers for embers_seconds.
+ *   Queen's Largesse (passive): rifle_bonus more damage with a sniper, marksman or anti-materiel rifle; Flawless Blaze
+ *     cancels blaze_hits hits every blaze_window s on her and the Helldivers within blaze_range m; her cooldowns run
+ *     ranger_haste faster while the Ranger is out.
+ *
+ * Research credit: the kit base's (Helldiver Survival Rework by enochlophobianumerophobia, MIT; HD2Runtime by
+ * SkyeShade). See THIRD_PARTY_NOTICES.md. */
+#include <errno.h>
+#include <math.h>
+#include <stdarg.h>
+#include <ctype.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdatomic.h>
+#include <windows.h>
+#include "hellforge_mod.h"
+#include "hellforge_components.h"
+#include "hellforge_content.h"
+
+#define VERSION "0.1.0"
+#define BUILD "25480438"
+
+#define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
+#include "kitbase/kb_core.h"
+#include "kitbase/kb_player.h"
+#include "kitbase/kb_friends.h"
+#include "kitbase/kb_world.h"
+#include "kitbase/kb_hits.h"
+#include "kitbase/kb_damage.h"
+#include "kitbase/kb_guard.h"
+#include "kitbase/kb_allies.h"
+#include "kitbase/kb_settings.h"
+#include "kitbase/kb_options.h"
+#include "kitbase/kb_roster.h"
+/* kb_wield.h and kb_world.h both define ResOf (the same read); kb_wield's is renamed while it is included */
+#define ResOf ResOfWield
+#include "kitbase/kb_wield.h"
+#undef ResOf
+
+KB_ROSTER_EXPORTS(loreley)
+KB_OPTIONS_EXPORTS(loreley)
+
+/* ---- settings ------------------------------------------------------------------------------------------------- */
+static float s_s1Mult = 1.3f, s_embersMult = 2, s_insightSeconds = 5, s_insightMult = 1.5f;
+static int s_rifleInfinite = 1;
+static float s_s2Cd = 15, s_s2Radius = 12, s_s2Damage = 1200;
+static int s_s2Ground = 69;   /* HF_EXPLOSION_G13_INCENDIARY_IMPACT_DETONATION (a number: tools/inigen.py compiles the defaults alone) */
+static float s_s3Cd = 60, s_s3Range = 25, s_s3Radius = 9, s_s3Damage = 900;
+static float s_rangerSeconds = 40, s_rangerPulse = 3, s_rangerRadius = 12, s_rangerDamage = 150, s_rangerAmp = 1.3f, s_rangerFlame = 3;
+static float s_flameMax = 35, s_flameBurn = 1, s_flameHit = 3, s_embersSeconds = 10;
+static float s_rifleBonus = 0.1f, s_blazeHits = 3, s_blazeWindow = 10, s_blazeRange = 20, s_rangerHaste = 0.25f;
+static float s_saveRange = 20, s_saveSeconds = 3, s_saveShare = 0.4f;
+static float s_fireBuildup = 100;
+static int s_fireStatus = 5, s_fireElement = -1;
+static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
+static const KbSetting kSettings[] = {
+    KB_F("s1_mult", s_s1Mult, 0, 20), KB_F("embers_mult", s_embersMult, 1, 10), KB_F("insight_seconds", s_insightSeconds, 0, 60),
+    KB_F("insight_mult", s_insightMult, 1, 10), KB_I("rifle_infinite", s_rifleInfinite, 0, 1),
+    KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("s2_radius", s_s2Radius, 2, 40), KB_F("s2_damage", s_s2Damage, 0, 100000), KB_I("s2_ground", s_s2Ground, 0, 100000),
+    KB_F("s3_cooldown", s_s3Cd, 0, 600), KB_F("s3_range", s_s3Range, 5, 100), KB_F("s3_radius", s_s3Radius, 1, 30), KB_F("s3_damage", s_s3Damage, 0, 100000),
+    KB_F("ranger_seconds", s_rangerSeconds, 5, 600), KB_F("ranger_pulse", s_rangerPulse, 0.5f, 30), KB_F("ranger_radius", s_rangerRadius, 2, 40),
+    KB_F("ranger_damage", s_rangerDamage, 0, 100000), KB_F("ranger_amp", s_rangerAmp, 1, 10), KB_F("ranger_flame", s_rangerFlame, 0, 100),
+    KB_F("flame_max", s_flameMax, 1, 1000), KB_F("flame_burn", s_flameBurn, 0, 100), KB_F("flame_hit", s_flameHit, 0, 100), KB_F("embers_seconds", s_embersSeconds, 0, 120),
+    KB_F("rifle_bonus", s_rifleBonus, 0, 5), KB_F("blaze_hits", s_blazeHits, 0, 50), KB_F("blaze_window", s_blazeWindow, 1, 120), KB_F("blaze_range", s_blazeRange, 0, 100),
+    KB_F("ranger_haste", s_rangerHaste, 0, 3), KB_F("save_range", s_saveRange, 0, 100), KB_F("save_seconds", s_saveSeconds, 0, 30), KB_F("save_share", s_saveShare, 0, 1),
+    KB_F("fire_buildup", s_fireBuildup, 0, 1000), KB_I("fire_status", s_fireStatus, 1, 255), KB_I("fire_element", s_fireElement, -1, 255),
+    KB_I("options_key", s_optionsKey, 0, 255),
+};
+
+/* The default loreley.ini: tools/inigen.py writes the file from this text (the mod never writes it) */
+static __attribute__((unused)) void DefaultIni(FILE* f)
+{
+fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
+               "; combo (Shift+Q), or Shift, Ctrl or Alt alone. The game still sees the keys too, so pick ones it leaves alone.\n"
+               "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
+               "; Searing Brand: Z puts her rifle in her hands (Z again: her own support weapon back). Its hits deal s1_mult times\n"
+               "; and set the enemy on fire. With Glowing Embers: embers_mult times more, then insight_seconds s of insight_mult\n"
+               "; on her rifle's hits. rifle_infinite 1: its magazine never runs dry.\n"
+               "s1_mult = %g\nembers_mult = %g\ninsight_seconds = %g\ninsight_mult = %g\nrifle_infinite = %d\n"
+               "; Red-Bound Declaration: s2_damage split among the enemies within s2_radius m of her, each set on fire. With Glowing\n"
+               "; Embers: s2_damage on each, and the ground under each burns (s2_ground: an explosion row, 69 the G-13's; 0 none).\n"
+               "s2_cooldown = %g\ns2_radius = %g\ns2_damage = %g\ns2_ground = %d\n"
+               "; Dolorous Grace: Ranger Mk.II where she aims (s3_range m at most), s3_damage to each enemy within s3_radius m and\n"
+               "; the ground there burning. For ranger_seconds s it pulses every ranger_pulse s: ranger_damage to each enemy within\n"
+               "; ranger_radius m, set on fire, fire damage on them ranger_amp times, ranger_flame Searing Flame a pulse that\n"
+               "; reaches one. Helldivers in its reach take no fire damage. C while it is out moves it.\n"
+               "s3_cooldown = %g\ns3_range = %g\ns3_radius = %g\ns3_damage = %g\n"
+               "ranger_seconds = %g\nranger_pulse = %g\nranger_radius = %g\nranger_damage = %g\nranger_amp = %g\nranger_flame = %g\n"
+               "; Searing Flame: flame_burn a second for each enemy her fire burns, flame_hit for each of her skills' hits. At\n"
+               "; flame_max: Glowing Embers for embers_seconds s.\n"
+               "flame_max = %g\nflame_burn = %g\nflame_hit = %g\nembers_seconds = %g\n"
+               "; Queen's Largesse: rifle_bonus more damage with a sniper, marksman or anti-materiel rifle (0.1: +10%%). Flawless\n"
+               "; Blaze: blaze_hits hits cancelled every blaze_window s, on her and the Helldivers within blaze_range m. While the\n"
+               "; Ranger is out her cooldowns run ranger_haste faster.\n"
+               "rifle_bonus = %g\nblaze_hits = %g\nblaze_window = %g\nblaze_range = %g\nranger_haste = %g\n"
+               "; Joint Immortality (on Dolorous Grace): she and the nearest Helldiver within save_range m each get one save: a\n"
+               "; killing hit is cancelled, then save_seconds s of damage at save_share (0.4: 60%% less).\n"
+               "save_range = %g\nsave_seconds = %g\nsave_share = %g\n"
+               "; Fire: the status fire_status (5: fire), fire_buildup of build-up a time. fire_element: the damage element of\n"
+               "; fire (-1: learned from the first fire she lights; the log names it).\n"
+               "fire_buildup = %g\nfire_status = %d\nfire_element = %d\n"
+               "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
+        VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
+        (double)s_s1Mult, (double)s_embersMult, (double)s_insightSeconds, (double)s_insightMult, s_rifleInfinite,
+        (double)s_s2Cd, (double)s_s2Radius, (double)s_s2Damage, s_s2Ground,
+        (double)s_s3Cd, (double)s_s3Range, (double)s_s3Radius, (double)s_s3Damage,
+        (double)s_rangerSeconds, (double)s_rangerPulse, (double)s_rangerRadius, (double)s_rangerDamage, (double)s_rangerAmp, (double)s_rangerFlame,
+        (double)s_flameMax, (double)s_flameBurn, (double)s_flameHit, (double)s_embersSeconds,
+        (double)s_rifleBonus, (double)s_blazeHits, (double)s_blazeWindow, (double)s_blazeRange, (double)s_rangerHaste,
+        (double)s_saveRange, (double)s_saveSeconds, (double)s_saveShare,
+        (double)s_fireBuildup, s_fireStatus, s_fireElement, s_optionsKey);
+}
+
+/* ---- state ---------------------------------------------------------------------------------------------------- */
+static double g_s2Left, g_s3Left;
+static double g_embersUntil, g_insightUntil;
+static double g_flame;
+static unsigned g_casts[3], g_brands, g_ignites, g_ticks, g_tickHits, g_pulses, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared;
+static uint64_t g_heldRes;
+static uint64_t g_rifleEntity;
+static uint32_t g_tickType;                 /* her damage round (a Liberator round copy) */
+static uint32_t g_lookBlast, g_lookPulse;   /* no-damage looks: her blast, the Ranger's pulse */
+static int g_fireElem = -1;
+static int Embers(void) { return g_embersUntil > g_now; }
+
+/* a blast of hers, for the kit base's hit hooks (another thread): its hits on her are zeroed (kb_hits.h OwnBlast) */
+static void KbOwn(const float at[3])
+{
+    unsigned k = g_ownNext++ % KB_OWN_SLOTS;
+    memcpy(g_ownPos[k], at, 12);
+    atomic_store(&g_ownEmp[k], 0);
+    atomic_store(&g_ownMs[k], GetTickCount64());
+}
+typedef struct Blast_ { float p[3]; double at; } Blast_;
+#define OWNB 64
+static Blast_ g_own[OWNB];
+static unsigned g_ownN;
+static struct { uint32_t type; float p[3]; double until; } g_retry[32];
+static int g_retryN;
+static void Noted(const float at[3])
+{
+    Blast_* o = &g_own[g_ownN++ % OWNB];
+    memcpy(o->p, at, 12);
+    o->at = g_now;
+    KbOwn(at);
+}
+static void BlastAt(uint32_t type, const float at[3])
+{
+    if (!type) return;
+    int r = hf->spawn_explosion(self, type, at);
+    if (r == HF_ACT_WAITING) { if (g_retryN < 32) { g_retry[g_retryN].type = type; memcpy(g_retry[g_retryN].p, at, 12); g_retry[g_retryN++].until = g_now + 2; } return; }
+    if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) Noted(at);
+}
+static void RetryFrame(void)
+{
+    for (int i = 0; i < g_retryN; i++)
+    {
+        int r = hf->spawn_explosion(self, g_retry[i].type, g_retry[i].p);
+        if (r != HF_ACT_WAITING || g_now > g_retry[i].until)
+        {
+            if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) Noted(g_retry[i].p);
+            g_retry[i--] = g_retry[--g_retryN];
+        }
+    }
+}
+static int NearOwnBlast(const float at[3])
+{
+    for (int i = 0; i < OWNB; i++) if (g_own[i].at > 0 && g_now - g_own[i].at <= 1.5 && Dist2(at, g_own[i].p) <= 12.0f * 12.0f) return 1;
+    return 0;
+}
+
+/* ---- fire: what she lit, what burns, the Ranger's reach on it --------------------------------------------------- */
+#define HEAT 256
+typedef struct Heat { uint32_t e; double litAt, flameAt, rangerUntil; } Heat;
+static Heat g_heat[HEAT];
+static Heat* HeatOf(uint32_t e, int add)
+{
+    Heat* spare = NULL;
+    for (int i = 0; i < HEAT; i++)
+    {
+        if (g_heat[i].e == e) return &g_heat[i];
+        if (!spare || g_heat[i].litAt < spare->litAt) spare = &g_heat[i];
+    }
+    if (!add || !e) return NULL;
+    memset(spare, 0, sizeof *spare);
+    spare->e = e;
+    return spare;
+}
+static void Flame(double points, const char* why)
+{
+    if (points <= 0 || Embers()) return;
+    g_flame += points;
+    if (g_flame < s_flameMax) return;
+    g_flame = 0;
+    g_embersUntil = g_now + s_embersSeconds;
+    g_embers++;
+    Log("Glowing Embers: on for %.0f s (%s)", (double)s_embersSeconds, why);
+}
+static void Ignite(uint32_t e)
+{
+    if (!e || s_fireBuildup <= 0 || !hf->apply_status) return;
+    Heat* h = HeatOf(e, 1);
+    if (h) h->litAt = g_now;
+    Act("her fire", hf->apply_status(self, e, (uint32_t)s_fireStatus, s_fireBuildup > 1000 ? 1000 : s_fireBuildup));
+    g_ignites++;
+}
+static int IsFire(const HfDamageEvent* d)
+{
+    if (g_fireElem < 0 || (int)d->element != g_fireElem) return 0;
+    return d->kind == 2 || g_fireElem != 0;
+}
+static int FoeIndex(uint32_t e) { for (int k = 0; k < FOES; k++) if (e && g_foe[k] == e) return k; return -1; }
+
+/* ---- her damage: a round of hers spawned over an enemy, its hit set to the amount (HellForge has no call that deals
+ * damage: Mostima's and Ascalon's way) -------------------------------------------------------------------------------- */
+#define TICKS 64
+static struct { uint32_t e; int left; double until; int32_t amount; } g_tick[TICKS];
+static void Hurt(uint32_t e, double amount)
+{
+    uint8_t d[24];
+    float p[3];
+    if (!g_tickType || amount < 1 || !Descriptor(e, d) || !UnitNode(Word(d + 12), 0, p)) return;
+    float q[3] = {p[0], p[1], p[2] + 1}, off[3];
+    if (BodyOffset(Word(d + 12), p, off)) { q[0] = p[0] + off[0]; q[1] = p[1] + off[1]; q[2] = p[2] + off[2]; }
+    float from[3] = {q[0], q[1], q[2] + 1.5f}, dir[3] = {0, 0, -1};
+    int slot = -1;
+    for (int j = 0; j < TICKS; j++) if (g_tick[j].e == e) { slot = j; break; }
+    for (int j = 0; j < TICKS && slot < 0; j++) if (!g_tick[j].e || g_tick[j].until < g_now) slot = j;
+    if (slot < 0) return;
+    if (g_tick[slot].e != e) { g_tick[slot].e = e; g_tick[slot].left = 0; }
+    int r = hf->spawn_projectile(self, g_tickType, from, dir);
+    if (r != HF_ACT_DONE && r != HF_ACT_REQUESTED && r != HF_ACT_QUEUED) return;
+    g_tick[slot].left++;
+    g_tick[slot].until = g_now + 2;
+    g_tick[slot].amount = (int32_t)fmin(amount, 2e9);
+    g_ticks++;
+}
+
+/* the living enemies within r m of a point, nearest first not needed: up to max */
+static int FoesNear(const float at[3], float r, uint32_t* out, int max)
+{
+    int n = 0;
+    for (int k = 0; k < FOES && n < max; k++)
+    {
+        uint32_t e = g_foe[k];
+        uint8_t d[24];
+        float p[3];
+        if (!e || !Descriptor(e, d) || Quad(d) != g_foeRes[k] || !UnitNode(Word(d + 12), 0, p) || Dist2(p, at) > r * r || !Alive(e)) continue;
+        out[n++] = e;
+    }
+    return n;
+}
+static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e, d) && UnitNode(Word(d + 12), 0, p); }
+
+/* ---- the Helldivers near her (game thread), read by the damage event ------------------------------------------- */
+#define NEAR 8
+typedef struct Near { uint32_t e; float p[3]; int save; double guardUntil; } Near;
+static Near g_near[NEAR];
+static int g_nnear;
+static double g_blazeLeft, g_blazeRefill;
+static Near* NearOf(uint32_t e) { for (int i = 0; i < g_nnear; i++) if (g_near[i].e == e) return &g_near[i]; return NULL; }
+static void NearFrame(void)
+{
+    Near keep[NEAR];
+    int n = 0;
+    uint32_t me = atomic_load(&g_avatar);
+    float mp[3];
+    if (!Pos(me, mp)) { g_nnear = 0; return; }
+    /* her first, then her allies that are Helldivers (their saves and guards carried over) */
+    for (int i = -1; i < KB_ALLIES && n < NEAR; i++)
+    {
+        uint32_t e = i < 0 ? me : g_ally[i].e;
+        uint8_t d[24];
+        float p[3];
+        if (!e || (i >= 0 && (g_ally[i].res != AVATAR || e == me)) || !Descriptor(e, d) || Quad(d) != AVATAR || !UnitNode(Word(d + 12), 0, p)) continue;
+        Near* was = NearOf(e);
+        Near* k = &keep[n++];
+        memset(k, 0, sizeof *k);
+        if (was) *k = *was;
+        k->e = e;
+        memcpy(k->p, p, 12);
+    }
+    memcpy(g_near, keep, sizeof(Near) * (size_t)n);
+    g_nnear = n;
+    /* Flawless Blaze's hits come back as a whole every blaze_window s */
+    if (g_now >= g_blazeRefill) { g_blazeLeft = s_blazeHits; g_blazeRefill = g_now + s_blazeWindow; }
+}
+
+/* ---- Z: Searing Brand, her rifle in her support slot -------------------------------------------------------------
+ * The swap is kitbase wield's (Mostima's wand, Hina's gun): the rifle spawned at her feet with its package loaded, the
+ * inventory's take into the slot (it drops what the slot held, removed after) and her switch request. Back: a new
+ * support weapon of her own kind the same way, or, without one, the rifle dropped and removed. */
+enum { W_IDLE, W_PACKAGE, W_PUTAWAY, W_SPAWNED, W_HELD, W_BACKPACKAGE, W_BACKSPAWNED };
+static int g_w;
+static uint32_t g_rifle, g_wOld, g_wNew, g_wSel;
+static uint64_t g_wOldRes, g_wPkg, g_riflePkg;
+static double g_wAt, g_wSwapAt;
+static struct { uint32_t e; uint64_t res; double at; } g_wGone[4];
+static void RemoveNow(uint32_t e, uint64_t res)
+{
+    HfFn_RemoveEntity remove = hf_fn_RemoveEntity(self);
+    void* em = hf_global_EntityManager(self);
+    if (e && ResOf(e) == res && remove && em) remove(em, e);
+}
+static void RemoveLater(uint32_t e, uint64_t res)
+{
+    for (int i = 0; i < 4; i++)
+        if (!g_wGone[i].e) { g_wGone[i].e = e; g_wGone[i].res = res; g_wGone[i].at = g_now + 0.5; return; }
+    RemoveNow(e, res);
+}
+static void GoneFrame(void)
+{
+    for (int i = 0; i < 4; i++)
+        if (g_wGone[i].e && g_now >= g_wGone[i].at) { RemoveNow(g_wGone[i].e, g_wGone[i].res); g_wGone[i].e = 0; }
+}
+static void RifleAbort(const char* why)
+{
+    if (g_w == W_IDLE) return;
+    Log("her rifle: stopped (%s)", why);
+    if (g_inMission && g_rifle) RemoveNow(g_rifle, g_rifleEntity);
+    g_rifle = g_wNew = 0;
+    g_w = W_IDLE;
+}
+static void RifleOut(void)
+{
+    uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
+    uintptr_t rec;
+    if (!g_rifleEntity || !WieldReady()) { Log("her rifle: the swap is off (no rifle, or the game's code is not the reviewed one)"); return; }
+    if (!(rec = InventoryRecord(me)) || !ReadAt(rec, slots, sizeof slots)) { Log("her rifle: her inventory was not found"); return; }
+    g_wSel = slots[7] >= 1 && slots[7] <= 3 ? slots[7] : 1;
+    g_wOld = slots[2];
+    g_wOldRes = ResOf(g_wOld);
+    if (!g_riflePkg && !LoadoutPackage(HF_ENTITY_APW1_ANTIMATERIEL_RIFLE, &g_riflePkg)) g_riflePkg = ~0ull;
+    g_wPkg = g_riflePkg == ~0ull ? 0 : g_riflePkg;
+    g_w = W_PACKAGE;
+    g_wAt = g_now + 8;
+    g_casts[0]++;
+    Log("her rifle: out (her selection %u, her support weapon %u, %016llx)", g_wSel, g_wOld, (unsigned long long)g_wOldRes);
+}
+static void RifleBack(void)
+{
+    g_wPkg = 0;
+    if (g_wOldRes && !LoadoutPackage(g_wOldRes, &g_wPkg)) g_wPkg = 0;
+    g_w = W_BACKPACKAGE;
+    g_wAt = g_now + 8;
+    Log("her rifle: back (her support weapon %016llx)", (unsigned long long)g_wOldRes);
+}
+static void ZPress(void)
+{
+    if (g_now < g_wSwapAt + 1.5) return;   /* a swap a moment ago: let it settle */
+    if (g_w == W_IDLE) RifleOut();
+    else if (g_w == W_HELD) RifleBack();
+}
+static void RifleFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    GoneFrame();
+    if (g_w == W_IDLE) return;
+    uintptr_t rec = InventoryRecord(me);
+    if (!g_alive || !rec) { RifleAbort("she is down or gone"); return; }
+    switch (g_w)
+    {
+    case W_PACKAGE:
+    case W_BACKPACKAGE:
+    {
+        int st = g_wPkg ? hf->load_package(self, g_wPkg) : HF_PACKAGE_RESIDENT;
+        if (st == HF_PACKAGE_LOADING) { if (g_now > g_wAt) RifleAbort("a package did not load"); break; }
+        if (g_w == W_PACKAGE)
+        {
+            if (!(g_rifle = SpawnNear(g_rifleEntity, "her rifle"))) { RifleAbort("no rifle came"); break; }
+            g_w = W_SPAWNED;
+        }
+        else if (g_wOldRes)
+        {
+            if (!(g_wNew = SpawnNear(g_wOldRes, "a support weapon of her own kind"))) { g_wOldRes = 0; break; }
+            g_w = W_BACKSPAWNED;
+        }
+        else
+        {
+            WieldDrop(me, g_rifle, 0x8);
+            RemoveLater(g_rifle, g_rifleEntity);
+            g_rifle = 0;
+            WieldAsk(g_wSel == 3 ? 1 : g_wSel, "her own weapon back in hand");
+            g_w = W_IDLE;
+            g_wSwapAt = g_now;
+            Log("her rifle: put away (she had no support weapon)");
+            break;
+        }
+        g_wAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+        break;
+    }
+    case W_SPAWNED:
+    {
+        if (g_now < g_wAt) break;
+        if (ResOf(g_rifle) != g_rifleEntity) { RifleAbort("the rifle does not read as one"); break; }
+        /* a support weapon in her hands is put away first (Hina's gun: taken while held, the swap misbehaved) */
+        uint32_t sel = 0;
+        ReadAt(rec + 0x1C, &sel, 4);
+        if (sel == 3 && g_wOld) { WieldAsk(1, "her support weapon put away first"); g_w = W_PUTAWAY; g_wAt = g_now + 0.8; break; }
+        g_w = W_PUTAWAY;
+        g_wAt = g_now;
+        /* fall through */
+    }
+    case W_PUTAWAY:
+    {
+        uint32_t sel = 0;
+        ReadAt(rec + 0x1C, &sel, 4);
+        if (g_now < g_wAt && sel == 3) break;
+        WieldTake(me, g_rifle, KB_SLOT_SUPPORT);   /* drops her support weapon */
+        if (g_wOld) RemoveLater(g_wOld, g_wOldRes);
+        WieldAsk(KB_SLOT_SUPPORT, "her rifle in hand");
+        FillUp(g_rifle);
+        g_w = W_HELD;
+        g_wSwapAt = g_now;
+        Log("her rifle: in her hands (%u), %d rounds", g_rifle, MagRounds(g_rifle));
+        break;
+    }
+    case W_HELD:
+    {
+        static double next;
+        uint32_t support = 0;
+        if (ResOf(g_rifle) != g_rifleEntity) { RifleAbort("the rifle is gone"); break; }
+        ReadAt(rec + 8, &support, 4);
+        if (support != g_rifle && g_now > g_wSwapAt + 1) { Log("her rifle: no longer in her support slot (dropped or swapped): Z gives a new one"); g_rifle = 0; g_w = W_IDLE; break; }
+        if (!s_rifleInfinite || g_now < next) break;
+        next = g_now + 0.1;
+        int have = MagRounds(g_rifle), cap = MagCapacity(g_rifle);
+        if (have >= 0 && cap > have) MagAdd(g_rifle, cap - have);
+        break;
+    }
+    case W_BACKSPAWNED:
+        if (g_now < g_wAt) break;
+        if (ResOf(g_wNew) != g_wOldRes) { Log("her rifle: her new support weapon does not read as one: the rifle stays"); g_w = W_HELD; break; }
+        WieldTake(me, g_wNew, KB_SLOT_SUPPORT);   /* drops the rifle */
+        RemoveLater(g_rifle, g_rifleEntity);
+        FillUp(g_wNew);
+        WieldAsk(g_wSel, "her own weapon back in hand");
+        Log("her rifle: put away, her support weapon %u back", g_wNew);
+        g_wSwapAt = g_now;
+        g_rifle = g_wNew = 0;
+        g_w = W_IDLE;
+        break;
+    default: g_w = W_IDLE;
+    }
+}
+
+/* ---- X: Red-Bound Declaration ----------------------------------------------------------------------------------- */
+static void RedBound(void)
+{
+    float me[3], aim[3];
+    if (g_s2Left > 0) { Log("Red-Bound Declaration: %.0f s of cooldown left", g_s2Left); return; }
+    if (!PlayerPose(me, aim)) return;
+    uint32_t foes[64];
+    int n = FoesNear(me, s_s2Radius, foes, 64), embers = Embers();
+    double each = n ? (embers ? s_s2Damage : s_s2Damage / n) : 0;
+    for (int i = 0; i < n; i++)
+    {
+        Ignite(foes[i]);
+        Hurt(foes[i], each);
+        if (embers && s_s2Ground > 0) { float p[3]; if (Pos(foes[i], p)) BlastAt((uint32_t)s_s2Ground, p); }
+    }
+    /* its look: around her, no damage */
+    for (int j = 0; j < 6 && g_lookBlast; j++)
+    {
+        float a = 6.2831853f * j / 6, p[3] = {me[0] + cosf(a) * s_s2Radius * 0.6f, me[1] + sinf(a) * s_s2Radius * 0.6f, me[2]};
+        BlastAt(g_lookBlast, p);
+    }
+    Flame(s_flameHit * n, "Red-Bound Declaration");
+    g_s2Left = s_s2Cd;
+    g_casts[1]++;
+    Log("Red-Bound Declaration: %d enemies, %.0f each%s", n, each, embers ? " (Glowing Embers: full damage, burning ground)" : "");
+}
+
+/* ---- C: Dolorous Grace, Ranger Mk.II ------------------------------------------------------------------------------ */
+static int g_rangerOn;
+static float g_rangerAt[3];
+static double g_rangerUntil, g_rangerNext;
+/* where she aims: what her crosshair meets, s3_range m from her at most (on the level she stands, past it) */
+static int AimPoint(float range, float out[3])
+{
+    float me[3], aim[3], cam[3], fwd[3];
+    int fp;
+    if (!PlayerPose(me, aim)) return 0;
+    if (!View(cam, fwd, &fp)) { memcpy(cam, me, 12); memcpy(fwd, aim, 12); }
+    float len = range + 10;
+    uint32_t id;
+    int hit = 0;
+    if (WorldId(&id))
+    {
+        float w = FirstWall(id, cam, fwd, len, UnitOf(atomic_load(&g_avatar)), 0, 0, NULL);
+        if (w < len) { len = w; hit = 1; }
+    }
+    for (int k = 0; k < 3; k++) out[k] = cam[k] + fwd[k] * len;
+    float dx = out[0] - me[0], dy = out[1] - me[1], h = sqrtf(dx * dx + dy * dy);
+    if (h > range || !hit)
+    {
+        float fx = fwd[0], fy = fwd[1], fh = sqrtf(fx * fx + fy * fy);
+        if (fh < 0.01f) { fx = 1; fy = 0; fh = 1; }
+        float r = h > range || !hit ? range : h;
+        out[0] = me[0] + fx / fh * r; out[1] = me[1] + fy / fh * r; out[2] = me[2];
+    }
+    return 1;
+}
+static void Pulse(int first)
+{
+    uint32_t foes[64];
+    int n = FoesNear(g_rangerAt, s_rangerRadius, foes, 64);
+    for (int i = 0; i < n; i++)
+    {
+        Heat* h = HeatOf(foes[i], 1);
+        if (h) h->rangerUntil = g_now + s_rangerPulse + 0.5;
+        Ignite(foes[i]);
+        if (!first) Hurt(foes[i], s_rangerDamage);
+    }
+    if (n && !first) Flame(s_rangerFlame, "Ranger Mk.II");
+    if (g_lookPulse) BlastAt(g_lookPulse, g_rangerAt);
+    g_pulses++;
+}
+static void GrantSaves(void)
+{
+    Near* me = NearOf(atomic_load(&g_avatar));
+    Near* ally = NULL;
+    float best = s_saveRange * s_saveRange;
+    if (!me) return;
+    me->save = 1;
+    for (int i = 0; i < g_nnear; i++)
+    {
+        Near* k = &g_near[i];
+        if (k == me) continue;
+        float d2 = Dist2(k->p, me->p);
+        if (d2 <= best) { best = d2; ally = k; }
+    }
+    if (ally) ally->save = 1;
+    Log("Joint Immortality: her save%s", ally ? " and the nearest Helldiver's" : " (no Helldiver near)");
+}
+static void DolorousGrace(void)
+{
+    float at[3];
+    if (g_rangerOn && g_s3Left > 0)
+    {
+        static double movedAt;
+        if (g_now < movedAt + 1) return;
+        if (!AimPoint(s_s3Range, at)) return;
+        movedAt = g_now;
+        memcpy(g_rangerAt, at, 12);
+        Pulse(1);
+        Log("Ranger Mk.II: moved to %.1f %.1f %.1f", at[0], at[1], at[2]);
+        return;
+    }
+    if (g_s3Left > 0) { Log("Dolorous Grace: %.0f s of cooldown left", g_s3Left); return; }
+    if (!AimPoint(s_s3Range, at)) return;
+    uint32_t foes[64];
+    int n = FoesNear(at, s_s3Radius, foes, 64);
+    for (int i = 0; i < n; i++) { Ignite(foes[i]); Hurt(foes[i], s_s3Damage); }
+    if (g_lookBlast) BlastAt(g_lookBlast, at);
+    if (s_s2Ground > 0) BlastAt((uint32_t)s_s2Ground, at);
+    Flame(s_flameHit * n, "Dolorous Grace");
+    memcpy(g_rangerAt, at, 12);
+    g_rangerOn = 1;
+    g_rangerUntil = g_now + s_rangerSeconds;
+    g_rangerNext = g_now + s_rangerPulse;
+    Pulse(1);
+    GrantSaves();
+    g_s3Left = s_s3Cd;
+    g_casts[2]++;
+    Log("Dolorous Grace: %d enemies hit, Ranger Mk.II at %.1f %.1f %.1f for %.0f s", n, at[0], at[1], at[2], (double)s_rangerSeconds);
+}
+static void RangerFrame(void)
+{
+    if (!g_rangerOn) return;
+    if (g_now >= g_rangerUntil) { g_rangerOn = 0; Log("Ranger Mk.II: gone (%u pulses)", g_pulses); return; }
+    if (g_now < g_rangerNext) return;
+    g_rangerNext = g_now + s_rangerPulse;
+    Pulse(0);
+}
+
+/* ---- the damage event ------------------------------------------------------------------------------------------- */
+static int Rifle(uint64_t res)
+{
+    static const uint64_t kRifles[] = {HF_ENTITY_R63_DILIGENCE, HF_ENTITY_R63CS_DILIGENCE_COUNTER_SNIPER, HF_ENTITY_R6_DEADEYE,
+                                       HF_ENTITY_R2_AMENDMENT, HF_ENTITY_R2124_CONSTITUTION, HF_ENTITY_R40K_HOTSHOT_MARKSMAN_RIFLE,
+                                       HF_ENTITY_PLAS39_ACCELERATOR_RIFLE, HF_ENTITY_RS422_RAILGUN, HF_ENTITY_APW1_ANTIMATERIEL_RIFLE};
+    if (res && res == g_rifleEntity) return 1;
+    for (unsigned i = 0; i < sizeof kRifles / sizeof kRifles[0]; i++) if (res == kRifles[i]) return 1;
+    return 0;
+}
+/* a Helldiver near her (her too) where the Ranger reaches */
+static int InRanger(const Near* k) { return g_rangerOn && Dist2(k->p, g_rangerAt) <= s_rangerRadius * s_rangerRadius; }
+static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    /* what element fire is: damage over time on what she just lit */
+    if (g_fireElem < 0 && d->kind == 2 && d->amount > 0)
+    {
+        Heat* h = HeatOf(d->target, 0);
+        if (h && g_now - h->litAt <= 1.5)
+        {
+            g_fireElem = (int)d->element;
+            Log("fire's damage element learned: %d (fire_element = %d in loreley.ini skips the learning)", g_fireElem, g_fireElem);
+        }
+    }
+    if (d->amount <= 0 && d->amount != -1) return;
+    Near* k = NearOf(d->target);
+    uint8_t t[24];
+    if (k || d->target == me || (Descriptor(d->target, t) && (Quad(t) == AVATAR || FriendRes(Quad(t)))))
+    {
+        /* her own blasts spare the Helldivers and their friends */
+        if (NearOwnBlast(d->position)) { e->cancel = 1; g_spared++; return; }
+        if (!k) return;
+        /* the Ranger's reach: no fire damage on a Helldiver */
+        if (IsFire(d) && InRanger(k)) { e->cancel = 1; g_fireFree++; return; }
+        /* Joint Immortality: a killing hit cancelled, once */
+        int32_t hp = 0;
+        if (k->save && HealthOf(d->target, &hp, NULL) && GuardFatal(d, hp))
+        {
+            k->save = 0;
+            k->guardUntil = g_now + s_saveSeconds;
+            e->cancel = 1;
+            g_saved++;
+            Log("Joint Immortality: a killing hit on %s cancelled (%d against %d health)", d->target == me ? "her" : "a Helldiver near her", d->amount, hp);
+            return;
+        }
+        if (k->guardUntil > g_now && d->amount > 0) { GuardShare(e, d, s_saveShare); if (e->cancel) return; }
+        /* Flawless Blaze: a hit (not damage over time) on her or a Helldiver within blaze_range of her */
+        Near* mine = NearOf(me);
+        if (d->kind != 2 && d->amount > 0 && g_blazeLeft >= 1 && mine && Dist2(k->p, mine->p) <= s_blazeRange * s_blazeRange)
+        {
+            g_blazeLeft -= 1;
+            e->cancel = 1;
+            if (g_blazed++ < 20) Log("Flawless Blaze: a hit of %d on %s cancelled (%.0f left)", d->amount, d->target == me ? "her" : "a Helldiver near her", g_blazeLeft);
+        }
+        return;
+    }
+    /* fire on an enemy: Searing Flame, and the Ranger's reach */
+    if (!IsFire(d) || d->amount <= 0 || FoeIndex(d->target) < 0) return;
+    Heat* h = HeatOf(d->target, 1);
+    if (!h) return;
+    if (g_now - h->flameAt >= 1) { h->flameAt = g_now; Flame(s_flameBurn, "her fire"); }
+    if (h->rangerUntil > g_now && s_rangerAmp != 1) { ScaleDamage(d, s_rangerAmp); g_amped++; }
+}
+static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me) { (void)e; (void)d; (void)me; }
+static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
+{
+    if (e->cancel || d->amount <= 0 || d->target == me) return;
+    /* her damage round on an enemy it was spawned over */
+    if (d->kind == 0 && MineHit(d))
+        for (int j = 0; j < TICKS; j++)
+            if (g_tick[j].e == d->target && g_tick[j].left > 0 && g_tick[j].until >= g_now)
+            {
+                g_tick[j].left--;
+                d->amount = g_tick[j].amount > 0 ? g_tick[j].amount : 1;
+                g_tickHits++;
+                return;
+            }
+    if (!IsShot(d) || FoeIndex(d->target) < 0) return;
+    NoteTarget(d);
+    double mult = 1;
+    if (Rifle(g_heldRes)) mult *= 1 + s_rifleBonus;
+    if (g_rifleEntity && g_heldRes == g_rifleEntity)
+    {
+        /* Searing Brand */
+        mult *= s_s1Mult;
+        if (Embers()) { mult *= s_embersMult; g_insightUntil = g_now + s_insightSeconds; }
+        else if (g_insightUntil > g_now) mult *= s_insightMult;
+        Ignite(d->target);
+        Flame(s_flameHit, "Searing Brand");
+        g_brands++;
+    }
+    if (mult != 1) ScaleDamage(d, mult);
+}
+
+/* ---- events ------------------------------------------------------------------------------------------------------ */
+static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfKillEvent* k = (const HfKillEvent*)info;
+    DropFoe(k->victim);
+    AllyKill(k->victim);
+    Heat* h = HeatOf(k->victim, 0);
+    if (h) memset(h, 0, sizeof *h);
+    if (k->victim == g_lastTarget) g_lastTarget = 0;
+}
+static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    AllySpawn(s->entity, s->resource);
+    if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
+    if (!s->authority) return;
+    g_spawnEntity[g_spawnNext % 8] = s->entity;
+    g_spawnNet[g_spawnNext % 8] = s->network;
+    g_spawnNext++;
+    LearnNet();
+}
+static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    g_heldRes = ((const HfWeaponEvent*)info)->resource;
+    OnWeapon(mod, info, user);
+}
+static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfPlayerEvent* p = (const HfPlayerEvent*)info;
+    if (!p->local) return;
+    if (info->kind == HF_ON_PLAYER_SPAWN)
+    {
+        if (p->entity && p->entity != atomic_load(&g_avatar)) { atomic_store(&g_avatar, p->entity); g_avatarNet = 0; }
+        g_alive = 1;
+        LearnNet();
+    }
+    else { g_alive = 0; RifleAbort("she is down"); }
+}
+/* her Helldiver's network id from the player list (Hina 0.1.4: no spawn event of hers may name it) */
+static void NetFromPlayers(void)
+{
+    static double at;
+    if (g_now < at) return;
+    at = g_now + 1;
+    uintptr_t pm = (uintptr_t)hf_global_PlayerManager(self), lu = (uintptr_t)hf_global_LocalUser(self);
+    uint64_t mine = 0, peer = 0;
+    uint32_t count = 0, net = 0;
+    if (!pm || !lu || !ReadAt(lu + 0xB398, &mine, 8) || !mine || !ReadAt(pm + 0x84, &count, 4) || count > 4) return;
+    for (uint32_t i = 0; i < count; i++)
+        if (ReadAt(pm + 0x2C8 + 0x38u * i, &peer, 8) && peer == mine && ReadAt(pm + 0x3A8 + 0x20u * i, &net, 4) && NetOk(net))
+        {
+            g_avatarNet = net;
+            return;
+        }
+}
+
+static void Reset(const char* why)
+{
+    int start = !strcmp(why, "mission start");
+    if (start) KitDecide();
+    if (g_casts[0] || g_casts[1] || g_casts[2])
+        Log("%s: rifle out %u times (%u Searing Brand hits); Red-Bound Declaration %u; Dolorous Grace %u (%u pulses); %u fires lit, %u damage rounds (%u landed), "
+            "Glowing Embers %u; Flawless Blaze %u, saves %u, %u fire hits spared in the Ranger's reach, %u fire hits amplified, %u of her blasts' hits on Helldivers cancelled; fire's element %d",
+            why, g_casts[0], g_brands, g_casts[1], g_casts[2], g_pulses, g_ignites, g_ticks, g_tickHits, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared, g_fireElem);
+    RifleAbort(why);
+    memset(g_wGone, 0, sizeof g_wGone);   /* a new mission's entities are not the last one's */
+    g_wSwapAt = 0;
+    memset(g_casts, 0, sizeof g_casts);
+    g_brands = g_ignites = g_ticks = g_tickHits = g_pulses = g_embers = g_blazed = g_saved = g_fireFree = g_amped = g_spared = 0;
+    g_s2Left = g_s3Left = g_embersUntil = g_insightUntil = g_flame = 0;
+    g_rangerOn = 0;
+    g_blazeLeft = s_blazeHits;
+    g_blazeRefill = 0;
+    memset(g_tick, 0, sizeof g_tick);
+    memset(g_heat, 0, sizeof g_heat);
+    memset(g_own, 0, sizeof g_own);
+    memset(g_near, 0, sizeof g_near);
+    g_nnear = 0;
+    g_retryN = 0;
+    g_lastTarget = 0;
+    AllyClear();
+    if (start) g_avatarNet = 0;
+    memset(g_foe, 0, sizeof g_foe);
+    memset(g_foeRes, 0, sizeof g_foeRes);
+}
+static void Loaded(HfMod* mod, HfEvent event, void* user)
+{
+    size_t gameSize = 0, exeSize = 0;
+    uintptr_t g = hf->module_base("game.dll", &gameSize), x = hf->module_base("helldivers2.exe", &exeSize);
+    if (!g || !x || gameSize != 74727424u || exeSize != 60719104u) { Log("REFUSED: the game's modules are not build " BUILD "'s: her kit stays off"); return; }
+    game = g;
+    exe = x;
+    HitsInstall("her hits");
+    KbWorldInstall();
+    WieldPins();
+    Log("ready: Searing Brand on %s, Red-Bound Declaration on %s, Dolorous Grace on %s", s_keys[0].label, s_keys[1].label, s_keys[2].label);
+}
+
+static void Tick(HfMod* mod, float dt, void* user)
+{
+    KbOptionsTick();   /* the options screen's changes, in a mission or not */
+    if (!(dt > 0 && dt < 1)) dt = 0;
+    g_now += dt;
+    int inMission = hf->game_state(self) == HF_STATE_MISSION;
+    if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
+    if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
+    MyItems();
+    if (!NetOk(g_avatarNet)) NetFromPlayers();
+    double rate = 1 + (g_rangerOn ? s_rangerHaste : 0);
+    g_s2Left = fmax(0, g_s2Left - dt * rate);
+    g_s3Left = fmax(0, g_s3Left - dt * rate);
+    static int prev[3], armed[3];
+    static double downAt[3];
+    int focused = Focused();
+    int mods = focused ? ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? KM_SHIFT : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? KM_CTRL : 0) |
+                         ((GetAsyncKeyState(VK_MENU) & 0x8000) ? KM_ALT : 0) : 0;
+    for (int i = 0; i < 3; i++)
+    {
+        int own = s_keys[i].vk == VK_SHIFT ? KM_SHIFT : s_keys[i].vk == VK_CONTROL ? KM_CTRL : s_keys[i].vk == VK_MENU ? KM_ALT : 0;
+        int down = focused && (GetAsyncKeyState(s_keys[i].vk) & 0x8000) != 0 && (mods & ~own) == s_keys[i].mods;
+        static unsigned long long fired[3];
+        int press = 0;
+        if (own)
+        {
+            /* a modifier alone (Ctrl): on its release, unless a combo of it went off meanwhile */
+            if (down && !prev[i]) { armed[i] = 1; downAt[i] = g_now; }
+            if (!down && prev[i] && armed[i] && g_now - downAt[i] < 0.6) press = 1;
+            if (!down) armed[i] = 0;
+        }
+        else if (down && !prev[i])
+        {
+            press = 1;
+            for (int j = 0; j < 3; j++) armed[j] = 0;
+        }
+        if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
+        {
+            if (i == 0) ZPress();
+            else if (i == 1) RedBound();
+            else DolorousGrace();
+        }
+        prev[i] = down;
+    }
+    NearFrame();
+    RetryFrame();
+    RifleFrame();
+    RangerFrame();
+}
+
+/* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
+static const KbOption kOptions[] = {
+    {"s1_mult", &s_s1Mult, NULL}, {"embers_mult", &s_embersMult, NULL}, {"insight_seconds", &s_insightSeconds, NULL}, {"insight_mult", &s_insightMult, NULL},
+    {"rifle_infinite", NULL, &s_rifleInfinite},
+    {"s2_cooldown", &s_s2Cd, NULL}, {"s2_radius", &s_s2Radius, NULL}, {"s2_damage", &s_s2Damage, NULL}, {"s2_ground", NULL, &s_s2Ground},
+    {"s3_cooldown", &s_s3Cd, NULL}, {"s3_range", &s_s3Range, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"s3_damage", &s_s3Damage, NULL},
+    {"ranger_seconds", &s_rangerSeconds, NULL}, {"ranger_pulse", &s_rangerPulse, NULL}, {"ranger_radius", &s_rangerRadius, NULL},
+    {"ranger_damage", &s_rangerDamage, NULL}, {"ranger_amp", &s_rangerAmp, NULL}, {"ranger_flame", &s_rangerFlame, NULL},
+    {"flame_max", &s_flameMax, NULL}, {"flame_burn", &s_flameBurn, NULL}, {"flame_hit", &s_flameHit, NULL}, {"embers_seconds", &s_embersSeconds, NULL},
+    {"rifle_bonus", &s_rifleBonus, NULL}, {"blaze_hits", &s_blazeHits, NULL}, {"blaze_window", &s_blazeWindow, NULL}, {"blaze_range", &s_blazeRange, NULL},
+    {"ranger_haste", &s_rangerHaste, NULL}, {"save_range", &s_saveRange, NULL}, {"save_seconds", &s_saveSeconds, NULL}, {"save_share", &s_saveShare, NULL},
+};
+static void OptionAfter(const char* name, int changed) { (void)name; (void)changed; if (g_blazeLeft > s_blazeHits) g_blazeLeft = s_blazeHits; }
+HF_MOD_EXPORT int loreley_option_get(const char* name, double* out) { return OptionGet(name, out); }
+HF_MOD_EXPORT int loreley_option_set(const char* name, double value) { return OptionSet(name, value); }
+
+static void RifleReady(HfMod* mod, HfEvent event, void* user)
+{
+    uint32_t st = 0;
+    HfProjectileWeapon* pw = (HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", g_rifleEntity, &st);
+    Log(pw && st >= sizeof *pw ? "her rifle: its own ProjectileWeapon record (the APW-1's rounds and rate)" : "her rifle: its ProjectileWeapon record is shared with the APW-1");
+    if (s_fireElement >= 0) g_fireElem = s_fireElement;
+}
+#include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
+/* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
+static const KbOpSkill kSkills[] = {
+    {0, "SEARING BRAND", "Press to take her rifle, Nighttide Nocturne, in hand; press again for your own support weapon back. Each hit "
+        "deals {s1_mult} times its damage and sets the enemy on fire. With Glowing Embers its hits deal {embers_mult} times more, "
+        "and for {insight_seconds} s after, {insight_mult} times."},
+    {1, "RED-BOUND DECLARATION", "{s2_damage} fire damage shared among the enemies within {s2_radius} m of her, each set on fire. With "
+        "Glowing Embers each takes all of it, and the ground under them burns. Cooldown {s2_cooldown} s."},
+    {2, "DOLOROUS GRACE", "Calls Ranger Mk.II where she aims: {s3_damage} damage to each enemy within {s3_radius} m and the ground "
+        "burning. For {ranger_seconds} s it pulses every {ranger_pulse} s: {ranger_damage} damage to the enemies within "
+        "{ranger_radius} m, set on fire, and they take {ranger_amp} times fire damage. Helldivers in its reach take no fire "
+        "damage. Press again to move it. Joint Immortality: she and the nearest Helldiver each survive one killing hit. "
+        "Cooldown {s3_cooldown} s."},
+    {-1, "SEARING FLAME", "Her fire and her skills' hits fill it. At {flame_max}, Glowing Embers for {embers_seconds} s."},
+    {-1, "QUEEN'S LARGESSE", "Sniper, marksman and anti-materiel rifles deal {rifle_bonus%} more in her hands. Flawless Blaze: "
+        "{blaze_hits} hits cancelled every {blaze_window} s on her and the Helldivers within {blaze_range} m. While the Ranger is "
+        "out her cooldowns run {ranger_haste%} faster."},
+};
+#include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
+{
+    hf = api;
+    self = mod;
+    if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global) return 1;
+    if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
+    RosterJoin("loreley", "Loreley");
+    kb_ini = "loreley.ini";
+    kb_key_names[0] = "key_s1";
+    kb_key_names[1] = "key_s2";
+    kb_key_names[2] = "key_s3";
+    KB_SETTINGS(kSettings);
+    KB_OPTIONS(kOptions);
+    kb_option_after = OptionAfter;
+    kb_damage_seen = DamageSeen;
+    kb_damage_taken = DamageTaken;
+    kb_damage_dealt = DamageDealt;
+    LoadSettings();
+    if (s_fireElement >= 0) g_fireElem = s_fireElement;
+    g_blazeLeft = s_blazeHits;
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Girls' Frontline 2. A rifle support who sets the field alight and keeps her squad standing.";
+    kb_op_portrait = kOpIcon;
+    kb_op_portrait_size = KB_OP_ICON;
+    KbOptionsStart(api, mod, "loreley", "Loreley", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
+    api->log(mod, "Loreley %s: keys %s / %s / %s (Searing Brand, Red-Bound Declaration, Dolorous Grace)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label);
+    if (s_badKey) api->log(mod, "loreley.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
+    if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    /* her looks: the G-10 Incendiary's blast and the G-13's, with no damage and no push */
+    HfDamage none = {sizeof none};
+    none.base = 335;   /* the Frag's damage, scaled to nothing */
+    none.name = "yui/loreley/look_damage";
+    none.scale = 0.0001f;
+    uint32_t noDamage = api->add_damage ? api->add_damage(mod, &none) : 0;
+    if (noDamage)
+    {
+        HfExplosion look = {sizeof look};
+        look.base = HF_EXPLOSION_G10_INCENDIARY_DETONATION;
+        look.name = "yui/loreley/look_blast";
+        look.damage = noDamage;
+        look.shockwave_radius = 0.05f;
+        g_lookBlast = api->add_explosion(mod, &look);
+        HfExplosion pulse = {sizeof pulse};
+        pulse.base = HF_EXPLOSION_G13_INCENDIARY_IMPACT_DETONATION;
+        pulse.name = "yui/loreley/look_pulse";
+        pulse.damage = noDamage;
+        pulse.shockwave_radius = 0.05f;
+        g_lookPulse = api->add_explosion(mod, &pulse);
+    }
+    if (!g_lookBlast || !g_lookPulse) api->log(mod, "her looks were refused: her skills show nothing of their own");
+    /* her rifle: an entity copy of the APW-1, not an arsenal weapon (no armory entry, in no loadout) */
+    HfEntity rifle = {sizeof rifle};
+    rifle.base = HF_ENTITY_APW1_ANTIMATERIEL_RIFLE;
+    rifle.name = "yui/loreley/rifle";
+    rifle.own_all = 1;
+    rifle.designation = "LRL-1";
+    rifle.title = "Nighttide Nocturne";
+    rifle.description = "Loreley's anti-materiel rifle. Its hits set the enemy on fire.";
+    g_rifleEntity = api->add_entity ? api->add_entity(mod, &rifle) : 0;
+    if (g_rifleEntity && api->on(mod, HF_EVENT_ENTITIES_READY, RifleReady, NULL)) api->log(mod, "her rifle: no ENTITIES_READY");
+    api->log(mod, g_rifleEntity ? "her rifle is entity %016llx" : "her rifle was not added: Searing Brand is off", (unsigned long long)g_rifleEntity);
+    /* her damage round: a copy of the Liberator's */
+    HfProjectile tick = {sizeof tick};
+    tick.base = 7;
+    tick.name = "yui/loreley/tick";
+    g_tickType = api->add_projectile(mod, &tick);
+    if (!g_tickType) api->log(mod, "her damage round was refused: her skills set fire but deal no damage of their own");
+    int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
+             api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
+             api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) &&
+             api->on_game_thread(mod, Tick, NULL);
+    if (!ok) api->log(mod, "events or the game thread are unavailable: Loreley stays off");
+    return 0;
+}

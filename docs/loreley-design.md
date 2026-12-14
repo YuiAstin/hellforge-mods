@@ -40,19 +40,22 @@ and the target set alight. With Glowing Embers: double damage, and `s1_insight` 
 ### Red-Bound Declaration (key_s2, X)
 
 A ring of fire around her, `s2_radius` (12 m): `s2_damage` split among the enemies in it. With Glowing Embers: full
-damage to each, and the ground burns for `s2_ground` (10 s). Cooldown `s2_cooldown` (15 s).
+damage to each, and the ground under each burns (`s2_ground`, the G-13 Incendiary Impact's blast). Cooldown
+`s2_cooldown` (15 s).
 
 ### Dolorous Grace (key_s3, C)
 
-Calls Ranger Mk.II down where she aims, within `s3_range` (15 m): a fire blast in `s3_radius` (9 m), burning ground there,
-and the Ranger stays put. C again moves it to where she aims. Cooldown `s3_cooldown` (60 s).
+Calls Ranger Mk.II down where she aims, within `s3_range` (25 m): a fire blast in `s3_radius` (9 m), burning ground there,
+and the Ranger stays put for `ranger_seconds` (40 s). C again moves it to where she aims. Cooldown `s3_cooldown`
+(60 s).
 
 - **Ranger Mk.II** is a device, not an ally: it can't be hurt or targeted, and it doesn't fight. It shows as a marker
   on the ground and on the HUD. It pulses every `ranger_pulse` (3 s) in `ranger_radius` (12 m): `ranger_damage` fire
-  damage to enemies, `ranger_amp` (+30%) fire damage taken by them, and Helldivers there cleansed of fire and gas.
+  damage to enemies, set on fire, and `ranger_amp` (+30%) fire damage taken by them. Helldivers in its reach take no
+  fire damage (its cleanse).
   Each pulse that burns an enemy adds `ranger_flame` Searing Flame.
-- **Joint Immortality**: when cast, she and the nearest Helldiver within 20 m each get one save. A killing hit leaves
-  them at 25% health with 60% less damage for 3 s (Destroyer's Denied Exit).
+- **Joint Immortality**: when cast, she and the nearest Helldiver within `save_range` (20 m) each get one save. A
+  killing hit is cancelled, then `save_seconds` (3 s) of 60% less damage. Their health is not raised to 25%.
 
 ### Passive: Queen's Largesse
 
@@ -60,4 +63,5 @@ and the Ranger stays put. C again moves it to where she aims. Cooldown `s3_coold
 - **Flawless Blaze**: up to `blaze_hits` (3) hits are cancelled each `blaze_window` (10 s), for her and every
   Helldiver within `blaze_range` (20 m) of her.
 - Extra action while the Ranger is out: her skill cooldowns run `ranger_haste` (25%) faster.
+- The HUD (skills, Searing Flame, the Ranger's marker) comes later; the first build shows its blasts only.
 - Left out: Confectance (her ult is on a cooldown, as on the other kits), Stability and Insight's crit system.
