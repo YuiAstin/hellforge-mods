@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.10"
+#define VERSION "0.1.11"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -59,8 +59,8 @@ KB_OPTIONS_EXPORTS(loreley)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_s1Mult = 1, s_embersMult = 2, s_insightSeconds = 5, s_insightMult = 1.5f;
 /* her rifle as a DSR-50: few rounds, heavy hits, a bolt worked after each shot */
-static float s_rifleDamage = 2000, s_rifleDurable = 2000, s_rifleRpm = 45;
-static int s_rifleMagazine = 3, s_rifleBolt = 2660;   /* 2660: the R-36 Eruptor's bolt cycle */
+static float s_rifleDamage = 2000, s_rifleDurable = 2000, s_rifleRpm = 40;   /* 40: the Constitution's 1.5 s bolt pull fits between shots */
+static int s_rifleMagazine = 3, s_rifleBolt = 2693;   /* 2693: the R-2124 Constitution's bolt action (a rifle's bolt pull); 2660 the R-36 Eruptor's */
 /* her rifle as Hina's gun: rifle_rounds rounds in all (its magazines), gone once spent or once it leaves her hands
  * (rifle_grace s on another weapon), then rifle_cooldown s before Z gives it again. The bolt's sound, through Windows
  * (as Orbital Thunderstorm's thunder) at rifle_bolt_volume times the game's Master x SFX volume: sounds/bolt_up.wav
@@ -117,7 +117,7 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; is gone, and Z gives it again after rifle_cooldown s. The bolt's sound: sounds/bolt_up.wav rifle_bolt_delay s\n"
                "; after each shot, sounds/bolt_back.wav rifle_bolt_delay2 s after it, at rifle_bolt_volume times the game's volume.\n"
                "; Her rifle, a DSR-50: rifle_damage per hit (rifle_durable on durable parts), rifle_magazine rounds, rifle_rpm\n"
-               "; shots a minute, and the ability rifle_bolt after each shot (2660: the R-36 Eruptor's bolt cycle; 0 none).\n"
+               "; shots a minute, and the ability rifle_bolt after each shot (2693: the R-2124 Constitution's bolt pull; 2660 the R-36 Eruptor's; 0 none).\n"
                "; These take effect when the game starts.\n"
                "s1_mult = %g\nembers_mult = %g\ninsight_seconds = %g\ninsight_mult = %g\nrifle_rounds = %d\nrifle_cooldown = %g\n"
                "rifle_grace = %g\nrifle_bolt_delay = %g\nrifle_bolt_delay2 = %g\nrifle_bolt_volume = %g\n"

@@ -37,8 +37,8 @@ Z puts her own rifle in her hands, as Mostima's wand: an anti-materiel rifle cop
 it away and her weapon comes back. It is made to feel like her DSR-50, a bolt-action .50 rifle:
 
 - `rifle_damage` (2000) per hit, `rifle_durable` (2000) on durable parts, its own copy of the APW-1's round;
-- `rifle_magazine` (3) rounds and `rifle_rpm` (45) shots a minute;
-- after each shot the Eruptor's bolt cycle (`rifle_bolt`, 2660) plays;
+- `rifle_magazine` (3) rounds and `rifle_rpm` (40) shots a minute;
+- after each shot the Constitution's bolt pull (`rifle_bolt`, 2693) plays;
 - `rifle_infinite`: her spare magazines never run out, but she still reloads.
 
 Each hit is a Searing Brand: `s1_mult` (1) times, and the target set alight. With Glowing Embers: double damage, and
