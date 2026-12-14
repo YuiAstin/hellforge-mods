@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.48 (Yui: the sweep still did nothing, the throw threw a grenade): her source wasn't installed with 0.1.47, so
+ *   HellForge rebuilt 0.1.46; the toss stows to selection 0 (empty hands; 4 was her grenade) and never releases a grenade.
  * 0.1.47 (Yui: the sweep did nothing): HellForge would not spawn the added push explosion; a round of hers shot down
  *   at her feet carries it now (the vanilla push if that fails); 6 m wide.
  * 0.1.46 (Yui: the game has its own stagger and stumble; a stun holds them in place): the sweep is a Hellpod landing's
@@ -163,7 +165,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.47"
+#define VERSION "0.1.48"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -204,7 +206,7 @@ static float s_stepAnim = 3, s_step = 0, s_stepTime = 0.2f, s_stepReach = 3.5f, 
 static float s_grabContact = 1.8f, s_tossAfter = 0.35f, s_tossLift = 6, s_tossRelease = 0.25f, s_tossSpeed = 30, s_tossRange = 40;
 static int s_toss = 1, s_tossBlast = 59;
 static float s_tossCollide = 4;
-static int s_tossLiftLate = 1, s_tossStow = 4, s_tossStowSlide = 1;
+static int s_tossLiftLate = 1, s_tossStow = 0, s_tossStowSlide = 1;
 static float s_tossSwitch = 0.35f;
 static int s_grabOnSwing = 0;
 static float s_grabReach = 3, s_grabDamage = 1, s_grabTime = 1.5f, s_grabKillCap = 0;
@@ -1114,7 +1116,9 @@ static int TossStow(uint32_t me)
 {
     uintptr_t rec = InventoryRecord(me);
     uint32_t sel = 0;
-    int want = g_learnedHave ? g_learnedSel : s_tossStow > 0 ? s_tossStow : -1;   /* 0.1.28: 4 (Yui's grenade, 0.1.25) unless one of hers says otherwise */
+    /* 0.1.48 (Yui: the throw threw a real grenade): selection 4 is the grenade itself, so it is held and thrown; 0, empty
+     * hands, by default (toss_stow 4 for the old way) */
+    int want = s_tossStow;
     if (!rec || !ReadAt(rec + 0x1C, &sel, 4)) return 0;
     if (want < 0) { static unsigned t; if (t++ < 4) Log("the toss: her weapon not stowed: throw one grenade of your own first (the game's stow is learned from it)"); return 0; }
     if ((int)sel == want) return 0;
@@ -1262,7 +1266,18 @@ static void TossLand(const char* why)
 static void TossFrame(void)
 {
     uint32_t meA = atomic_load(&g_avatar);
-    if (g_tossFarAt && g_now >= g_tossFarAt) { g_tossFarAt = 0; if (meA) SendAnim(meA, EV_THROW_FAR); g_tossDoneAt = g_now + s_tossRelease + 0.4; }
+    if (g_tossFarAt && g_now >= g_tossFarAt)
+    {
+        g_tossFarAt = 0;
+        /* 0.1.48: something in her hand that isn't one of her weapons is a grenade: no throw_far, or it flies too */
+        uintptr_t rec = meA ? InventoryRecord(meA) : 0;
+        uint32_t held = 0, w[3] = {0};
+        int grenade = 0;
+        if (rec && ReadAt(rec + 0x10, &held, 4) && held && ReadAt(rec, w, sizeof w)) grenade = held != w[0] && held != w[1] && held != w[2];
+        if (grenade) { static unsigned tg; if (tg++ < 8) Log("the toss: a grenade (item %u) was in her hand: no throw animation release", held); }
+        else if (meA) SendAnim(meA, EV_THROW_FAR);
+        g_tossDoneAt = g_now + s_tossRelease + 0.4;
+    }
     if (atomic_exchange(&g_tossFallSeen, 0) == 1 && meA && g_tossLifted && atomic_load(&g_held))   /* only before it leaves her hand */
     {
         SendAnim(meA, EV_THROW_FAR);

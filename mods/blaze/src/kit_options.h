@@ -42,7 +42,7 @@ static const OpRow kOpRows[] = {
     {"toss_release", "Dodge", "Toss Release", OP_SLIDER, 0, 1, 0.05f, "Seconds into the throw before it leaves her hand."},
     {"toss_speed", "Dodge", "Toss Speed", OP_SLIDER, 5, 80, 1, "Metres a second it flies."},
     {"toss_lift_late", "Dodge", "Toss: Jump on Release", OP_TOGGLE, 0, 1, 1, "She throws on the ground and jumps as it leaves her hand (off: jump first)."},
-    {"toss_stow", "Dodge", "Toss: Stow Selection", OP_FIELD, 0, 16, 1, "The selection that stows her weapon for the throw (4: the game's grenade stow)."},
+    {"toss_stow", "Dodge", "Toss: Stow Selection", OP_FIELD, 0, 16, 1, "The selection that stows her weapon for the throw (0: empty hands; 4 is her grenade, which gets thrown)."},
     {"toss_switch", "Dodge", "Toss: Stow/Draw Time", OP_SLIDER, 0.05f, 1, 0.05f, "Her weapon's stow and draw times for the toss, times the game's."},
     {"toss_stow_slide", "Dodge", "Toss: Stow on Slide", OP_TOGGLE, 0, 1, 1, "Her weapon goes away as her slide starts (back if it catches nothing)."},
     {"toss_collide", "Dodge", "Toss Collides From", OP_SLIDER, 0, 15, 0.5f, "Metres from her at which the thrown one collides again."},
