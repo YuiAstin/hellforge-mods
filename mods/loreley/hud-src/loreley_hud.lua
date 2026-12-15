@@ -269,7 +269,7 @@ end
 local SOS_BEACON = 145   -- StratagemType of the SOS Beacon
 local ORANGE, GREY = {255, 138, 36}, {120, 124, 128}
 local ICONS = {}
-for i, id in ipairs({'loreley_s1', 'loreley_s2', 'loreley_s3'}) do
+for i, id in ipairs({'loreley_s1', 'loreley_s2', 'loreley_s3', 'loreley_p'}) do
     local okI, handle = pcall(hd2.resources.image, id)
     if okI and handle then ICONS[i] = handle end   -- (no images: the tiles show short names)
 end
@@ -439,6 +439,11 @@ local function status_bar(d)
     if tonumber(state.blaze_max) > 0 then bits[#bits + 1] = ('BLAZE %d'):format(math.floor(tonumber(state.blaze_left))) end
     if state.saves ~= 0 then bits[#bits + 1] = 'IMMORTALITY' end
     heavy(d, table.concat(bits, '   '), cx, y - 6 * s, 20 * s, 'title', rgba(GOLD, 1), 'center')
+    if ICONS[4] then   -- her passive, lit while Flawless Blaze has stacks
+        local lit, sz = tonumber(state.blaze_left) > 0, 40 * s
+        d:image(ICONS[4], cx - bw / 2 - sz - 8 * s, y + 24 * s - sz / 2, sz, sz, {z = 3,
+            colours = lit and {r = rgba(ORANGE, 1), g = {255, 255, 255, 255}} or {r = rgba(GREY, 1), g = {150, 154, 158, 255}}})
+    end
 end
 
 local overlay = hd2.ui.overlay({id = 'kit', owner = OWNER})

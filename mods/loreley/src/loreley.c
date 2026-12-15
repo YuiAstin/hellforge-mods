@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.14"
+#define VERSION "0.1.15"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -176,7 +176,7 @@ static unsigned g_casts[3], g_brands, g_ignites, g_ticks, g_tickHits, g_pulses, 
 static uint64_t g_heldRes;
 static uint64_t g_rifleEntity;
 static HfWeaponData* g_rifleWd;
-static HfWeaponMagazine* g_rifleMag;   /* her rifle's WeaponMagazine record: its spares come from it at pickup, then nothing refills them */   /* her rifle's WeaponData record (its fire ability is read at each spawn) */
+static HfWeaponMagazine* g_rifleMag;   /* her rifle's WeaponMagazine record: its spares come from it */
 static uint32_t g_tickType;                 /* her damage round (a Liberator round copy) */
 static uint32_t g_domeType;                 /* Red-Bound Declaration's round (a Breaker Incendiary pellet copy) */
 static uint64_t g_domePkg;
@@ -541,14 +541,13 @@ static uint32_t g_rifle, g_wOld, g_wNew, g_wSel;
 static uint64_t g_wOldRes, g_wPkg, g_riflePkg;
 static double g_wAt, g_wSwapAt;
 static struct { uint32_t e; uint64_t res; double at; } g_wGone[4];
-/* ammo boxes and resupplies give her rifle nothing: its spares are what she drew it with */
-static HfFn_MagazineRefill s_magRefill;
-static volatile int g_ownRefill;
-static unsigned g_refusedRefills;
-static void MagRefillDetour(uint64_t unused, uint32_t weapon, float scale)
+/* her rounds left in all: the magazine and its spares, read from the rifle so ammo boxes count; -1 when unread */
+static int RoundsLeft(uint32_t w, int mag)
 {
-    if (weapon && weapon == g_rifle && g_rifleEntity && !g_ownRefill) { g_refusedRefills++; return; }
-    s_magRefill(unused, weapon, scale);
+    HfFn_OwnSpareAmmo own = hf_fn_OwnSpareAmmo(self);
+    void* wm = hf_global_WeaponManager(self);
+    if (mag < 0 || !own || !wm) return -1;
+    return mag + (int)own(wm, w) * s_rifleMagazine;
 }
 static void RemoveNow(uint32_t e, uint64_t res)
 {
@@ -665,16 +664,10 @@ static void RifleFrame(void)
         WieldTake(me, g_rifle, KB_SLOT_SUPPORT);   /* drops her support weapon */
         if (g_wOld) RemoveLater(g_wOld, g_wOldRes);
         WieldAsk(KB_SLOT_SUPPORT, "her rifle in hand");
-        /* her spare magazines (a spawned weapon carries none): one resupply's worth, her record giving all of them just
-         * for this, then nothing again (so ammo boxes and resupplies refill nothing) */
+        /* her spare magazines (a spawned weapon carries none): one resupply's worth; ammo boxes refill it like any gun */
         {
             HfFn_WeaponRefill refill = hf_fn_WeaponRefill(self);
-            if (refill)
-            {
-                g_ownRefill = 1;
-                refill(0, g_rifle, 1.0f);
-                g_ownRefill = 0;
-            }
+            if (refill) refill(0, g_rifle, 1.0f);
         }
         g_pool = s_rifleRounds;
         g_lastMag = -1;
@@ -708,6 +701,8 @@ static void RifleFrame(void)
          * from the magazine with no shot (0.1.12 played: the sound on reloads). */
         int m = MagRounds(g_rifle), shots = atomic_exchange(&g_shotsIn, 0);
         if (shots > 0 && shots < 20) { g_pool -= shots; g_shotsSeen = 1; g_shotAt = g_now; }
+        int left = RoundsLeft(g_rifle, m);
+        if (left >= 0) g_pool = left;   /* the shot count stands in only when the rifle cannot be read */
         if (m >= 0)
         {
             if (g_lastMag >= 0 && m < g_lastMag && g_lastMag - m <= 8)
@@ -735,7 +730,7 @@ static void RifleFrame(void)
         {
             /* spent: once the last shot's bolt and recoil are over */
             if (!g_emptySince) g_emptySince = g_now;
-            else if (g_now - g_emptySince > 1.0) { Log("her rifle: its %d rounds are spent (%u ammo refills refused)", s_rifleRounds, g_refusedRefills); RifleBack(); }
+            else if (g_now - g_emptySince > 1.0) { Log("her rifle: its rounds are spent"); RifleBack(); }
             break;
         }
         /* out of her hands: her primary or secondary held for rifle_grace s (a stratagem, a grenade, an item: not) */
@@ -1256,7 +1251,6 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     HitsInstall("her hits");
-    if (hf_hook_MagazineRefill(self, MagRefillDetour, &s_magRefill, 0)) { s_magRefill = NULL; Log("her rifle: the refill hook was refused: ammo boxes refill it"); }
     BoltSoundInit();
     KbWorldInstall();
     WieldPins();
@@ -1423,13 +1417,11 @@ static void RifleReady(HfMod* mod, HfEvent event, void* user)
     else Log("her rifle: no ProjectileWeapon record of its own: the APW-1's round and rate stay");
     if (mag && sm >= sizeof *mag)
     {
-        /* rifle_rounds in all: a full magazine and enough spares for the rest (none come from a resupply) */
+        /* rifle_rounds in all: a full magazine and enough spares for the rest */
         uint32_t spares = (uint32_t)((s_rifleRounds + s_rifleMagazine - 1) / s_rifleMagazine) - 1;
         Log("her rifle: magazine %u -> %d, spares %u / %u -> %u", mag->capacity, s_rifleMagazine, mag->starting_magazines, mag->max_magazines, spares);
         mag->capacity = (uint32_t)s_rifleMagazine;
-        /* a weapon copies its magazine record when it is made, so the spares a refill gives are set here, before any
-         * spawn; ammo boxes and resupplies are refused by the refill hook (MagazineRefill gives at least one magazine,
-         * even with 0 here) */
+        /* a weapon copies its magazine record when it is made, so its spares are set here, before any spawn */
         mag->starting_magazines = mag->max_magazines = mag->magazines_from_supply = spares;
         g_rifleMag = mag;
     }

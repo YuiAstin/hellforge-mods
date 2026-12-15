@@ -7,7 +7,8 @@ licensed: its licence is kept in LICENSE-Helldiver-Survival-Rework.txt. Their re
 SkyeShade** (https://github.com/SkyeShade/HD2Runtime).
 
 Loreley is a character of Girls' Frontline 2: Exilium (MICA Team / Sunborn). This is an unofficial fan mod; no
-character model is included.
+character model is included. The skill and passive icons (hud-src/images) and the mod icon are Girls' Frontline 2
+art, © MICA Team / Sunborn.
 
 ## Sounds
 
