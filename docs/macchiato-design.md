@@ -3,7 +3,7 @@
 
 Macchiato (Makiatto) of Girls' Frontline 2 is a **Sentinel** with the WA 2000 rifle and the Freeze element. Her kit is
 precision shots that chill and freeze, a barrier that answers whoever breaks it, and an interception that fires back
-at those who attack her. Nothing here is built yet. Source: IOP Wiki (Makiatto).
+at those who attack her. Nothing here is built yet. Source: IOP Wiki (Makiatto); the rifle's facts: Wikipedia and Modern Firearms (Walther WA 2000).
 
 ## Her official kit, in short
 
@@ -34,6 +34,25 @@ Two steps of cold, built on what the other kits use:
 Her own WA 2000 is an armory weapon players equip in their loadout like any other: a copy of the R-63 Diligence
 (semi-automatic, free) registered with `add_weapon`, with her rifle's numbers and, later, its own model. It can also be
 sold on the warbond (1 medal). Her skills work with it and with any other sniper or marksman rifle.
+
+### The real WA 2000
+
+| Spec | Value |
+|---|---|
+| Action | Semi-automatic only; gas-operated (short-stroke piston), rotating bolt with 7 lugs, fired from a closed bolt |
+| Layout | Bullpup: a 650 mm barrel in a 905 mm rifle; the barrel clamped front and rear, fluted, free of the stock, in line with the shoulder (less recoil) |
+| Calibers | .300 Winchester Magnum (the standard), 7.62x51mm NATO, 7.5x55mm Swiss |
+| Magazine | 6-round detachable box (5 rounds in .300 Win Mag) |
+| Weight | 6.95 kg empty, without the scope; the quick-detachable scope mount 0.96 kg |
+| Sights | Schmidt & Bender 2.5-10x scope; no iron sights |
+| Trigger | Single- or two-stage, 1.2 to 1.4 kgf |
+| Range | Effective 700 to 800 m and beyond (.300 Win Mag) |
+| Generations | First: a "can" flash suppressor. Second: a conventional flash hider and changes for accuracy |
+| History | West German, designed after the 1972 Munich massacre for police marksmen; about 176 made (1982 to 1988), never adopted by an army |
+
+In Helldivers terms, her WA 2000 is a semi-automatic marksman rifle between the R-63 Diligence and an anti-materiel
+rifle: 5 rounds a magazine (.300 Win Mag), a heavier hit and more armour penetration than the Diligence, a slower
+rate of fire, little recoil, a scope only. Its numbers are set in play.
 
 ### Cold Precision Shot (key_s1, Z)
 
