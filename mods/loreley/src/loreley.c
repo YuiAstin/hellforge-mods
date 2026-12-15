@@ -1086,6 +1086,30 @@ static int Rifle(uint64_t res)
 }
 /* a Helldiver near her (her too) where the Ranger reaches */
 static int InRanger(const Near* k) { return g_rangerOn && Dist2(k->p, g_rangerAt) <= s_rangerRadius * s_rangerRadius; }
+/* Her fire never touches Helldivers (in GFL2 her skills hit enemies only): where their fire damage is cancelled (her own
+ * rounds, the Ranger's reach, her burning ground) the fire statuses are refused too, so no one there is set alight. The
+ * game's status build-up (game.dll+0x699E40) is hooked, as Vector's fire immunity does. */
+typedef void (*AddStatusFn)(void*, uint32_t, uint32_t, uint32_t, float, uint32_t, uint64_t);
+static AddStatusFn o_addStatus;
+static unsigned g_statusRefused;
+static int FireStatusId(uint32_t st) { return st == 5u || st == 6u || st == 32u || st == 67u; }   /* fire, fire panic, burning heavy, flamer slowed */
+static void DAddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float buildup, uint32_t from, uint64_t z)
+{
+    if (g_inMission && kb_kit_on && e && FireStatusId(st))
+    {
+        Near* k = NearOf(e);
+        uint32_t me = atomic_load(&g_avatar);
+        if (k && (from == me || NearOwnBlast(k->p) || InRanger(k) || InZone(k->p))) { g_statusRefused++; return; }
+    }
+    o_addStatus(m, e, st, r9, buildup, from, z);
+}
+static void StatusInstall(void)
+{
+    if (!hf->code_matches(game + 0x699E40, "40 55 53 57 41 55 41 57 48 8d 6c 24 d0 48 81 ec 30 01 00 00"))
+    { Log("status guard off: game.dll+0x699E40 is not the reviewed code (her fire can set Helldivers alight)"); return; }
+    if (hf->hook(self, game + 0x699E40, (void*)DAddStatus, (void**)&o_addStatus)) { Log("status guard off: the hook could not be placed"); return; }
+    Log("status guard ready: her fire sets no Helldiver alight");
+}
 static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
 {
     uint32_t me = atomic_load(&g_avatar);
@@ -1277,8 +1301,8 @@ static void Reset(const char* why)
     if (start) g_role = g_players = ~0u;   /* logged again at the mission's first frame */
     if (g_casts[0] || g_casts[1] || g_casts[2])
         Log("%s (%s, %u players): rifle out %u times (%u Searing Brand hits); Red-Bound Declaration %u; Dolorous Grace %u (%u pulses); %u fires lit, %u damage rounds (%u landed), "
-            "Glowing Embers %u; Flawless Blaze %u, saves %u, %u fire hits spared in the Ranger's reach, %u fire hits amplified, %u of her blasts' hits on Helldivers cancelled; fire's element %d",
-            why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_casts[0], g_brands, g_casts[1], g_casts[2], g_pulses, g_ignites, g_ticks, g_tickHits, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared, g_fireElem);
+            "Glowing Embers %u; Flawless Blaze %u, saves %u, %u fire hits spared in the Ranger's reach, %u fire hits amplified, %u of her blasts' hits on Helldivers cancelled, %u fire statuses on Helldivers refused; fire's element %d",
+            why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_casts[0], g_brands, g_casts[1], g_casts[2], g_pulses, g_ignites, g_ticks, g_tickHits, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared, g_statusRefused, g_fireElem);
     Body(start);
     if (start && s_hellbomb && s_hellbombRow == 125 && !hf->load_package(self, UINT64_C(0x346D785D6CA13FF4))) Log("the Hellbomb's package could not be loaded ahead");
     RifleAbort(why);
@@ -1286,6 +1310,7 @@ static void Reset(const char* why)
     g_wSwapAt = 0;
     memset(g_casts, 0, sizeof g_casts);
     g_brands = g_ignites = g_ticks = g_tickHits = g_pulses = g_embers = g_blazed = g_saved = g_fireFree = g_amped = g_spared = 0;
+    g_statusRefused = 0;
     g_domePending = 0;
     g_domeAt = 0;
     g_domeHits = 0;
@@ -1318,6 +1343,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     HitsInstall("her hits");
+    StatusInstall();
     if (hf_hook_MagazineRefill(self, MagRefillDetour, &s_magRefill, 0)) { s_magRefill = NULL; Log("her rifle: the refill hook was refused: ammo boxes do not add to her count"); }
     BoltSoundInit();
     KbWorldInstall();
@@ -1526,11 +1552,11 @@ static const KbOpSkill kSkills[] = {
     {2, "DOLOROUS GRACE", "Calls Ranger Mk.II where she aims: {s3_damage} damage to each enemy within {s3_radius} m, and Incineration burns "
         "the ground there for {incin_seconds} s ({incin_damage} a second). For {ranger_seconds} s it pulses every {ranger_pulse} s: {ranger_damage} damage to the enemies within "
         "{ranger_radius} m, set on fire, and they take {ranger_amp} times fire damage. Helldivers in its reach take no fire "
-        "damage. Press again to move it. Joint Immortality: she and the nearest Helldiver each survive one killing hit. "
+        "damage and do not catch fire. Press again to move it. Joint Immortality: she and the nearest Helldiver each survive one killing hit. "
         "Cooldown {s3_cooldown} s."},
     {-1, "INCINERATION", "Burning ground for {incin_seconds} s: {incin_damage} damage a second to each enemy in it, kept on fire. "
         "Enemies that stay in it get Overburn ({overburn_damage} at once and every second, to it and the enemies around it) "
-        "and Conflagration (fire damage on it {conflag_mult} times), for {debuff_seconds} s. Helldivers in it take no fire damage."},
+        "and Conflagration (fire damage on it {conflag_mult} times), for {debuff_seconds} s. Helldivers in it take no fire damage and do not catch fire."},
     {-1, "SEARING FLAME", "Her fire and her skills' hits fill it. At {flame_max}, Glowing Embers for {embers_seconds} s."},
     {-1, "QUEEN'S LARGESSE", "Sniper, marksman and anti-materiel rifles deal {rifle_bonus%} more in her hands. Flawless Blaze: "
         "{blaze_hits} hits cancelled every {blaze_window} s on her and the Helldivers within {blaze_range} m. While the Ranger is "
