@@ -50,6 +50,15 @@
    "How strong the stun is when an enemy freezes."
   ],
   [
+   "frozen_slow",
+   "Freeze",
+   "Frozen Slow",
+   "How near still a frozen enemy is held, caught mid-motion: 0.98 plays its animation and attacks at 2% speed (0: the stun alone).",
+   {
+    "step": 0.01
+   }
+  ],
+  [
    "slow_buildup",
    "Freeze",
    "Chill Slow Strength",

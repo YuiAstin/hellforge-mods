@@ -37,7 +37,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.12"
+#define VERSION "0.2.13"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her chill bursts come often */
@@ -62,6 +62,7 @@ static int s_confMax = 10, s_prepMax = 3;
 static float s_confEvery = 0.3f;
 static float s_chillHit = 10, s_chillBurst = 25, s_chillS3 = 20, s_chillShot = 15;
 static float s_fieldFreeze = 3, s_burstFieldRadius = 10, s_burstFieldSeconds = 6;   /* 0.2.2: 10 m, an EMS field's */
+static float s_frozenSlow = 0.98f;   /* frozen_slow: a frozen enemy's animation and abilities at (1 - this) speed */
 static float s_frozenSeconds = 4, s_shatterMult = 8, s_stunBuildup = 200, s_slowBuildup = 60;
 static float s_s1Cd = 25, s_s1Seconds = 12, s_s1Range = 30, s_s1Reach = 150, s_s1Every = 0.4f;
 static int s_s1Round = 305;
@@ -84,7 +85,7 @@ static const KbSetting kSettings[] = {
     KB_F("chill_hit", s_chillHit, 0, 100), KB_F("chill_shot", s_chillShot, 0, 100), KB_F("chill_burst", s_chillBurst, 0, 100),
     KB_F("chill_s3", s_chillS3, 0, 100), KB_F("field_freeze_seconds", s_fieldFreeze, 0.1, 60), KB_F("burst_field_radius", s_burstFieldRadius, 0, 30),
     KB_F("burst_field_seconds", s_burstFieldSeconds, 0, 60),
-    KB_F("frozen_seconds", s_frozenSeconds, 0, 60), KB_F("shatter_mult", s_shatterMult, 1, 50), KB_F("stun_buildup", s_stunBuildup, 0, 1000),
+    KB_F("frozen_slow", s_frozenSlow, 0, 1), KB_F("frozen_seconds", s_frozenSeconds, 0, 60), KB_F("shatter_mult", s_shatterMult, 1, 50), KB_F("stun_buildup", s_stunBuildup, 0, 1000),
     KB_F("slow_buildup", s_slowBuildup, 0, 1000),
     KB_F("s1_cooldown", s_s1Cd, 0, 600), KB_F("s1_seconds", s_s1Seconds, 1, 120), KB_F("s1_range", s_s1Range, 1, 500),
     KB_F("s1_reach", s_s1Reach, 10, 1000), KB_F("s1_every", s_s1Every, 0.05, 10), KB_I("s1_round", s_s1Round, 1, 100000),
@@ -123,6 +124,8 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; divided by how many fields overlap there.\n"
                "chill_hit = %g\nchill_shot = %g\nchill_burst = %g\nchill_s3 = %g\nfield_freeze_seconds = %g\nburst_field_radius = %g\nburst_field_seconds = %g\n"
                "frozen_seconds = %g\nshatter_mult = %g\nstun_buildup = %g\nslow_buildup = %g\n"
+               "; A frozen enemy is held near still, caught mid-motion: its animation and abilities run at (1 - frozen_slow)\n"
+               "; speed (0.98: 2%%), as Mostima's Lock of Shattered Time holds them; 0 leaves the stun alone.\nfrozen_slow = %g\n"
                "; chill_fx 1: every chill on an enemy sets off a burst on it (chill_fx_explosion, 150: the EMS mortar's; it stuns too),\n"
                "; at most one per enemy each chill_fx_every s and chill_fx_rate a second in all. Her bursts spare her allies.\n"
                "chill_fx = %d\nchill_fx_explosion = %d\nchill_fx_every = %g\nchill_fx_rate = %g\n"
@@ -152,7 +155,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "hp_mult = 1.5\nstamina_mult = 2\nhellbomb_on_exhaustion = 1\n",
             VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_shieldAmount, (double)s_shieldRange, (double)s_shieldEvery,
             s_shieldOnCast, s_confMax, (double)s_confEvery, s_prepMax, (double)s_chillHit, (double)s_chillShot, (double)s_chillBurst,
-            (double)s_chillS3, (double)s_fieldFreeze, (double)s_burstFieldRadius, (double)s_burstFieldSeconds, (double)s_frozenSeconds, (double)s_shatterMult, (double)s_stunBuildup, (double)s_slowBuildup, s_chillFx, s_fxExplosion, (double)s_fxEvery, (double)s_fxRate, s_emsShell, (double)s_emsShellHeight,
+            (double)s_chillS3, (double)s_fieldFreeze, (double)s_burstFieldRadius, (double)s_burstFieldSeconds, (double)s_frozenSeconds, (double)s_shatterMult, (double)s_stunBuildup, (double)s_slowBuildup, (double)s_frozenSlow, s_chillFx, s_fxExplosion, (double)s_fxEvery, (double)s_fxRate, s_emsShell, (double)s_emsShellHeight,
             s_allyGuard, s_emsImmune, s_emsSt[0], s_emsSt[1], s_emsSt[2], s_emsSt[3], s_emsBoom[0], s_emsBoom[1],
             (double)s_s1Cd, (double)s_s1Seconds, (double)s_s1Range, (double)s_s1Reach, (double)s_s1Every, s_s1Round, (double)s_s2Cd,
             (double)s_s2Every, (double)s_s2Spread, (double)s_s2FieldSeconds, (double)s_s2FieldRadius, (double)s_s2Cone, (double)s_s2Range,
@@ -1068,6 +1071,7 @@ static void Reset(const char* why)
     g_chillOut = atomic_load(&g_chillIn);
     g_lastTarget = 0;
 }
+static void FrozenSlowInstall(void);
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
     size_t gameSize = 0, exeSize = 0;
@@ -1077,6 +1081,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     HitsInstall("own-blast guard");
     StatusInstall();
+    FrozenSlowInstall();
     if (hf->code_matches(exe + 0x79F860, "33 c0 4c 8d 05 c7 b2 01 02 0f 1f 80 00 00 00 00 49 39 0c c0 74 0c ff c0 83 f8 04 75 f3") &&
         hf->code_matches(exe + 0x7F4590, "48 8b c4 f3 0f 11 58 20 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48"))
     {
@@ -1147,6 +1152,97 @@ static void FrozenFrame(void)
         n++;
     }
     g_nfrozen = n;
+}
+/* A frozen enemy held in an extreme slow, caught mid-motion rather than stopped dead: Mostima's slow (her Lock of
+ * Shattered Time), its animation state machine and running abilities at (1 - frozen_slow) speed. The stun still holds
+ * it in place. helldivers2.exe 0x5530C0 / 0x54DAC0 advance one unit's animation (its dt scaled here), game.dll
+ * 0x7C8840 each running ability (its speed set here); the hooks only compare against these lists. */
+#define FSLOW 32
+typedef uint64_t (*AsmUpdateFn)(void* machine, float dt, void* job);
+typedef uint64_t (*AsmAfterFn)(void* machine, float dt);
+typedef void* (*UnitPtrFn)(uint32_t id);
+typedef void (*AbilityUpdateFn)(void* mgr, float dt);
+static AsmUpdateFn o_asmUpdate;
+static AsmAfterFn o_asmAfter;
+static AbilityUpdateFn o_abilityUpdate;
+static UnitPtrFn g_unitPtr;
+static int g_animReady, g_abilityReady;
+static void* _Atomic g_fAsm[FSLOW];
+static _Atomic uint32_t g_fEnt[FSLOW];
+static _Atomic float g_fSpeed = 1;
+static uint32_t g_fPrev[FSLOW];
+static int InFrozenAsm(void* m)
+{
+    if (!m) return 0;
+    for (int k = 0; k < FSLOW; k++) if (atomic_load_explicit(&g_fAsm[k], memory_order_relaxed) == m) return 1;
+    return 0;
+}
+static uint64_t DAsmUpdate(void* m, float dt, void* job) { if (InFrozenAsm(m)) dt *= atomic_load_explicit(&g_fSpeed, memory_order_relaxed); return o_asmUpdate(m, dt, job); }
+static uint64_t DAsmAfter(void* m, float dt) { if (InFrozenAsm(m)) dt *= atomic_load_explicit(&g_fSpeed, memory_order_relaxed); return o_asmAfter(m, dt); }
+static void AbilitySpeed(uintptr_t mgr, uint32_t e, float speed)
+{
+    uint32_t idx, count = 0;
+    uintptr_t recs = Pointer(mgr + 0x38);
+    uint8_t r[0x14];
+    if (!recs || !ReadAt(mgr + 0xC, &count, 4) || !Lookup(mgr + 0x18, e, 1u << 20, &idx) || idx >= count) return;
+    uintptr_t rec = recs + 0xE0ull * idx;
+    if (!ReadAt(rec, r, sizeof r) || !r[0x10] || !AddressOk(rec + 0xC, 4) || *(float*)(r + 0xC) == speed) return;
+    *(volatile float*)(rec + 0xC) = speed;
+}
+static void DAbilityUpdate(void* mgr, float dt)
+{
+    uint32_t now[FSLOW];
+    float sp = atomic_load_explicit(&g_fSpeed, memory_order_relaxed);
+    for (int k = 0; k < FSLOW; k++) now[k] = atomic_load_explicit(&g_fEnt[k], memory_order_relaxed);
+    for (int k = 0; k < FSLOW; k++)
+    {
+        uint32_t was = g_fPrev[k];
+        int still = 0;
+        for (int j = 0; j < FSLOW && was && !still; j++) still = now[j] == was;
+        if (was && !still) AbilitySpeed((uintptr_t)mgr, was, 1.0f);
+    }
+    for (int k = 0; k < FSLOW; k++) { if (now[k]) AbilitySpeed((uintptr_t)mgr, now[k], sp); g_fPrev[k] = now[k]; }
+    o_abilityUpdate(mgr, dt);
+}
+static void FrozenSlowInstall(void)
+{
+    if (hf->code_matches(exe + 0x5530C0, "48 8b c4 4c 89 40 18 55 41 54 48 8d a8 28 ff ff ff 48 81 ec c8 01 00 00") &&
+        hf->code_matches(exe + 0x54DAC0, "48 8b c4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 54 41 55 41 56 41 57 48 8d a8 b8 f7 ff ff") &&
+        hf->code_matches(exe + 0x5545A7, "0f 28 ce 48 8b 0c f1 e8 ?? ?? ?? ?? 48 8b 4f 18 0f 28 ce 48 8b 0c f1 e8") &&
+        hf->code_matches(exe + 0x9D8C0, "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 48 8b 35 ?? ?? ?? ?? 8b d9 48 8d 8e d0 00 00 00 ff 15") &&
+        !hf->hook(self, exe + 0x5530C0, (void*)DAsmUpdate, (void**)&o_asmUpdate) && !hf->hook(self, exe + 0x54DAC0, (void*)DAsmAfter, (void**)&o_asmAfter))
+    {
+        g_unitPtr = (UnitPtrFn)(exe + 0x9D8C0);
+        g_animReady = 1;
+    }
+    if (hf->code_matches(game + 0x7C8840, "40 55 41 55 48 8d ac 24 48 ff ff ff 48 81 ec b8 01 00 00") &&
+        hf->code_matches(game + 0x7C8921, "49 8b 7d 38 8b c8 49 8b 45 30 48 69 d9 e0 00 00 00 4c 8b 3c c8 80 7c 3b 10 00") &&
+        hf->code_matches(game + 0x7C894C, "f3 0f 10 74 3b 08 41 0f 28 c3 f3 0f 59 44 3b 0c f3 0f 58 c6 f3 0f 11 44 3b 08") &&
+        !hf->hook(self, game + 0x7C8840, (void*)DAbilityUpdate, (void**)&o_abilityUpdate))
+        g_abilityReady = 1;
+    Log("frozen enemies' slow: animation %s, abilities %s", g_animReady ? "ready" : "off (not the reviewed code)", g_abilityReady ? "ready" : "off (not the reviewed code)");
+}
+/* every frame, the game thread: the frozen enemies' animation instances and entities into the hooks' lists */
+static void FrozenSlowFrame(int on)
+{
+    int n = 0;
+    atomic_store_explicit(&g_fSpeed, 1 - s_frozenSlow, memory_order_relaxed);
+    for (int i = 0; i < COLD && on && s_frozenSlow > 0 && n < FSLOW; i++)
+    {
+        Cold* c = &g_cold[i];
+        uint8_t d[24];
+        if (!c->e || c->frozenUntil <= g_now || !Descriptor(c->e, d)) continue;
+        void* m = NULL;
+        if (g_animReady)
+        {
+            uintptr_t u = (uintptr_t)g_unitPtr(Word(d + 12));
+            if (AddressOk(u, 0x180)) m = (void*)Pointer(u + 0x178);
+        }
+        atomic_store_explicit(&g_fAsm[n], m, memory_order_relaxed);
+        atomic_store_explicit(&g_fEnt[n], g_abilityReady ? c->e : 0, memory_order_relaxed);
+        n++;
+    }
+    for (; n < FSLOW; n++) { atomic_store_explicit(&g_fAsm[n], NULL, memory_order_relaxed); atomic_store_explicit(&g_fEnt[n], 0, memory_order_relaxed); }
 }
 static void HudFrame(void)
 {
@@ -1246,6 +1342,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_now += step;
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
+    FrozenSlowFrame(g_inMission && kb_kit_on);
     if (!g_inMission || !kb_kit_on) return;
     MyItems();
     static int prev[3];
@@ -1289,7 +1386,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 static const KbOption kOptions[] = {
     {"shield_amount", &s_shieldAmount, NULL}, {"shield_range", &s_shieldRange, NULL}, {"shield_every", &s_shieldEvery, NULL},
     {"conf_max", NULL, &s_confMax}, {"shatter_mult", &s_shatterMult, NULL}, {"field_freeze_seconds", &s_fieldFreeze, NULL},
-    {"burst_field_radius", &s_burstFieldRadius, NULL}, {"burst_field_seconds", &s_burstFieldSeconds, NULL}, {"frozen_seconds", &s_frozenSeconds, NULL},
+    {"burst_field_radius", &s_burstFieldRadius, NULL}, {"burst_field_seconds", &s_burstFieldSeconds, NULL}, {"frozen_seconds", &s_frozenSeconds, NULL}, {"frozen_slow", &s_frozenSlow, NULL},
     {"s1_cooldown", &s_s1Cd, NULL}, {"s1_seconds", &s_s1Seconds, NULL}, {"s2_cooldown", &s_s2Cd, NULL}, {"s2_field_seconds", &s_s2FieldSeconds, NULL},
     {"s3_cooldown", &s_s3Cd, NULL}, {"s3_freeze_at", NULL, &s_s3FreezeAt}, {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
     {"hellbomb_on_exhaustion", NULL, &s_hellbomb},
