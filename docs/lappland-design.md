@@ -82,6 +82,14 @@ smoke she can vanish in.
   - enemies that are after her lose her, as Lost Contact's break contact: every `forget_every` (1 s) their target and
     their perception entries of her are cleared (Ascalon's forgetting).
 - Leaving the smoke ends both at once; an enemy that sees her again can take her up again.
+- **Her parry pose:** the right-click pose itself is replaced by a guard-and-deflect pose (two key poses by Yui): every
+  right-click shows her guard, and a parry inside the window adds the clash, a spark and a short hold of the pose (about
+  0.1 to 0.15 s) before it blends out. Nothing has to be started at the moment of the parry.
+- Right-click is the Helldiver's aim, not a weapon clip: the aim layer's `Aim/Stand/Aim_High` states pick their clips by
+  `weapon_selected`, as Gunslinger Protocol gives pistols poses of their own (docs/research/helldiver-state-machine.md).
+  So the pose is hers alone only on a weapon of her own with a `weapon_selected` value no other weapon uses: her own
+  sword copy, given as Blaze's chainsaw is. Replacing the clip for an existing value would change that weapon for
+  every player.
 - Parrying keeps her melee loop: the stun and the cancelled hit count as one hit toward Sundial and Wolf Spirit.
 
 ### HUD and options
@@ -108,5 +116,8 @@ smoke she can vanish in.
 2. The melee swing detection and the slash cone, shared with Blaze and Texas.
 3. Wolf's Shroud: placing smoke grenade clouds along her path (Smoke Mines' smoke), and the perception cut and
    forgetting while she is in them (Ascalon's and W's code).
-4. Wolf's Path: the Dodge Probe's slide at twice the speed, and the enemies along it (a capsule along her path, as
+4. The right-click pose: the Anim Log Probe (`probes/anim-log-probe`, Ctrl+M markers) with each melee weapon, right-click
+   held and released: which aim events fire, which `weapon_selected` each melee weapon has, and whether melee aims go
+   through `Aim_High` at all. Then whether a weapon copy can carry a `weapon_selected` of its own.
+5. Wolf's Path: the Dodge Probe's slide at twice the speed, and the enemies along it (a capsule along her path, as
    Lenna's and Faelynn's dash checks).
