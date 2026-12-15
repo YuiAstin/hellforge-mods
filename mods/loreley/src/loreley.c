@@ -157,9 +157,11 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; fire (-1: learned from the first fire she lights; the log names it).\n"
                "fire_buildup = %g\nfire_status = %d\nfire_element = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n"
-               "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint. hellbomb_on_exhaustion 1 sets off a\n"
-               "; Hellbomb on her if she runs her stamina dry (a T-Doll's price).\n"
-               "hp_mult = 1.5\nstamina_mult = 2\nhellbomb_on_exhaustion = 1\n",
+               "; The T-Doll's body: hp_mult times a Helldiver's health, stamina_mult times her sprint before the bar empties.\n"
+               "hp_mult = 1.5\nstamina_mult = 2\n"
+               "; If her stamina ever runs out, hellbomb_on_exhaustion (1) sets off hellbomb_explosion (125: the B-100 Portable\n"
+               "; Hellbomb's) on her, once the bar has stayed empty hellbomb_hold s (it flickers to 0 at times).\n"
+               "hellbomb_on_exhaustion = 1\nhellbomb_explosion = 125\nhellbomb_hold = 0.5\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
         (double)s_s1Mult, (double)s_embersMult, (double)s_insightSeconds, (double)s_insightMult, s_rifleRounds, (double)s_rifleCd,
         (double)s_rifleGrace, (double)s_boltDelay, (double)s_boltDelay2, (double)s_boltVolume,
