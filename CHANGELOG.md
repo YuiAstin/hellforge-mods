@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Loreley 0.1.19
+
+- T-Doll body: 1.5x health and 2x stamina. Running her stamina dry sets off a Hellbomb on her (a switch on the options screen, F9); her HUD warns first, as her stamina runs low.
+- Her fire no longer sets Helldivers alight: no burning on you or your squad from her rounds, her burning ground or the Ranger.
+- Her rifle comes out and goes away almost at once.
+
 ## 2026-12-15: Loreley 0.1.18 (first release, for HellForge 0.5)
 
 - First release: Loreley's kit from Girls' Frontline 2 for your Helldiver, a rifle support who sets the field alight. Solo or host; no character model included. It needs HellForge 0.5.
