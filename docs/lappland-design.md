@@ -63,13 +63,14 @@ cut in a blink.
   refuses a silenced enemy's abilities other than its basic attack. A stun alone did not stop breach calls (Slow Probe 0.1.2).
 - A Silence Probe comes first: log the abilities each enemy starts, then refuse all but the basic attack for a marked enemy.
 
-### Sundial (key_s1, Z)
+### Sundial (key_s1, Z): her swords
 
-- **Charged by hits**, as in Arknights: each of her melee or slash hits adds 1 to its charge; at `s1_hits` (30), Z turns
-  it on.
-- On until she dies: melee and slash damage `s1_mult` (+70%), and `s1_resist` (40%) of the physical hits on her are
-  cancelled (bullets, melee, explosions' blast; not fire, acid or gas). Loreley's Flawless Blaze cancels hits the same
-  way.
+- **Z gives her swords**, as Mostima's Z gives her wand: Z puts her sword in her hands (her support slot's weapon put
+  away), Z again puts it away and gives her weapon back. Only Z gives it: it is kept out of the armory and the loadout.
+- **Sundial itself** charges by hits, as in Arknights: each of her melee or slash hits adds 1; at `s1_hits` (30) it
+  turns on by itself (in Arknights it is automatic too) and stays on until she dies: melee and slash damage `s1_mult`
+  (+70%), and `s1_resist` (40%) of the physical hits on her are cancelled (bullets, melee, explosions' blast; not fire,
+  acid or gas). Loreley's Flawless Blaze cancels hits the same way.
 - Charging by hits keeps her swinging: a gun-only player never turns it on, with nothing forbidden.
 
 ### Wolf Spirit (key_s2, X)
@@ -126,10 +127,10 @@ smoke she can vanish in.
 | Choice | Decided |
 |---|---|
 | Her C | Blaze's slide, further and faster, damaging and silencing everything on its path (no grab). |
-| Charging | Sundial and Wolf Spirit by hits, as her offensive recovery; Wolf's Path on a cooldown. |
+| Charging | Sundial and Wolf Spirit by hits, as her offensive recovery (Sundial turns on by itself when charged; Z is her swords); Wolf's Path on a cooldown. |
 | Silence's reach | Every ability in the enemy's table except its basic attack. |
 | Her body | A normal Helldiver body, as the other Arknights kits. |
-| Her sword | On the free CQC-72 Entrenchment Tool, with Yui's models of both her swords (one in each hand); a melee weapon copy of her own whose swing is a blink cut through the enemy nearest her crosshair within 6 m (two poses, no swing). |
+| Her sword | From Z, as Mostima's wand; on the free CQC-72 Entrenchment Tool, with Yui's models of both her swords (one in each hand); a melee weapon copy of her own whose swing is a blink cut through the enemy nearest her crosshair within 6 m (two poses, no swing). |
 | Her parry | Ascalon's parry; a success leaves a smoke trail: inside it, detection of her -85% and enemies lose her (Lost Contact). |
 
 ## Research before building
@@ -144,6 +145,6 @@ smoke she can vanish in.
    through `Aim_High` at all. Then whether a weapon copy can carry a `weapon_selected` of its own.
 5. Her sword: a copy of the Entrenchment Tool (its package loads outside a mission without a pickup? check as Mostima's
    wand was), its model replaced by Yui's sword, the second sword at her left hand, the swing clips replaced by the two
-   poses, and the blink at the swing's start. How she gets it (at each spawn, or on a key) is still open.
+   poses, and the blink at the swing's start. She gets it from Z (Sundial), as Mostima's wand.
 6. Wolf's Path: the Dodge Probe's slide at twice the speed, and the enemies along it (a capsule along her path, as
    Lenna's and Faelynn's dash checks).
