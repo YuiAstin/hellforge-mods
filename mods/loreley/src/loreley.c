@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.19"
+#define VERSION "0.1.20"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -1354,6 +1354,9 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (hf_hook_MagazineRefill(self, MagRefillDetour, &s_magRefill, 0)) { s_magRefill = NULL; Log("her rifle: the refill hook was refused: ammo boxes do not add to her count"); }
     BoltSoundInit();
     KbWorldInstall();
+    /* the T-Doll body's Hellbomb and the HUD's low-stamina warning read her stamina through this pin (StaminaNow) */
+    g_staminaOk = hf->code_matches(game + 0xA50E2D, "f3 42 0f 11 8c 11 54 78 54 00");
+    Log(g_staminaOk ? "stamina readable (the game's stamina write is the reviewed code)" : "stamina off: its code is not the reviewed one (no Hellbomb, no warning)");
     WieldPins();
     Log("ready: Searing Brand on %s, Red-Bound Declaration on %s, Dolorous Grace on %s", s_keys[0].label, s_keys[1].label, s_keys[2].label);
 }
