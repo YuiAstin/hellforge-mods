@@ -67,6 +67,23 @@ Blaze's dodge (the Helldiver's slide, Dodge Probe mode 3), made longer and faste
 - No grab or counter window: the damage on the path takes its place.
 - Cooldown `s3_cooldown` (12 s); her hits on the way count toward Sundial's and Wolf Spirit's charges.
 
+### Parry: Wolf's Shroud
+
+Ascalon's parry, with a different reward: instead of a counter behind the attacker, a successful parry leaves a trail of
+smoke she can vanish in.
+
+- **The parry:** as Ascalon's (the Parry Probe's): melee or right-click within `parry_window` (0.3 s) before a hit, a
+  melee weapon in hand. The hit is cancelled and the attacker stunned.
+- **The trail:** for `trail_seconds` (6 s) after the parry, a smoke cloud is left at her feet every `trail_every`
+  (0.5 s), each lasting `cloud_seconds` (8 s). The clouds are the smoke grenade's, as Smoke Mines places them.
+- **Inside her smoke:** while she stands within `cloud_radius` (4 m) of one of her clouds:
+  - enemies' detection of her is cut by `smoke_stealth` (85%): their perception ranges toward her at 15%, as W's
+    Ambush and Ascalon's hiding lower them;
+  - enemies that are after her lose her, as Lost Contact's break contact: every `forget_every` (1 s) their target and
+    their perception entries of her are cleared (Ascalon's forgetting).
+- Leaving the smoke ends both at once; an enemy that sees her again can take her up again.
+- Parrying keeps her melee loop: the stun and the cancelled hit count as one hit toward Sundial and Wolf Spirit.
+
 ### HUD and options
 
 - Her skills beside the stratagem list, as the other kits: Sundial and Wolf Spirit show their charge (hits out of 30 and
@@ -82,11 +99,14 @@ Blaze's dodge (the Helldiver's slide, Dodge Probe mode 3), made longer and faste
 | Charging | Sundial and Wolf Spirit by hits, as her offensive recovery; Wolf's Path on a cooldown. |
 | Silence's reach | Every ability in the enemy's table except its basic attack. |
 | Her body | A normal Helldiver body, as the other Arknights kits. |
+| Her parry | Ascalon's parry; a success leaves a smoke trail: inside it, detection of her -85% and enemies lose her (Lost Contact). |
 
 ## Research before building
 
 1. **Silence Probe:** which ability ids each faction's calls and specials use, and whether refusing them in
    `StartAbility` holds (breach call, flare, Watcher, Charger's charge).
 2. The melee swing detection and the slash cone, shared with Blaze and Texas.
-3. Wolf's Path: the Dodge Probe's slide at twice the speed, and the enemies along it (a capsule along her path, as
+3. Wolf's Shroud: placing smoke grenade clouds along her path (Smoke Mines' smoke), and the perception cut and
+   forgetting while she is in them (Ascalon's and W's code).
+4. Wolf's Path: the Dodge Probe's slide at twice the speed, and the enemies along it (a capsule along her path, as
    Lenna's and Faelynn's dash checks).
