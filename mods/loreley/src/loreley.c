@@ -547,7 +547,8 @@ static double g_shotAt, g_dropAt;
 static int g_w;
 static uint32_t g_rifle, g_wOld, g_wNew, g_wSel;
 static uint64_t g_wOldRes, g_wPkg, g_riflePkg;
-static double g_wAt, g_wSwapAt;
+static double g_wAt, g_wSwapAt, g_wMadeAt;
+static unsigned g_frame, g_wMadeFrame;
 static struct { uint32_t e; uint64_t res; double at; } g_wGone[4];
 /* her spare magazines as the game counts them (-1: unread) */
 static int Spares(uint32_t w)
@@ -662,26 +663,30 @@ static void RifleFrame(void)
             Log("her rifle: put away (she had no support weapon)");
             break;
         }
-        g_wAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+        /* its spawn has to finish before it is taken (taken in its spawn frame a gun stays where it was made), but a
+         * spawned gun reads the frame it is asked for: two frames and readable, as Hina's, not a flat 0.75 s */
+        g_wMadeAt = g_now;
+        g_wMadeFrame = g_frame;
         break;
     }
     case W_SPAWNED:
     {
-        if (g_now < g_wAt) break;
+        if (g_frame < g_wMadeFrame + 2 || (ResOf(g_rifle) != g_rifleEntity && g_now < g_wMadeAt + 1.5)) break;
         if (ResOf(g_rifle) != g_rifleEntity) { RifleAbort("the rifle does not read as one"); break; }
         /* a support weapon in her hands is put away first (Hina's gun: taken while held, the swap misbehaved) */
         uint32_t sel = 0;
         ReadAt(rec + 0x1C, &sel, 4);
-        if (sel == 3 && g_wOld) { WieldAsk(1, "her support weapon put away first"); g_w = W_PUTAWAY; g_wAt = g_now + 0.8; break; }
+        if (sel == 3 && g_wOld) { WieldAsk(1, "her support weapon put away first"); g_w = W_PUTAWAY; g_wAt = g_now + 0.8; g_wMadeAt = g_now; break; }
         g_w = W_PUTAWAY;
-        g_wAt = g_now;
+        g_wAt = g_wMadeAt = g_now;
         /* fall through */
     }
     case W_PUTAWAY:
     {
         uint32_t sel = 0;
         ReadAt(rec + 0x1C, &sel, 4);
-        if (g_now < g_wAt && sel == 3) break;
+        /* on as soon as her selection reads the primary (0.1 s at least), as Hina's; 0.8 s at most */
+        if (g_now < g_wAt && !(sel == 1 && g_now >= g_wMadeAt + 0.1)) break;
         WieldTake(me, g_rifle, KB_SLOT_SUPPORT);   /* drops her support weapon */
         if (g_wOld) RemoveLater(g_wOld, g_wOldRes);
         WieldAsk(KB_SLOT_SUPPORT, "her rifle in hand");
@@ -762,7 +767,7 @@ static void RifleFrame(void)
         break;
     }
     case W_BACKSPAWNED:
-        if (g_now < g_wAt) break;
+        if (g_frame < g_wMadeFrame + 2 || (ResOf(g_wNew) != g_wOldRes && g_now < g_wMadeAt + 1.5)) break;
         if (ResOf(g_wNew) != g_wOldRes) { Log("her rifle: her new support weapon does not read as one: the rifle stays"); g_w = W_HELD; break; }
         WieldTake(me, g_wNew, KB_SLOT_SUPPORT);   /* drops the rifle */
         RemoveLater(g_rifle, g_rifleEntity);
@@ -1421,6 +1426,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     KbOptionsTick();   /* the options screen's changes, in a mission or not */
     if (!(dt > 0 && dt < 1)) dt = 0;
     g_now += dt;
+    g_frame++;
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
     if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
