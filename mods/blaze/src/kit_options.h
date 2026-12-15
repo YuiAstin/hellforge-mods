@@ -28,6 +28,7 @@ static const OpRow kOpRows[] = {
     {"saw_ap", "Her Chainsaw", "Extra Penetration", OP_SLIDER, 0, 5, 1, "Armour penetration her chainsaw adds.", NULL, 1, OP_LIVE},
     {"swing_legs", "Her Chainsaw", "Legs Free", OP_TOGGLE, 0, 1, 1, "Her legs keep walking or standing while she swings (off: the swing clip's legs)."},
     {"step_anim", "Her Chainsaw", "Step Legs", OP_SLIDER, 0, 6, 0.5f, "How fast her legs walk during the swing step (0: they don't)."},
+    {"swing_speed", "Her Chainsaw", "Swing Speed", OP_SLIDER, 0.5f, 3, 0.1f, "How fast her swings play (2: DMC's timing for a clip keyed at 30 fps; heat adds to it).", NULL, 1, OP_LIVE},
     {"step", "Her Chainsaw", "Swing Step", OP_SLIDER, 0, 2, 0.05f, "Metres she steps forward with each swing (towards an enemy in front)."},
     {"hitstop", "Her Chainsaw", "Hit Stop", OP_SLIDER, 0, 0.2f, 0.01f, "Seconds she and the one hit freeze on a swing's first hit."},
     {"hitstop_ps", "Her Chainsaw", "Power Strike Hit Stop", OP_SLIDER, 0, 0.3f, 0.01f, "Seconds of the freeze on a Power Strike."},

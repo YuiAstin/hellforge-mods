@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.50 (Yui: the swing feels slow; DMC's frames are 60 fps, her clip's 30): swing_speed 2 (F9 slider, live) on
+ *   attack_speed and the swing's ability speed; the step follows the clip (step_speed back to 1).
  * 0.1.49 (Yui: the push works but small; steps still too small): push 9 m, full strength to 6.75 m; step 1.6 m.
  * 0.1.48 (Yui: the sweep still did nothing, the throw threw a grenade): her source wasn't installed with 0.1.47, so
  *   HellForge rebuilt 0.1.46; the toss stows to selection 0 (empty hands; 4 was her grenade) and never releases a grenade.
@@ -166,7 +168,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.49"
+#define VERSION "0.1.50"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -189,7 +191,7 @@ KB_ROSTER_EXPORTS(blaze)
 KB_OPTIONS_EXPORTS(blaze)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
-static float s_sawDamage = 1.5f, s_sawAp = 1, s_heatLow = 0.6f, s_heatHigh = 1.5f, s_heatSpeed = 0.3f, s_heatFill = 4, s_heatWait = 2, s_heatDrain = 3;
+static float s_sawDamage = 1.5f, s_sawAp = 1, s_heatLow = 0.6f, s_heatHigh = 1.5f, s_heatSpeed = 0.3f, s_swingSpeed = 2.0f, s_heatFill = 4, s_heatWait = 2, s_heatDrain = 3;
 static int s_dodge = 1, s_gameSlide = 1;
 static float s_slideBoost = 1.0f, s_slideHold = 0, s_slideExtra = 0, s_slidePush = 0.35f, s_slideSpeed = 7, s_slideTime = 1;
 static int s_cancelSwing = 0;
@@ -200,7 +202,7 @@ static int s_sweepMode = 1;
 static uint32_t g_sweepBlast, g_sweepRound;
 static int s_arcBite = 1;
 static float s_arcStart = 0.55f, s_arcEnd = 0.72f;
-static float s_stepScale = 5.84f, s_stepSpeed = 1.3f;   /* 0.1.38 (Yui: try 1.0 m): 0.274 m x 3.65 */
+static float s_stepScale = 5.84f, s_stepSpeed = 1.0f;   /* 0.1.38 (Yui: try 1.0 m): 0.274 m x 3.65 */
 static int s_stepInput = 0, s_inputWatch = 1, s_stepEvents = 1;
 static int g_stepSentWalk;
 static float s_stepAnim = 3, s_step = 0, s_stepTime = 0.2f, s_stepReach = 3.5f, s_hitstop = 0.05f, s_hitstopPs = 0.1f;
@@ -221,7 +223,7 @@ static int s_swingSwap = 1, s_swingConstraint = 0, s_swingLegs = 1;
 #include "swing_swap.h"
 static const KbSetting kSettings[] = {
     KB_F("saw_damage", s_sawDamage, 0, 20), KB_F("saw_ap", s_sawAp, 0, 10), KB_F("heat_low", s_heatLow, 0, 5), KB_F("heat_high", s_heatHigh, 0, 10),
-    KB_F("heat_speed", s_heatSpeed, 0, 2), KB_F("heat_fill", s_heatFill, 0.1f, 30), KB_F("heat_wait", s_heatWait, 0, 30), KB_F("heat_drain", s_heatDrain, 0.1f, 30),
+    KB_F("heat_speed", s_heatSpeed, 0, 2), KB_F("swing_speed", s_swingSpeed, 0.25f, 4), KB_F("heat_fill", s_heatFill, 0.1f, 30), KB_F("heat_wait", s_heatWait, 0, 30), KB_F("heat_drain", s_heatDrain, 0.1f, 30),
     KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1), KB_I("swing_legs", s_swingLegs, 0, 1),
     KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0, 3), KB_F("slide_extra", s_slideExtra, 0, 20), KB_F("slide_push", s_slidePush, 0, 2), KB_F("slide_speed", s_slideSpeed, 0, 30), KB_F("slide_time", s_slideTime, 0.2f, 4), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
     KB_F("counter_window", s_counter, 0, 5),
@@ -245,7 +247,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; Z: her chainsaw in her support slot (Z again gives her support weapon back). Its hits deal saw_damage x the\n"
                "; CQC-9's and pierce saw_ap more armour. Heat builds while it keeps hitting (full in heat_fill s): heat_low to\n"
                "; heat_high x damage, up to heat_speed faster swings; it drains heat_wait s after her last hit, empty in heat_drain s.\n"
-               "saw_damage = %g\nsaw_ap = %g\nheat_low = %g\nheat_high = %g\nheat_speed = %g\nheat_fill = %g\nheat_wait = %g\nheat_drain = %g\n"
+               "saw_damage = %g\nsaw_ap = %g\nheat_low = %g\nheat_high = %g\nheat_speed = %g\nswing_speed = %g\nheat_fill = %g\nheat_wait = %g\nheat_drain = %g\n"
                "; swing_swap 1: her own swing plays on her chainsaw. swing_constraint 1 keeps the swing states' constraints.\n"
                "swing_swap = %d\nswing_constraint = %d\nswing_legs = %d\n"
                "; The dodge (dodge 1): a slide in place of the dive, dodge_speed m/s for dodge_time s, iframes s in which hits do\n"
@@ -300,7 +302,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "hp_mult = %g\nstamina_mult = %g\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sawDamage, (double)s_sawAp, (double)s_heatLow, (double)s_heatHigh,
-        (double)s_heatSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_swingLegs, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_slideExtra, (double)s_slidePush, (double)s_slideSpeed, (double)s_slideTime, (double)s_dodgeSpeed,
+        (double)s_heatSpeed, (double)s_swingSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_swingLegs, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_slideExtra, (double)s_slidePush, (double)s_slideSpeed, (double)s_slideTime, (double)s_dodgeSpeed,
         (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_step, s_stepCurve, (double)s_arcStart, (double)s_arcEnd, (double)s_arcGrind, (double)s_sweep, s_sweepMode, (double)s_sweepPush, (double)s_sweepMaxHp, s_arcBite, s_tossFromHand, (double)s_stepScale, (double)s_stepSpeed, s_stepInput, s_stepEvents, s_inputWatch, (double)s_stepAnim, (double)s_stepTime, (double)s_stepReach, (double)s_hitstop, (double)s_hitstopPs, (double)s_grabContact, s_grabOnSwing, s_toss, (double)s_tossAfter, (double)s_tossLift, (double)s_tossRelease, (double)s_tossSpeed, (double)s_tossRange, s_tossBlast, (double)s_tossCollide, s_tossLiftLate, s_tossStow, s_tossStowSlide, (double)s_tossSwitch, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
         (double)s_psEvery, (double)s_psMult, (double)s_xCharge, (double)s_xMult, (double)s_xTaken, (double)s_cCd, (double)s_cSeconds, (double)s_cRamp,
         (double)s_cCost, (double)s_cHeatBonus, (double)s_cRowFirst, (double)s_cRowStep, (double)s_cSpread, (double)s_cRowDelay, s_cShell, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
@@ -1593,7 +1595,7 @@ static void SpeedFrame(void)
 {
     uint32_t me = atomic_load(&g_avatar);
     float want = 1;
-    if (g_alive && me && atomic_load(&g_sawHeld)) want = 1 + s_heatSpeed * (float)g_heat;
+    if (g_alive && me && atomic_load(&g_sawHeld)) want = s_swingSpeed * (1 + s_heatSpeed * (float)g_heat);   /* 0.1.50: swing_speed (DMC's frames are 60 fps, her clip's 30) */
     DrawSpeedPatch();
     if (g_alive && me && TossBusy() && g_drawPatched) want = 1 / fmaxf(0.05f, s_tossSwitch);
     if (g_animSet && me && g_alive && fabsf(want - g_animSpeedSet) > 0.02f && InManager(Pointer(game + 0x3326DE8), me, NULL))
@@ -1602,7 +1604,7 @@ static void SpeedFrame(void)
         g_animSpeedSet = want;
     }
     if (!g_alive || !me) { g_animSpeedSet = 1; return; }
-    if (want <= 1.001f) return;
+    if (fabsf(want - 1) <= 0.001f) return;
     uintptr_t mgr = Pointer(game + 0x3326640), recs;
     uint32_t idx = 0, ability = 0;
     uint8_t active = 0;
@@ -2428,7 +2430,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen, the Mod Options Menu) ------------------------------------- */
 static const KbOption kOptions[] = {
     {"saw_damage", &s_sawDamage, NULL}, {"saw_ap", &s_sawAp, NULL}, {"heat_low", &s_heatLow, NULL}, {"heat_high", &s_heatHigh, NULL},
-    {"heat_speed", &s_heatSpeed, NULL}, {"heat_fill", &s_heatFill, NULL}, {"heat_wait", &s_heatWait, NULL}, {"heat_drain", &s_heatDrain, NULL},
+    {"heat_speed", &s_heatSpeed, NULL}, {"swing_speed", &s_swingSpeed, NULL}, {"heat_fill", &s_heatFill, NULL}, {"heat_wait", &s_heatWait, NULL}, {"heat_drain", &s_heatDrain, NULL},
     {"swing_swap", NULL, &s_swingSwap}, {"swing_legs", NULL, &s_swingLegs}, {"dodge", NULL, &s_dodge}, {"game_slide", NULL, &s_gameSlide}, {"slide_boost", &s_slideBoost, NULL}, {"cancel_swing", NULL, &s_cancelSwing}, {"slide_hold", &s_slideHold, NULL}, {"slide_extra", &s_slideExtra, NULL}, {"slide_push", &s_slidePush, NULL}, {"slide_speed", &s_slideSpeed, NULL}, {"slide_time", &s_slideTime, NULL}, {"dodge_speed", &s_dodgeSpeed, NULL}, {"dodge_time", &s_dodgeTime, NULL},
     {"iframes", &s_iframes, NULL}, {"counter_window", &s_counter, NULL}, {"step", &s_step, NULL}, {"step_curve", NULL, &s_stepCurve}, {"step_speed", &s_stepSpeed, NULL}, {"arc_start", &s_arcStart, NULL}, {"arc_end", &s_arcEnd, NULL}, {"arc_grind", &s_arcGrind, NULL}, {"sweep", &s_sweep, NULL}, {"sweep_mode", NULL, &s_sweepMode}, {"sweep_push", &s_sweepPush, NULL}, {"sweep_max_hp", &s_sweepMaxHp, NULL}, {"arc_bite", NULL, &s_arcBite}, {"toss_from_hand", NULL, &s_tossFromHand}, {"step_scale", &s_stepScale, NULL}, {"step_input", NULL, &s_stepInput}, {"step_events", NULL, &s_stepEvents}, {"input_watch", NULL, &s_inputWatch}, {"step_anim", &s_stepAnim, NULL}, {"step_time", &s_stepTime, NULL}, {"step_reach", &s_stepReach, NULL}, {"hitstop", &s_hitstop, NULL}, {"hitstop_ps", &s_hitstopPs, NULL}, {"grab_reach", &s_grabReach, NULL}, {"grab_contact", &s_grabContact, NULL}, {"toss", NULL, &s_toss}, {"toss_after", &s_tossAfter, NULL}, {"toss_lift", &s_tossLift, NULL}, {"toss_release", &s_tossRelease, NULL}, {"toss_speed", &s_tossSpeed, NULL}, {"toss_range", &s_tossRange, NULL}, {"toss_blast", NULL, &s_tossBlast}, {"toss_collide", &s_tossCollide, NULL}, {"toss_lift_late", NULL, &s_tossLiftLate}, {"toss_stow", NULL, &s_tossStow}, {"toss_stow_slide", NULL, &s_tossStowSlide}, {"toss_switch", &s_tossSwitch, NULL}, {"grab_on_swing", NULL, &s_grabOnSwing}, {"grab_damage", &s_grabDamage, NULL},
     {"grab_time", &s_grabTime, NULL}, {"grab_kill_cap", &s_grabKillCap, NULL}, {"ps_every", &s_psEvery, NULL}, {"ps_mult", &s_psMult, NULL},
