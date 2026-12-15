@@ -27,7 +27,7 @@ end
 
 local ffi = require('ffi')
 pcall(ffi.cdef, [[
-typedef struct lorhud1_state { uint32_t version, in_mission; float cd[3], cd_max[3]; uint32_t rifle_on, rounds, rounds_max; float flame, flame_max, embers_left, insight_left; uint32_t ranger_on; float ranger_left, blaze_left, blaze_max; uint32_t saves; uint32_t keys[3]; char key_label[3][24]; } lorhud1_state;
+typedef struct lorhud1_state { uint32_t version, in_mission; float cd[3], cd_max[3]; uint32_t rifle_on, rounds, rounds_max; float flame, flame_max, embers_left, insight_left; uint32_t ranger_on; float ranger_left, blaze_left, blaze_max; uint32_t saves; uint32_t keys[3]; char key_label[3][24]; float stamina; uint32_t hellbomb; } lorhud1_state;
 void *lorhud1_GetModuleHandleA(const char *name) __asm__("GetModuleHandleA");
 void *lorhud1_GetProcAddress(void *module, const char *name) __asm__("GetProcAddress");
 ]])
@@ -266,6 +266,7 @@ local function heavy(d, str, x, y, size, font, colour, align)
     d:text(str, x, y, {size = size, font = font, colour = colour, z = 5, align = align})
 end
 
+local RED, WARN_AT, WARN = {255, 48, 40}, 0.25, {t = 0}
 local SOS_BEACON = 145   -- StratagemType of the SOS Beacon
 local ORANGE, GREY = {255, 138, 36}, {120, 124, 128}
 local ICONS = {}
@@ -439,6 +440,23 @@ local function status_bar(d)
     if tonumber(state.blaze_max) > 0 then bits[#bits + 1] = ('BLAZE %d'):format(math.floor(tonumber(state.blaze_left))) end
     if state.saves ~= 0 then bits[#bits + 1] = 'IMMORTALITY' end
     heavy(d, table.concat(bits, '   '), cx, y - 6 * s, 20 * s, 'title', rgba(GOLD, 1), 'center')
+    -- running dry sets off the Hellbomb: a flashing red warning above it all while her stamina runs low
+    if state.hellbomb ~= 0 then
+        local st = tonumber(state.stamina)
+        if st and st >= 0 and st < WARN_AT then
+            WARN.t = WARN.t + (WARN.dt or 0)
+            local urgency = 1 - st / WARN_AT
+            local pulse = 0.5 + 0.5 * math.sin(WARN.t * (2 + 6 * urgency) * math.pi * 2)
+            local a = 0.35 + 0.65 * pulse
+            local wy = y - 6 * s - 70 * s
+            heavy(d, 'T-DOLL CATASTROPHIC FAILURE IMMINENT', cx, wy, 24 * s, 'title', rgba(RED, a), 'center')
+            local ww, wh = 300 * s, 6 * s
+            d:rect(cx - ww / 2, wy + 32 * s, ww, wh, rgba(INK, 0.7), 1)
+            d:rect(cx - ww / 2, wy + 32 * s, ww * math.max(0, st), wh, rgba(RED, a), 2)
+        else
+            WARN.t = 0
+        end
+    end
     if ICONS[4] then   -- her passive, lit while Flawless Blaze has stacks
         local lit, sz = tonumber(state.blaze_left) > 0, 40 * s
         d:image(ICONS[4], cx - bw / 2 - sz - 8 * s, y + 24 * s - sz / 2, sz, sz, {z = 3,
@@ -449,6 +467,7 @@ end
 local overlay = hd2.ui.overlay({id = 'kit', owner = OWNER})
 overlay:draw(function(d, dt)
     dt = tonumber(dt) or 0
+    WARN.dt = dt
     gfl2_step(dt)
     if not find(dt) then return end
     if state.in_mission == 0 then return end

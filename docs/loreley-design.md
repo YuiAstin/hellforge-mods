@@ -90,4 +90,9 @@ and the Ranger stays put for `ranger_seconds` (40 s). C again moves it to where 
 - Extra action while the Ranger is out: her skill cooldowns run `ranger_haste` (25%) faster.
 - The HUD shows her skills beside the stratagem list, and Searing Flame, Glowing Embers, the Ranger and Flawless Blaze
   at the bottom middle.
+### T-Doll body
+
+As every GFL2 kit: `hp_mult` (1.5) times a Helldiver's health, `stamina_mult` (2) times the sprint, and with
+`hellbomb_on_exhaustion` (on) a Hellbomb on her when her stamina runs dry, with the HUD's warning as it runs low.
+
 - Left out: Confectance (her ult is on a cooldown, as on the other kits), Stability and Insight's crit system.

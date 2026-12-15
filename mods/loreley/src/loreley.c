@@ -33,12 +33,13 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.18"
+#define VERSION "0.1.19"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
+#include "kitbase/kb_body.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
 #include "kitbase/kb_hits.h"
@@ -103,6 +104,8 @@ static const KbSetting kSettings[] = {
     KB_F("ranger_haste", s_rangerHaste, 0, 3), KB_F("save_range", s_saveRange, 0, 100), KB_F("save_seconds", s_saveSeconds, 0, 30), KB_F("save_share", s_saveShare, 0, 1),
     KB_F("fire_buildup", s_fireBuildup, 0, 1000), KB_I("fire_status", s_fireStatus, 1, 255), KB_I("fire_element", s_fireElement, -1, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
+    KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
+    KB_I("hellbomb_explosion", s_hellbombRow, 0, 100000), KB_F("hellbomb_hold", s_hellbombHold, 0, 10),
 };
 
 /* The default loreley.ini: tools/inigen.py writes the file from this text (the mod never writes it) */
@@ -153,7 +156,10 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; Fire: the status fire_status (5: fire), fire_buildup of build-up a time. fire_element: the damage element of\n"
                "; fire (-1: learned from the first fire she lights; the log names it).\n"
                "fire_buildup = %g\nfire_status = %d\nfire_element = %d\n"
-               "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
+               "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n"
+               "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint. hellbomb_on_exhaustion 1 sets off a\n"
+               "; Hellbomb on her if she runs her stamina dry (a T-Doll's price).\n"
+               "hp_mult = 1.5\nstamina_mult = 2\nhellbomb_on_exhaustion = 1\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
         (double)s_s1Mult, (double)s_embersMult, (double)s_insightSeconds, (double)s_insightMult, s_rifleRounds, (double)s_rifleCd,
         (double)s_rifleGrace, (double)s_boltDelay, (double)s_boltDelay2, (double)s_boltVolume,
@@ -1273,6 +1279,8 @@ static void Reset(const char* why)
         Log("%s (%s, %u players): rifle out %u times (%u Searing Brand hits); Red-Bound Declaration %u; Dolorous Grace %u (%u pulses); %u fires lit, %u damage rounds (%u landed), "
             "Glowing Embers %u; Flawless Blaze %u, saves %u, %u fire hits spared in the Ranger's reach, %u fire hits amplified, %u of her blasts' hits on Helldivers cancelled; fire's element %d",
             why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_casts[0], g_brands, g_casts[1], g_casts[2], g_pulses, g_ignites, g_ticks, g_tickHits, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared, g_fireElem);
+    Body(start);
+    if (start && s_hellbomb && s_hellbombRow == 125 && !hf->load_package(self, UINT64_C(0x346D785D6CA13FF4))) Log("the Hellbomb's package could not be loaded ahead");
     RifleAbort(why);
     memset(g_wGone, 0, sizeof g_wGone);   /* a new mission's entities are not the last one's */
     g_wSwapAt = 0;
@@ -1331,6 +1339,8 @@ typedef struct LoreleyHud
     uint32_t saves;                    /* Joint Immortality: saves held by her and the Helldivers near her */
     uint32_t keys[3];
     char key_label[3][24];
+    float stamina;                     /* her stamina 0..1 (-1: none): the Hellbomb warning */
+    uint32_t hellbomb;                 /* hellbomb_on_exhaustion */
 } LoreleyHud;
 static LoreleyHud g_hud = {1};
 HF_MOD_EXPORT LoreleyHud* loreley_hud_state(void)
@@ -1353,6 +1363,8 @@ HF_MOD_EXPORT LoreleyHud* loreley_hud_state(void)
     uint32_t saves = 0;
     for (int i = 0; i < g_nnear; i++) saves += g_near[i].save ? 1 : 0;
     g_hud.saves = saves;
+    g_hud.stamina = g_inMission && g_alive ? StaminaNow() : -1;
+    g_hud.hellbomb = (uint32_t)(s_hellbomb != 0);
     for (int i = 0; i < 3; i++)
     {
         g_hud.keys[i] = (uint32_t)s_keys[i].vk;
@@ -1434,6 +1446,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     HitQueueFrame();
     ZoneFrame();
     OverburnFrame();
+    Exhaustion();
     if (g_domePending) Dome();
 }
 
@@ -1449,6 +1462,7 @@ static const KbOption kOptions[] = {
     {"flame_max", &s_flameMax, NULL}, {"flame_burn", &s_flameBurn, NULL}, {"flame_hit", &s_flameHit, NULL}, {"embers_seconds", &s_embersSeconds, NULL},
     {"rifle_bonus", &s_rifleBonus, NULL}, {"blaze_hits", &s_blazeHits, NULL}, {"blaze_window", &s_blazeWindow, NULL}, {"blaze_range", &s_blazeRange, NULL},
     {"ranger_haste", &s_rangerHaste, NULL}, {"save_range", &s_saveRange, NULL}, {"save_seconds", &s_saveSeconds, NULL}, {"save_share", &s_saveShare, NULL},
+    {"hellbomb_on_exhaustion", NULL, &s_hellbomb}, {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
 };
 static void OptionAfter(const char* name, int changed) { (void)name; (void)changed; if (g_blazeLeft > s_blazeHits) g_blazeLeft = s_blazeHits; }
 HF_MOD_EXPORT int loreley_option_get(const char* name, double* out) { return OptionGet(name, out); }
@@ -1521,6 +1535,8 @@ static const KbOpSkill kSkills[] = {
     {-1, "QUEEN'S LARGESSE", "Sniper, marksman and anti-materiel rifles deal {rifle_bonus%} more in her hands. Flawless Blaze: "
         "{blaze_hits} hits cancelled every {blaze_window} s on her and the Helldivers within {blaze_range} m. While the Ranger is "
         "out her cooldowns run {ranger_haste%} faster."},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
+        "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
 };
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
