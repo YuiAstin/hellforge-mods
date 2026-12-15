@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.grenade-probe",
+  "name": "Grenade Probe (research)",
+  "version": "0.1.0",
+  "description": "Research only, for a black hole grenade: logs the G-16 Impact's, Frag's and High Explosive's records (model, throwable, explosive), what spawns near you when you throw one, and every explosion with its source. Throw an Impact and a Frag in a mission. Adds nothing. Solo or host. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "grenade_probe.dll",
+    "sdk": 16
+  }
+}
