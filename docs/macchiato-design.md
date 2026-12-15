@@ -109,14 +109,12 @@ From her helix: Alert's hits leave an ice decoy where they strike, up to `conden
   (her perception entry copied with the decoy's id and place).
 - Its look: an ice block (a model by Yui later; at first a recoloured copy).
 
-## Decisions and open choices
+## Decisions
 
 - Her rifle: her own WA 2000 in the armory (an R-63 Diligence copy), not on a key.
 - Confectance: full, the next Cold Precision hit is Frigid at once.
-
-
-| Choice | Options |
-|---|---|
+- Freeze: Alva's, and her rifle's weak-spot hit shatters a Frigid enemy without an explosion.
+- Ice Condensates: in, through Andoris's taunt.
 
 ## What she reuses
 
