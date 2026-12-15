@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.19"
+#define VERSION "0.1.20"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -1117,6 +1117,14 @@ static void StatusInstall(void)
     if (hf->hook(self, game + 0x699E40, (void*)DAddStatus, (void**)&o_addStatus)) { Log("status guard off: the hook could not be placed"); return; }
     Log("status guard ready: her fire sets no Helldiver alight");
 }
+/* Her own Hellbomb (the T-Doll body run dry) is meant to kill her: for a moment after it her guards stand aside */
+static double g_boomAt = -1;
+static void HellbombFired(const float pos[3])
+{
+    (void)pos;
+    g_boomAt = g_now;
+    Log("out of stamina: Joint Immortality and Flawless Blaze stand aside for her Hellbomb");
+}
 static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
 {
     uint32_t me = atomic_load(&g_avatar);
@@ -1138,6 +1146,7 @@ static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
         /* her own blasts spare the Helldivers and their friends */
         if (NearOwnBlast(d->position)) { e->cancel = 1; g_spared++; return; }
         if (!k) return;
+        if (d->target == me && g_boomAt >= 0 && g_now - g_boomAt < 2) return;   /* her Hellbomb: no save, no Blaze */
         /* the Ranger's reach: no fire damage on a Helldiver */
         if (IsFire(d) && (InRanger(k) || InZone(k->p))) { e->cancel = 1; g_fireFree++; return; }
         /* Joint Immortality: a killing hit cancelled, once */
@@ -1354,6 +1363,9 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (hf_hook_MagazineRefill(self, MagRefillDetour, &s_magRefill, 0)) { s_magRefill = NULL; Log("her rifle: the refill hook was refused: ammo boxes do not add to her count"); }
     BoltSoundInit();
     KbWorldInstall();
+    /* the T-Doll body's Hellbomb and the HUD's low-stamina warning read her stamina through this pin (StaminaNow) */
+    g_staminaOk = hf->code_matches(game + 0xA50E2D, "f3 42 0f 11 8c 11 54 78 54 00");
+    Log(g_staminaOk ? "stamina readable (the game's stamina write is the reviewed code)" : "stamina off: its code is not the reviewed one (no Hellbomb, no warning)");
     WieldPins();
     Log("ready: Searing Brand on %s, Red-Bound Declaration on %s, Dolorous Grace on %s", s_keys[0].label, s_keys[1].label, s_keys[2].label);
 }
@@ -1589,6 +1601,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_option_after = OptionAfter;
     kb_damage_seen = DamageSeen;
     kb_damage_taken = DamageTaken;
+    kb_hellbomb_fired = HellbombFired;
     kb_damage_dealt = DamageDealt;
     LoadSettings();
     if (s_fireElement >= 0) g_fireElem = s_fireElement;
