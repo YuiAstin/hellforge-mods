@@ -19,15 +19,18 @@ at those who attack her. Nothing here is built yet. Source: IOP Wiki (Makiatto);
 
 All numbers are first defaults, each a setting. Tiles are about 3 m, turns seconds.
 
-### Freeze: Frozen and Frigid
+### Freeze: Alva's, with a sniper's shatter
 
-Two steps of cold, built on what the other kits use:
+Her freeze is Alva's, as played (docs/alva-design.md):
 
-- **Frozen** (`frozen_seconds`, 4 s): the enemy slowed by `frozen_slow` (40%), as Mostima's slow (her hold pulses and
-  the animation and ability slow).
-- **Frigid** (`frigid_seconds`, 2 s): two Frozen stacks turn into a full freeze, as W's King of Hearts holds an
-  enemy's pose (stun, pose and place held).
-- Her hits deal `frozen_bonus` (+20%) to Frozen enemies and `frigid_bonus` (+30%) to Frigid ones.
+- **Frozen** is Alva's chill: the flamer slow (`HF_STATUS_FLAMER_SLOWED`), built up by her freezing hits.
+- **Frigid** is Alva's frozen solid: a stun on top once the chill fills.
+- **Shatter:** a Frigid enemy shrugs off every hit but the one that shatters it, for `shatter_mult` (8x), which thaws it,
+  with a cyan damage number on the HUD. Alva's needs an explosion; **Macchiato's own rifle hit on a weak spot shatters
+  it too**, with no explosion. Explosions still shatter as on Alva.
+- Her hits deal `frozen_bonus` (+20%) to Frozen enemies (Frigid ones take only the shatter).
+
+So her loop is the sniper's: freeze it, then the weak spot.
 
 ### Her rifle
 
@@ -71,7 +74,7 @@ rate of fire, little recoil, a scope only. Its numbers are set in play.
 ### Absolute Mental Defense (key_s3, C)
 
 - **Frost Barrier:** a shield that absorbs `barrier_amount` (300) damage, for `barrier_seconds` (20 s) at most. The
-  hit that breaks it leaves its attacker Frigid.
+  hit that breaks it leaves its attacker Frigid (frozen solid).
 - **Alert:** while the barrier holds, an enemy within `alert_range` (27 m) that hits her is answered at once: a shot of
   `alert_damage` (300) and Frozen, from her, up to `alert_per` (2) every `alert_every` (2 s). It needs no aim (the
   kit's tick round over the enemy, as Mostima's and Loreley's damage).
@@ -83,17 +86,28 @@ rate of fire, little recoil, a scope only. Its numbers are set in play.
   play their part.
 - **Steady Progress:** above `steady_health` (80%) health she cannot be knocked down or ragdolled (Primed Sure Footed's
   method), and Alert's range grows by `insight_range` (3 m).
-- The Frozen and Frigid bonuses (above).
+- The Frozen bonus and her weak-spot shatter (above).
 
 ### Confectance
 
-As Vector's: her skills add to it. Full, her next Cold Precision hit turns the enemy Frigid at once, without the two
-Frozen stacks.
+As Vector's: her skills add to it. Full, her next Cold Precision hit freezes the enemy solid (Frigid) at once, without
+building the chill: a weak-spot hit right after shatters it.
 
 ### T-Doll body
 
 As every GFL2 kit: 1.5 times a Helldiver's health, 2 times the stamina, and the Hellbomb when exhausted, with its switch
 and warning.
+
+### Ice Condensates
+
+From her helix: Alert's hits leave an ice decoy where they strike, up to `condensate_max` (3), each with
+`condensate_health` (2000) health, drawing the enemies near it.
+
+- The decoy is an entity copy with a health record of its own, as Andoris's mobile turrets and the Escort Probe's SEAF
+  copy are (an entity copy with `own_all` and its `HfHealth` written).
+- Enemies near it that target her switch to it every `taunt_every` (3 s) within `taunt_radius` (20 m): Andoris's taunt
+  (her perception entry copied with the decoy's id and place).
+- Its look: an ice block (a model by Yui later; at first a recoloured copy).
 
 ## Decisions and open choices
 
@@ -103,14 +117,13 @@ and warning.
 
 | Choice | Options |
 |---|---|
-| Ice Condensates | Her helix's ice decoys that draw enemies (2000 health, up to 3). The decoy research crashed on a smoke grenade (docs/research/enemies.md); left out until a decoy with a health record works. |
 
 ## What she reuses
 
 | Part | From |
 |---|---|
-| Frozen (slow) | Mostima's slow |
-| Frigid (full freeze) | W's King of Hearts |
+| Frozen, Frigid, shatter | Alva's freeze (chill, frozen solid, shatter), with her weak-spot shatter added |
+| Ice Condensates | Andoris's taunt and mobile turret copies |
 | Damage on enemies, Alert's answer | The kit's tick round (Mostima, Loreley) |
 | Area damage cut, barrier | The kit base's hit hooks (`kb_hits.h`), as Loreley's Flawless Blaze cancels hits |
 | No knockdown | Primed Sure Footed |
