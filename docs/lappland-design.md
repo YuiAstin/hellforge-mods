@@ -65,8 +65,8 @@ cut in a blink.
 
 ### Sundial (key_s1, Z): her swords
 
-- **Z gives her swords**, as Mostima's Z gives her wand: Z puts her sword in her hands (her support slot's weapon put
-  away), Z again puts it away and gives her weapon back. Only Z gives it: it is kept out of the armory and the loadout.
+- **Z gives her swords**, as Mostima's Z gives her wand: Z puts her sword in her hands in place of her sidearm (melee
+  weapons are sidearms), Z again puts it away and gives her sidearm back. Only Z gives it: it is kept out of the armory and the loadout.
 - **Sundial itself** charges by hits, as in Arknights: each of her melee or slash hits adds 1; at `s1_hits` (30) it
   turns on by itself (in Arknights it is automatic too) and stays on until she dies: melee and slash damage `s1_mult`
   (+70%), and `s1_resist` (40%) of the physical hits on her are cancelled (bullets, melee, explosions' blast; not fire,
