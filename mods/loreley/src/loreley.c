@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.17"
+#define VERSION "0.1.18"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -1225,6 +1225,27 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
     }
     else { g_alive = 0; RifleAbort("she is down"); }
 }
+/* Co-op, for bug reports: whether this machine is solo, the host or a joiner, and how many players the lobby has. Her
+ * skills run on her own machine only; a joiner's spawns and hits go through the host. */
+static uint32_t g_role = ~0u, g_players = ~0u;
+static const char* RoleName(uint32_t r) { return r == HF_SESSION_HOST ? "host" : r == HF_SESSION_JOINER ? "joiner" : "solo"; }
+static void SessionFrame(int force)
+{
+    static double at;
+    if (!force && g_now < at) return;
+    at = g_now + 2;
+    HfSession ses;
+    memset(&ses, 0, sizeof ses);
+    if (hf->session) hf->session(self, &ses);
+    uintptr_t pm = (uintptr_t)hf_global_PlayerManager(self);
+    uint32_t n = 0;
+    if (!pm || !ReadAt(pm + 0x84, &n, 4) || n > 4) n = 0;
+    if (force || ses.role != g_role || n != g_players)
+        Log("co-op: %s, %u player%s in the lobby%s", RoleName(ses.role), n, n == 1 ? "" : "s", hf->session ? "" : " (no session API: read as solo)");
+    g_role = ses.role;
+    g_players = n;
+}
+
 /* her Helldiver's network id from the player list (Hina 0.1.4: no spawn event of hers may name it) */
 static void NetFromPlayers(void)
 {
@@ -1247,10 +1268,11 @@ static void Reset(const char* why)
 {
     int start = !strcmp(why, "mission start");
     if (start) KitDecide();
+    if (start) g_role = g_players = ~0u;   /* logged again at the mission's first frame */
     if (g_casts[0] || g_casts[1] || g_casts[2])
-        Log("%s: rifle out %u times (%u Searing Brand hits); Red-Bound Declaration %u; Dolorous Grace %u (%u pulses); %u fires lit, %u damage rounds (%u landed), "
+        Log("%s (%s, %u players): rifle out %u times (%u Searing Brand hits); Red-Bound Declaration %u; Dolorous Grace %u (%u pulses); %u fires lit, %u damage rounds (%u landed), "
             "Glowing Embers %u; Flawless Blaze %u, saves %u, %u fire hits spared in the Ranger's reach, %u fire hits amplified, %u of her blasts' hits on Helldivers cancelled; fire's element %d",
-            why, g_casts[0], g_brands, g_casts[1], g_casts[2], g_pulses, g_ignites, g_ticks, g_tickHits, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared, g_fireElem);
+            why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_casts[0], g_brands, g_casts[1], g_casts[2], g_pulses, g_ignites, g_ticks, g_tickHits, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared, g_fireElem);
     RifleAbort(why);
     memset(g_wGone, 0, sizeof g_wGone);   /* a new mission's entities are not the last one's */
     g_wSwapAt = 0;
@@ -1363,6 +1385,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
     if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
     MyItems();
+    SessionFrame(0);
     if (!NetOk(g_avatarNet)) NetFromPlayers();
     double rate = 1 + (g_rangerOn ? s_rangerHaste : 0);
     g_s1Left = fmax(0, g_s1Left - dt * rate);
