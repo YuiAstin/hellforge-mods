@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Loreley 0.1.20
+
+- The T-Doll body's Hellbomb and low-stamina warning now work: running her stamina dry sets it off, and her HUD warns first. In 0.1.19 neither happened.
+- Her own Hellbomb gets through: Joint Immortality and Flawless Blaze no longer save her from it. Helldivers near her keep theirs.
+
 ## 2026-12-15: Loreley 0.1.19
 
 - T-Doll body: 1.5x health and 2x stamina. Running her stamina dry sets off a Hellbomb on her (a switch on the options screen, F9); her HUD warns first, as her stamina runs low.
