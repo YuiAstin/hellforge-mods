@@ -19,8 +19,25 @@ She has only two skills, so her third key (C) is new: a dash built on Blaze's sl
 
 ## Her kit in Helldivers terms
 
-All numbers are first defaults, each a setting. She fights with any melee weapon for now; a sword of her own can come
-later, as Blaze's chainsaw did.
+All numbers are first defaults, each a setting. She fights with a sword of her own (below); her trait, talent and
+skills also work with any other melee weapon, without the blink.
+
+### Her sword: the blink slash
+
+A copy of a one-handed melee weapon, hers alone (as Blaze's chainsaw is), with her own swing: not a swing at all but a
+cut in a blink.
+
+- **The swing:** the nearest enemy to her crosshair within `blink_reach` (6 m) is cut, and she is moved through it to
+  `blink_past` (1.5 m) beyond it, facing the way she cut. `blink_damage` (400) to it, plus her trait's slash.
+- **No enemy in reach:** the pose plays and the trait's slash goes out, with no move.
+- **The animation:** two poses by Yui, a stance before and a follow-through after, in place of the weapon's swing clips
+  (Blaze's way: her own weapon copy, so no other weapon changes). Between them she is simply moved, so it reads as a
+  cut in a blink.
+- **Where she lands:** the warp setter Faelynn and Lenna move with, the spot checked first as Ascalon's dash checks it
+  (a surface she fits on, not inside a wall); a blocked spot puts her at the nearest free point on her side of the enemy.
+- Every blink cut counts as a hit for Sundial and Wolf Spirit and silences, as any of her hits. With Wolf Spirit, the
+  cut also strikes `s2_targets` (2) enemies nearest the path.
+- Her right-click pose (her parry, below) is on this same weapon, through its own `weapon_selected`.
 
 ### Trait: Lord, her swings reach out
 
@@ -107,6 +124,7 @@ smoke she can vanish in.
 | Charging | Sundial and Wolf Spirit by hits, as her offensive recovery; Wolf's Path on a cooldown. |
 | Silence's reach | Every ability in the enemy's table except its basic attack. |
 | Her body | A normal Helldiver body, as the other Arknights kits. |
+| Her sword | A melee weapon copy of her own whose swing is a blink cut through the enemy nearest her crosshair within 6 m (two poses, no swing). |
 | Her parry | Ascalon's parry; a success leaves a smoke trail: inside it, detection of her -85% and enemies lose her (Lost Contact). |
 
 ## Research before building
@@ -119,5 +137,7 @@ smoke she can vanish in.
 4. The right-click pose: the Anim Log Probe (`probes/anim-log-probe`, Ctrl+M markers) with each melee weapon, right-click
    held and released: which aim events fire, which `weapon_selected` each melee weapon has, and whether melee aims go
    through `Aim_High` at all. Then whether a weapon copy can carry a `weapon_selected` of its own.
-5. Wolf's Path: the Dodge Probe's slide at twice the speed, and the enemies along it (a capsule along her path, as
+5. Her sword: a melee weapon copy of hers (which weapon, and how she gets it: at each spawn, or on a key), its swing
+   clips replaced by the two poses, and the blink at the swing's start.
+6. Wolf's Path: the Dodge Probe's slide at twice the speed, and the enemies along it (a capsule along her path, as
    Lenna's and Faelynn's dash checks).
