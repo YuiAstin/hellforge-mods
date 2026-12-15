@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.15"
+#define VERSION "0.1.16"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
@@ -932,6 +932,28 @@ static void RedBound(void)
 static int g_rangerOn;
 static float g_rangerAt[3];
 static double g_rangerUntil, g_rangerNext;
+/* FirstWall, with the zone faces skipped too: they sit some 2 m over the ground across smoke and brush, and stopped her
+ * aim right in front of her. *filt and *unit: what it stopped on. */
+static float AimRay(uint32_t id, const float from[3], const float dir[3], float len, uint32_t me, uint32_t* filt, uint32_t* unit)
+{
+    uint8_t hits[32 * 44];
+    memset(hits, 0, sizeof hits);
+    uint32_t n = g_raycast(id, from, dir, len, 2, 1, 0, 0x80000009u, me, hits, 32);
+    if (n > 32) n = 32;
+    float best = len + 1;
+    *filt = *unit = 0;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        float d;
+        memcpy(&d, hits + 44u * i + 24, 4);
+        uint32_t hu = Word(hits + 44u * i + 28);
+        if (!isfinite(d) || d < 1.2f || d >= best || (hu && hu == me)) continue;
+        uint32_t f = ActorFilter(Word(hits + 44u * i + 32), hu);
+        if (f == FILTER_FOLIAGE || f == FILTER_ZONE || (hu && (f == FILTER_BODY || f == FILTER_RAGDOLL || FoeUnit(hu)))) continue;
+        best = d; *filt = f; *unit = hu;
+    }
+    return best;
+}
 /* where she aims: what her crosshair meets, s3_range m from her at most (on the level she stands, past it) */
 static int AimPoint(float range, float out[3])
 {
@@ -944,8 +966,12 @@ static int AimPoint(float range, float out[3])
     int hit = 0;
     if (WorldId(&id))
     {
-        float w = FirstWall(id, cam, fwd, len, UnitOf(atomic_load(&g_avatar)), 0, 0, NULL);
+        uint32_t f, u;
+        float w = AimRay(id, cam, fwd, len, UnitOf(atomic_load(&g_avatar)), &f, &u);
         if (w < len) { len = w; hit = 1; }
+        for (int k = 0; k < 3; k++) out[k] = cam[k] + fwd[k] * len;
+        float ex = out[0] - me[0], ey = out[1] - me[1];
+        if (hit && ex * ex + ey * ey < 25) Log("her aim: stopped %.1f m from her (filter %08x, unit %u)", sqrtf(ex * ex + ey * ey), f, u);
     }
     for (int k = 0; k < 3; k++) out[k] = cam[k] + fwd[k] * len;
     float dx = out[0] - me[0], dy = out[1] - me[1], h = sqrtf(dx * dx + dy * dy);
