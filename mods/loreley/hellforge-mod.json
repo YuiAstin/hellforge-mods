@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "yui.loreley",
+  "name": "Loreley",
+  "version": "0.1.18",
+  "icon": "icon.png",
+  "description": "Loreley's kit from Girls' Frontline 2 for your Helldiver: a rifle support who sets the field alight. Searing Brand (Z): her own bolt-action anti-materiel rifle in hand, 2000 damage a hit, 15 rounds (3 a magazine; ammo boxes refill it), its hits setting enemies on fire; Z again or another weapon puts it away, 30 s cooldown. Red-Bound Declaration (X): a burst of incendiary rounds from her, aimed at the enemies in sight within 30 m and sprayed around her. Dolorous Grace (C): a fire blast and burning ground where she aims, and Ranger Mk.II left there for 40 s, a device that pulses fire on the enemies near it and keeps the Helldivers near it from burning; she and the nearest Helldiver each survive one killing hit. Searing Flame fills as her fire burns, for Glowing Embers: stronger skills and burning ground under Red-Bound Declaration's hits. Queen's Largesse (passive): rifles hit harder in her hands, and Flawless Blaze cancels up to 3 hits every 10 s on her and the Helldivers near her. Solo or host. Pick Loreley in the character picker on the options screen (F9). Her HUD needs Bingus Shared Loader and HD2Runtime. No character model included.",
+  "gameplay": true,
+  "code": {
+    "dll": "loreley.dll",
+    "sdk": 17
+  }
+}
