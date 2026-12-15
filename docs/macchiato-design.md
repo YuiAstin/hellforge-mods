@@ -31,8 +31,9 @@ Two steps of cold, built on what the other kits use:
 
 ### Her rifle
 
-She fights with any sniper or marksman rifle (Loreley's rule). Whether she gets a WA 2000 of her own on a key, as
-Loreley's DSR-50, is an open choice; a copy of the R-63 Diligence (semi-automatic, free) would be its base.
+Her own WA 2000 is an armory weapon players equip in their loadout like any other: a copy of the R-63 Diligence
+(semi-automatic, free) registered with `add_weapon`, with her rifle's numbers and, later, its own model. It can also be
+sold on the warbond (1 medal). Her skills work with it and with any other sniper or marksman rifle.
 
 ### Cold Precision Shot (key_s1, Z)
 
@@ -67,20 +68,23 @@ Loreley's DSR-50, is an open choice; a copy of the R-63 Diligence (semi-automati
 
 ### Confectance
 
-As Vector's: her skills add to it; full, it powers her next skill up. Its exact payoff is to be chosen in play.
+As Vector's: her skills add to it. Full, her next Cold Precision hit turns the enemy Frigid at once, without the two
+Frozen stacks.
 
 ### T-Doll body
 
 As every GFL2 kit: 1.5 times a Helldiver's health, 2 times the stamina, and the Hellbomb when exhausted, with its switch
 and warning.
 
-## Open choices
+## Decisions and open choices
+
+- Her rifle: her own WA 2000 in the armory (an R-63 Diligence copy), not on a key.
+- Confectance: full, the next Cold Precision hit is Frigid at once.
+
 
 | Choice | Options |
 |---|---|
-| Her rifle | Any sniper or marksman rifle, or a WA 2000 of her own on a key (an R-63 Diligence copy). |
 | Ice Condensates | Her helix's ice decoys that draw enemies (2000 health, up to 3). The decoy research crashed on a smoke grenade (docs/research/enemies.md); left out until a decoy with a health record works. |
-| Confectance's payoff | What a full Confectance Index does for her. |
 
 ## What she reuses
 
