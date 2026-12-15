@@ -29,6 +29,9 @@ Her freeze is Alva's, as played (docs/alva-design.md):
   with a cyan damage number on the HUD. Alva's needs an explosion; **Macchiato's own rifle hit on a weak spot shatters
   it too**, with no explosion. Explosions still shatter as on Alva.
 - Her hits deal `frozen_bonus` (+20%) to Frozen enemies (Frigid ones take only the shatter).
+- **How Frigid looks:** a frozen enemy is held in an extreme slow, as Mostima's Lock of Shattered Time holds enemies
+  (2% speed: her hold pulses and the animation and ability slow), not stopped dead, with a frozen icon over it, as W's
+  King of Hearts shows its mark over frozen enemies (an ice icon of her own).
 
 So her loop is the sniper's: freeze it, then the weak spot.
 
