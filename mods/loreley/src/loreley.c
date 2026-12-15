@@ -66,7 +66,7 @@ static int s_rifleMagazine = 3, s_rifleBolt = 2693;   /* 2693: the R-2124 Consti
  * (as Orbital Thunderstorm's thunder) at rifle_bolt_volume times the game's Master x SFX volume: sounds/bolt_up.wav
  * rifle_bolt_delay s after each shot, sounds/bolt_back.wav rifle_bolt_delay2 s after it, timed to the bolt's motion. */
 static int s_rifleRounds = 15;
-static float s_rifleCd = 30, s_rifleGrace = 0.5f, s_boltDelay = 0.35f, s_boltDelay2 = 0.85f, s_boltVolume = 0.2f;
+static float s_rifleCd = 30, s_rifleGrace = 0.5f, s_boltDelay = 0.6f, s_boltDelay2 = 0.3f, s_boltVolume = 0.2f;
 static float s_s2Cd = 15, s_s2Radius = 12, s_s2Mult = 2;
 static int s_s2Rounds = 60, s_s2Aimed = 3;
 static float s_s2Reach = 30;
@@ -115,7 +115,7 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; and set the enemy on fire. With Glowing Embers: embers_mult times more, then insight_seconds s of insight_mult\n"
                "; on her rifle's hits. Her rifle holds rifle_rounds rounds in all; spent, or rifle_grace s on another weapon, it\n"
                "; is gone, and Z gives it again after rifle_cooldown s. The bolt's sound: sounds/bolt_up.wav rifle_bolt_delay s\n"
-               "; after each shot, sounds/bolt_back.wav rifle_bolt_delay2 s after it, at rifle_bolt_volume times the game's volume.\n"
+               "; after each shot, sounds/bolt_back.wav rifle_bolt_delay2 s after the shot, at rifle_bolt_volume times the game's volume.\n"
                "; Her rifle, a DSR-50: rifle_damage per hit (rifle_durable on durable parts), rifle_magazine rounds, rifle_rpm\n"
                "; shots a minute, and the ability rifle_bolt after each shot (2693: the R-2124 Constitution's bolt pull; 2660 the R-36 Eruptor's; 0 none).\n"
                "; These take effect when the game starts.\n"

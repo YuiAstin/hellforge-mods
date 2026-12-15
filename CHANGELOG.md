@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-15: Loreley 0.1.18 (first release, for HellForge 0.5)
+
+- First release: Loreley's kit from Girls' Frontline 2 for your Helldiver, a rifle support who sets the field alight. Solo or host; no character model included. It needs HellForge 0.5.
+- Searing Brand (Z): her own bolt-action anti-materiel rifle in hand: 2000 damage a hit, 3 rounds a magazine and 15 in all, refilled by ammo boxes. Its hits set enemies on fire, and each shot racks the bolt with its own sound. Z again or another weapon puts it away; cooldown 30 s.
+- Red-Bound Declaration (X): a burst of incendiary rounds from her, aimed at the enemies in sight within 30 m and sprayed around her. Cooldown 15 s.
+- Dolorous Grace (C): a fire blast and burning ground where she aims, and Ranger Mk.II left there for 40 s, pulsing fire on the enemies near it; C again moves it. She and the nearest Helldiver each survive one killing hit. Cooldown 60 s.
+- Searing Flame fills as her fire burns. Full, it gives Glowing Embers for 10 s: stronger skills, and burning ground (Incineration) where Red-Bound Declaration hits. Enemies on burning ground take Overburn damage that spreads and burn harder.
+- Queen's Largesse (passive): rifles hit 10% harder in her hands, and Flawless Blaze cancels up to 3 hits every 10 s on her and the Helldivers within 20 m. Helldivers near the Ranger take no fire damage.
+- HUD: her skills beside the stratagem list, her Searing Flame and buffs at the bottom. Her numbers and keys are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
+
 ## 2026-12-09: Ascalon 0.7.9
 
 - War Striders now lose track of her while she is hidden, like other enemies.

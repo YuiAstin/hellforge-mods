@@ -1,7 +1,7 @@
-# Loreley: the burning sniper support (plan)
+# Loreley: the burning sniper support
 
 Loreley of Girls' Frontline 2 is an Elite **Support** with a rifle (RF) and the Burn element. Her kit burns one target or
-an area, and her Ranger Mk.II summon turns the ground around it into fire. Nothing here is built yet. Sources: IOP Wiki,
+an area, and her Ranger Mk.II summon turns the ground around it into fire. Sources: IOP Wiki,
 gfl2.help and KonNetwork's Loreley pages.
 
 **Burn here is real fire.** Unlike Freeze or Electric on the other kits, her skill texts set things alight and leave
@@ -39,7 +39,10 @@ it away and her weapon comes back. It is made to feel like her DSR-50, a bolt-ac
 - `rifle_damage` (2000) per hit, `rifle_durable` (2000) on durable parts, its own copy of the APW-1's round;
 - `rifle_magazine` (3) rounds and `rifle_rpm` (40) shots a minute;
 - after each shot the Constitution's bolt pull (`rifle_bolt`, 2693) plays;
-- `rifle_infinite`: her spare magazines never run out, but she still reloads.
+- `rifle_rounds` (15) in all; she reloads as with any rifle, and ammo boxes and resupplies refill it;
+- spent, or another weapon held for `rifle_grace` (0.5 s), it is put away and Z works again after `rifle_cooldown` (30 s);
+- the bolt's two sounds (Pixabay) play `rifle_bolt_delay` (0.6 s) and `rifle_bolt_delay2` (0.3 s) after each shot that
+  chambers a round.
 
 Each hit is a Searing Brand: `s1_mult` (1) times, and the target set alight. With Glowing Embers: double damage, and
 `s1_insight` (5 s) of `insight_mult` after.
@@ -85,5 +88,6 @@ and the Ranger stays put for `ranger_seconds` (40 s). C again moves it to where 
 - **Flawless Blaze**: up to `blaze_hits` (3) hits are cancelled each `blaze_window` (10 s), for her and every
   Helldiver within `blaze_range` (20 m) of her.
 - Extra action while the Ranger is out: her skill cooldowns run `ranger_haste` (25%) faster.
-- The HUD (skills, Searing Flame, the Ranger's marker) comes later; the first build shows its blasts only.
+- The HUD shows her skills beside the stratagem list, and Searing Flame, Glowing Embers, the Ranger and Flawless Blaze
+  at the bottom middle.
 - Left out: Confectance (her ult is on a cooldown, as on the other kits), Stability and Insight's crit system.
