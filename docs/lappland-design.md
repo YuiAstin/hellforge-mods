@@ -27,6 +27,11 @@ skills also work with any other melee weapon, without the blink.
 A copy of a one-handed melee weapon, hers alone (as Blaze's chainsaw is), with her own swing: not a swing at all but a
 cut in a blink.
 
+- **The base:** the CQC-72 Entrenchment Tool, the one melee weapon every player has (a mission pickup, no warbond or
+  Superstore). Only its records are used: its look is replaced by Yui's model of her sword, so the base never shows.
+- **Her second sword:** Yui has models of both. One is the weapon in her right hand; the other is attached to her left
+  hand as a model of its own, the way Blaze's grab holds an enemy at her left hand.
+
 - **The swing:** the nearest enemy to her crosshair within `blink_reach` (6 m) is cut, and she is moved through it to
   `blink_past` (1.5 m) beyond it, facing the way she cut. `blink_damage` (400) to it, plus her trait's slash.
 - **No enemy in reach:** the pose plays and the trait's slash goes out, with no move.
@@ -124,7 +129,7 @@ smoke she can vanish in.
 | Charging | Sundial and Wolf Spirit by hits, as her offensive recovery; Wolf's Path on a cooldown. |
 | Silence's reach | Every ability in the enemy's table except its basic attack. |
 | Her body | A normal Helldiver body, as the other Arknights kits. |
-| Her sword | A melee weapon copy of her own whose swing is a blink cut through the enemy nearest her crosshair within 6 m (two poses, no swing). |
+| Her sword | On the free CQC-72 Entrenchment Tool, with Yui's models of both her swords (one in each hand); a melee weapon copy of her own whose swing is a blink cut through the enemy nearest her crosshair within 6 m (two poses, no swing). |
 | Her parry | Ascalon's parry; a success leaves a smoke trail: inside it, detection of her -85% and enemies lose her (Lost Contact). |
 
 ## Research before building
@@ -137,7 +142,8 @@ smoke she can vanish in.
 4. The right-click pose: the Anim Log Probe (`probes/anim-log-probe`, Ctrl+M markers) with each melee weapon, right-click
    held and released: which aim events fire, which `weapon_selected` each melee weapon has, and whether melee aims go
    through `Aim_High` at all. Then whether a weapon copy can carry a `weapon_selected` of its own.
-5. Her sword: a melee weapon copy of hers (which weapon, and how she gets it: at each spawn, or on a key), its swing
-   clips replaced by the two poses, and the blink at the swing's start.
+5. Her sword: a copy of the Entrenchment Tool (its package loads outside a mission without a pickup? check as Mostima's
+   wand was), its model replaced by Yui's sword, the second sword at her left hand, the swing clips replaced by the two
+   poses, and the blink at the swing's start. How she gets it (at each spawn, or on a key) is still open.
 6. Wolf's Path: the Dodge Probe's slide at twice the speed, and the enemies along it (a capsule along her path, as
    Lenna's and Faelynn's dash checks).
