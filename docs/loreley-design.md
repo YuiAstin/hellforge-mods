@@ -34,7 +34,10 @@ Tiles become metres at about 3 m a tile, turns become seconds. All numbers are f
 ### Searing Brand (key_s1, Z): her rifle
 
 Z puts her own rifle in her hands, as Mostima's wand: an anti-materiel rifle copy kept out of the loadout. Z again puts
-it away and her weapon comes back. It is made to feel like her DSR-50, a bolt-action .50 rifle:
+it away and her weapon comes back. Both swaps are as quick as Hina's gun: a spawned weapon is taken two frames later,
+and a held support weapon is put away as soon as her primary is out (0.1 to 0.8 s).
+
+The rifle is made to feel like her DSR-50, a bolt-action .50 rifle:
 
 - `rifle_damage` (2000) per hit, `rifle_durable` (2000) on durable parts, its own copy of the APW-1's round;
 - `rifle_magazine` (3) rounds and `rifle_rpm` (40) shots a minute;
@@ -90,4 +93,9 @@ and the Ranger stays put for `ranger_seconds` (40 s). C again moves it to where 
 - Extra action while the Ranger is out: her skill cooldowns run `ranger_haste` (25%) faster.
 - The HUD shows her skills beside the stratagem list, and Searing Flame, Glowing Embers, the Ranger and Flawless Blaze
   at the bottom middle.
+### T-Doll body
+
+As every GFL2 kit: `hp_mult` (1.5) times a Helldiver's health, `stamina_mult` (2) times the sprint, and with
+`hellbomb_on_exhaustion` (on) a Hellbomb on her when her stamina runs dry, with the HUD's warning as it runs low.
+
 - Left out: Confectance (her ult is on a cooldown, as on the other kits), Stability and Insight's crit system.

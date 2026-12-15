@@ -33,12 +33,13 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.18"
+#define VERSION "0.1.19"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
+#include "kitbase/kb_body.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
 #include "kitbase/kb_hits.h"
@@ -103,6 +104,8 @@ static const KbSetting kSettings[] = {
     KB_F("ranger_haste", s_rangerHaste, 0, 3), KB_F("save_range", s_saveRange, 0, 100), KB_F("save_seconds", s_saveSeconds, 0, 30), KB_F("save_share", s_saveShare, 0, 1),
     KB_F("fire_buildup", s_fireBuildup, 0, 1000), KB_I("fire_status", s_fireStatus, 1, 255), KB_I("fire_element", s_fireElement, -1, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
+    KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
+    KB_I("hellbomb_explosion", s_hellbombRow, 0, 100000), KB_F("hellbomb_hold", s_hellbombHold, 0, 10),
 };
 
 /* The default loreley.ini: tools/inigen.py writes the file from this text (the mod never writes it) */
@@ -153,7 +156,12 @@ fprintf(f, "; Loreley %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; Fire: the status fire_status (5: fire), fire_buildup of build-up a time. fire_element: the damage element of\n"
                "; fire (-1: learned from the first fire she lights; the log names it).\n"
                "fire_buildup = %g\nfire_status = %d\nfire_element = %d\n"
-               "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
+               "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n"
+               "; The T-Doll's body: hp_mult times a Helldiver's health, stamina_mult times her sprint before the bar empties.\n"
+               "hp_mult = 1.5\nstamina_mult = 2\n"
+               "; If her stamina ever runs out, hellbomb_on_exhaustion (1) sets off hellbomb_explosion (125: the B-100 Portable\n"
+               "; Hellbomb's) on her, once the bar has stayed empty hellbomb_hold s (it flickers to 0 at times).\n"
+               "hellbomb_on_exhaustion = 1\nhellbomb_explosion = 125\nhellbomb_hold = 0.5\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
         (double)s_s1Mult, (double)s_embersMult, (double)s_insightSeconds, (double)s_insightMult, s_rifleRounds, (double)s_rifleCd,
         (double)s_rifleGrace, (double)s_boltDelay, (double)s_boltDelay2, (double)s_boltVolume,
@@ -539,7 +547,8 @@ static double g_shotAt, g_dropAt;
 static int g_w;
 static uint32_t g_rifle, g_wOld, g_wNew, g_wSel;
 static uint64_t g_wOldRes, g_wPkg, g_riflePkg;
-static double g_wAt, g_wSwapAt;
+static double g_wAt, g_wSwapAt, g_wMadeAt;
+static unsigned g_frame, g_wMadeFrame;
 static struct { uint32_t e; uint64_t res; double at; } g_wGone[4];
 /* her spare magazines as the game counts them (-1: unread) */
 static int Spares(uint32_t w)
@@ -654,26 +663,30 @@ static void RifleFrame(void)
             Log("her rifle: put away (she had no support weapon)");
             break;
         }
-        g_wAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+        /* its spawn has to finish before it is taken (taken in its spawn frame a gun stays where it was made), but a
+         * spawned gun reads the frame it is asked for: two frames and readable, as Hina's, not a flat 0.75 s */
+        g_wMadeAt = g_now;
+        g_wMadeFrame = g_frame;
         break;
     }
     case W_SPAWNED:
     {
-        if (g_now < g_wAt) break;
+        if (g_frame < g_wMadeFrame + 2 || (ResOf(g_rifle) != g_rifleEntity && g_now < g_wMadeAt + 1.5)) break;
         if (ResOf(g_rifle) != g_rifleEntity) { RifleAbort("the rifle does not read as one"); break; }
         /* a support weapon in her hands is put away first (Hina's gun: taken while held, the swap misbehaved) */
         uint32_t sel = 0;
         ReadAt(rec + 0x1C, &sel, 4);
-        if (sel == 3 && g_wOld) { WieldAsk(1, "her support weapon put away first"); g_w = W_PUTAWAY; g_wAt = g_now + 0.8; break; }
+        if (sel == 3 && g_wOld) { WieldAsk(1, "her support weapon put away first"); g_w = W_PUTAWAY; g_wAt = g_now + 0.8; g_wMadeAt = g_now; break; }
         g_w = W_PUTAWAY;
-        g_wAt = g_now;
+        g_wAt = g_wMadeAt = g_now;
         /* fall through */
     }
     case W_PUTAWAY:
     {
         uint32_t sel = 0;
         ReadAt(rec + 0x1C, &sel, 4);
-        if (g_now < g_wAt && sel == 3) break;
+        /* on as soon as her selection reads the primary (0.1 s at least), as Hina's; 0.8 s at most */
+        if (g_now < g_wAt && !(sel == 1 && g_now >= g_wMadeAt + 0.1)) break;
         WieldTake(me, g_rifle, KB_SLOT_SUPPORT);   /* drops her support weapon */
         if (g_wOld) RemoveLater(g_wOld, g_wOldRes);
         WieldAsk(KB_SLOT_SUPPORT, "her rifle in hand");
@@ -754,7 +767,7 @@ static void RifleFrame(void)
         break;
     }
     case W_BACKSPAWNED:
-        if (g_now < g_wAt) break;
+        if (g_frame < g_wMadeFrame + 2 || (ResOf(g_wNew) != g_wOldRes && g_now < g_wMadeAt + 1.5)) break;
         if (ResOf(g_wNew) != g_wOldRes) { Log("her rifle: her new support weapon does not read as one: the rifle stays"); g_w = W_HELD; break; }
         WieldTake(me, g_wNew, KB_SLOT_SUPPORT);   /* drops the rifle */
         RemoveLater(g_rifle, g_rifleEntity);
@@ -1080,6 +1093,30 @@ static int Rifle(uint64_t res)
 }
 /* a Helldiver near her (her too) where the Ranger reaches */
 static int InRanger(const Near* k) { return g_rangerOn && Dist2(k->p, g_rangerAt) <= s_rangerRadius * s_rangerRadius; }
+/* Her fire never touches Helldivers (in GFL2 her skills hit enemies only): where their fire damage is cancelled (her own
+ * rounds, the Ranger's reach, her burning ground) the fire statuses are refused too, so no one there is set alight. The
+ * game's status build-up (game.dll+0x699E40) is hooked, as Vector's fire immunity does. */
+typedef void (*AddStatusFn)(void*, uint32_t, uint32_t, uint32_t, float, uint32_t, uint64_t);
+static AddStatusFn o_addStatus;
+static unsigned g_statusRefused;
+static int FireStatusId(uint32_t st) { return st == 5u || st == 6u || st == 32u || st == 67u; }   /* fire, fire panic, burning heavy, flamer slowed */
+static void DAddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float buildup, uint32_t from, uint64_t z)
+{
+    if (g_inMission && kb_kit_on && e && FireStatusId(st))
+    {
+        Near* k = NearOf(e);
+        uint32_t me = atomic_load(&g_avatar);
+        if (k && (from == me || NearOwnBlast(k->p) || InRanger(k) || InZone(k->p))) { g_statusRefused++; return; }
+    }
+    o_addStatus(m, e, st, r9, buildup, from, z);
+}
+static void StatusInstall(void)
+{
+    if (!hf->code_matches(game + 0x699E40, "40 55 53 57 41 55 41 57 48 8d 6c 24 d0 48 81 ec 30 01 00 00"))
+    { Log("status guard off: game.dll+0x699E40 is not the reviewed code (her fire can set Helldivers alight)"); return; }
+    if (hf->hook(self, game + 0x699E40, (void*)DAddStatus, (void**)&o_addStatus)) { Log("status guard off: the hook could not be placed"); return; }
+    Log("status guard ready: her fire sets no Helldiver alight");
+}
 static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
 {
     uint32_t me = atomic_load(&g_avatar);
@@ -1271,13 +1308,16 @@ static void Reset(const char* why)
     if (start) g_role = g_players = ~0u;   /* logged again at the mission's first frame */
     if (g_casts[0] || g_casts[1] || g_casts[2])
         Log("%s (%s, %u players): rifle out %u times (%u Searing Brand hits); Red-Bound Declaration %u; Dolorous Grace %u (%u pulses); %u fires lit, %u damage rounds (%u landed), "
-            "Glowing Embers %u; Flawless Blaze %u, saves %u, %u fire hits spared in the Ranger's reach, %u fire hits amplified, %u of her blasts' hits on Helldivers cancelled; fire's element %d",
-            why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_casts[0], g_brands, g_casts[1], g_casts[2], g_pulses, g_ignites, g_ticks, g_tickHits, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared, g_fireElem);
+            "Glowing Embers %u; Flawless Blaze %u, saves %u, %u fire hits spared in the Ranger's reach, %u fire hits amplified, %u of her blasts' hits on Helldivers cancelled, %u fire statuses on Helldivers refused; fire's element %d",
+            why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_casts[0], g_brands, g_casts[1], g_casts[2], g_pulses, g_ignites, g_ticks, g_tickHits, g_embers, g_blazed, g_saved, g_fireFree, g_amped, g_spared, g_statusRefused, g_fireElem);
+    Body(start);
+    if (start && s_hellbomb && s_hellbombRow == 125 && !hf->load_package(self, UINT64_C(0x346D785D6CA13FF4))) Log("the Hellbomb's package could not be loaded ahead");
     RifleAbort(why);
     memset(g_wGone, 0, sizeof g_wGone);   /* a new mission's entities are not the last one's */
     g_wSwapAt = 0;
     memset(g_casts, 0, sizeof g_casts);
     g_brands = g_ignites = g_ticks = g_tickHits = g_pulses = g_embers = g_blazed = g_saved = g_fireFree = g_amped = g_spared = 0;
+    g_statusRefused = 0;
     g_domePending = 0;
     g_domeAt = 0;
     g_domeHits = 0;
@@ -1310,6 +1350,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     HitsInstall("her hits");
+    StatusInstall();
     if (hf_hook_MagazineRefill(self, MagRefillDetour, &s_magRefill, 0)) { s_magRefill = NULL; Log("her rifle: the refill hook was refused: ammo boxes do not add to her count"); }
     BoltSoundInit();
     KbWorldInstall();
@@ -1331,6 +1372,8 @@ typedef struct LoreleyHud
     uint32_t saves;                    /* Joint Immortality: saves held by her and the Helldivers near her */
     uint32_t keys[3];
     char key_label[3][24];
+    float stamina;                     /* her stamina 0..1 (-1: none): the Hellbomb warning */
+    uint32_t hellbomb;                 /* hellbomb_on_exhaustion */
 } LoreleyHud;
 static LoreleyHud g_hud = {1};
 HF_MOD_EXPORT LoreleyHud* loreley_hud_state(void)
@@ -1353,6 +1396,8 @@ HF_MOD_EXPORT LoreleyHud* loreley_hud_state(void)
     uint32_t saves = 0;
     for (int i = 0; i < g_nnear; i++) saves += g_near[i].save ? 1 : 0;
     g_hud.saves = saves;
+    g_hud.stamina = g_inMission && g_alive ? StaminaNow() : -1;
+    g_hud.hellbomb = (uint32_t)(s_hellbomb != 0);
     for (int i = 0; i < 3; i++)
     {
         g_hud.keys[i] = (uint32_t)s_keys[i].vk;
@@ -1381,6 +1426,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     KbOptionsTick();   /* the options screen's changes, in a mission or not */
     if (!(dt > 0 && dt < 1)) dt = 0;
     g_now += dt;
+    g_frame++;
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
     if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
@@ -1434,6 +1480,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     HitQueueFrame();
     ZoneFrame();
     OverburnFrame();
+    Exhaustion();
     if (g_domePending) Dome();
 }
 
@@ -1449,6 +1496,7 @@ static const KbOption kOptions[] = {
     {"flame_max", &s_flameMax, NULL}, {"flame_burn", &s_flameBurn, NULL}, {"flame_hit", &s_flameHit, NULL}, {"embers_seconds", &s_embersSeconds, NULL},
     {"rifle_bonus", &s_rifleBonus, NULL}, {"blaze_hits", &s_blazeHits, NULL}, {"blaze_window", &s_blazeWindow, NULL}, {"blaze_range", &s_blazeRange, NULL},
     {"ranger_haste", &s_rangerHaste, NULL}, {"save_range", &s_saveRange, NULL}, {"save_seconds", &s_saveSeconds, NULL}, {"save_share", &s_saveShare, NULL},
+    {"hellbomb_on_exhaustion", NULL, &s_hellbomb}, {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
 };
 static void OptionAfter(const char* name, int changed) { (void)name; (void)changed; if (g_blazeLeft > s_blazeHits) g_blazeLeft = s_blazeHits; }
 HF_MOD_EXPORT int loreley_option_get(const char* name, double* out) { return OptionGet(name, out); }
@@ -1512,15 +1560,17 @@ static const KbOpSkill kSkills[] = {
     {2, "DOLOROUS GRACE", "Calls Ranger Mk.II where she aims: {s3_damage} damage to each enemy within {s3_radius} m, and Incineration burns "
         "the ground there for {incin_seconds} s ({incin_damage} a second). For {ranger_seconds} s it pulses every {ranger_pulse} s: {ranger_damage} damage to the enemies within "
         "{ranger_radius} m, set on fire, and they take {ranger_amp} times fire damage. Helldivers in its reach take no fire "
-        "damage. Press again to move it. Joint Immortality: she and the nearest Helldiver each survive one killing hit. "
+        "damage and do not catch fire. Press again to move it. Joint Immortality: she and the nearest Helldiver each survive one killing hit. "
         "Cooldown {s3_cooldown} s."},
     {-1, "INCINERATION", "Burning ground for {incin_seconds} s: {incin_damage} damage a second to each enemy in it, kept on fire. "
         "Enemies that stay in it get Overburn ({overburn_damage} at once and every second, to it and the enemies around it) "
-        "and Conflagration (fire damage on it {conflag_mult} times), for {debuff_seconds} s. Helldivers in it take no fire damage."},
+        "and Conflagration (fire damage on it {conflag_mult} times), for {debuff_seconds} s. Helldivers in it take no fire damage and do not catch fire."},
     {-1, "SEARING FLAME", "Her fire and her skills' hits fill it. At {flame_max}, Glowing Embers for {embers_seconds} s."},
     {-1, "QUEEN'S LARGESSE", "Sniper, marksman and anti-materiel rifles deal {rifle_bonus%} more in her hands. Flawless Blaze: "
         "{blaze_hits} hits cancelled every {blaze_window} s on her and the Helldivers within {blaze_range} m. While the Ranger is "
         "out her cooldowns run {ranger_haste%} faster."},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
+        "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
 };
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
