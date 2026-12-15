@@ -228,3 +228,17 @@ buttons. At the right, the characters with their mod icons and an Off; a click p
   them. Choices are saved to `%LOCALAPPDATA%\HellForgeMods\<kit>.ini` at the screen's close, the pick to `kits.ini`.
 - A kit on the screen answers 1 from `<kit>_options_screen(1)`, and its HUD then leaves its rows off the Mod Options Menu.
 - On a HellForge without screens nothing changes: the Mod Options Menu, as released.
+
+## The shared hit hook
+
+HellForge chains at most 16 hooks on one function, and every kit hooks the hit calculation (game.dll+0x129DC30). So the
+kits share one set of hit hooks (`kb_hits.h`):
+
+- The first kit to call `HitsInstall` hooks the three hit functions and hosts a hub.
+- Each later kit finds the hub through a named mapping (`Local\yui.kitbase.hits.<pid>`) and adds its before, after and
+  emission steps. The game's code runs once; each kit's steps run in its own DLL with its own state.
+- A hub of another layout makes a kit hook by itself.
+- `hooks.tsv` in a session's logs lists each hooked function's chain.
+
+`kb_nocollide.h` turns off collision between two actors (a held enemy and the kit's Helldiver) through the physics pair
+check.
