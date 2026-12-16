@@ -1,6 +1,8 @@
 /* Blaze (yui.blaze): Blaze's kit from Arknights for your own Helldiver (solo or host). Rhodes Island's Elite Operator, a
  * Centurion Guard with a chainsaw. Design: docs/blaze-design.md.
  *
+ * 0.1.51 (Yui: the new engine dumps): a root-motion probe: her root mode on for each swing, the engine's wanted root
+ *   pose logged against where she stands (root_probe, root_mode).
  * 0.1.50 (Yui: the swing feels slow; DMC's frames are 60 fps, her clip's 30): swing_speed 2 (F9 slider, live) on
  *   attack_speed and the swing's ability speed; the step follows the clip (step_speed back to 1).
  * 0.1.49 (Yui: the push works but small; steps still too small): push 9 m, full strength to 6.75 m; step 1.6 m.
@@ -168,7 +170,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.50"
+#define VERSION "0.1.51"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -200,6 +202,7 @@ static int s_stepCurve = 1, s_tossFromHand = 1;
 static float s_arcGrind = 0, s_sweep = 9.0f, s_sweepPush = 1.0f, s_sweepMaxHp = 1500;
 static int s_sweepMode = 1;
 static uint32_t g_sweepBlast, g_sweepRound;
+static int s_rootProbe = 1, s_rootMode = 1;   /* 0.1.51 */
 static int s_arcBite = 1;
 static float s_arcStart = 0.55f, s_arcEnd = 0.72f;
 static float s_stepScale = 5.84f, s_stepSpeed = 1.0f;   /* 0.1.38 (Yui: try 1.0 m): 0.274 m x 3.65 */
@@ -223,7 +226,7 @@ static int s_swingSwap = 1, s_swingConstraint = 0, s_swingLegs = 1;
 #include "swing_swap.h"
 static const KbSetting kSettings[] = {
     KB_F("saw_damage", s_sawDamage, 0, 20), KB_F("saw_ap", s_sawAp, 0, 10), KB_F("heat_low", s_heatLow, 0, 5), KB_F("heat_high", s_heatHigh, 0, 10),
-    KB_F("heat_speed", s_heatSpeed, 0, 2), KB_F("swing_speed", s_swingSpeed, 0.25f, 4), KB_F("heat_fill", s_heatFill, 0.1f, 30), KB_F("heat_wait", s_heatWait, 0, 30), KB_F("heat_drain", s_heatDrain, 0.1f, 30),
+    KB_F("heat_speed", s_heatSpeed, 0, 2), KB_F("swing_speed", s_swingSpeed, 0.25f, 4), KB_I("root_probe", s_rootProbe, 0, 1), KB_I("root_mode", s_rootMode, 0, 7), KB_F("heat_fill", s_heatFill, 0.1f, 30), KB_F("heat_wait", s_heatWait, 0, 30), KB_F("heat_drain", s_heatDrain, 0.1f, 30),
     KB_I("swing_swap", s_swingSwap, 0, 1), KB_I("swing_constraint", s_swingConstraint, 0, 1), KB_I("swing_legs", s_swingLegs, 0, 1),
     KB_I("dodge", s_dodge, 0, 1), KB_I("game_slide", s_gameSlide, 0, 1), KB_F("slide_boost", s_slideBoost, 0.1f, 5), KB_I("cancel_swing", s_cancelSwing, 0, 1), KB_F("slide_hold", s_slideHold, 0, 3), KB_F("slide_extra", s_slideExtra, 0, 20), KB_F("slide_push", s_slidePush, 0, 2), KB_F("slide_speed", s_slideSpeed, 0, 30), KB_F("slide_time", s_slideTime, 0.2f, 4), KB_F("dodge_speed", s_dodgeSpeed, 0, 30), KB_F("dodge_time", s_dodgeTime, 0.05f, 2), KB_F("iframes", s_iframes, 0, 2),
     KB_F("counter_window", s_counter, 0, 5),
@@ -247,7 +250,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "; Z: her chainsaw in her support slot (Z again gives her support weapon back). Its hits deal saw_damage x the\n"
                "; CQC-9's and pierce saw_ap more armour. Heat builds while it keeps hitting (full in heat_fill s): heat_low to\n"
                "; heat_high x damage, up to heat_speed faster swings; it drains heat_wait s after her last hit, empty in heat_drain s.\n"
-               "saw_damage = %g\nsaw_ap = %g\nheat_low = %g\nheat_high = %g\nheat_speed = %g\nswing_speed = %g\nheat_fill = %g\nheat_wait = %g\nheat_drain = %g\n"
+               "saw_damage = %g\nsaw_ap = %g\nheat_low = %g\nheat_high = %g\nheat_speed = %g\nswing_speed = %g\nroot_probe = %d\nroot_mode = %d\nheat_fill = %g\nheat_wait = %g\nheat_drain = %g\n"
                "; swing_swap 1: her own swing plays on her chainsaw. swing_constraint 1 keeps the swing states' constraints.\n"
                "swing_swap = %d\nswing_constraint = %d\nswing_legs = %d\n"
                "; The dodge (dodge 1): a slide in place of the dive, dodge_speed m/s for dodge_time s, iframes s in which hits do\n"
@@ -302,7 +305,7 @@ fprintf(f, "; Blaze %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5,
                "hp_mult = %g\nstamina_mult = %g\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_sawDamage, (double)s_sawAp, (double)s_heatLow, (double)s_heatHigh,
-        (double)s_heatSpeed, (double)s_swingSpeed, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_swingLegs, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_slideExtra, (double)s_slidePush, (double)s_slideSpeed, (double)s_slideTime, (double)s_dodgeSpeed,
+        (double)s_heatSpeed, (double)s_swingSpeed, s_rootProbe, s_rootMode, (double)s_heatFill, (double)s_heatWait, (double)s_heatDrain, s_swingSwap, s_swingConstraint, s_swingLegs, s_dodge, s_gameSlide, (double)s_slideBoost, s_cancelSwing, (double)s_slideHold, (double)s_slideExtra, (double)s_slidePush, (double)s_slideSpeed, (double)s_slideTime, (double)s_dodgeSpeed,
         (double)s_dodgeTime, (double)s_iframes, (double)s_counter, (double)s_step, s_stepCurve, (double)s_arcStart, (double)s_arcEnd, (double)s_arcGrind, (double)s_sweep, s_sweepMode, (double)s_sweepPush, (double)s_sweepMaxHp, s_arcBite, s_tossFromHand, (double)s_stepScale, (double)s_stepSpeed, s_stepInput, s_stepEvents, s_inputWatch, (double)s_stepAnim, (double)s_stepTime, (double)s_stepReach, (double)s_hitstop, (double)s_hitstopPs, (double)s_grabContact, s_grabOnSwing, s_toss, (double)s_tossAfter, (double)s_tossLift, (double)s_tossRelease, (double)s_tossSpeed, (double)s_tossRange, s_tossBlast, (double)s_tossCollide, s_tossLiftLate, s_tossStow, s_tossStowSlide, (double)s_tossSwitch, (double)s_grabReach, (double)s_grabDamage, (double)s_grabTime, (double)s_grabKillCap,
         (double)s_psEvery, (double)s_psMult, (double)s_xCharge, (double)s_xMult, (double)s_xTaken, (double)s_cCd, (double)s_cSeconds, (double)s_cRamp,
         (double)s_cCost, (double)s_cHeatBonus, (double)s_cRowFirst, (double)s_cRowStep, (double)s_cSpread, (double)s_cRowDelay, s_cShell, (double)s_defibBelow, (double)s_defibTo, (double)s_defibHold,
@@ -1739,8 +1742,81 @@ static void ArcStart(void)
     g_arcOn = g_now + s_arcStart / sp;
     g_arcOff = g_now + s_arcEnd / sp;
 }
+/* ---- 0.1.51 root-motion probe (Yui: see if the new engine dumps help): the engine keeps a unit's root motion only when
+ * its animation player's root mode (+0x280: 0 ignore, 1 delta_position, 3 position and rotation) isn't 0, and
+ * Unit.animation_wanted_root_pose (helldivers2.exe+0x2026E0) returns where the clip wants the unit. The Helldiver's is
+ * 0 (why her clip's step never moved her). On a swing: her mode set to root_mode for the clip's length, and the wanted
+ * pose against where she stands logged every ~0.1 s. Nothing moves her from it yet. */
+typedef float* (*WantedPoseFn)(float* out, uint32_t unit);
+static WantedPoseFn g_wantedPose;
+static double g_rootUntil, g_rootNext;
+static int g_rootOld = -1, g_rootLines;
+static uintptr_t g_rootPlayer;
+static float g_rootStart[3];
+static uintptr_t RootPlayer(uint32_t unit)
+{
+    uintptr_t u = g_unitPtr ? (uintptr_t)g_unitPtr(unit) : 0, vt = 0, fn = 0;
+    if (!AddressOk(u, 8) || !ReadAt(u, &vt, 8) || !AddressOk(vt, 0x1B0) || !ReadAt(vt + 0x1A8, &fn, 8)) return 0;
+    size_t xs = 0;
+    uintptr_t x = hf->module_base("helldivers2.exe", &xs);
+    if (fn < x || fn >= x + xs) return 0;
+    uintptr_t p = (uintptr_t)((void* (*)(void*))fn)((void*)u);
+    return AddressOk(p, 0x290) ? p : 0;
+}
+static void RootProbeStart(void)
+{
+    uint32_t unit = atomic_load(&g_unit);
+    if (!s_rootProbe || !unit || !g_animReady) return;
+    if (!g_wantedPose)
+    {
+        size_t xs = 0;
+        uintptr_t x = hf->module_base("helldivers2.exe", &xs);
+        static int told;
+        if (x && hf->code_matches(x + 0x2026E0, "48 8b c4 48 89 58 08 48 89 78 10 55 48 8d 68 a1 48 81 ec 00 01 00 00 0f 29 70 e8")) g_wantedPose = (WantedPoseFn)(x + 0x2026E0);
+        else { if (!told++) Log("root probe: the engine's wanted root pose isn't where build 25480438 has it: off"); s_rootProbe = 0; return; }
+    }
+    uintptr_t p = RootPlayer(unit);
+    float me[3], fwd[2];
+    if (!p || !Me(me, fwd)) { if (g_rootLines++ < 4) Log("root probe: no animation player for her unit %08X", unit); return; }
+    int32_t mode = -1;
+    ReadAt(p + 0x280, &mode, 4);
+    if (g_rootUntil == 0) g_rootOld = mode;
+    int32_t want = s_rootMode;
+    hf->write(p + 0x280, &want, 4);
+    g_rootPlayer = p;
+    memcpy(g_rootStart, me, sizeof me);
+    double sp = g_animSpeedSet > 0.1f ? g_animSpeedSet : 1;
+    g_rootUntil = g_now + 1.5 / sp;
+    g_rootNext = 0;
+    if (g_rootLines++ < 80) Log("root probe: swing: her root mode %d -> %d (player %p), for %.2f s", mode, want, (void*)p, 1.5 / sp);
+}
+static void RootProbeFrame(void)
+{
+    if (!g_rootUntil) return;
+    uint32_t unit = atomic_load(&g_unit);
+    float me[3], fwd[2];
+    if (g_now >= g_rootUntil || !unit || !g_alive)
+    {
+        if (g_rootPlayer && g_rootOld >= 0 && RootPlayer(unit) == g_rootPlayer) hf->write(g_rootPlayer + 0x280, &g_rootOld, 4);
+        if (g_rootLines++ < 80) Log("root probe: done, her root mode back to %d", g_rootOld);
+        g_rootUntil = 0; g_rootPlayer = 0;
+        return;
+    }
+    if (g_now < g_rootNext || !Me(me, fwd) || RootPlayer(unit) != g_rootPlayer) return;
+    g_rootNext = g_now + 0.1;
+    float m[16] = {0};
+    g_wantedPose(m, unit);
+    int32_t mode = -1;
+    ReadAt(g_rootPlayer + 0x280, &mode, 4);
+    float dx = m[12] - me[0], dy = m[13] - me[1], dz = m[14] - me[2];
+    float fw = dx * fwd[0] + dy * fwd[1];
+    float mx = me[0] - g_rootStart[0], my = me[1] - g_rootStart[1];
+    if (g_rootLines++ < 80)
+        Log("root probe: +%.2f s mode %d: wanted - her %.3f %.3f %.3f (%.3f forward); she has moved %.2f m", g_now - (g_rootUntil - 1.5 / (g_animSpeedSet > 0.1f ? g_animSpeedSet : 1)), mode, (double)dx, (double)dy, (double)dz, (double)fw, (double)sqrtf(mx * mx + my * my));
+}
 static void StepStart(void)
 {
+    RootProbeStart();
     ArcStart();
     if (s_stepCurve && !atomic_load(&g_legMoving))
     {
@@ -2412,6 +2488,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     StepFrame();
     SweepFrame();
     CurveFrame();
+    RootProbeFrame();
     ArcFrame();
     AbilityWatchFrame();
     HitStopFrame();
