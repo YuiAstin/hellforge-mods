@@ -22,7 +22,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.7"
+#define VERSION "0.1.8"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -430,6 +430,18 @@ static void LogUnits(void)
             ready == 1 ? " (loaded)" : ready == 0 ? " (not loaded)" : " (unknown)");
     }
 }
+/* Whether the mission has the faction: any of its listed enemies' units loaded. Another faction's unit, loaded from
+ * this mod's package, crashed the game in its physics setup (helldivers2.exe+0x7FE9C5, a Havok properties lookup that
+ * came back empty), so only a faction the mission has gets its missing enemies from the package. */
+static int FactionPresent(int faction)
+{
+    for (int i = 0; i < NENEMIES; i++)
+    {
+        uint64_t u = 0;
+        if (kEnemies[i].faction == faction && UnitReady(kEnemies[i].res, &u) == 1) return 1;
+    }
+    return 0;
+}
 /* One spawn a frame at most: a package that is still loading holds the queue */
 static void JobFrame(void)
 {
@@ -456,6 +468,12 @@ static void JobFrame(void)
     }
     uint64_t unit = 0;
     int ready = UnitReady(en->res, &unit);
+    if (ready == 0 && unit && !FactionPresent(en->faction))
+    {
+        Say("Refused: %s is of a faction this mission does not have; that crashes the game for now (played: a Bile Titan on a bot mission).", en->name);
+        DropJobsOf(jb->enemy);
+        return;
+    }
     if (ready == 0 && unit)
     {
         int u = LoadUnitPackages(unit);
