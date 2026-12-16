@@ -22,7 +22,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -339,27 +339,23 @@ static void Finish(void)
     g_jobHead = g_jobTail = 0;
     atomic_store(&g_busy, 0);
 }
-/* Enemies have no loadout package; a unit the mission lacks is in the game's own packages, found offline by which
- * package resources list it (all of them are asked for: each is small). */
-typedef struct UnitPkgs { uint64_t unit; uint64_t pkg[4]; } UnitPkgs;
-static const UnitPkgs kUnitPkgs[] = {
-    /* the Automaton tanks' hull (Annihilator, Shredder, Barrager) */
-    {0x00BCF8247A544CDCull, {0x063A5B895ED482E6ull, 0x1A3DC966179BD5A4ull, 0x62EC9C912C88C15Dull, 0x8E9247646CCEA917ull}},
+/* Enemies have no loadout package, and load_package takes only HellForge's catalogue's packages and a mod's own. A
+ * unit the mission lacks therefore comes from a package of this mod's own (hellforge-data.json: everything the game
+ * packages that list it hold, found offline), asked for here. */
+typedef struct UnitPkg { uint64_t unit; const char* package; } UnitPkg;
+static const UnitPkg kUnitPkgs[] = {
+    {0x00BCF8247A544CDCull, "yui/spawner_probe/tanks"},   /* the Automaton tanks' hull: Annihilator, Shredder, Barrager */
 };
-/* 1 all resident, 0 loading, -1 refused or none known */
+/* 1 resident, 0 loading, -1 refused or none known */
 static int LoadUnitPackages(uint64_t unit)
 {
     for (unsigned i = 0; i < sizeof kUnitPkgs / sizeof *kUnitPkgs; i++)
     {
         if (kUnitPkgs[i].unit != unit) continue;
-        int all = 1;
-        for (int k = 0; k < 4 && kUnitPkgs[i].pkg[k]; k++)
-        {
-            int r = hf->load_package(self, kUnitPkgs[i].pkg[k]);
-            if (!r) { Log("load_package refused %016llX (%s)", (unsigned long long)kUnitPkgs[i].pkg[k], hf->last_log ? hf->last_log(self) : ""); return -1; }
-            if (r != HF_PACKAGE_RESIDENT) all = 0;
-        }
-        return all;
+        uint64_t pkg = hf->resource_hash(kUnitPkgs[i].package);
+        int r = hf->load_package(self, pkg);
+        if (!r) { Log("load_package refused %s (%s)", kUnitPkgs[i].package, hf->last_log ? hf->last_log(self) : ""); return -1; }
+        return r == HF_PACKAGE_RESIDENT ? 1 : 0;
     }
     return -1;
 }

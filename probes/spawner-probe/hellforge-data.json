@@ -1,0 +1,176 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/spawner_probe/tanks",
+      "load": "request",
+      "resources": [
+        {
+          "type": "animation",
+          "include": [
+            "0x0255DB31BDE13455",
+            "0x02B22DE59D2C12B0",
+            "0x04A69EE7B4F8F34B",
+            "0x0717DD6EE65FAE6F",
+            "0x078DD1830365070A",
+            "0x0F76A22D188DA06F",
+            "0x126396E5B07B7B77",
+            "0x17F5A516D2DF0790",
+            "0x2C0BC95FC05787B6",
+            "0x318C62B41D4327B7",
+            "0x3F4C3D61179E44A4",
+            "0x42F641C65EB6B43E",
+            "0x44980D9D734AFFC9",
+            "0x479F1599A0649ED4",
+            "0x481E85557468CB98",
+            "0x4B4AB65DA081F348",
+            "0x53E7EF43959F1D8D",
+            "0x65BC3464959CBA35",
+            "0x67FD5FF85D68D62B",
+            "0x6A681A0F7D19C83B",
+            "0x74DD973C4C2732C1",
+            "0x7CBE1D2CD4340DDF",
+            "0x7F0FB36A10BE6A7A",
+            "0x901FBA8A4592DD9D",
+            "0x945C3080B78D0247",
+            "0x9B86B04A70B21F37",
+            "0x9D95E985D96DA3B3",
+            "0xAF4182C5B48E4947",
+            "0xBE69EF136945459F",
+            "0xC9CDA47AC02FCB1D",
+            "0xD84D2541C81D16A0",
+            "0xD8C66B1C1C42F49B",
+            "0xD911FB0EAD099ABB",
+            "0xDEFE8263B4E1C821"
+          ]
+        },
+        {
+          "type": "bones",
+          "include": [
+            "0x00BCF8247A544CDC",
+            "0x16023E554FEE830E",
+            "0x49674794A165EDA8",
+            "0x5D142C3A73EBC634",
+            "0xD778E7FDF9ECA866"
+          ]
+        },
+        {
+          "type": "material",
+          "include": [
+            "0x3E80174DF07FE457",
+            "0x523859A1FFC3BBF3",
+            "0x621C1B8A1A198F3D",
+            "0x8047B54C272F0CC7",
+            "0x82BD91DF8547E62D",
+            "0x9F4AF5B671E0949C",
+            "0xA89D84F877193E4D",
+            "0xE9C5349DF1128B28"
+          ]
+        },
+        {
+          "type": "particles",
+          "include": [
+            "0x1926BF2E6B12E720",
+            "0x91FC00C325F5200B",
+            "0xA424C1FF90103592",
+            "0xD3E007E59B403D02"
+          ]
+        },
+        {
+          "type": "physics",
+          "include": [
+            "0x00BCF8247A544CDC",
+            "0x16023E554FEE830E",
+            "0x49674794A165EDA8",
+            "0x5D142C3A73EBC634"
+          ]
+        },
+        {
+          "type": "state_machine",
+          "include": [
+            "0x00BCF8247A544CDC",
+            "0x16023E554FEE830E",
+            "0x49674794A165EDA8",
+            "0x5D142C3A73EBC634",
+            "0xD778E7FDF9ECA866"
+          ]
+        },
+        {
+          "type": "texture",
+          "include": [
+            "0x002A2A3988880FED",
+            "0x034FBDB839F18A8B",
+            "0x09E809594B1B2B7A",
+            "0x3C785D7293267597",
+            "0x46A75CC6792104B5",
+            "0x484AF3DA6BCF552C",
+            "0x580354B30DA12849",
+            "0x684BF5CBDBB417B3",
+            "0x6A6DA1E8B411F31E",
+            "0x6CB52FF281C71B48",
+            "0x946255BFA3B4ECDA",
+            "0x9FA64FEC3B0FFA29",
+            "0xA89D84F877193E4D",
+            "0xAD387E69687B05A2",
+            "0xB2DAF1D415B4140D",
+            "0xBDBE8CBE0F5D7DD9",
+            "0xBEBA1E47F0D9F7A9",
+            "0xC92A4B2210CE932C",
+            "0xCCF26FE3EB0CB8B2",
+            "0xDDEC66121AD598F5",
+            "0xEAC979F9D9376641"
+          ]
+        },
+        {
+          "type": "unit",
+          "include": [
+            "0x00BCF8247A544CDC",
+            "0x16023E554FEE830E",
+            "0x49674794A165EDA8",
+            "0x5D142C3A73EBC634",
+            "0x9A030A53A7BD6C0A",
+            "0xD778E7FDF9ECA866"
+          ]
+        },
+        {
+          "type": "wwise_bank",
+          "include": [
+            "0x323AD3B61F5FD2C1"
+          ]
+        },
+        {
+          "type": "wwise_dep",
+          "include": [
+            "0x323AD3B61F5FD2C1"
+          ]
+        },
+        {
+          "type": "0x504B55235D21440E",
+          "include": [
+            "0x00593C1DE35C8D2D",
+            "0x04D320F21DE6E87A",
+            "0x23AC3E6384D9BA21",
+            "0x36CEBF4135F7E6E5",
+            "0x36DFBA15A5BD92DB",
+            "0x42AA60263AD6F212",
+            "0x4F947C7C50721415",
+            "0x5A3AAA8D0F1D0AA5",
+            "0x6817C5BCA6A3AACA",
+            "0x6C76F543738D7B6E",
+            "0x6F3E47177F7DCBFB",
+            "0x77A7477346D5B162",
+            "0x892B491DD2A2A6A7",
+            "0x9BF35BAB750EA477",
+            "0xA4976472F636CB3B",
+            "0xAA651AE8CF6C5222",
+            "0xD9A0E2C324D5F6AA",
+            "0xEB626061E0883DB6",
+            "0xEB98C157783BC530",
+            "0xF10F763B40055D80",
+            "0xF4368F4F93DF68DD"
+          ]
+        }
+      ]
+    }
+  ]
+}
