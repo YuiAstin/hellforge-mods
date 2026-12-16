@@ -22,7 +22,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -339,6 +339,41 @@ static void Finish(void)
     g_jobHead = g_jobTail = 0;
     atomic_store(&g_busy, 0);
 }
+/* Enemies have no loadout package; a unit the mission lacks is in the game's own packages, found offline by which
+ * package resources list it (all of them are asked for: each is small). */
+typedef struct UnitPkgs { uint64_t unit; uint64_t pkg[4]; } UnitPkgs;
+static const UnitPkgs kUnitPkgs[] = {
+    /* the Automaton tanks' hull (Annihilator, Shredder, Barrager) */
+    {0x00BCF8247A544CDCull, {0x063A5B895ED482E6ull, 0x1A3DC966179BD5A4ull, 0x62EC9C912C88C15Dull, 0x8E9247646CCEA917ull}},
+};
+/* 1 all resident, 0 loading, -1 refused or none known */
+static int LoadUnitPackages(uint64_t unit)
+{
+    for (unsigned i = 0; i < sizeof kUnitPkgs / sizeof *kUnitPkgs; i++)
+    {
+        if (kUnitPkgs[i].unit != unit) continue;
+        int all = 1;
+        for (int k = 0; k < 4 && kUnitPkgs[i].pkg[k]; k++)
+        {
+            int r = hf->load_package(self, kUnitPkgs[i].pkg[k]);
+            if (!r) { Log("load_package refused %016llX (%s)", (unsigned long long)kUnitPkgs[i].pkg[k], hf->last_log ? hf->last_log(self) : ""); return -1; }
+            if (r != HF_PACKAGE_RESIDENT) all = 0;
+        }
+        return all;
+    }
+    return -1;
+}
+/* every listed enemy's unit, once per mission, for the table above */
+static void LogUnits(void)
+{
+    for (int i = 0; i < NENEMIES; i++)
+    {
+        uint64_t unit = 0;
+        int ready = UnitReady(kEnemies[i].res, &unit);
+        Log("unit of %s (%016llX): %016llX%s", kEnemies[i].name, (unsigned long long)kEnemies[i].res, (unsigned long long)unit,
+            ready == 1 ? " (loaded)" : ready == 0 ? " (not loaded)" : " (unknown)");
+    }
+}
 /* One spawn a frame at most: a package that is still loading holds the queue */
 static void JobFrame(void)
 {
@@ -365,6 +400,21 @@ static void JobFrame(void)
     }
     uint64_t unit = 0;
     int ready = UnitReady(en->res, &unit);
+    if (ready == 0 && unit)
+    {
+        int u = LoadUnitPackages(unit);
+        if (u == 0)
+        {
+            if (g_jobAsked < 0) { g_jobAsked = g_now; Say("Loading the %s's packages...", en->name); }
+            if (g_now - g_jobAsked < 30) return;
+            Log("refused: %s: its unit's packages did not load in 30 s", en->name);
+            DropJobsOf(jb->enemy);
+            g_jobAsked = -1;
+            return;
+        }
+        g_jobAsked = -1;
+        if (u == 1) ready = UnitReady(en->res, &unit);
+    }
     if (ready != 1)
     {
         Log("refused: %s (%016llX): %s (package %s)", en->name, (unsigned long long)en->res,
@@ -427,6 +477,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (!game) return;
     uintptr_t pool = Pointer(game + 0x347CEA8);
     uint8_t running = 0;
+    static double unitsAt = -1;
     int was = g_inMission;
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (g_inMission != was)
@@ -437,7 +488,9 @@ static void Tick(HfMod* mod, float dt, void* user)
         g_jobHead = g_jobTail = 0;
         atomic_store(&g_busy, 0);
         Log("%s", g_inMission ? "mission started" : "mission over: spawns forgotten");
+        unitsAt = g_inMission ? g_now + 20 : -1;
     }
+    if (unitsAt >= 0 && g_now >= unitsAt) { unitsAt = -1; LogUnits(); }
     int paused = atomic_load(&g_pause);
     if (paused != wasPaused)
     {
