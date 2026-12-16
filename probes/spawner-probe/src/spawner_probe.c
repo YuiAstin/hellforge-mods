@@ -1,5 +1,5 @@
 /* Spawner (yui.spawner-probe): a test tool, no gameplay purpose. Spawns enemies on demand from a screen over the game
- * (F10), so other mods can be tested against them without waiting for the director.
+ * (End), so other mods can be tested against them without waiting for the director.
  *
  * Spawning goes the way Boss Probe and the W kit spawn entities: the entity's LoadoutPackage (+8) is loaded through
  * load_package, then RequestEntitySpawn makes it. An enemy of another faction than the mission's is only safe once its
@@ -22,7 +22,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -661,7 +661,7 @@ static int Draw(void* user, const HfDraw* d, const HfInput* in, float dt)
     LeaveCriticalSection(&g_lock);
     d->rect(x0 + 24, y0 + H - 92, x1 - 24, y0 + H - 50, HF_RGBA(28, 31, 37, 255), 0, 0);
     d->text(x0 + 36, y0 + H - 71, msg, 19, HF_FACE_BODY, HF_ALIGN_LEFT, !strncmp(msg, "Refused", 7) ? kWarn : kText);
-    d->text(x0 + 24, y0 + H - 24, "F10 or Esc closes.  Host or solo only.  Another faction's enemy waits for its package on the first spawn.", 17,
+    d->text(x0 + 24, y0 + H - 24, "End or Esc closes.  Host or solo only.  Another faction's enemy waits for its package on the first spawn.", 17,
         HF_FACE_BODY, HF_ALIGN_LEFT, kDim);
     return 1;
 }
@@ -683,7 +683,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     else Log("Pause director unavailable: DirectorSpawnAllowed is not the reviewed code or could not be hooked");
     g_ready = 1;
     g_rng ^= (uint32_t)GetTickCount();
-    Log("ready: %d enemies listed; F10 opens the screen in a mission (fire a shot first)", NENEMIES);
+    Log("ready: %d enemies listed; End opens the screen in a mission (fire a shot first)", NENEMIES);
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -694,9 +694,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         strcmp(api->build_id(), BUILD))
         return 1;
     InitializeCriticalSection(&g_lock);
-    Log("Spawner " VERSION ": enemies on demand (F10)");
-    static HfScreen screen = {sizeof(HfScreen), "Spawner", VK_F10, HF_SCREEN_MODAL, NULL, Draw, NULL, NULL};
-    if (!api->add_screen(mod, &screen)) Log("the screen was refused (modloader.log says why): F10 does nothing");
+    Log("Spawner " VERSION ": enemies on demand (End)");
+    static HfScreen screen = {sizeof(HfScreen), "Spawner", VK_END, HF_SCREEN_MODAL, NULL, Draw, NULL, NULL};
+    if (!api->add_screen(mod, &screen)) Log("the screen was refused (modloader.log says why): End does nothing");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     if (!(api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
           api->on_game_thread(mod, Tick, NULL)))

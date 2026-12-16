@@ -5,7 +5,7 @@ Spawns enemies on demand, for testing other mods. Build 25480438 only. Solo or h
 ## Use
 
 1. Start a mission and fire a shot (the mod learns your Helldiver from it).
-2. Press **F10**. Esc or F10 closes the screen.
+2. Press **End**. Esc or End closes the screen.
 3. Pick a faction tab and an enemy. Typing filters all three factions; Backspace deletes, Delete clears.
 4. Pick a count (1, 3, 5, 10), where (on the crosshair, or 10 / 20 / 40 m ahead) and a formation (one group or
    spread out).
