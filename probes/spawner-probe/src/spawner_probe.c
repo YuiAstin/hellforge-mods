@@ -22,7 +22,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.8"
+#define VERSION "0.1.9"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -468,6 +468,12 @@ static void JobFrame(void)
     }
     uint64_t unit = 0;
     int ready = UnitReady(en->res, &unit);
+    if (ready == 0 && unit && en->res == HF_ENTITY_DRAGONROACH)
+    {
+        Say("Refused: the Dragonroach from this mod's package crashed the game (played); only where the mission has it.");
+        DropJobsOf(jb->enemy);
+        return;
+    }
     if (ready == 0 && unit && !FactionPresent(en->faction))
     {
         Say("Refused: %s is of a faction this mission does not have; that crashes the game for now (played: a Bile Titan on a bot mission).", en->name);
