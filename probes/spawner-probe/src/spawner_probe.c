@@ -22,7 +22,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.10"
+#define VERSION "0.1.11"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -468,7 +468,8 @@ static void JobFrame(void)
     }
     uint64_t unit = 0;
     int ready = UnitReady(en->res, &unit);
-    if (ready == 0 && unit && (en->res == HF_ENTITY_DRAGONROACH || en->size >= SZ_XXL))
+    /* played: the Dragonroach and the Hive Lord from the package crashed the game; the Vox Engine from it spawned fine */
+    if (ready == 0 && unit && (en->res == HF_ENTITY_DRAGONROACH || en->res == HF_ENTITY_HIVE_LORD || en->res == HF_ENTITY_LEVIATHAN))
     {
         Say("Refused: %s from this mod's package may crash the game (played: the Dragonroach and the Hive Lord did); only where the mission has it.", en->name);
         DropJobsOf(jb->enemy);
