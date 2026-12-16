@@ -22,7 +22,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -344,67 +344,67 @@ static void Finish(void)
  * smallest game package that lists it, found offline, less what the game data lacks), asked for here. */
 typedef struct UnitPkg { uint64_t unit; const char* package; } UnitPkg;
 static const UnitPkg kUnitPkgs[] = {
-    {0x00BCF8247A544CDCull, "yui/spawner_probe/tanks"},   /* the Automaton tanks' hull: Annihilator, Shredder, Barrager */
-    {0xBC242702FB46B7E7ull, "yui/spawner_probe/vox"},     /* the Vox Engine */
-    {0xC14E0E887E7D2106ull, "yui/spawner_probe/u_c14e0e887e7d2106"},    /* Scavenger */
-    {0xAAB438596F5E8FD9ull, "yui/spawner_probe/u_aab438596f5e8fd9"},    /* Pouncer */
-    {0x72A83E49CED6DB3Dull, "yui/spawner_probe/u_72a83e49ced6db3d"},    /* Bile Spitter */
-    {0xDB964631BE1CF501ull, "yui/spawner_probe/u_db964631be1cf501"},    /* Spore Burst Scavenger */
-    {0xA478D36A62A861F4ull, "yui/spawner_probe/u_a478d36a62a861f4"},    /* Hunter, Hunter (tier 2) */
-    {0xD7E2C78B1EF4A8E1ull, "yui/spawner_probe/u_d7e2c78b1ef4a8e1"},    /* Predator Hunter */
-    {0xC28B3482E73D1EA9ull, "yui/spawner_probe/u_c28b3482e73d1ea9"},    /* Spore Burst Hunter */
-    {0x64090088502435DDull, "yui/spawner_probe/u_64090088502435dd"},    /* Shrieker */
-    {0x09872E66D1276E1Full, "yui/spawner_probe/u_09872e66d1276e1f"},    /* Warrior, Warrior (tier 2) */
-    {0x10081ACEF6163EF6ull, "yui/spawner_probe/u_10081acef6163ef6"},    /* Bile Warrior */
-    {0x1BAEEF36A88AE579ull, "yui/spawner_probe/u_1baeef36a88ae579"},    /* Spore Burst Warrior */
-    {0xA35207C6F2150806ull, "yui/spawner_probe/u_a35207c6f2150806"},    /* Rupture Warrior */
-    {0xA1F37BF2A40FBDE4ull, "yui/spawner_probe/u_a1f37bf2a40fbde4"},    /* Hive Guard */
-    {0xD522FD4748D443A5ull, "yui/spawner_probe/u_d522fd4748d443a5"},    /* Brood Commander */
-    {0xF79CD8BB654397DFull, "yui/spawner_probe/u_f79cd8bb654397df"},    /* Alpha Commander */
-    {0xF540CA9D9D4A422Eull, "yui/spawner_probe/u_f540ca9d9d4a422e"},    /* Stalker, Predator Stalker */
-    {0x36AA99CCE5E60146ull, "yui/spawner_probe/u_36aa99cce5e60146"},    /* Bile Spewer */
-    {0xCC7022FDD172089Bull, "yui/spawner_probe/u_cc7022fdd172089b"},    /* Nursing Spewer */
-    {0xA381A11C07D3EB94ull, "yui/spawner_probe/u_a381a11c07d3eb94"},    /* Rupture Spewer */
-    {0x1A7FCDFF98C664B0ull, "yui/spawner_probe/u_1a7fcdff98c664b0"},    /* Charger */
-    {0x6B202392F4AB605Eull, "yui/spawner_probe/u_6b202392f4ab605e"},    /* Spore Charger */
-    {0x0AB7B92B131C228Cull, "yui/spawner_probe/u_0ab7b92b131c228c"},    /* Rupture Charger */
-    {0x3AFF5FD7D5450B99ull, "yui/spawner_probe/u_3aff5fd7d5450b99"},    /* Charger Behemoth */
-    {0xDCF8E74212FBEE3Bull, "yui/spawner_probe/u_dcf8e74212fbee3b"},    /* Impaler */
-    {0x9E2E17F2CCCCAFDDull, "yui/spawner_probe/u_9e2e17f2ccccafdd"},    /* Bile Titan */
-    {0xEF04CB84D097A497ull, "yui/spawner_probe/u_ef04cb84d097a497"},    /* Spore Burst Bile Titan */
-    {0x960B48A421A3FAAAull, "yui/spawner_probe/u_960b48a421a3faaa"},    /* Dragonroach */
-    {0xD465D9C7F77A07CBull, "yui/spawner_probe/u_d465d9c7f77a07cb"},    /* Hive Lord */
-    {0xB2B3056BDF28E57Bull, "yui/spawner_probe/u_b2b3056bdf28e57b"},    /* Trooper, Raider, Scout Raider, Rocket Raider, Brawler */
-    {0x64BA5F030B114EC1ull, "yui/spawner_probe/u_64ba5f030b114ec1"},    /* Trooper (shotgun), Marauder */
-    {0x9821303BD499CD62ull, "yui/spawner_probe/u_9821303bd499cd62"},    /* Trooper (jump pack), Assault Raider */
-    {0x9F57782F00E6ED20ull, "yui/spawner_probe/u_9f57782f00e6ed20"},    /* Pyro Trooper */
-    {0xA71AAFD82C6EBC92ull, "yui/spawner_probe/u_a71aafd82c6ebc92"},    /* Commissar */
-    {0xA6A68D8AF177F3A1ull, "yui/spawner_probe/u_a6a68d8af177f3a1"},    /* Berserker, Berserker (jump pack) */
-    {0xAE63E525853D7044ull, "yui/spawner_probe/u_ae63e525853d7044"},    /* Devastator, Conflagration Devastator */
-    {0x3D9C95BD03C0C7CFull, "yui/spawner_probe/u_3d9c95bd03c0c7cf"},    /* Heavy Devastator, Incendiary MG Devastator */
-    {0xDB7139323C40AE6Full, "yui/spawner_probe/u_db7139323c40ae6f"},    /* Rocket Devastator */
-    {0x746A7F3BEDA32699ull, "yui/spawner_probe/u_746a7f3beda32699"},    /* Agitator, Radical */
-    {0xF8131632AA867107ull, "yui/spawner_probe/u_f8131632aa867107"},    /* Scout Strider, Reinforced Scout Strider */
-    {0x846BC06C6B213A06ull, "yui/spawner_probe/u_846bc06c6b213a06"},    /* Hulk Bruiser, Hulk Obliterator, Hulk Firebomber */
-    {0xB16493B009EEC762ull, "yui/spawner_probe/u_b16493b009eec762"},    /* Hulk Scorcher */
-    {0x282EB766C1FFA6A1ull, "yui/spawner_probe/u_282eb766c1ffa6a1"},    /* Gunship */
-    {0xEF570293245A17C2ull, "yui/spawner_probe/u_ef570293245a17c2"},    /* War Strider */
-    {0xD37E8D120D2836E3ull, "yui/spawner_probe/u_d37e8d120d2836e3"},    /* Factory Strider */
-    {0x78E1497571012C47ull, "yui/spawner_probe/u_0adc9f9173ad8e1d"},    /* Voteless */
-    {0x0ADC9F9173AD8E1Dull, "yui/spawner_probe/u_0adc9f9173ad8e1d"},    /* Voteless (v2) */
-    {0x44458A2C52B002FBull, "yui/spawner_probe/u_0adc9f9173ad8e1d"},    /* Voteless (v3) */
-    {0xDA40BB347C7447F2ull, "yui/spawner_probe/u_da40bb347c7447f2"},    /* Overseer, Xenobite Ardent */
-    {0x604A794EC45BB820ull, "yui/spawner_probe/u_604a794ec45bb820"},    /* Elevated Overseer */
-    {0xE8F19A0AA958E46Dull, "yui/spawner_probe/u_e8f19a0aa958e46d"},    /* Crescent Overseer */
-    {0xAC60E78435098C9Dull, "yui/spawner_probe/u_19e18b46ec55d94a"},    /* Watcher */
-    {0xCC188F0C80505C6Cull, "yui/spawner_probe/u_cc188f0c80505c6c"},    /* Wretch */
-    {0x67DC32DCA4F02D33ull, "yui/spawner_probe/u_67dc32dca4f02d33"},    /* Fleshmob */
-    {0x905809A4C28D8A45ull, "yui/spawner_probe/u_905809a4c28d8a45"},    /* Crusher */
-    {0x453FE22C634EB30Full, "yui/spawner_probe/u_453fe22c634eb30f"},    /* Gatekeeper */
-    {0x20B9C7734DAEAD65ull, "yui/spawner_probe/u_20b9c7734daead65"},    /* Veracitor */
-    {0x19E18B46EC55D94Aull, "yui/spawner_probe/u_19e18b46ec55d94a"},    /* Stingray */
-    {0x965EAE5A51ACDD4Aull, "yui/spawner_probe/u_965eae5a51acdd4a"},    /* Harvester, Harvester (tier 2) */
-    {0xF22D027B37BEF107ull, "yui/spawner_probe/u_f22d027b37bef107"},    /* Leviathan */
+    {0x00BCF8247A544CDCull, "yui/spawner_probe/automatons"},   /* the Automaton tanks' hull: Annihilator, Shredder, Barrager */
+    {0xBC242702FB46B7E7ull, "yui/spawner_probe/automatons"},     /* the Vox Engine */
+    {0xC14E0E887E7D2106ull, "yui/spawner_probe/terminids"},    /* Scavenger */
+    {0xAAB438596F5E8FD9ull, "yui/spawner_probe/terminids"},    /* Pouncer */
+    {0x72A83E49CED6DB3Dull, "yui/spawner_probe/terminids"},    /* Bile Spitter */
+    {0xDB964631BE1CF501ull, "yui/spawner_probe/terminids"},    /* Spore Burst Scavenger */
+    {0xA478D36A62A861F4ull, "yui/spawner_probe/terminids"},    /* Hunter, Hunter (tier 2) */
+    {0xD7E2C78B1EF4A8E1ull, "yui/spawner_probe/terminids"},    /* Predator Hunter */
+    {0xC28B3482E73D1EA9ull, "yui/spawner_probe/terminids"},    /* Spore Burst Hunter */
+    {0x64090088502435DDull, "yui/spawner_probe/terminids"},    /* Shrieker */
+    {0x09872E66D1276E1Full, "yui/spawner_probe/terminids"},    /* Warrior, Warrior (tier 2) */
+    {0x10081ACEF6163EF6ull, "yui/spawner_probe/terminids"},    /* Bile Warrior */
+    {0x1BAEEF36A88AE579ull, "yui/spawner_probe/terminids"},    /* Spore Burst Warrior */
+    {0xA35207C6F2150806ull, "yui/spawner_probe/terminids"},    /* Rupture Warrior */
+    {0xA1F37BF2A40FBDE4ull, "yui/spawner_probe/terminids"},    /* Hive Guard */
+    {0xD522FD4748D443A5ull, "yui/spawner_probe/terminids"},    /* Brood Commander */
+    {0xF79CD8BB654397DFull, "yui/spawner_probe/terminids"},    /* Alpha Commander */
+    {0xF540CA9D9D4A422Eull, "yui/spawner_probe/terminids"},    /* Stalker, Predator Stalker */
+    {0x36AA99CCE5E60146ull, "yui/spawner_probe/terminids"},    /* Bile Spewer */
+    {0xCC7022FDD172089Bull, "yui/spawner_probe/terminids"},    /* Nursing Spewer */
+    {0xA381A11C07D3EB94ull, "yui/spawner_probe/terminids"},    /* Rupture Spewer */
+    {0x1A7FCDFF98C664B0ull, "yui/spawner_probe/terminids"},    /* Charger */
+    {0x6B202392F4AB605Eull, "yui/spawner_probe/terminids"},    /* Spore Charger */
+    {0x0AB7B92B131C228Cull, "yui/spawner_probe/terminids"},    /* Rupture Charger */
+    {0x3AFF5FD7D5450B99ull, "yui/spawner_probe/terminids"},    /* Charger Behemoth */
+    {0xDCF8E74212FBEE3Bull, "yui/spawner_probe/terminids"},    /* Impaler */
+    {0x9E2E17F2CCCCAFDDull, "yui/spawner_probe/terminids"},    /* Bile Titan */
+    {0xEF04CB84D097A497ull, "yui/spawner_probe/terminids"},    /* Spore Burst Bile Titan */
+    {0x960B48A421A3FAAAull, "yui/spawner_probe/terminids"},    /* Dragonroach */
+    {0xD465D9C7F77A07CBull, "yui/spawner_probe/terminids"},    /* Hive Lord */
+    {0xB2B3056BDF28E57Bull, "yui/spawner_probe/automatons"},    /* Trooper, Raider, Scout Raider, Rocket Raider, Brawler */
+    {0x64BA5F030B114EC1ull, "yui/spawner_probe/automatons"},    /* Trooper (shotgun), Marauder */
+    {0x9821303BD499CD62ull, "yui/spawner_probe/automatons"},    /* Trooper (jump pack), Assault Raider */
+    {0x9F57782F00E6ED20ull, "yui/spawner_probe/automatons"},    /* Pyro Trooper */
+    {0xA71AAFD82C6EBC92ull, "yui/spawner_probe/automatons"},    /* Commissar */
+    {0xA6A68D8AF177F3A1ull, "yui/spawner_probe/automatons"},    /* Berserker, Berserker (jump pack) */
+    {0xAE63E525853D7044ull, "yui/spawner_probe/automatons"},    /* Devastator, Conflagration Devastator */
+    {0x3D9C95BD03C0C7CFull, "yui/spawner_probe/automatons"},    /* Heavy Devastator, Incendiary MG Devastator */
+    {0xDB7139323C40AE6Full, "yui/spawner_probe/automatons"},    /* Rocket Devastator */
+    {0x746A7F3BEDA32699ull, "yui/spawner_probe/automatons"},    /* Agitator, Radical */
+    {0xF8131632AA867107ull, "yui/spawner_probe/automatons"},    /* Scout Strider, Reinforced Scout Strider */
+    {0x846BC06C6B213A06ull, "yui/spawner_probe/automatons"},    /* Hulk Bruiser, Hulk Obliterator, Hulk Firebomber */
+    {0xB16493B009EEC762ull, "yui/spawner_probe/automatons"},    /* Hulk Scorcher */
+    {0x282EB766C1FFA6A1ull, "yui/spawner_probe/automatons"},    /* Gunship */
+    {0xEF570293245A17C2ull, "yui/spawner_probe/automatons"},    /* War Strider */
+    {0xD37E8D120D2836E3ull, "yui/spawner_probe/automatons"},    /* Factory Strider */
+    {0x78E1497571012C47ull, "yui/spawner_probe/illuminate"},    /* Voteless */
+    {0x0ADC9F9173AD8E1Dull, "yui/spawner_probe/illuminate"},    /* Voteless (v2) */
+    {0x44458A2C52B002FBull, "yui/spawner_probe/illuminate"},    /* Voteless (v3) */
+    {0xDA40BB347C7447F2ull, "yui/spawner_probe/illuminate"},    /* Overseer, Xenobite Ardent */
+    {0x604A794EC45BB820ull, "yui/spawner_probe/illuminate"},    /* Elevated Overseer */
+    {0xE8F19A0AA958E46Dull, "yui/spawner_probe/illuminate"},    /* Crescent Overseer */
+    {0xAC60E78435098C9Dull, "yui/spawner_probe/illuminate"},    /* Watcher */
+    {0xCC188F0C80505C6Cull, "yui/spawner_probe/illuminate"},    /* Wretch */
+    {0x67DC32DCA4F02D33ull, "yui/spawner_probe/illuminate"},    /* Fleshmob */
+    {0x905809A4C28D8A45ull, "yui/spawner_probe/illuminate"},    /* Crusher */
+    {0x453FE22C634EB30Full, "yui/spawner_probe/illuminate"},    /* Gatekeeper */
+    {0x20B9C7734DAEAD65ull, "yui/spawner_probe/illuminate"},    /* Veracitor */
+    {0x19E18B46EC55D94Aull, "yui/spawner_probe/illuminate"},    /* Stingray */
+    {0x965EAE5A51ACDD4Aull, "yui/spawner_probe/illuminate"},    /* Harvester, Harvester (tier 2) */
+    {0xF22D027B37BEF107ull, "yui/spawner_probe/illuminate"},    /* Leviathan */
 };
 /* 1 resident, 0 loading, -1 refused or none known */
 static int LoadUnitPackages(uint64_t unit)
