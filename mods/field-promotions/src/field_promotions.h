@@ -144,3 +144,12 @@ int wp_level(void);
 int wp_setting(const char* key, double v);
 void wp_write_defaults(FILE* f);
 int wp_hud_gear(FpGear* out, int max);
+
+/* hot_dog.c: the AX/FLAM-75 Hot Dog */
+int hd_init(const HfApi* hf, HfMod* mod);
+void hd_kills(uint64_t resource, int added);
+void hd_reset(void);
+void hd_tick(double now, float dt);
+int hd_level(void);
+int hd_setting(const char* key, double v);
+void hd_write_defaults(FILE* f);
