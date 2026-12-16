@@ -22,7 +22,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.11"
+#define VERSION "0.1.12"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -468,10 +468,11 @@ static void JobFrame(void)
     }
     uint64_t unit = 0;
     int ready = UnitReady(en->res, &unit);
-    /* played: the Dragonroach and the Hive Lord from the package crashed the game; the Vox Engine from it spawned fine */
-    if (ready == 0 && unit && (en->res == HF_ENTITY_DRAGONROACH || en->res == HF_ENTITY_HIVE_LORD || en->res == HF_ENTITY_LEVIATHAN))
+    /* played: every Terminid and Illuminate enemy spawned from the packages crashed the game (Dragonroach, Hive Lord, Spore
+     * Burst Bile Titan, Crusher); the Automatons' (tanks, Vox Engine) spawn fine */
+    if (ready == 0 && unit && en->faction != AUTOMATONS)
     {
-        Say("Refused: %s from this mod's package may crash the game (played: the Dragonroach and the Hive Lord did); only where the mission has it.", en->name);
+        Say("Refused: %s is not in this mission, and a Terminid or Illuminate enemy brought in by this mod crashes the game.", en->name);
         DropJobsOf(jb->enemy);
         return;
     }
