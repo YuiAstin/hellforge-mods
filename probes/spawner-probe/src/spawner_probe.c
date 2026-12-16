@@ -22,7 +22,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -345,6 +345,7 @@ static void Finish(void)
 typedef struct UnitPkg { uint64_t unit; const char* package; } UnitPkg;
 static const UnitPkg kUnitPkgs[] = {
     {0x00BCF8247A544CDCull, "yui/spawner_probe/tanks"},   /* the Automaton tanks' hull: Annihilator, Shredder, Barrager */
+    {0xBC242702FB46B7E7ull, "yui/spawner_probe/vox"},     /* the Vox Engine */
 };
 /* 1 resident, 0 loading, -1 refused or none known */
 static int LoadUnitPackages(uint64_t unit)

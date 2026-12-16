@@ -171,6 +171,167 @@
           ]
         }
       ]
+    },
+    {
+      "package": "yui/spawner_probe/vox",
+      "load": "request",
+      "resources": [
+        {
+          "type": "animation",
+          "include": [
+            "0x3A64700E61A1CFEF",
+            "0x41055497DE295789",
+            "0x41763312489A6934",
+            "0x44C6108EE609ECC2",
+            "0x5B81C1B6083BC3E7",
+            "0x61CEAEEE0F060CE3",
+            "0x6FCF4F246515FBE0",
+            "0x78C63A7D02695EA8",
+            "0x7DC969ED3E4C59DD",
+            "0x8AC074DA5F7135B5",
+            "0xA3B08C84D59877CC",
+            "0xAFCE356F74B089A1",
+            "0xBDBFDBD44017813E",
+            "0xC5F3D8C727A7DD56",
+            "0xD68496A2F8D2254F",
+            "0xD98B2B3A040414F8",
+            "0xE22A2E2E16E74394",
+            "0xF4A381E5FB034071"
+          ]
+        },
+        {
+          "type": "bones",
+          "include": [
+            "0x48C91E42B9F16512",
+            "0x843D18D4B5512B63",
+            "0xABDC3C3C4EB8E1EE",
+            "0xBC242702FB46B7E7"
+          ]
+        },
+        {
+          "type": "material",
+          "include": [
+            "0x0ED8D53F09E0E351",
+            "0x254272FBB9EC2391",
+            "0x4D55E40CFE976597",
+            "0x539E6FD744C56879",
+            "0x58D91CBF525AB3A3",
+            "0x59F63B90749A4B58",
+            "0x5ED1986BE5C7A545",
+            "0x86ED440328237E9D",
+            "0x88C1FCAC6DE0009B",
+            "0xA7FFC58904A9617A",
+            "0xAE2B25CEB8CF7EA5",
+            "0xC49585FE6AE10382",
+            "0xCF27EC9634E52E54",
+            "0xCF998DF81AC7A490",
+            "0xDDEF6938843E85B4",
+            "0xDDF6D77A71439FBD",
+            "0xE077DBD81B107B3F",
+            "0xEA67E9A170CDCF6C",
+            "0xF9D7F2983C21F621"
+          ]
+        },
+        {
+          "type": "particles",
+          "include": [
+            "0x11962D1BA3AE7F02",
+            "0x372206A287141D0D",
+            "0xA424C1FF90103592",
+            "0xA4914C29484005FC"
+          ]
+        },
+        {
+          "type": "physics",
+          "include": [
+            "0x1188110AD42CEE1D",
+            "0x1F012C3A0FA74FE2",
+            "0x48C91E42B9F16512",
+            "0x843D18D4B5512B63",
+            "0x8C054C49C3C0D5DB",
+            "0xABDC3C3C4EB8E1EE",
+            "0xBC242702FB46B7E7"
+          ]
+        },
+        {
+          "type": "state_machine",
+          "include": [
+            "0x48C91E42B9F16512",
+            "0x843D18D4B5512B63",
+            "0xABDC3C3C4EB8E1EE",
+            "0xBC242702FB46B7E7"
+          ]
+        },
+        {
+          "type": "texture",
+          "include": [
+            "0x0158523F463FD092",
+            "0x0892D4FF8C130F5B",
+            "0x0AE757A11CCF8221",
+            "0x16AAE9FD18BEA239",
+            "0x1AEE829BB5C3AD15",
+            "0x1D735B0F8FC23BFF",
+            "0x259F490E32A0489D",
+            "0x32945F6D5E82F001",
+            "0x35991433C4CE54F5",
+            "0x442AE3D7C293B05D",
+            "0x4C717A50397B264F",
+            "0x55C9D8854F5738D0",
+            "0x653886D31DBFD7E6",
+            "0x65B603AB24405AD1",
+            "0x699457437CAB0247",
+            "0x771A17143EEAB914",
+            "0x7F2691C112F6DBD3",
+            "0x84946CD0707B09D9",
+            "0x95ADAFDCBF8D7E5B",
+            "0x99B82395C2C6EC13",
+            "0x9C22F8873C1E50E9",
+            "0xA7912699DA9674AB",
+            "0xB755B17DED2FC821",
+            "0xC32F0A38A37F496E",
+            "0xC726C0DB94320926",
+            "0xCEC1C3F917991433",
+            "0xD01DDEA73C08D30B",
+            "0xDC6765AF1B46AF53",
+            "0xE35EF2A1593C2C74",
+            "0xEAD8E144F4F14709",
+            "0xFB8D9FF45D0C27C5",
+            "0xFE6CABE421AB685F"
+          ]
+        },
+        {
+          "type": "unit",
+          "include": [
+            "0x07D297C39E0E01F1",
+            "0x1188110AD42CEE1D",
+            "0x1F012C3A0FA74FE2",
+            "0x48C91E42B9F16512",
+            "0x843D18D4B5512B63",
+            "0x8C054C49C3C0D5DB",
+            "0xABDC3C3C4EB8E1EE",
+            "0xBC242702FB46B7E7",
+            "0xEC5CAF6DF3D77D11"
+          ]
+        },
+        {
+          "type": "wwise_bank",
+          "include": [
+            "0x6CBF1996CEE5C75D"
+          ]
+        },
+        {
+          "type": "wwise_dep",
+          "include": [
+            "0x6CBF1996CEE5C75D"
+          ]
+        },
+        {
+          "type": "0x1D59BD6687DB6B33",
+          "include": [
+            "0xABDC3C3C4EB8E1EE"
+          ]
+        }
+      ]
     }
   ]
 }
