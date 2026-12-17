@@ -26,6 +26,8 @@ KB_VAR int kb_msgKindCount;
 KB_VAR uint32_t kb_msgSeq;
 KB_VAR struct { uint64_t peer; uint32_t seq; uint32_t avatar; } kb_peers[KB_PEERS];
 KB_VAR uint32_t kb_role = HF_SESSION_SOLO, kb_roleVersion = UINT32_MAX;
+/* the kit's co-op switch (0: the kit acts as if solo on every machine, sends nothing and takes no messages) */
+KB_VAR int kb_coopOn = 1;
 
 /* the role now: HF_SESSION_SOLO, _HOST or _JOINER (solo when HellForge has no session call) */
 KB_FN uint32_t KbRole(void)
@@ -43,9 +45,9 @@ KB_FN uint32_t KbRole(void)
     return s.role;
 }
 /* solo or host: this machine may act on the shared world (explosions, projectiles, statuses, spawns, enemies) */
-KB_FN int KbActsForAll(void) { return KbRole() != HF_SESSION_JOINER; }
+KB_FN int KbActsForAll(void) { return !kb_coopOn || KbRole() != HF_SESSION_JOINER; }
 /* co-op: there are other machines to tell */
-KB_FN int KbInCoop(void) { return KbRole() != HF_SESSION_SOLO; }
+KB_FN int KbInCoop(void) { return kb_coopOn && KbRole() != HF_SESSION_SOLO; }
 
 /* an entity's network id, checked both ways; 0 when it has none */
 KB_FN uint32_t NetOf(uint32_t entity)
@@ -130,7 +132,7 @@ KB_FN void KbMessage(HfMod* mod, const HfEventInfo* info, void* user)
     static unsigned told;
     const HfMessageEvent* m = (const HfMessageEvent*)info;
     KbMsg h;
-    if (!m->from || m->bytes < sizeof h) return;
+    if (!kb_coopOn || !m->from || m->bytes < sizeof h) return;
     memcpy(&h, m->data, sizeof h);
     KbMsgKind* k = KbMsgKindOf(h.tag);
     const char* why = NULL;

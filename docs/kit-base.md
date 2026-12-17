@@ -266,6 +266,7 @@ The kits had no co-op handling: every machine ran every skill locally. `kb_coop.
 | `NetOf`, `EntityOfNet` | An entity as a network id and back. Messages carry network ids, never local entity ids. |
 | `KbMsgOn`, `KbSend` | A kind of message (tag, size range, handler) and sending it to everyone or the host. |
 | `KbMessage` | Drops a message of the wrong size, out of order, from a sender that is not that player's Helldiver, or outside a mission. |
+| `kb_coopOn` | A kit's off switch: 0 acts as if solo everywhere and sends and takes nothing. |
 | `KbCoopInit`, `KbCoopEnd` | The listeners; a per-mission count of messages sent, taken and dropped, for bug reports. |
 
 How a kit uses it:
