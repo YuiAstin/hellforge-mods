@@ -255,6 +255,38 @@ Anything else is one when a row below fits.
 A worn pack has health and no behaviour, so `FoeKind` alone lets a hit on it count for nothing.
 - A kit's copy of `kb_friends.h` decides for that kit. Kits with an older copy keep their own tests until their next sync.
 
+## Co-op (kb_coop.h)
+
+The kits had no co-op handling: every machine ran every skill locally. `kb_coop.h` gives them the rules HellForge sets
+(its `docs/modding/concepts.md`, "Co-op"), the way the Acolyte Staff mod applies them (read as data, no code taken).
+
+| Piece | What it does |
+|---|---|
+| `KbRole`, `KbActsForAll`, `KbInCoop` | The role now. Only solo or the host may spawn explosions, projectiles, statuses, entities or change enemies. |
+| `NetOf`, `EntityOfNet` | An entity as a network id and back. Messages carry network ids, never local entity ids. |
+| `KbMsgOn`, `KbSend` | A kind of message (tag, size range, handler) and sending it to everyone or the host. |
+| `KbMessage` | Drops a message of the wrong size, out of order, from a sender that is not that player's Helldiver, or outside a mission. |
+| `KbCoopInit`, `KbCoopEnd` | The listeners; a per-mission count of messages sent, taken and dropped, for bug reports. |
+
+How a kit uses it:
+
+- **Acting on the shared world:** `if (KbActsForAll())` do it; else send the host a request, and the host checks it
+  (ranges, finite numbers, a rate) and does it.
+- **Effects others should see:** send them to everyone; each machine draws its own copy.
+- **State a player owns** (a shield, a charge): that player's machine sends it; the others keep a copy.
+
+Not covered yet, to find out in a co-op test (the Acolyte Staff does not answer these):
+
+- Whether an explosion the host spawns from code is shown on the joiners' screens, or only on the host's.
+- Whether a hit on a joiner's Helldiver can be applied on two machines (it would then count twice against a copy).
+- Whether animation events sent to another player's Helldiver on this machine stay, or the game's own sync overrides them.
+- Whether the host accepts a joiner moving their own Helldiver by code (teleports, dashes).
+- Kills from the host's strikes for a joiner are credited to the host.
+- Weapons a kit spawns for a joiner: entities are the host's to spawn; not changed yet.
+
+First user: the Melee Sword commission (private repo, 0.8.0). The released kits are unchanged until they adopt it.
+
+
 ## The shared hit hook
 
 HellForge chains at most 16 hooks on one function, and every kit hooks the hit calculation (game.dll+0x129DC30). So the
