@@ -156,6 +156,30 @@ KB_FN void KbMessage(HfMod* mod, const HfEventInfo* info, void* user)
     k->in++;
     k->fn(m->from, caster, m->data + sizeof h, h.bytes);
 }
+/* An explosion that every player sees. hf->spawn_explosion makes it in the host's world alone (the game's
+ * RequestExplosion: "this machine's world"), so a joiner saw nothing of one a kit set off (Melee Sword's AOE: its charge
+ * and blast are explosions; the sounds and the slash, drawn by each machine, were there). The game's own callers send
+ * rpc_do_explosion to the other machines themselves (game.dll+0x4C89C0 through 0xBE1340): the position, the type, the
+ * source's and the owner's network ids, the creditor's peer id and a third entity, none (0x7FFF). This does the same
+ * after the host's own. Each machine then runs the explosion for what it owns, as it does for an enemy's. Types are the
+ * same numbers everywhere: HellForge only lets players with the same mods play together. source: the Helldiver it comes
+ * from. Returns spawn_explosion's answer; 0 on a joiner (ask the host). Not yet played in co-op. */
+KB_FN int KbExplosion(uint32_t type, const float at[3], uint32_t source)
+{
+    if (!KbActsForAll()) return 0;
+    int done = hf->spawn_explosion(self, type, at);
+    if (!done || !KbInCoop() || HF_API(self)->size < offsetof(HfApi, rpc_send) + sizeof(void*) || !hf->rpc_send) return done;
+    uintptr_t user = Pointer(game + 0x347CEF0);   /* the local peer, as HellForge's own explosion call reads it */
+    uint64_t peer = 0;
+    int32_t kind = (int32_t)type, from = (int32_t)NetOf(source), none = 0x7FFF;
+    if (!from) from = none;
+    if (user) ReadAt(user + 0xB398, &peer, 8);
+    HfRpcArg a[6] = {{HF_RPC_KIND_VECTOR3, 12, at}, {1, 4, &kind}, {1, 4, &from}, {1, 4, &from}, {HF_RPC_KIND_U64, 8, &peer}, {1, 4, &none}};
+    static unsigned told;
+    if (hf->rpc_send(self, 0x24A7BFCBu /* rpc_do_explosion */, HF_TO_ALL, a, 6) && told++ < 5)
+        Log("co-op: explosion %u was not sent to the other players (HellForge's log says why): they will not see it", type);
+    return done;
+}
 /* the kit's init: the message and player listeners (before any KbMsgOn is fine) */
 KB_FN int KbCoopInit(void)
 {

@@ -264,6 +264,7 @@ The kits had no co-op handling: every machine ran every skill locally. `kb_coop.
 |---|---|
 | `KbRole`, `KbActsForAll`, `KbInCoop` | The role now. Only solo or the host may spawn explosions, projectiles, statuses, entities or change enemies. |
 | `NetOf`, `EntityOfNet` | An entity as a network id and back. Messages carry network ids, never local entity ids. |
+| `KbExplosion` | An explosion every player sees: the host's own, then the game's explosion message to the others. Not yet played in co-op. |
 | `KbMsgOn`, `KbSend` | A kind of message (tag, size range, handler) and sending it to everyone or the host. |
 | `KbMessage` | Drops a message of the wrong size, out of order, from a sender that is not that player's Helldiver, or outside a mission. |
 | `kb_coopOn` | A kit's off switch: 0 acts as if solo everywhere and sends and takes nothing. |
@@ -274,11 +275,18 @@ How a kit uses it:
 - **Acting on the shared world:** `if (KbActsForAll())` do it; else send the host a request, and the host checks it
   (ranges, finite numbers, a rate) and does it.
 - **Effects others should see:** send them to everyone; each machine draws its own copy.
+- **Explosions:** call `KbExplosion`, never `hf->spawn_explosion` alone. An explosion a kit sets off exists in the
+  host's world only, effect and all, so joiners see nothing of it. The game sends its own explosions to the other
+  machines in a separate message; `KbExplosion` sends that message too.
+- **Anything a kit shows through the game** (an explosion's effect, a status, a spawned entity): ask "which machine
+  makes this, and how do the others learn of it?" before building on it. Units, sounds and shader effects a kit draws
+  itself are per machine: send a kit message and draw them on each.
 - **State a player owns** (a shield, a charge): that player's machine sends it; the others keep a copy.
 
 Not covered yet, to find out in a co-op test (the Acolyte Staff does not answer these):
 
-- Whether an explosion the host spawns from code is shown on the joiners' screens, or only on the host's.
+- Whether `KbExplosion`'s message shows the explosion on the joiners' screens. Without it they see nothing (reported
+  by Melee Sword's client: the AOE's charge and blast were missing for the joiner).
 - Whether a hit on a joiner's Helldiver can be applied on two machines (it would then count twice against a copy).
 - Whether animation events sent to another player's Helldiver on this machine stay, or the game's own sync overrides them.
 - Whether the host accepts a joiner moving their own Helldiver by code (teleports, dashes).
