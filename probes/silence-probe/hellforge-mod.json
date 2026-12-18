@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.silence-probe",
   "name": "Silence Probe (research)",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Research only, for Lappland: can an enemy's abilities be stopped for a while, all but its basic attack? Logs every ability each enemy kind starts. In a mission: Numpad 4 silences the enemies in a 25 x 25 m zone in front of you for 8 s (their running ability is interrupted, new ones stopped). Numpad 5 changes how they are stopped (I: interrupted the next frame, the default; R: refused outright; L: logged only). Numpad 6 lets each kind's basic attack through or not. Numpad 7 silences every enemy until pressed again, Numpad 8 refuses the director's encounter requests (breach and drop calls), and every breach or drop the game dispatches is logged with the abilities started just before it. Fire a shot first (the probe learns your Helldiver from it). Solo or host. Turn off when done.",
   "gameplay": false,
   "code": {

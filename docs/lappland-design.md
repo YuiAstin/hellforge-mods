@@ -171,7 +171,9 @@ Silence (Silence Probe 0.1 to 0.4, bugs and bots):
   cooldown is at 0. Holding an option's cooldown above 0 takes that ability from that one enemy: nothing starts, nothing
   is refused, no asking again. The behaviour manager is `[game+0x33266C8]`: entity map +0x2330, 0xA50 bytes of state
   per index at +0x2350 (+0x50 option rows of 0x60 bytes with the ability at +0, +0x58 count, +0x9C cooldowns).
-  Not known yet: whether a call (2854, 293) is one of these options or the kind's own state-8 ability (settings +0x184).
+  A Warrior's calls are options of its table (2852, and 2854 on a shared slot) [played: the table logged]; settings
+  +0x184 was 0 for every kind seen. Held for 6 s on everyone, enemies still attacked: Hunters had no option table read
+  at all, and a few abilities started outside it (Probe 0.6.1 logs each) [played, too short to judge].
 - **"The most started ability" is not the basic attack.** With that guess the probe let a Spitter's 382 through and
   stopped its 369 and 370, the real attacks [played]. Silence needs a list of specials to refuse, not a guess of
   what to allow.

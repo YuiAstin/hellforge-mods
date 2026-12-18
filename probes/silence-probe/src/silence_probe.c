@@ -31,7 +31,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.0"
+#define VERSION "0.6.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -199,6 +199,10 @@ static float DDispatch(void* encounters, uint32_t rdx, void* r8)
                      atomic_load(&g_all) ? "everyone silenced" : "no global silence", atomic_load(&g_calls) ? "REFUSED" : "allowed", k ? line : " none but basic ones");
     return o_dispatch(encounters, rdx, r8);
 }
+/* method C: what a silenced enemy still started, for the game thread to look up against its options */
+typedef struct Slip { uint32_t entity, ability; uint64_t res; } Slip;
+static Slip g_slip[64];
+static _Atomic unsigned g_slipNext, g_slipSeen;
 static uint64_t DStart(void* abilities, uint32_t entity, uint32_t ability, uint32_t mode, float speed, uint64_t s6, uint64_t s7)
 {
     uint64_t res = entity ? FoeRes(entity) : 0;
@@ -212,6 +216,11 @@ static uint64_t DStart(void* abilities, uint32_t entity, uint32_t ability, uint3
         if (!silent) a->started++;
         else if (g_allowBasic && (ability & 0xFFF) == Basic(r)) { a->passed++; fate = 2; }
         else { a->stopped++; stop = g_method < 2; fate = 1; }
+    }
+    if (silent && g_method == 3)
+    {
+        Slip* sl = &g_slip[atomic_fetch_add(&g_slipNext, 1) % 64];
+        sl->entity = entity; sl->ability = ability & 0xFFF; sl->res = res;
     }
     Recent* rc = &g_recent[g_recentNext++ % RECENT];
     rc->at = g_now;
@@ -304,7 +313,7 @@ static void SilenceZone(void)
  * The behaviour only chooses an option whose cooldown is at 0, so an option held above 0 is one this enemy cannot use:
  * its ability table changed for it alone, with nothing started and nothing refused. */
 #define BEHAVIOURS 0x33266C8u
-static uintptr_t CombatState(uint32_t e)
+static uintptr_t CombatStateOf(uint32_t e, uint32_t* state)
 {
     uintptr_t mgr = Pointer(game + BEHAVIOURS), table = mgr ? Pointer(mgr + 0x2330) : 0, states = mgr ? Pointer(mgr + 0x2350) : 0;
     uint32_t head[3]; /* slots, empty key, multiplier */
@@ -313,11 +322,18 @@ static uintptr_t CombatState(uint32_t e)
     {
         uint32_t slot[2];
         if (!ReadAt(table + (uintptr_t)((i + e * head[2]) & (head[0] - 1)) * 8, slot, sizeof slot)) return 0;
-        if (slot[0] == e) return slot[1] == 0xFFFFFFFFu ? 0 : states + (uintptr_t)slot[1] * 0xA50;
+        if (slot[0] == e)
+        {
+            if (slot[1] == 0xFFFFFFFFu) return 0;
+            /* +0x2360: 0x14 bytes per index, the first word the behaviour state the update switches on (9 is combat) */
+            if (state) { uintptr_t st = Pointer(mgr + 0x2360); *state = 0xFFFFFFFFu; if (st) ReadAt(st + (uintptr_t)slot[1] * 0x14, state, 4); }
+            return states + (uintptr_t)slot[1] * 0xA50;
+        }
         if (slot[0] == head[1]) return 0;
     }
     return 0;
 }
+static uintptr_t CombatState(uint32_t e) { return CombatStateOf(e, NULL); }
 /* the kind's settings record (0x511CC0's lookup: a table of 0x13C hashed 16-byte slots at [game+0x346BF98]+0xF12DE8,
  * records of 0x2DC bytes from +0x13C0): +0x184 the ability its behaviour state 8 starts */
 static uint32_t KindAbility184(uint64_t res)
@@ -340,9 +356,23 @@ static uint64_t g_dumped[KINDS];
 static _Atomic unsigned g_held;
 static void OptionsOf(uint32_t e, uint64_t res, int hold)
 {
-    uintptr_t st = CombatState(e), rows = st ? Pointer(st + 0x50) : 0;
-    uint32_t count = 0;
-    if (!rows || !ReadAt(st + 0x58, &count, 4) || !count || count > 16) return;
+    uint32_t bstate = 0, count = 0;
+    uintptr_t st = CombatStateOf(e, &bstate), rows = st ? Pointer(st + 0x50) : 0;
+    if (st) ReadAt(st + 0x58, &count, 4);
+    if (!rows || !count || count > 16)
+    {
+        /* a kind this table does not cover: say what was there, once it has been seen for a while */
+        static uint64_t odd[KINDS];
+        static unsigned seen[KINDS];
+        for (int i = 0; i < KINDS; i++)
+        {
+            if (odd[i] && odd[i] != res) continue;
+            if (!odd[i]) odd[i] = res;
+            if (++seen[i] == 600) Log("NO OPTIONS for kind %016llx (entity %u): combat state %s, option rows %s, count %u, behaviour state %u", (unsigned long long)res, e, st ? "found" : "none", rows ? "set" : "none", count, bstate);
+            break;
+        }
+        return;
+    }
     int known = 0, free = -1;
     for (int i = 0; i < KINDS; i++) { if (g_dumped[i] == res) known = 1; else if (!g_dumped[i] && free < 0) free = i; }
     if (!known && free >= 0)
@@ -372,8 +402,33 @@ static void OptionsOf(uint32_t e, uint64_t res, int hold)
         if (!hf->write(st + 0x9C + i * 4, &hold1, 4)) atomic_fetch_add(&g_held, 1);
     }
 }
+static void SlipsFrame(void)
+{
+    unsigned next = atomic_load(&g_slipNext), seen = atomic_load(&g_slipSeen);
+    static unsigned told;
+    if (next - seen > 64) seen = next - 64;
+    for (; seen != next; seen++)
+    {
+        Slip* sl = &g_slip[seen % 64];
+        uint32_t bstate = 0, count = 0;
+        uintptr_t st = CombatStateOf(sl->entity, &bstate), rows = st ? Pointer(st + 0x50) : 0;
+        if (st) ReadAt(st + 0x58, &count, 4);
+        int at = -1;
+        float cd = -1;
+        for (uint32_t i = 0; rows && i < count && i < 16; i++)
+        {
+            uint32_t ab = 0;
+            if (ReadAt(rows + (uintptr_t)i * 0x60, &ab, 4) && ab == sl->ability) { at = (int)i; ReadAt(st + 0x9C + i * 4, &cd, 4); break; }
+        }
+        if (told++ < 120)
+            Log("STARTED while silenced: ability %u of kind %016llx (entity %u), behaviour state %u; %s%d, its cooldown now %.1f (options %u)", sl->ability,
+                (unsigned long long)sl->res, sl->entity, bstate, at >= 0 ? "its option " : "not in its options ", at, (double)cd, count);
+    }
+    atomic_store(&g_slipSeen, next);
+}
 static void OptionsFrame(void)
 {
+    SlipsFrame();
     int all = atomic_load(&g_all);
     for (unsigned i = 0; i < FOES; i++)
     {
