@@ -3,7 +3,7 @@
  * talent and her two skills' effects, with any melee weapon. Her own sword, Wolf's Path and her parry come later.
  *
  *   Lord (trait): each melee swing also sends a slash forward: slash_share of the swing's damage to the first
- *     slash_targets enemies at her crosshair within slash_reach m that the swing itself did not hit.
+ *     slash_targets enemies ahead, the way the camera looks, within slash_reach m that the swing itself did not hit.
  *   Spiritual Destruction (talent): an enemy her swing or slash hits is silenced for silence_seconds s: its special
  *     abilities (calls, summons, leaps, charges, spit) cannot be used, its plain attacks stay.
  *   Sundial (key_s1, default Z: her swords, a later build): charged by her hits; at s1_hits it turns on by itself until
@@ -28,7 +28,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -75,7 +75,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; key_s1 (her swords) and key_s3 (Wolf's Path) come in a later build.\n"
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
                "; Lord: each melee swing also sends a slash forward: slash_share of the swing's damage (0.8: 80%%) to the first\n"
-               "; slash_targets enemies within slash_angle degrees of her crosshair and slash_reach m of her that the swing\n"
+               "; slash_targets enemies within slash_angle degrees of the way you look and slash_reach m of her that the swing\n"
                "; itself did not hit. It goes out when the blade lands, or slash_delay s into a swing that hits nothing.\n"
                "; slash_base: the swing's damage until a hit has shown it. slash_ap: the slash's armour penetration (3: medium;\n"
                "; 0: light).\n"
@@ -287,7 +287,7 @@ static void HoldOptions(int k)
         if ((kind->special >> i & 1) && (kind->id[i] == id || kind->id[i] == (id & 0xFFF)))
         {
             g_silentCutAt[k] = g_now;
-            if (Interrupt(e) && g_cuts++ < 30) Log("silence: ability %u of an enemy of kind %016llx was running: interrupted", id, (unsigned long long)g_silentRes[k]);
+            if (Interrupt(e) && g_cuts++ < 30) Log("silence: ability %u of entity %u (kind %016llx) was running: interrupted", id, e, (unsigned long long)g_silentRes[k]);
             return;
         }
 }
@@ -305,7 +305,8 @@ static void Silence(uint32_t e)
     if (fresh) { g_silentCutAt[slot] = 0; Pos(e, g_silentAt[slot]); }
     atomic_store(&g_silent[slot], e);
     HoldOptions(slot);
-    if (fresh && g_silences++ < 30) Log("Spiritual Destruction: an enemy of kind %016llx silenced for %.0f s", (unsigned long long)res, (double)s_silenceSeconds);
+    /* (its entity, to set beside other mods' logs of the same moment) */
+    if (fresh && g_silences++ < 60) Log("Spiritual Destruction: entity %u (kind %016llx) silenced for %.0f s", e, (unsigned long long)res, (double)s_silenceSeconds);
 }
 static void SilenceFrame(void)
 {
@@ -378,7 +379,7 @@ static void WolfSpirit(void)
 
 /* ---- Lord: the swing and its slash -------------------------------------------------------------------------------
  * A swing is told from her ability record: a melee ability that starts, or starts over. Its slash goes out when the
- * blade lands, or slash_delay s into a swing that hits nothing, to the enemies at her crosshair the swing itself has not
+ * blade lands, or slash_delay s into a swing that hits nothing, to the enemies ahead of her the swing itself has not
  * hit. A melee hit with no swing known (a weapon whose swing is not in the list) starts one of its own, so every
  * weapon's hits send slashes. */
 #define SWING_HITS 12
@@ -387,30 +388,43 @@ static int32_t g_swingDamage;   /* her held weapon's last melee hit, before her 
 static void Slash(void)
 {
     g_swing.pending = 0;
-    float me[3], cam[3], fwd[3];
-    if (s_slashReach <= 0 || !PlayerPose(me, NULL)) return;
-    if (!View(cam, fwd, NULL))
+    float me[3], aim[3], cam[3], look[3];
+    if (s_slashReach <= 0 || !PlayerPose(me, aim)) return;
+    if (!View(cam, look, NULL))
     {
-        if (!PlayerPose(me, fwd)) return;
+        memcpy(look, aim, sizeof look);
         cam[0] = me[0]; cam[1] = me[1]; cam[2] = me[2] + 1.5f;
     }
+    /* The slash runs along the ground the way the camera looks: its heading only. A swing is not aimed, and the camera of
+     * a Helldiver who is not aiming looks down at the ground a few metres ahead, so a cone about its own line passed
+     * over every enemy further out (0.1.0: no slash past 5 m). */
+    float hx = look[0], hy = look[1], hn = sqrtf(hx * hx + hy * hy);
+    if (!(hn > 0.05f)) { hx = aim[0]; hy = aim[1]; hn = sqrtf(hx * hx + hy * hy); }
+    if (!(hn > 0.05f)) return;
+    hx /= hn;
+    hy /= hn;
     float chest[3] = {me[0], me[1], me[2] + 1.2f};
     struct { uint32_t e; float d; } c[8];
-    int nc = 0;
+    int nc = 0, known = 0, reach = 0, ahead = 0, blocked = 0, refused = 0;
+    float nearD = 1e30f, nearOff = 0, nearSide = 0, nearUp = 0;
     for (int k = 0; k < FOES; k++)
     {
         uint32_t e = g_foe[k];
-        float q[3], dist;
+        float q[3];
         int swung = 0;
         for (int j = 0; j < g_swing.nhit; j++) swung |= g_swing.hit[j] == e;
         if (!e || swung || !TargetPos(e, g_foeRes[k], q)) continue;
-        float d2 = Dist2(q, chest);
-        if (d2 > s_slashReach * s_slashReach || (nc == 8 && d2 >= c[7].d)) continue;
-        /* at her crosshair: within slash_angle of it, or within a metre of its line (a big enemy up close) */
-        float w[3] = {q[0] - cam[0], q[1] - cam[1], q[2] - cam[2]}, along = w[0] * fwd[0] + w[1] * fwd[1] + w[2] * fwd[2];
-        float off = Off(cam, fwd, q, &dist), side2 = dist * dist - along * along;
-        float ahead = (q[0] - chest[0]) * fwd[0] + (q[1] - chest[1]) * fwd[1] + (q[2] - chest[2]) * fwd[2];   /* not between her and a camera behind her */
-        if (along <= 0 || ahead <= 0 || (off > s_slashAngle && side2 > 1.0f) || !Alive(e)) continue;
+        known++;
+        float vx = q[0] - chest[0], vy = q[1] - chest[1], vz = q[2] - chest[2], flat2 = vx * vx + vy * vy, d2 = flat2 + vz * vz;
+        if (d2 > s_slashReach * s_slashReach) continue;
+        reach++;
+        float along = vx * hx + vy * hy, side = fabsf(vx * hy - vy * hx), off = along > 0 ? atan2f(side, along) * 57.29578f : 180;
+        if (d2 < nearD) { nearD = d2; nearOff = off; nearSide = side; nearUp = vz; }
+        /* ahead of her: within slash_angle of the heading, or within a metre of its line (a big enemy up close), and
+         * not far above or below the ground the slash runs on */
+        if (along <= 0 || (off > s_slashAngle && side > 1.0f) || fabsf(vz) > 2.0f + 0.25f * sqrtf(flat2) || !Alive(e)) continue;
+        ahead++;
+        if (nc == 8 && d2 >= c[7].d) continue;
         int at = nc < 8 ? nc++ : 7;
         while (at > 0 && c[at - 1].d > d2) { c[at] = c[at - 1]; at--; }
         c[at].e = e;
@@ -422,10 +436,19 @@ static void Slash(void)
     for (int i = 0; i < nc && sent < want; i++)
     {
         float root[3];
-        if (!Pos(c[i].e, root) || !InSight(cam, fwd, root, c[i].e) || !Hurt(c[i].e, amount)) continue;
+        if (!Pos(c[i].e, root) || !InSight(cam, look, root, c[i].e)) { blocked++; continue; }
+        if (!Hurt(c[i].e, amount)) { refused++; continue; }
         sent++;
-        if (g_slashes++ < 30) Log("Lord: a slash of %.0f to an enemy %.1f m away (the swing's damage %.0f%s)", amount, sqrt(c[i].d), base, wolf ? ", Wolf Spirit" : "");
+        if (g_slashes++ < 40) Log("Lord: a slash of %.0f to an enemy %.1f m away (the swing's damage %.0f%s)", amount, sqrt(c[i].d), base, wolf ? ", Wolf Spirit" : "");
     }
+    /* a slash that reached nobody says why (a log of what was hit alone cannot show what was passed over) */
+    static unsigned told;
+    if (sent || told++ >= 40) return;
+    if (!reach) Log("Lord: a slash reached nobody: %d enemies known, none within %.0f m (the swing hit %d)", known, (double)s_slashReach, g_swing.nhit);
+    else
+        Log("Lord: a slash reached nobody: %d enemies known, %d within %.0f m, %d of them ahead (%d out of sight, %d refused); the nearest is %.1f m away, "
+            "%.0f degrees off her heading, %.1f m to its side, %.1f m %s her chest (the swing hit %d)",
+            known, reach, (double)s_slashReach, ahead, blocked, refused, sqrt(nearD), (double)nearOff, (double)nearSide, fabs(nearUp), nearUp < 0 ? "below" : "above", g_swing.nhit);
 }
 static void SwingFrame(void)
 {
@@ -479,6 +502,55 @@ static void HitsFrame(void)
     atomic_store(&g_hitOut, in);
     /* the blade has landed: its slash goes out with it, past the enemies it hit */
     if (g_swing.pending && g_swing.nhit) Slash();
+}
+
+/* ---- her readout: Sundial's and Wolf Spirit's charge over the game, until she has a HUD (0.1.0: nothing said Wolf
+ * Spirit was charged, so it was never started). A screen of HellForge's overlay host that is always open and takes no
+ * input, as Portals' minimap icons are; drawn on the render thread from the game thread's numbers. ---------------- */
+static void ReadoutBar(const HfDraw* d, float x, float y, float w, const char* name, const char* value, float f, HfColour c)
+{
+    d->text(x, y - 15, name, 13, HF_FACE_TITLE, HF_ALIGN_LEFT, c);
+    d->text(x + w, y - 15, value, 13, HF_FACE_TITLE, HF_ALIGN_RIGHT, c);
+    d->rect(x, y - 3, x + w, y + 3, HF_RGBA(10, 12, 16, 170), 0, 0);
+    if (f > 0) d->rect(x, y - 3, x + w * (f > 1 ? 1 : f), y + 3, c, 0, 0);
+}
+static int ReadoutDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
+{
+    if (in->closing) return 0;
+    if (!g_inMission || !kb_kit_on || !g_alive || !game) return 1;
+    static float t;
+    t += dt > 0 && dt < 1 ? dt : 0;
+    const HfColour steel = HF_RGBA(206, 214, 226, 230), hot = HF_RGBA(240, 110, 70, 240);
+    float w = 200, gap = 28, x = d->width / 2 - w - gap / 2, y = 1012;
+    char text[40];
+    int s1 = g_s1Charge, s2 = g_s2Charge, n1 = s_s1Hits, n2 = s_s2Hits;
+    if (atomic_load(&g_sundialOn)) ReadoutBar(d, x, y, w, "SUNDIAL", "ON", 1, hot);
+    else { snprintf(text, sizeof text, "%d / %d", s1, n1); ReadoutBar(d, x, y, w, "SUNDIAL", text, n1 > 0 ? (float)s1 / (float)n1 : 0, steel); }
+    x += w + gap;
+    if (Wolf())
+    {
+        double left = g_wolfUntil - g_now;
+        snprintf(text, sizeof text, "%.0f s", left > 0 ? left : 0);
+        ReadoutBar(d, x, y, w, "WOLF SPIRIT", text, s_s2Seconds > 0 ? (float)(left / s_s2Seconds) : 0, hot);
+    }
+    else if (s2 >= n2)
+    {
+        /* charged: her key, pulsing */
+        snprintf(text, sizeof text, "PRESS %s", s_keys[1].label);
+        ReadoutBar(d, x, y, w, "WOLF SPIRIT", text, 1, HF_RGBA(240, 110, 70, (int)(150 + 90 * sinf(t * 6))));
+    }
+    else { snprintf(text, sizeof text, "%d / %d", s2, n2); ReadoutBar(d, x, y, w, "WOLF SPIRIT", text, n2 > 0 ? (float)s2 / (float)n2 : 0, steel); }
+    return 1;
+}
+static void ReadoutInstall(void)
+{
+    static int once;
+    if (once++) return;
+    if (hf->size < offsetof(HfApi, screen_show) + sizeof hf->screen_show || !hf->add_screen || !hf->screen_show) { Log("readout: this HellForge has no screens: her charges show in the log only"); return; }
+    HfScreen screen = {sizeof screen, "Lappland's charges", 0, 0, NULL, ReadoutDraw, NULL, NULL};
+    int id = hf->add_screen(self, &screen);
+    if (!id) { Log("readout: the screen was refused: her charges show in the log only"); return; }
+    hf->screen_show(self, id, 1);
 }
 
 /* ---- the hit code (another thread): her armour penetration --------------------------------------------------------
@@ -679,6 +751,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         o_request = NULL;
         Log("silence: the call for reinforcements could not be reached: a silenced enemy's call still brings them");
     }
+    ReadoutInstall();
     Log("ready: silence %s, a running special %s; Wolf Spirit on %s", o_request ? "stops calls for reinforcements" : "leaves calls for reinforcements",
         g_interrupt ? "is interrupted" : "runs out (the interrupt is not the reviewed code)", s_keys[1].label);
 }
@@ -750,8 +823,8 @@ HF_MOD_EXPORT int lappland_option_set(const char* name, double value) { return O
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 /* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
 static const KbOpSkill kSkills[] = {
-    {-1, "LORD", "Each melee swing also sends a slash forward: {slash_share%} of the swing's damage to the first enemy at her "
-        "crosshair within {slash_reach} m that the swing itself did not hit. Any melee weapon will do.", NULL},
+    {-1, "LORD", "Each melee swing also sends a slash forward: {slash_share%} of the swing's damage to the first enemy ahead, "
+        "the way you look, within {slash_reach} m that the swing itself did not hit. Any melee weapon will do.", NULL},
     {-1, "SPIRITUAL DESTRUCTION", "An enemy her swing or slash hits is silenced for {silence_seconds} s: no call for reinforcements, "
         "summon, leap, charge or spit. Its plain attacks stay.", NULL},
     {0, "SUNDIAL", "Each of her melee and slash hits charges it. At {s1_hits} hits it turns on by itself and stays until she dies: "

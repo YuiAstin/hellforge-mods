@@ -29,7 +29,7 @@ static const OpRow kOpRows[] = {
     {"stamina_mult", "Body", "Stamina", OP_SLIDER, 0.5f, 6, 0.1f,
      "How long she sprints before the bar empties, times a Helldiver's.", NULL, 0, OP_NEXT_MISSION},
     {"slash_angle", "Lord", "Slash Width", OP_SLIDER, 2, 30, 1,
-     "Degrees off her crosshair a slash still reaches an enemy.", NULL, 1, OP_LIVE},
+     "Degrees to either side of the way you look a slash still reaches an enemy.", NULL, 1, OP_LIVE},
     {"slash_delay", "Lord", "Slash Delay", OP_SLIDER, 0, 1, 0.05f,
      "Seconds into a swing that hits nothing before its slash goes out.", NULL, 1, OP_LIVE},
     {"slash_base", "Lord", "First Slash Damage", OP_FIELD, 1, 100000, 10,

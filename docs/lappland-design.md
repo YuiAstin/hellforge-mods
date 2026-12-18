@@ -7,12 +7,14 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.1.0 (branch `lappland`) is her first build: built, not yet played.
+`mods/lappland` 0.1.1 (branch `lappland`) is her first build. Played once (0.1.0): swings, melee hits, silences and Sundial
+worked. The slash past 5 m, Wolf Spirit and a silenced caller are not yet seen in play.
 
 | Part | State |
 |---|---|
 | Trait (the slash), talent (silence), Sundial's and Wolf Spirit's effects, with any melee weapon | Built |
 | Her page on the options screen and her place in the character picker | Built |
+| Her charges at the bottom of the screen (HellForge's overlay, no HUD addon) | Built |
 | Her sword (Z), Wolf's Path (C), her parry, her HUD and the silence mark | Not built |
 | Co-op as a joiner: her silence reaching the host | Not built |
 
@@ -59,8 +61,10 @@ cut in a blink.
 
 ### Trait: Lord, her swings reach out
 
-- Each melee swing also sends a slash forward: `slash_reach` (15 m), within `slash_angle` (8 degrees) of her crosshair,
+- Each melee swing also sends a slash forward: `slash_reach` (15 m), within `slash_angle` (8 degrees) of the camera's heading,
   `slash_share` (0.8) of the swing's damage to the first `slash_targets` (1) enemy there that the swing itself did not hit.
+- The heading is the camera's direction along the ground. A cone about the camera's own line passes over enemies
+  further out: the camera of a Helldiver who is not aiming looks down at the ground a few metres ahead.
 - The slash goes out when the blade lands, or `slash_delay` (0.4 s) into a swing that hits nothing.
 - The swing's damage is her last melee hit's with the weapon in hand, before her bonuses; `slash_base` (110) until one has landed.
 - A swing is a melee ability starting in her ability record (Ascalon's list). A melee hit with no swing known starts one
