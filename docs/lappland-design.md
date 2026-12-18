@@ -159,7 +159,11 @@ Silence (Silence Probe 0.1 to 0.4, bugs and bots):
 - **A call is two things.** The ability is only what plays (a Warrior's 2854 and 2852, a Scavenger's 2841 and 2842; for
   bots 2730 and 2640 are likely). The breach or drop comes from the behaviour asking the director for an encounter
   (`0x957390`, docs/research/game-director.md). Refusing 2854 eight times did not stop its breach [played].
-- **Refusing the encounter request** is the way to stop a call (Probe 0.4.0, Numpad 8) [built, not yet played].
+- **Refusing the encounter request stops the breach** (Probe 0.4.0): a Warrior's request was refused and nothing was
+  dispatched; its call still played [played]. The request comes from where the caller stands (0.0 m from it) and 3.0 s
+  after its 2854 starts; the first wave is dispatched 3 s after an allowed request [played, one case each].
+- So a silenced enemy gets both refused: its call abilities (no animation) and its request, matched by position (Probe
+  0.5.0) [built, not yet played]. Bots' flare and drop are not yet played.
 - **"The most started ability" is not the basic attack.** With that guess the probe let a Spitter's 382 through and
   stopped its 369 and 370, the real attacks [played]. Silence needs a list of specials to refuse, not a guess of
   what to allow.

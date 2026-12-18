@@ -5,7 +5,8 @@
  * (StartAbility, game.dll+0x7CAF40), and silences the enemies in front of you on a key:
  *
  * In a mission (solo or host):
- *   Numpad 4  silence the enemies in a 25 x 25 m zone in front of you for 8 s: their running ability is interrupted
+ *   Numpad 4  silence the enemies in a 25 x 25 m zone in front of you for 20 s: their running ability is interrupted,
+ *             their call abilities and their encounter requests (the breach or drop) are refused
  *             (0x7CB610, as a stagger interrupts it) and new ones are stopped as the method below says
  *   Numpad 5  the method: I interrupt (it starts, then is interrupted the next frame; the default), R refuse
  *             (StartAbility is not called: riskier, its callers may not expect it), L log only (nothing stopped)
@@ -29,7 +30,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.4.0"
+#define VERSION "0.5.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -37,7 +38,7 @@
 #include "kitbase/kb_world.h"
 
 static const char* const kMethod[3] = {"I (interrupt the next frame)", "R (refuse: StartAbility not called)", "L (log only)"};
-static int g_method, g_allowBasic = 1;
+static int g_method = 2, g_allowBasic = 1; /* log only: a silence stops the calls alone until Numpad 5 says more */
 static _Atomic int g_all; /* Numpad 7: every enemy is silenced, so a breach or drop that still comes was not stopped */
 typedef void (*InterruptFn)(void* mgr, uint32_t entity, int a, int b);
 static InterruptFn g_interrupt;
@@ -53,9 +54,15 @@ static SRWLOCK g_lock = SRWLOCK_INIT;
 
 /* the silenced enemies (the hook reads them on whatever thread starts an ability) */
 #define SILENT 64
+#define SILENCE_SECONDS 20.0
 static _Atomic uint32_t g_silent[SILENT];
 static uint64_t g_silentRes[SILENT];
 static double g_silentUntil[SILENT];
+static float g_silentAt[SILENT][3]; /* where each silenced enemy stands, for the request hook (another thread) */
+/* The abilities that play a reinforcement call (0.2.0 to 0.4.0's logs: a Warrior's 2854 started 3.0 s before its
+ * request; 2852 goes with it). The others are likely by their ids, not yet seen at a request. */
+static int IsCall(uint32_t id) { return id == 2854 || id == 2852 || id == 2842 || id == 2841 || id == 2730 || id == 2640; }
+static _Atomic unsigned g_callAbilities;
 static _Atomic uint32_t g_late[SILENT];   /* method I: interrupt these next frame */
 
 static KindRow* RowOf(uint64_t res)
@@ -112,6 +119,12 @@ static _Atomic unsigned g_askedNext, g_askedSeen;
 static uint32_t* DRequest(void* director, uint32_t* out, const float* position, void* params)
 {
     int refuse = atomic_load(&g_calls);
+    for (int k = 0; k < SILENT && !refuse && position; k++)
+    {
+        if (!atomic_load_explicit(&g_silent[k], memory_order_relaxed)) continue;
+        float dx = g_silentAt[k][0] - position[0], dy = g_silentAt[k][1] - position[1], dz = g_silentAt[k][2] - position[2];
+        if (dx * dx + dy * dy + dz * dz < 2.0f * 2.0f) refuse = 2;   /* the request comes from where its caller stands (0.4.0: 0.0 m) */
+    }
     unsigned n = atomic_fetch_add(&g_askedNext, 1);
     Asked* a = &g_asked[n % 16];
     if (position) memcpy(a->at, position, sizeof a->at);
@@ -157,7 +170,7 @@ static void RequestsFrame(void)
         }
         ReleaseSRWLockExclusive(&g_lock);
         Log("ENCOUNTER request %u %s at (%.1f, %.1f, %.1f), params flag %u; nearest enemy %.1f m away: kind %016llx (entity %u), its abilities in the 8 s before:%s", seen + 1,
-            a->refused ? "REFUSED" : "allowed", (double)a->at[0], (double)a->at[1], (double)a->at[2], a->flag, who ? (double)sqrtf(best) : -1.0,
+            a->refused == 2 ? "REFUSED (a silenced enemy's)" : a->refused ? "REFUSED" : "allowed", (double)a->at[0], (double)a->at[1], (double)a->at[2], a->flag, who ? (double)sqrtf(best) : -1.0,
             (unsigned long long)kind, who, k ? calls : " none");
     }
     atomic_store(&g_askedSeen, next);
@@ -204,7 +217,15 @@ static uint64_t DStart(void* abilities, uint32_t entity, uint32_t ability, uint3
     rc->entity = entity;
     rc->ability = (uint16_t)(ability & 0xFFF);
     rc->fate = (uint8_t)fate;
+    int call = IsCall(ability & 0xFFF) && (silent || atomic_load_explicit(&g_calls, memory_order_relaxed));
+    if (call) rc->fate = 1;
     ReleaseSRWLockExclusive(&g_lock);
+    if (call)
+    {
+        unsigned n = atomic_fetch_add(&g_callAbilities, 1) + 1;
+        if (n <= 40 || (n & (n - 1)) == 0) Log("CALL ability %u refused for kind %016llx (entity %u); %u so far", ability & 0xFFF, (unsigned long long)res, entity, n);
+        return 0;
+    }
     if (stop && g_method == 1) return 0;
     if (stop && g_method == 0)
         for (int i = 0; i < SILENT; i++)
@@ -264,12 +285,12 @@ static void SilenceZone(void)
         for (int k = 0; k < SILENT && slot < 0; k++) if (!atomic_load(&g_silent[k])) slot = k;
         if (slot < 0) { full++; continue; }
         g_silentRes[slot] = g_foeRes[i];
-        g_silentUntil[slot] = g_now + 8;
+        g_silentUntil[slot] = g_now + SILENCE_SECONDS;
         atomic_store(&g_silent[slot], e);
         if (!Interrupt(e)) none++;
         n++;
     }
-    Log("Numpad 4: %d enemies silenced for 8 s (their running ability interrupted; %d of them have no abilities to interrupt)%s; method %s, %s", n, none, full ? " (more than the probe holds: some left out)" : "",
+    Log("Numpad 4: %d enemies silenced for 20 s: no call, by ability or request (%d of them have no abilities)%s; their other abilities: method %s, %s", n, none, full ? " (more than the probe holds: some left out)" : "",
         kMethod[g_method], g_allowBasic ? "each kind's basic attack let through" : "nothing let through");
 }
 static void SilenceFrame(void)
@@ -279,6 +300,10 @@ static void SilenceFrame(void)
         uint32_t e = atomic_exchange(&g_late[k], 0);
         if (e) Interrupt(e);
         if (atomic_load(&g_silent[k]) && g_now >= g_silentUntil[k]) atomic_store(&g_silent[k], 0);
+        uint32_t s = atomic_load(&g_silent[k]);
+        uint8_t d[24];
+        float p[3];
+        if (s && Descriptor(s, d) && UnitNode(Word(d + 12), 0, p)) memcpy(g_silentAt[k], p, sizeof p);
     }
 }
 static void Table(const char* why, int all)
@@ -311,8 +336,8 @@ static void Report(void)
     next = g_now + 10;
     int n = 0;
     for (int k = 0; k < SILENT; k++) if (atomic_load(&g_silent[k])) n++;
-    Log("every 10 s: %d silenced now%s; encounter requests %s (%u asked, %u refused so far); %u reinforcement(s) dispatched so far", n, atomic_load(&g_all) ? " (and everyone, Numpad 7)" : "",
-        atomic_load(&g_calls) ? "refused" : "allowed", atomic_load(&g_requests), atomic_load(&g_callsRefused), atomic_load(&g_dispatches));
+    Log("every 10 s: %d silenced now%s; calls %s (%u requests, %u refused; %u call abilities refused); %u reinforcement(s) dispatched so far", n, atomic_load(&g_all) ? " (and everyone, Numpad 7)" : "",
+        atomic_load(&g_calls) ? "refused for all" : "allowed", atomic_load(&g_requests), atomic_load(&g_callsRefused), atomic_load(&g_callAbilities), atomic_load(&g_dispatches));
     Table("abilities so far", 0);
 }
 
@@ -365,7 +390,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     {
         int on = !atomic_load(&g_calls);
         atomic_store(&g_calls, on);
-        Log("Numpad 8: %s", on ? "encounter REQUESTS refused until pressed again (enemies still play their call; nothing should come)" : "requests allowed again");
+        Log("Numpad 8: %s", on ? "no calls from ANY enemy until pressed again: the call abilities and the encounter requests are refused" : "calls allowed again");
     }
     memcpy(prev, k, sizeof prev);
     SilenceFrame();
@@ -390,7 +415,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     { o_request = NULL; Log("the encounter request could not be hooked: Numpad 8 does nothing"); }
     else Log("encounter request hooked (game.dll+0x957390)");
     Log("ability interrupt %s; StartAbility hooked; reinforcements %s", g_interrupt ? "ready" : "off (not the reviewed code)", o_dispatch ? "logged" : "not logged");
-    Log("ready: in a mission, Numpad 4 silences the enemies 25 x 25 m ahead for 8 s, Numpad 5 the method, Numpad 6 the basic attack let through or not, Numpad 7 everyone silenced on/off, Numpad 8 the encounter requests (breach and drop calls) refused on/off");
+    Log("ready: in a mission, Numpad 4 silences the enemies 25 x 25 m ahead for 20 s (no calls), Numpad 5 the method, Numpad 6 the basic attack let through or not, Numpad 7 everyone silenced on/off, Numpad 8 no calls from any enemy on/off");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
