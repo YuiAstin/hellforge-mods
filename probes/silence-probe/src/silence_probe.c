@@ -11,7 +11,8 @@
  *   Numpad 5  the method: C cooldown (the default: the enemy's own ability options are held on cooldown, so its
  *             behaviour never chooses them), I interrupt (it starts, then is interrupted the next frame), R refuse
  *             (StartAbility is not called: its caller asks again every frame), L log only (nothing stopped)
- *   Numpad 6  what is let through: nothing, or each kind's basic attack (its most started ability before the silence)
+ *   Numpad 6  what a silenced enemy keeps: its plain attacks (the default: only its special options are held, those
+ *             with a long cooldown, a shared slot or an area lock), or nothing
  *   Numpad 7  every enemy silenced until pressed again: a breach or drop that still comes was not stopped by it
  *   Numpad 8  the director's encounter requests refused (the breach or drop behind an enemy's call), until pressed again
  * Every reinforcement the game dispatches (DispatchReinforcement) is logged with the abilities started in the 6 s before.
@@ -31,7 +32,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.2"
+#define VERSION "0.7.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -40,7 +41,7 @@
 
 static const char* const kMethod[4] = {"I (interrupt the next frame)", "R (refuse: StartAbility not called)", "L (log only)",
                                        "C (cooldown: the enemy's own ability options held unavailable)"};
-static int g_method = 3, g_allowBasic; /* cooldown, nothing let through: a silenced enemy cannot choose any ability */
+static int g_method = 3, g_allowBasic = 1; /* cooldown; plain attacks kept: a silenced enemy loses its special abilities */
 static _Atomic int g_all; /* Numpad 7: every enemy is silenced, so a breach or drop that still comes was not stopped */
 typedef void (*InterruptFn)(void* mgr, uint32_t entity, int a, int b);
 static InterruptFn g_interrupt;
@@ -302,7 +303,7 @@ static void SilenceZone(void)
         n++;
     }
     Log("Numpad 4: %d enemies silenced for 20 s: no call, by ability or request (%d of them have no abilities)%s; their other abilities: method %s, %s", n, none, full ? " (more than the probe holds: some left out)" : "",
-        kMethod[g_method], g_allowBasic ? "each kind's basic attack let through" : "nothing let through");
+        kMethod[g_method], g_allowBasic ? "plain attacks kept (specials only)" : "every option held");
 }
 /* An enemy's own ability options, per entity (read in the dump: the combat behaviour's update, game.dll+0xAA42D0).
  * The behaviour manager [game+0x33266C8] maps entities to an index (+0x2330 a map of 8-byte slots, +0x2338 slots,
@@ -353,6 +354,19 @@ static uint32_t KindAbility184(uint64_t res)
     return 0;
 }
 static uint64_t g_dumped[KINDS];
+static uint32_t g_special[KINDS]; /* per kind, a bit per option that is a special ability */
+/* Which options are special abilities, from their own rows (Yui's rule: whatever has a timer). A plain attack comes
+ * back within a few seconds and belongs to its enemy alone. A special has a long cooldown (4 s or more at its longest,
+ * +0x24..+0x30), or shares a slot with the others of its group (+0x44: one caller at a time), or locks an area for a
+ * while (+0x54): calls, summons, leaps, charges and spit carry at least one of these in every table logged so far. */
+static int SpecialRow(const uint32_t w[24])
+{
+    float f[24];
+    memcpy(f, w, sizeof f);
+    float longest = f[9];
+    for (int k = 10; k <= 12; k++) if (f[k] > longest) longest = f[k];
+    return w[17] != 0 || w[21] != 0 || longest >= 4.0f;
+}
 static _Atomic unsigned g_held;
 static void OptionsOf(uint32_t e, uint64_t res, int hold)
 {
@@ -376,9 +390,12 @@ static void OptionsOf(uint32_t e, uint64_t res, int hold)
     }
     int known = 0, free = -1;
     for (int i = 0; i < KINDS; i++) { if (g_dumped[i] == res) known = 1; else if (!g_dumped[i] && free < 0) free = i; }
+    int kind = -1;
+    for (int i = 0; i < KINDS; i++) if (g_dumped[i] == res) kind = i;
     if (valid && !known && free >= 0)
     {
         g_dumped[free] = res;
+        kind = free;
         Log("OPTIONS of kind %016llx: %u%s", (unsigned long long)res, count, count > 16 ? " (more than the 16 cooldowns an enemy has: the ones past 16 cannot be held)" : "");
         for (uint32_t i = 0; i < count; i++)
         {
@@ -386,24 +403,22 @@ static void OptionsOf(uint32_t e, uint64_t res, int hold)
             float f[24];
             if (!ReadAt(rows + (uintptr_t)i * 0x60, w, sizeof w)) break;
             memcpy(f, w, sizeof f);
-            Log("  option %u: ability %u, start %u, range %.1f..%.1f, cooldown %.1f..%.1f / %.1f..%.1f, group %u, slot %u, zone %u, words +0x14 %x +0x18 %x +0x1C %x +0x20 %x +0x34 %x +0x3C %x +0x40 %x +0x48 %x +0x4C %x +0x50 %x +0x58 %x flags %x",
-                i, w[0], w[1], (double)f[3], (double)f[4], (double)f[9], (double)f[10], (double)f[11], (double)f[12], w[14], w[17], w[21],
+            if (SpecialRow(w)) g_special[free] |= 1u << i;
+            Log("  option %u (%s): ability %u, start %u, range %.1f..%.1f, cooldown %.1f..%.1f / %.1f..%.1f, group %u, slot %u, zone %u, words +0x14 %x +0x18 %x +0x1C %x +0x20 %x +0x34 %x +0x3C %x +0x40 %x +0x48 %x +0x4C %x +0x50 %x +0x58 %x flags %x",
+                i, SpecialRow(w) ? "SPECIAL" : "plain", w[0], w[1], (double)f[3], (double)f[4], (double)f[9], (double)f[10], (double)f[11], (double)f[12], w[14], w[17], w[21],
                 w[5], w[6], w[7], w[8], w[13], w[15], w[16], w[18], w[19], w[20], w[22], w[23]);
         }
     }
     if (!hold) return;
-    uint32_t basic = 0;
-    if (g_allowBasic) { AcquireSRWLockExclusive(&g_lock); KindRow* r = RowOf(res); basic = r ? Basic(r) : 0; ReleaseSRWLockExclusive(&g_lock); }
+    /* plain attacks kept: only the kind's special options are held (all 16 until its table has been read once) */
+    uint32_t mask = g_allowBasic && kind >= 0 ? g_special[kind] : 0xFFFFFFFFu;
     /* all 16 cooldowns, also before the enemy's options are set: it chooses in the same update that sets them, so an
      * enemy first held after that had one ability through (0.6.1: each new enemy's first attack, a Commander's summon) */
     uint32_t slots = valid && !(count > 16) ? count : 16;
     for (uint32_t i = 0; i < slots; i++)
     {
-        uint32_t ability = 0;
         float cd = 0, hold1 = 2.0f;
-        if (valid && !ReadAt(rows + (uintptr_t)i * 0x60, &ability, 4)) break;
-        if (!ReadAt(st + 0x9C + i * 4, &cd, 4)) break;
-        if ((basic && ability == basic) || cd >= 1.0f) continue;
+        if (!(mask >> i & 1) || !ReadAt(st + 0x9C + i * 4, &cd, 4) || cd >= 1.0f) continue;
         if (!hf->write(st + 0x9C + i * 4, &hold1, 4)) atomic_fetch_add(&g_held, 1);
     }
 }
@@ -420,16 +435,17 @@ static void SlipsFrame(void)
         if (st) ReadAt(st + 0x58, &count, 4);
         int at = -1;
         float cd = -1;
-        for (uint32_t i = 0; rows && i < count && i < 16; i++)
+        int special = 0;
+        for (uint32_t i = 0; rows && i < count && i < 24; i++)
         {
-            uint32_t ab = 0;
-            if (ReadAt(rows + (uintptr_t)i * 0x60, &ab, 4) && ab == sl->ability) { at = (int)i; ReadAt(st + 0x9C + i * 4, &cd, 4); break; }
+            uint32_t w[24];
+            if (ReadAt(rows + (uintptr_t)i * 0x60, w, sizeof w) && w[0] == sl->ability) { at = (int)i; special = SpecialRow(w); if (i < 16) ReadAt(st + 0x9C + i * 4, &cd, 4); break; }
         }
         /* an option that was chosen all the same (before its cooldowns could be held): interrupted, as a stagger would */
-        int cut = at >= 0 && Interrupt(sl->entity);
+        int cut = at >= 0 && (special || !g_allowBasic) && Interrupt(sl->entity);
         if (told++ < 200)
-            Log("STARTED while silenced%s: ability %u of kind %016llx (entity %u), behaviour state %u; %s%d, its cooldown now %.1f (options %u)", cut ? " (interrupted)" : "", sl->ability,
-                (unsigned long long)sl->res, sl->entity, bstate, at >= 0 ? "its option " : "not in its options ", at, (double)cd, count);
+            Log("STARTED while silenced%s: ability %u of kind %016llx (entity %u), behaviour state %u; %s%d%s, its cooldown now %.1f (options %u)", cut ? " (interrupted)" : "", sl->ability,
+                (unsigned long long)sl->res, sl->entity, bstate, at >= 0 ? "its option " : "not in its options ", at, at < 0 ? "" : special ? " (special)" : " (plain)", (double)cd, count);
     }
     atomic_store(&g_slipSeen, next);
 }
@@ -532,13 +548,13 @@ static void Tick(HfMod* mod, float dt, void* user)
                 f && (GetAsyncKeyState(VK_NUMPAD7) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD8) & 0x8000)};
     if (k[0] && !prev[0]) SilenceZone();
     if (k[1] && !prev[1]) { g_method = (g_method + 1) % 4; Log("Numpad 5: method %s", kMethod[g_method]); }
-    if (k[2] && !prev[2]) { g_allowBasic = !g_allowBasic; Log("Numpad 6: %s", g_allowBasic ? "each kind's basic attack let through" : "nothing let through"); }
+    if (k[2] && !prev[2]) { g_allowBasic = !g_allowBasic; Log("Numpad 6: %s", g_allowBasic ? "plain attacks kept (specials only)" : "every option held"); }
     if (k[3] && !prev[3])
     {
         int on = !atomic_load(&g_all);
         atomic_store(&g_all, on);
         Log("Numpad 7: %s; method %s, %s", on ? "EVERY enemy silenced until pressed again" : "global silence off", kMethod[g_method],
-            g_allowBasic ? "each kind's basic attack let through" : "nothing let through");
+            g_allowBasic ? "plain attacks kept (specials only)" : "every option held");
     }
     if (k[4] && !prev[4])
     {
@@ -570,7 +586,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     { o_request = NULL; Log("the encounter request could not be hooked: Numpad 8 does nothing"); }
     else Log("encounter request hooked (game.dll+0x957390)");
     Log("ability interrupt %s; StartAbility hooked; reinforcements %s", g_interrupt ? "ready" : "off (not the reviewed code)", o_dispatch ? "logged" : "not logged");
-    Log("ready: in a mission, Numpad 4 silences the enemies up to 60 m ahead (40 m wide) for 20 s, Numpad 5 the method, Numpad 6 the basic attack let through or not, Numpad 7 everyone silenced on/off, Numpad 8 no calls from any enemy on/off");
+    Log("ready: in a mission, Numpad 4 silences the enemies up to 60 m ahead (40 m wide) for 20 s, Numpad 5 the method, Numpad 6 plain attacks kept or not, Numpad 7 everyone silenced on/off, Numpad 8 no calls from any enemy on/off");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {

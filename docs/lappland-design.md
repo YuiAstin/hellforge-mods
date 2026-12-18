@@ -147,7 +147,7 @@ Messages carry network ids, never entity ids (`NetOf`, `EntityOfNet`).
 |---|---|
 | Her C | Blaze's slide, further and faster, damaging and silencing everything on its path (no grab). |
 | Charging | Sundial and Wolf Spirit by hits, as her offensive recovery (Sundial turns on by itself when charged; Z is her swords); Wolf's Path on a cooldown. |
-| Silence's reach | Every ability in the enemy's table except its basic attack. |
+| Silence's reach | An enemy's special options: whatever has a timer (Yui). By its option row: a cooldown of 4 s or more at its longest, a shared slot, or an area lock. Its plain attacks stay. |
 | Her body | A normal Helldiver body, as the other Arknights kits. |
 | Her sword | From Z, as Mostima's wand; on the free CQC-72 Entrenchment Tool, with Yui's models of both her swords (one in each hand); a melee weapon copy of her own whose swing is a blink cut through the enemy nearest her crosshair within 6 m (two poses, no swing). |
 | Her parry | Ascalon's parry; a success leaves a smoke trail: inside it, detection of her -85% and enemies lose her (Lost Contact). |
@@ -179,6 +179,9 @@ Silence (Silence Probe 0.1 to 0.4, bugs and bots):
     and the emerge, which a silence leaves alone.
   - A Hunter has 17 options and an enemy 16 cooldowns: its last, 306, cannot be held this way (not seen started).
   - Bots are not yet played: whether their guns are options at all.
+- **Special by the row** (Probe 0.7.0) [built, not yet played]. In the tables logged, calls carry a shared slot (2854,
+  293, 359, 471) or an area lock (2852, 2841); summons and the Impaler's tentacles an area lock (463, 464, 333); leaps,
+  charges and spit a cooldown of 4 s or more. Bites are 0.5 to 3 s with neither (453, 454, 457, 458, 284 to 286).
 - **"The most started ability" is not the basic attack.** With that guess the probe let a Spitter's 382 through and
   stopped its 369 and 370, the real attacks [played]. Silence needs a list of specials to refuse, not a guess of
   what to allow.
