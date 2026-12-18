@@ -172,13 +172,13 @@ Silence (Silence Probe 0.1 to 0.4, bugs and bots):
   is refused, no asking again. The behaviour manager is `[game+0x33266C8]`: entity map +0x2330, 0xA50 bytes of state
   per index at +0x2350 (+0x50 option rows of 0x60 bytes with the ability at +0, +0x58 count, +0x9C cooldowns).
   A Warrior's calls are options of its table (2852, and 2854 on a shared slot) [played: the table logged].
-- **Held for 100 s on everyone (Probe 0.6.1)** [played]: a held option did not come back. What still started:
-  - each enemy's first ability: it chooses in the same update that sets its options, before a hold on them could be
-    written (a Commander's summon 463 got through this way). Probe 0.6.2 holds all 16 cooldowns before that and
-    interrupts a slipped option [built, not yet played];
-  - a Hunter's 17th option, its bite 291: an enemy has 16 cooldowns, so option 16 has none to hold;
-  - abilities that are not options at all (462, 503, 511, 382, 496, 498): moves, reactions and the emerge, which a
-    silence should leave alone.
+- **Held on everyone for 87 s (Probe 0.6.2)** [played]: no option ability started, no call, no summon, also from
+  enemies that arrived meanwhile; a call came 4 s after the hold ended. All 16 cooldowns are held from the moment the
+  enemy has a combat state, before it first chooses (0.6.1 held them later, and each enemy's first ability got through).
+  - What still starts is not an option of any table (462, 496, 503, 505, 511, 382, a Hunter's 291): moves, reactions
+    and the emerge, which a silence leaves alone.
+  - A Hunter has 17 options and an enemy 16 cooldowns: its last, 306, cannot be held this way (not seen started).
+  - Bots are not yet played: whether their guns are options at all.
 - **"The most started ability" is not the basic attack.** With that guess the probe let a Spitter's 382 through and
   stopped its 369 and 370, the real attacks [played]. Silence needs a list of specials to refuse, not a guess of
   what to allow.
