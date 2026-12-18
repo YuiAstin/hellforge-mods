@@ -1,0 +1,204 @@
+<!-- diataxis: explanation -->
+# Lappland: the wolf with two swords (plan)
+
+Lappland of Arknights is a 6-star **Guard (Lord)**: a melee fighter whose swings also reach enemies at range, and whose
+hits silence what they touch. Her kit is a melee kit that pays off at range, so it builds on the melee pieces Blaze and
+Texas share. Nothing here is built yet. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
+
+## Her official kit, in short
+
+| Part | What it does (max level) |
+|---|---|
+| Trait (Lord) | Melee, and ranged attacks at 80% ATK. |
+| Spiritual Destruction (talent) | Her attacks disable the target's special abilities for 5 s (6 s with her module). |
+| Sundial (S1) | Offensive recovery, 30 SP, auto. Forever after: ATK +70%, 40% chance to resist Physical damage. |
+| Wolf Spirit (S2) | Offensive recovery, 17 SP, auto, 20 s. ATK +120%, damage becomes Arts, one extra target, no ranged reduction. |
+| Module | Her attacks deal 10% ATK more as Arts damage. |
+
+She has only two skills, so her third key (C) is new: a dash built on Blaze's slide.
+
+## Her kit in Helldivers terms
+
+All numbers are first defaults, each a setting. She fights with a sword of her own (below); her trait, talent and
+skills also work with any other melee weapon, without the blink.
+
+### Her sword: the blink slash
+
+A copy of a one-handed melee weapon, hers alone (as Blaze's chainsaw is), with her own swing: not a swing at all but a
+cut in a blink.
+
+- **The base:** the CQC-72 Entrenchment Tool, the one melee weapon every player has (a mission pickup, no warbond or
+  Superstore). Only its records are used: its look is replaced by Yui's model of her sword, so the base never shows.
+- **Her second sword:** Yui has models of both. One is the weapon in her right hand; the other is attached to her left
+  hand as a model of its own, the way Blaze's grab holds an enemy at her left hand.
+
+- **The swing:** the nearest enemy to her crosshair within `blink_reach` (6 m) is cut, and she is moved through it to
+  `blink_past` (1.5 m) beyond it, facing the way she cut. `blink_damage` (400) to it, plus her trait's slash.
+- **No enemy in reach:** the pose plays and the trait's slash goes out, with no move.
+- **The animation:** two poses by Yui, a stance before and a follow-through after, in place of the weapon's swing clips
+  (Blaze's way: her own weapon copy, so no other weapon changes). Between them she is simply moved, so it reads as a
+  cut in a blink.
+- **Where she lands:** the warp setter Faelynn and Lenna move with, the spot checked first as Ascalon's dash checks it
+  (a surface she fits on, not inside a wall); a blocked spot puts her at the nearest free point on her side of the enemy.
+- Every blink cut counts as a hit for Sundial and Wolf Spirit and silences, as any of her hits. With Wolf Spirit, the
+  cut also strikes `s2_targets` (2) enemies nearest the path.
+- Her right-click pose (her parry, below) is on this same weapon, through its own `weapon_selected`.
+
+### Trait: Lord, her swings reach out
+
+- Each melee swing also sends a slash forward: `slash_reach` (15 m) in a narrow cone, `slash_share` (0.8) of the
+  swing's damage to the first `slash_targets` (1) enemy in it.
+- The swing is found the way Voymastina's melee detection finds it; the slash's damage is a tick round over the enemy,
+  as Mostima's and Loreley's are.
+- A look of its own (a thin arc along the cone) comes after it works.
+
+### Talent: Spiritual Destruction, her hits silence
+
+- An enemy her swing or slash hits is **silenced** for `silence_seconds` (5 s): its running ability is interrupted, and
+  no new special ability starts until the silence ends.
+- Silenced means every entry of the enemy's ability table except its basic attack: a bug's breach call, a Commissar's
+  flare, a Watcher's call, a Charger's charge, an Alpha Commander's summon, leaps, sprays. Which entry is each enemy's
+  basic attack is the first research step.
+- The way in: the stagger's interrupt (`0x7CB610`) stops the running ability, and `StartAbility` (0x7CAF40), hooked,
+  refuses a silenced enemy's abilities other than its basic attack. A stun alone did not stop breach calls (Slow Probe 0.1.2).
+- A Silence Probe comes first: log the abilities each enemy starts, then refuse all but the basic attack for a marked enemy.
+
+### Sundial (key_s1, Z): her swords
+
+- **Z gives her swords**, as Mostima's Z gives her wand: Z puts her sword in her hands in place of her sidearm (melee
+  weapons are sidearms), Z again puts it away and gives her sidearm back. Only Z gives it: it is kept out of the armory and the loadout.
+- **Sundial itself** charges by hits, as in Arknights: each of her melee or slash hits adds 1; at `s1_hits` (30) it
+  turns on by itself (in Arknights it is automatic too) and stays on until she dies: melee and slash damage `s1_mult`
+  (+70%), and `s1_resist` (40%) of the physical hits on her are cancelled (bullets, melee, explosions' blast; not fire,
+  acid or gas). Loreley's Flawless Blaze cancels hits the same way.
+- Charging by hits keeps her swinging: a gun-only player never turns it on, with nothing forbidden.
+
+### Wolf Spirit (key_s2, X)
+
+- Charged by hits: `s2_hits` (17). X starts it for `s2_seconds` (20 s).
+- While on: damage `s2_mult` (+120%), her hits ignore armour (Arts), each slash hits `s2_targets` (2) enemies, and the
+  slash deals the swing's full damage.
+- Its charge starts again when it ends.
+
+### Wolf's Path (key_s3, C)
+
+Blaze's dodge (the Helldiver's slide, Dodge Probe mode 3), made longer and faster, and it cuts:
+
+- C slides her `s3_speed` (20 m/s) for `s3_time` (0.5 s), about 10 m, with i-frames for the whole slide. Blaze's slide
+  is 10 m/s for 0.4 s.
+- Every enemy along the path takes `s3_damage` (600) and is silenced, as her talent.
+- No grab or counter window: the damage on the path takes its place.
+- Cooldown `s3_cooldown` (12 s); her hits on the way count toward Sundial's and Wolf Spirit's charges.
+
+### Parry: Wolf's Shroud
+
+Ascalon's parry, with a different reward: instead of a counter behind the attacker, a successful parry leaves a trail of
+smoke she can vanish in.
+
+- **The parry:** as Ascalon's (the Parry Probe's): melee or right-click within `parry_window` (0.3 s) before a hit, a
+  melee weapon in hand. The hit is cancelled and the attacker stunned.
+- **The trail:** for `trail_seconds` (6 s) after the parry, a smoke cloud is left at her feet every `trail_every`
+  (0.5 s), each lasting `cloud_seconds` (8 s). The clouds are the smoke grenade's, as Smoke Mines places them.
+- **Inside her smoke:** while she stands within `cloud_radius` (4 m) of one of her clouds:
+  - enemies' detection of her is cut by `smoke_stealth` (85%): their perception ranges toward her at 15%, as W's
+    Ambush and Ascalon's hiding lower them;
+  - enemies that are after her lose her, as Lost Contact's break contact: every `forget_every` (1 s) their target and
+    their perception entries of her are cleared (Ascalon's forgetting).
+- Leaving the smoke ends both at once; an enemy that sees her again can take her up again.
+- **Her parry pose:** the right-click pose itself is replaced by a guard-and-deflect pose (two key poses by Yui): every
+  right-click shows her guard, and a parry inside the window adds the clash, a spark and a short hold of the pose (about
+  0.1 to 0.15 s) before it blends out. Nothing has to be started at the moment of the parry.
+- Right-click is the Helldiver's aim, not a weapon clip: the aim layer's `Aim/Stand/Aim_High` states pick their clips by
+  `weapon_selected`, as Gunslinger Protocol gives pistols poses of their own (docs/research/helldiver-state-machine.md).
+  So the pose is hers alone only on a weapon of her own with a `weapon_selected` value no other weapon uses: her own
+  sword copy, given as Blaze's chainsaw is. Replacing the clip for an existing value would change that weapon for
+  every player.
+- Parrying keeps her melee loop: the stun and the cancelled hit count as one hit toward Sundial and Wolf Spirit.
+
+### HUD and options
+
+- Her skills beside the stratagem list, as the other kits: Sundial and Wolf Spirit show their charge (hits out of 30 and
+  17) instead of a cooldown.
+- A silence mark over silenced enemies, as W's frozen mark.
+- Her page on the options screen (F9) with a SKILLS view, and her place in the character picker.
+
+## Co-op: which machine does what
+
+Decide this for each part before building it: which machine makes it, and how the others learn of it. A part with no
+answer is not built yet. Melee Sword's AOE was invisible to the joiner because its explosions had no answer.
+
+| Part | Made by | How the others see it |
+|---|---|---|
+| Sounds, her VFX units and shader effects (slash arc, silence mark, parry spark) | Each machine draws its own | A kit message to everyone (`KbSend`), then each draws it |
+| Explosions | The host | `KbExplosion`: the host's own, then the game's explosion message. Never `spawn_explosion` alone |
+| Damage to enemies (blink cut, slash, Wolf's Path) | The host; a joiner asks it (a checked request) | The game's own health sync |
+| Silence | The host: enemies' abilities and calls run there | A joiner sends the enemy's network id; the mark is a kit message |
+| Moving her (blink, Wolf's Path) | Her own machine | The game's own position sync. Open: whether the host accepts it for a joiner |
+| Smoke clouds | The host (entities are the host's to spawn) | The game's own |
+| Detection cut and forgetting in her smoke | The host: perception runs there | Nothing to show |
+| Charges (Sundial, Wolf Spirit), cooldowns | Her own machine | Only what others must see, as a kit message |
+| Hits cancelled on her (Sundial, parry) | Her own machine: a hit is applied where its target lives | Nothing to send |
+
+Messages carry network ids, never entity ids (`NetOf`, `EntityOfNet`).
+
+## Decisions
+
+| Choice | Decided |
+|---|---|
+| Her C | Blaze's slide, further and faster, damaging and silencing everything on its path (no grab). |
+| Charging | Sundial and Wolf Spirit by hits, as her offensive recovery (Sundial turns on by itself when charged; Z is her swords); Wolf's Path on a cooldown. |
+| Silence's reach | An enemy's special options: whatever has a timer (Yui). By its option row: a cooldown of 4 s or more at its longest, a shared slot, or an area lock. Its plain attacks stay. |
+| Her body | A normal Helldiver body, as the other Arknights kits. |
+| Her sword | From Z, as Mostima's wand; on the free CQC-72 Entrenchment Tool, with Yui's models of both her swords (one in each hand); a melee weapon copy of her own whose swing is a blink cut through the enemy nearest her crosshair within 6 m (two poses, no swing). |
+| Her parry | Ascalon's parry; a success leaves a smoke trail: inside it, detection of her -85% and enemies lose her (Lost Contact). |
+
+## Research results so far
+
+Silence (Silence Probe 0.1 to 0.4, bugs and bots):
+
+- **A call is two things.** The ability is only what plays (a Warrior's 2854 and 2852, a Scavenger's 2841 and 2842; for
+  bots 2730 and 2640 are likely). The breach or drop comes from the behaviour asking the director for an encounter
+  (`0x957390`, docs/research/game-director.md). Refusing 2854 eight times did not stop its breach [played].
+- **Refusing the encounter request stops the breach** (Probe 0.4.0): a Warrior's request was refused and nothing was
+  dispatched; its call still played [played]. The request comes from where the caller stands (0.0 m from it) and 3.0 s
+  after its 2854 starts; the first wave is dispatched 3 s after an allowed request [played, one case each].
+- **Refusing the call's ability is the wrong half to refuse** (Probe 0.5.0) [played]. The ids differ by enemy (a Hunter
+  called with 293, not a 28xx id, so its call still played), and a refused caller asks again every frame: a Predator
+  Scavenger's 2842 was refused 356 times in 7 s. The request alone, refused by position, covers every enemy without a
+  list. Three requests so far, each 0.0 m from its caller. Bots' flare and drop are not yet played.
+- **An enemy's ability table can be changed per entity** [read in the dump; Probe 0.6.0 built, not yet played]. The
+  combat behaviour (`0xAA42D0`) keeps, for each enemy, a cooldown per ability option and only chooses an option whose
+  cooldown is at 0. Holding an option's cooldown above 0 takes that ability from that one enemy: nothing starts, nothing
+  is refused, no asking again. The behaviour manager is `[game+0x33266C8]`: entity map +0x2330, 0xA50 bytes of state
+  per index at +0x2350 (+0x50 option rows of 0x60 bytes with the ability at +0, +0x58 count, +0x9C cooldowns).
+  A Warrior's calls are options of its table (2852, and 2854 on a shared slot) [played: the table logged].
+- **Held on everyone for 87 s (Probe 0.6.2)** [played]: no option ability started, no call, no summon, also from
+  enemies that arrived meanwhile; a call came 4 s after the hold ended. All 16 cooldowns are held from the moment the
+  enemy has a combat state, before it first chooses (0.6.1 held them later, and each enemy's first ability got through).
+  - What still starts is not an option of any table (462, 496, 503, 505, 511, 382, a Hunter's 291): moves, reactions
+    and the emerge, which a silence leaves alone.
+  - A Hunter has 17 options and an enemy 16 cooldowns: its last, 306, cannot be held this way (not seen started).
+  - Bots are not yet played: whether their guns are options at all.
+- **Special by the row** (Probe 0.7.0) [built, not yet played]. In the tables logged, calls carry a shared slot (2854,
+  293, 359, 471) or an area lock (2852, 2841); summons and the Impaler's tentacles an area lock (463, 464, 333); leaps,
+  charges and spit a cooldown of 4 s or more. Bites are 0.5 to 3 s with neither (453, 454, 457, 458, 284 to 286).
+- **"The most started ability" is not the basic attack.** With that guess the probe let a Spitter's 382 through and
+  stopped its 369 and 370, the real attacks [played]. Silence needs a list of specials to refuse, not a guess of
+  what to allow.
+- The game's interrupt (`0x7CB610`) crashes on an enemy without an ability record: look it up first (Probe 0.1.1).
+
+## Research before building
+
+1. **Silence Probe:** which ability ids each faction's calls and specials use, and whether refusing them in
+   `StartAbility` holds (breach call, flare, Watcher, Charger's charge).
+2. The melee swing detection and the slash cone, shared with Blaze and Texas.
+3. Wolf's Shroud: placing smoke grenade clouds along her path (Smoke Mines' smoke), and the perception cut and
+   forgetting while she is in them (Ascalon's and W's code).
+4. The right-click pose: the Anim Log Probe (`probes/anim-log-probe`, Ctrl+M markers) with each melee weapon, right-click
+   held and released: which aim events fire, which `weapon_selected` each melee weapon has, and whether melee aims go
+   through `Aim_High` at all. Then whether a weapon copy can carry a `weapon_selected` of its own.
+5. Her sword: a copy of the Entrenchment Tool (its package loads outside a mission without a pickup? check as Mostima's
+   wand was), its model replaced by Yui's sword, the second sword at her left hand, the swing clips replaced by the two
+   poses, and the blink at the swing's start. She gets it from Z (Sundial), as Mostima's wand.
+6. Wolf's Path: the Dodge Probe's slide at twice the speed, and the enemies along it (a capsule along her path, as
+   Lenna's and Faelynn's dash checks).
