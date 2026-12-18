@@ -3,7 +3,20 @@
 
 Lappland of Arknights is a 6-star **Guard (Lord)**: a melee fighter whose swings also reach enemies at range, and whose
 hits silence what they touch. Her kit is a melee kit that pays off at range, so it builds on the melee pieces Blaze and
-Texas share. Nothing here is built yet. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
+Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
+
+## What is built
+
+`mods/lappland` 0.1.0 (branch `lappland`) is her first build: built, not yet played.
+
+| Part | State |
+|---|---|
+| Trait (the slash), talent (silence), Sundial's and Wolf Spirit's effects, with any melee weapon | Built |
+| Her page on the options screen and her place in the character picker | Built |
+| Her sword (Z), Wolf's Path (C), her parry, her HUD and the silence mark | Not built |
+| Co-op as a joiner: her silence reaching the host | Not built |
+
+A release needs her HUD first (`tools/precheck.py` fails a kit without one).
 
 ## Her official kit, in short
 
@@ -46,22 +59,26 @@ cut in a blink.
 
 ### Trait: Lord, her swings reach out
 
-- Each melee swing also sends a slash forward: `slash_reach` (15 m) in a narrow cone, `slash_share` (0.8) of the
-  swing's damage to the first `slash_targets` (1) enemy in it.
-- The swing is found the way Voymastina's melee detection finds it; the slash's damage is a tick round over the enemy,
-  as Mostima's and Loreley's are.
+- Each melee swing also sends a slash forward: `slash_reach` (15 m), within `slash_angle` (8 degrees) of her crosshair,
+  `slash_share` (0.8) of the swing's damage to the first `slash_targets` (1) enemy there that the swing itself did not hit.
+- The slash goes out when the blade lands, or `slash_delay` (0.4 s) into a swing that hits nothing.
+- The swing's damage is her last melee hit's with the weapon in hand, before her bonuses; `slash_base` (110) until one has landed.
+- A swing is a melee ability starting in her ability record (Ascalon's list). A melee hit with no swing known starts one
+  of its own, so a weapon missing from the list still sends slashes.
+- A melee hit is told as Voymastina tells it. The slash's damage is a tick round over the enemy, as Mostima's and
+  Loreley's are, with the armour penetration `slash_ap` (3).
 - A look of its own (a thin arc along the cone) comes after it works.
 
 ### Talent: Spiritual Destruction, her hits silence
 
-- An enemy her swing or slash hits is **silenced** for `silence_seconds` (5 s): its running ability is interrupted, and
-  no new special ability starts until the silence ends.
-- Silenced means every entry of the enemy's ability table except its basic attack: a bug's breach call, a Commissar's
-  flare, a Watcher's call, a Charger's charge, an Alpha Commander's summon, leaps, sprays. Which entry is each enemy's
-  basic attack is the first research step.
-- The way in: the stagger's interrupt (`0x7CB610`) stops the running ability, and `StartAbility` (0x7CAF40), hooked,
-  refuses a silenced enemy's abilities other than its basic attack. A stun alone did not stop breach calls (Slow Probe 0.1.2).
-- A Silence Probe comes first: log the abilities each enemy starts, then refuse all but the basic attack for a marked enemy.
+- An enemy her swing or slash hits is **silenced** for `silence_seconds` (5 s): no special ability of its own starts
+  until the silence ends, and one that is running is interrupted. Its plain attacks stay.
+- Special is told from the enemy's own option rows (Decisions, "Silence's reach"): a bug's breach call, an Alpha
+  Commander's summon, leaps, charges, spit.
+- The way in: the special options' cooldowns are held above 0 for that one enemy, so its behaviour never chooses them.
+  The stagger's interrupt (`0x7CB610`) stops a special already running.
+- `silence_calls` (1): an encounter request from within 2 m of a silenced enemy is refused, so its call brings nothing.
+- Nothing is refused in `StartAbility`: a refused caller asks again every frame (Research results).
 
 ### Sundial (key_s1, Z): her swords
 
@@ -76,8 +93,9 @@ cut in a blink.
 ### Wolf Spirit (key_s2, X)
 
 - Charged by hits: `s2_hits` (17). X starts it for `s2_seconds` (20 s).
-- While on: damage `s2_mult` (+120%), her hits ignore armour (Arts), each slash hits `s2_targets` (2) enemies, and the
-  slash deals the swing's full damage.
+- While on: damage `s2_mult` (+120%), her melee and slash hits have the armour penetration `s2_ap` (10: Arts), each
+  slash hits `s2_targets` (2) enemies, and the slash deals the swing's full damage.
+- Sundial's and Wolf Spirit's bonuses add up (+190% with both), as attack bonuses do in Arknights.
 - Its charge starts again when it ends.
 
 ### Wolf's Path (key_s3, C)
@@ -189,9 +207,9 @@ Silence (Silence Probe 0.1 to 0.4, bugs and bots):
 
 ## Research before building
 
-1. **Silence Probe:** which ability ids each faction's calls and specials use, and whether refusing them in
-   `StartAbility` holds (breach call, flare, Watcher, Charger's charge).
-2. The melee swing detection and the slash cone, shared with Blaze and Texas.
+1. **Silence:** bugs are done (Research results so far). Bots are open: whether their guns are options, and their
+   flare and drop.
+2. The melee swing detection and the slash cone are built (`mods/lappland`); Blaze and Texas can share them.
 3. Wolf's Shroud: placing smoke grenade clouds along her path (Smoke Mines' smoke), and the perception cut and
    forgetting while she is in them (Ascalon's and W's code).
 4. The right-click pose: the Anim Log Probe (`probes/anim-log-probe`, Ctrl+M markers) with each melee weapon, right-click
