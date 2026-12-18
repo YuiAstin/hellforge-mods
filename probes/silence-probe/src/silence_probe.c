@@ -26,7 +26,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -113,10 +113,30 @@ static uint64_t DStart(void* abilities, uint32_t entity, uint32_t ability, uint3
         }
     return o_start(abilities, entity, ability, mode, speed, s6, s7);
 }
-static void Interrupt(uint32_t e)
+/* Whether the ability manager holds a record for the entity: its map at +0x18 (8 bytes a slot: entity, record index),
+ * +0x20 slots (a power of two), +0x24 the empty key, +0x28 the hash's multiplier, probed one slot at a time. The game's
+ * interrupt does this lookup itself and then reads the record without checking that it found one: called for an enemy
+ * with no abilities it read record -1 and crashed (0.1.0, game.dll+0x7CB6B8). */
+static int HasAbilities(uintptr_t mgr, uint32_t e)
 {
-    void* mgr = (void*)Pointer(game + 0x3326640);
-    if (g_interrupt && mgr && e) g_interrupt(mgr, e, 2, 1);
+    uint32_t head[3]; /* slots, empty key, multiplier */
+    uintptr_t table = Pointer(mgr + 0x18);
+    if (!table || !ReadAt(mgr + 0x20, head, sizeof head) || !head[0] || (head[0] & (head[0] - 1))) return 0;
+    for (uint32_t i = 0; i < head[0]; i++)
+    {
+        uint32_t slot[2];
+        if (!ReadAt(table + (uintptr_t)((i + e * head[2]) & (head[0] - 1)) * 8, slot, sizeof slot)) return 0;
+        if (slot[0] == e) return slot[1] != 0xFFFFFFFFu;
+        if (slot[0] == head[1]) return 0;
+    }
+    return 0;
+}
+static int Interrupt(uint32_t e)
+{
+    uintptr_t mgr = Pointer(game + 0x3326640);
+    if (!g_interrupt || !mgr || !e || !HasAbilities(mgr, e)) return 0;
+    g_interrupt((void*)mgr, e, 2, 1);
+    return 1;
 }
 
 static int InZone(const float at[3], const float fwd[2], const float p[3])
@@ -131,7 +151,7 @@ static void SilenceZone(void)
     if (!PlayerPose(me, aim)) { Log("Numpad 4: your Helldiver is not known yet (fire a shot first)"); return; }
     float h = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]), fwd[2] = {1, 0};
     if (h > 0.01f) { fwd[0] = aim[0] / h; fwd[1] = aim[1] / h; }
-    int n = 0, full = 0;
+    int n = 0, full = 0, none = 0;
     for (unsigned i = 0; i < FOES; i++)
     {
         uint32_t e = g_foe[i];
@@ -145,10 +165,10 @@ static void SilenceZone(void)
         g_silentRes[slot] = g_foeRes[i];
         g_silentUntil[slot] = g_now + 8;
         atomic_store(&g_silent[slot], e);
-        Interrupt(e);
+        if (!Interrupt(e)) none++;
         n++;
     }
-    Log("Numpad 4: %d enemies silenced for 8 s (their running ability interrupted)%s; method %s, %s", n, full ? " (more than the probe holds: some left out)" : "",
+    Log("Numpad 4: %d enemies silenced for 8 s (their running ability interrupted; %d of them have no abilities to interrupt)%s; method %s, %s", n, none, full ? " (more than the probe holds: some left out)" : "",
         kMethod[g_method], g_allowBasic ? "each kind's basic attack let through" : "nothing let through");
 }
 static void SilenceFrame(void)
