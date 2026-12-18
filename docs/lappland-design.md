@@ -122,6 +122,25 @@ smoke she can vanish in.
 - A silence mark over silenced enemies, as W's frozen mark.
 - Her page on the options screen (F9) with a SKILLS view, and her place in the character picker.
 
+## Co-op: which machine does what
+
+Decide this for each part before building it: which machine makes it, and how the others learn of it. A part with no
+answer is not built yet. Melee Sword's AOE was invisible to the joiner because its explosions had no answer.
+
+| Part | Made by | How the others see it |
+|---|---|---|
+| Sounds, her VFX units and shader effects (slash arc, silence mark, parry spark) | Each machine draws its own | A kit message to everyone (`KbSend`), then each draws it |
+| Explosions | The host | `KbExplosion`: the host's own, then the game's explosion message. Never `spawn_explosion` alone |
+| Damage to enemies (blink cut, slash, Wolf's Path) | The host; a joiner asks it (a checked request) | The game's own health sync |
+| Silence | The host: enemies' abilities and calls run there | A joiner sends the enemy's network id; the mark is a kit message |
+| Moving her (blink, Wolf's Path) | Her own machine | The game's own position sync. Open: whether the host accepts it for a joiner |
+| Smoke clouds | The host (entities are the host's to spawn) | The game's own |
+| Detection cut and forgetting in her smoke | The host: perception runs there | Nothing to show |
+| Charges (Sundial, Wolf Spirit), cooldowns | Her own machine | Only what others must see, as a kit message |
+| Hits cancelled on her (Sundial, parry) | Her own machine: a hit is applied where its target lives | Nothing to send |
+
+Messages carry network ids, never entity ids (`NetOf`, `EntityOfNet`).
+
 ## Decisions
 
 | Choice | Decided |
@@ -132,6 +151,19 @@ smoke she can vanish in.
 | Her body | A normal Helldiver body, as the other Arknights kits. |
 | Her sword | From Z, as Mostima's wand; on the free CQC-72 Entrenchment Tool, with Yui's models of both her swords (one in each hand); a melee weapon copy of her own whose swing is a blink cut through the enemy nearest her crosshair within 6 m (two poses, no swing). |
 | Her parry | Ascalon's parry; a success leaves a smoke trail: inside it, detection of her -85% and enemies lose her (Lost Contact). |
+
+## Research results so far
+
+Silence (Silence Probe 0.1 to 0.4, bugs and bots):
+
+- **A call is two things.** The ability is only what plays (a Warrior's 2854 and 2852, a Scavenger's 2841 and 2842; for
+  bots 2730 and 2640 are likely). The breach or drop comes from the behaviour asking the director for an encounter
+  (`0x957390`, docs/research/game-director.md). Refusing 2854 eight times did not stop its breach [played].
+- **Refusing the encounter request** is the way to stop a call (Probe 0.4.0, Numpad 8) [built, not yet played].
+- **"The most started ability" is not the basic attack.** With that guess the probe let a Spitter's 382 through and
+  stopped its 369 and 370, the real attacks [played]. Silence needs a list of specials to refuse, not a guess of
+  what to allow.
+- The game's interrupt (`0x7CB610`) crashes on an enemy without an ability record: look it up first (Probe 0.1.1).
 
 ## Research before building
 
