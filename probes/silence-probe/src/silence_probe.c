@@ -31,7 +31,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.1"
+#define VERSION "0.6.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -359,7 +359,8 @@ static void OptionsOf(uint32_t e, uint64_t res, int hold)
     uint32_t bstate = 0, count = 0;
     uintptr_t st = CombatStateOf(e, &bstate), rows = st ? Pointer(st + 0x50) : 0;
     if (st) ReadAt(st + 0x58, &count, 4);
-    if (!rows || !count || count > 16)
+    int valid = rows && count && count <= 24;
+    if (!st)
     {
         /* a kind this table does not cover: say what was there, once it has been seen for a while */
         static uint64_t odd[KINDS];
@@ -368,17 +369,17 @@ static void OptionsOf(uint32_t e, uint64_t res, int hold)
         {
             if (odd[i] && odd[i] != res) continue;
             if (!odd[i]) odd[i] = res;
-            if (++seen[i] == 600) Log("NO OPTIONS for kind %016llx (entity %u): combat state %s, option rows %s, count %u, behaviour state %u", (unsigned long long)res, e, st ? "found" : "none", rows ? "set" : "none", count, bstate);
+            if (++seen[i] == 600) Log("NO COMBAT STATE for kind %016llx (entity %u): the behaviour manager does not hold it", (unsigned long long)res, e);
             break;
         }
         return;
     }
     int known = 0, free = -1;
     for (int i = 0; i < KINDS; i++) { if (g_dumped[i] == res) known = 1; else if (!g_dumped[i] && free < 0) free = i; }
-    if (!known && free >= 0)
+    if (valid && !known && free >= 0)
     {
         g_dumped[free] = res;
-        Log("OPTIONS of kind %016llx: %u; its state-8 ability (settings +0x184): %u", (unsigned long long)res, count, KindAbility184(res));
+        Log("OPTIONS of kind %016llx: %u%s", (unsigned long long)res, count, count > 16 ? " (more than the 16 cooldowns an enemy has: the ones past 16 cannot be held)" : "");
         for (uint32_t i = 0; i < count; i++)
         {
             uint32_t w[24];
@@ -393,11 +394,15 @@ static void OptionsOf(uint32_t e, uint64_t res, int hold)
     if (!hold) return;
     uint32_t basic = 0;
     if (g_allowBasic) { AcquireSRWLockExclusive(&g_lock); KindRow* r = RowOf(res); basic = r ? Basic(r) : 0; ReleaseSRWLockExclusive(&g_lock); }
-    for (uint32_t i = 0; i < count; i++)
+    /* all 16 cooldowns, also before the enemy's options are set: it chooses in the same update that sets them, so an
+     * enemy first held after that had one ability through (0.6.1: each new enemy's first attack, a Commander's summon) */
+    uint32_t slots = valid && !(count > 16) ? count : 16;
+    for (uint32_t i = 0; i < slots; i++)
     {
         uint32_t ability = 0;
         float cd = 0, hold1 = 2.0f;
-        if (!ReadAt(rows + (uintptr_t)i * 0x60, &ability, 4) || !ReadAt(st + 0x9C + i * 4, &cd, 4)) break;
+        if (valid && !ReadAt(rows + (uintptr_t)i * 0x60, &ability, 4)) break;
+        if (!ReadAt(st + 0x9C + i * 4, &cd, 4)) break;
         if ((basic && ability == basic) || cd >= 1.0f) continue;
         if (!hf->write(st + 0x9C + i * 4, &hold1, 4)) atomic_fetch_add(&g_held, 1);
     }
@@ -420,8 +425,10 @@ static void SlipsFrame(void)
             uint32_t ab = 0;
             if (ReadAt(rows + (uintptr_t)i * 0x60, &ab, 4) && ab == sl->ability) { at = (int)i; ReadAt(st + 0x9C + i * 4, &cd, 4); break; }
         }
-        if (told++ < 120)
-            Log("STARTED while silenced: ability %u of kind %016llx (entity %u), behaviour state %u; %s%d, its cooldown now %.1f (options %u)", sl->ability,
+        /* an option that was chosen all the same (before its cooldowns could be held): interrupted, as a stagger would */
+        int cut = at >= 0 && Interrupt(sl->entity);
+        if (told++ < 200)
+            Log("STARTED while silenced%s: ability %u of kind %016llx (entity %u), behaviour state %u; %s%d, its cooldown now %.1f (options %u)", cut ? " (interrupted)" : "", sl->ability,
                 (unsigned long long)sl->res, sl->entity, bstate, at >= 0 ? "its option " : "not in its options ", at, (double)cd, count);
     }
     atomic_store(&g_slipSeen, next);
