@@ -162,8 +162,10 @@ Silence (Silence Probe 0.1 to 0.4, bugs and bots):
 - **Refusing the encounter request stops the breach** (Probe 0.4.0): a Warrior's request was refused and nothing was
   dispatched; its call still played [played]. The request comes from where the caller stands (0.0 m from it) and 3.0 s
   after its 2854 starts; the first wave is dispatched 3 s after an allowed request [played, one case each].
-- So a silenced enemy gets both refused: its call abilities (no animation) and its request, matched by position (Probe
-  0.5.0) [built, not yet played]. Bots' flare and drop are not yet played.
+- **Refusing the call's ability is the wrong half to refuse** (Probe 0.5.0) [played]. The ids differ by enemy (a Hunter
+  called with 293, not a 28xx id, so its call still played), and a refused caller asks again every frame: a Predator
+  Scavenger's 2842 was refused 356 times in 7 s. The request alone, refused by position, covers every enemy without a
+  list. Three requests so far, each 0.0 m from its caller. Bots' flare and drop are not yet played.
 - **"The most started ability" is not the basic attack.** With that guess the probe let a Spitter's 382 through and
   stopped its 369 and 370, the real attacks [played]. Silence needs a list of specials to refuse, not a guess of
   what to allow.
