@@ -11,7 +11,7 @@
  *             (StartAbility is not called: riskier, its callers may not expect it), L log only (nothing stopped)
  *   Numpad 6  what is let through: nothing, or each kind's basic attack (its most started ability before the silence)
  *   Numpad 7  every enemy silenced until pressed again: a breach or drop that still comes was not stopped by it
- *   Numpad 8  only the reinforcement calls refused, for every enemy, until pressed again
+ *   Numpad 8  the director's encounter requests refused (the breach or drop behind an enemy's call), until pressed again
  * Every reinforcement the game dispatches (DispatchReinforcement) is logged with the abilities started in the 6 s before.
  * Every 10 s the log gives, for each enemy kind seen, the abilities it started (id x count) and, while silenced, what
  * was stopped. A mission's end gives the whole table.
@@ -29,7 +29,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.4.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -38,12 +38,6 @@
 
 static const char* const kMethod[3] = {"I (interrupt the next frame)", "R (refuse: StartAbility not called)", "L (log only)"};
 static int g_method, g_allowBasic = 1;
-/* Numpad 8: only the reinforcement calls are refused, for every enemy. The ids are the abilities seen just before a
- * dispatch and nowhere else (0.2.0's log: a Warrior's 2854 started 5.3 s before both breaches): 2852 and 2854 Warriors,
- * 2841 and 2842 Scavengers, 2730 bot lieutenants, 2640 conscripts. The last four are likely, not yet seen at a dispatch. */
-static _Atomic int g_calls;
-static _Atomic unsigned g_callsRefused;
-static int IsCall(uint32_t id) { return id == 2854 || id == 2852 || id == 2842 || id == 2841 || id == 2730 || id == 2640; }
 static _Atomic int g_all; /* Numpad 7: every enemy is silenced, so a breach or drop that still comes was not stopped */
 typedef void (*InterruptFn)(void* mgr, uint32_t entity, int a, int b);
 static InterruptFn g_interrupt;
@@ -104,6 +98,70 @@ static int Silent(uint32_t e)
 typedef struct Recent { double at; uint64_t res; uint32_t entity; uint16_t ability; uint8_t fate; } Recent; /* fate: 0 ran, 1 stopped, 2 let through */
 static Recent g_recent[RECENT];
 static unsigned g_recentNext;
+/* Numpad 8: the encounter requests are refused (docs/research/game-director.md: an alerted enemy's behaviour asks the
+ * director for an encounter, game.dll+0x957390, and the breach or drop comes from that; the call ability is only what
+ * plays, and refusing it did not stop a breach, 0.3.0). The game's own refusal writes its "no entity" id to *out and
+ * returns out (0x957BB8); the hook does the same. */
+static _Atomic int g_calls;
+static _Atomic unsigned g_callsRefused, g_requests;
+typedef uint32_t* (*EncounterRequestFn)(void* director, uint32_t* out, const float* position, void* params);
+static EncounterRequestFn o_request;
+typedef struct Asked { float at[3]; double when; int refused; uint32_t flag; } Asked;
+static Asked g_asked[16];
+static _Atomic unsigned g_askedNext, g_askedSeen;
+static uint32_t* DRequest(void* director, uint32_t* out, const float* position, void* params)
+{
+    int refuse = atomic_load(&g_calls);
+    unsigned n = atomic_fetch_add(&g_askedNext, 1);
+    Asked* a = &g_asked[n % 16];
+    if (position) memcpy(a->at, position, sizeof a->at);
+    a->when = g_now;
+    a->refused = refuse;
+    a->flag = 0;
+    if (params) ReadAt((uintptr_t)params + 0x20, &a->flag, 4);
+    atomic_fetch_add(&g_requests, 1);
+    if (!refuse) return o_request(director, out, position, params);
+    atomic_fetch_add(&g_callsRefused, 1);
+    uint32_t none = 0;
+    ReadAt(game + 0x3483C4C, &none, 4);
+    if (out) *out = none;
+    return out;
+}
+/* on the game thread: each request with the enemy standing nearest to it (the caller, if the position is the caller's) */
+static void RequestsFrame(void)
+{
+    unsigned next = atomic_load(&g_askedNext), seen = atomic_load(&g_askedSeen);
+    if (next - seen > 16) seen = next - 16;
+    for (; seen != next; seen++)
+    {
+        Asked* a = &g_asked[seen % 16];
+        float best = 1e9f;
+        uint64_t kind = 0;
+        uint32_t who = 0;
+        for (unsigned i = 0; i < FOES; i++)
+        {
+            uint32_t e = g_foe[i];
+            uint8_t d[24];
+            float p[3];
+            if (!e || !Descriptor(e, d) || Quad(d) != g_foeRes[i] || !UnitNode(Word(d + 12), 0, p)) continue;
+            float dx = p[0] - a->at[0], dy = p[1] - a->at[1], dz = p[2] - a->at[2], dd = dx * dx + dy * dy + dz * dz;
+            if (dd < best) { best = dd; kind = g_foeRes[i]; who = e; }
+        }
+        char calls[200] = "";
+        int k = 0;
+        AcquireSRWLockExclusive(&g_lock);
+        for (unsigned i = 0; i < RECENT && who && k < (int)sizeof calls - 24; i++)
+        {
+            Recent* r = &g_recent[(g_recentNext + i) % RECENT];
+            if (r->entity == who && r->res && a->when - r->at < 8.0 && a->when - r->at >= 0) k += snprintf(calls + k, sizeof calls - k, " %u@-%.1fs", r->ability, a->when - r->at);
+        }
+        ReleaseSRWLockExclusive(&g_lock);
+        Log("ENCOUNTER request %u %s at (%.1f, %.1f, %.1f), params flag %u; nearest enemy %.1f m away: kind %016llx (entity %u), its abilities in the 8 s before:%s", seen + 1,
+            a->refused ? "REFUSED" : "allowed", (double)a->at[0], (double)a->at[1], (double)a->at[2], a->flag, who ? (double)sqrtf(best) : -1.0,
+            (unsigned long long)kind, who, k ? calls : " none");
+    }
+    atomic_store(&g_askedSeen, next);
+}
 static HfFn_DispatchReinforcement o_dispatch;
 static _Atomic unsigned g_dispatches;
 static float DDispatch(void* encounters, uint32_t rdx, void* r8)
@@ -122,7 +180,7 @@ static float DDispatch(void* encounters, uint32_t rdx, void* r8)
                       r->fate == 1 ? "[stopped]" : r->fate == 2 ? "[let through]" : "");
     }
     ReleaseSRWLockExclusive(&g_lock);
-    if (n <= 60) Log("REINFORCEMENT %u dispatched (%s, calls %s); the abilities enemies started in the 6 s before it, kind:ability:%s", n,
+    if (n <= 60) Log("REINFORCEMENT %u dispatched (%s, requests %s); the abilities enemies started in the 6 s before it, kind:ability:%s", n,
                      atomic_load(&g_all) ? "everyone silenced" : "no global silence", atomic_load(&g_calls) ? "REFUSED" : "allowed", k ? line : " none but basic ones");
     return o_dispatch(encounters, rdx, r8);
 }
@@ -146,15 +204,7 @@ static uint64_t DStart(void* abilities, uint32_t entity, uint32_t ability, uint3
     rc->entity = entity;
     rc->ability = (uint16_t)(ability & 0xFFF);
     rc->fate = (uint8_t)fate;
-    int call = atomic_load_explicit(&g_calls, memory_order_relaxed) && IsCall(ability & 0xFFF);
-    if (call) rc->fate = 1;
     ReleaseSRWLockExclusive(&g_lock);
-    if (call)
-    {
-        unsigned n = atomic_fetch_add(&g_callsRefused, 1) + 1;
-        if (n <= 40 || (n & (n - 1)) == 0) Log("CALL refused: ability %u of kind %016llx (entity %u); %u refused so far", ability & 0xFFF, (unsigned long long)res, entity, n);
-        return 0;
-    }
     if (stop && g_method == 1) return 0;
     if (stop && g_method == 0)
         for (int i = 0; i < SILENT; i++)
@@ -261,8 +311,8 @@ static void Report(void)
     next = g_now + 10;
     int n = 0;
     for (int k = 0; k < SILENT; k++) if (atomic_load(&g_silent[k])) n++;
-    Log("every 10 s: %d silenced now%s; calls %s (%u refused so far); %u reinforcement(s) dispatched so far", n, atomic_load(&g_all) ? " (and everyone, Numpad 7)" : "",
-        atomic_load(&g_calls) ? "refused" : "allowed", atomic_load(&g_callsRefused), atomic_load(&g_dispatches));
+    Log("every 10 s: %d silenced now%s; encounter requests %s (%u asked, %u refused so far); %u reinforcement(s) dispatched so far", n, atomic_load(&g_all) ? " (and everyone, Numpad 7)" : "",
+        atomic_load(&g_calls) ? "refused" : "allowed", atomic_load(&g_requests), atomic_load(&g_callsRefused), atomic_load(&g_dispatches));
     Table("abilities so far", 0);
 }
 
@@ -315,10 +365,11 @@ static void Tick(HfMod* mod, float dt, void* user)
     {
         int on = !atomic_load(&g_calls);
         atomic_store(&g_calls, on);
-        Log("Numpad 8: %s", on ? "reinforcement CALLS refused for every enemy until pressed again (attacks untouched)" : "calls allowed again");
+        Log("Numpad 8: %s", on ? "encounter REQUESTS refused until pressed again (enemies still play their call; nothing should come)" : "requests allowed again");
     }
     memcpy(prev, k, sizeof prev);
     SilenceFrame();
+    RequestsFrame();
     Report();
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
@@ -334,8 +385,12 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         g_interrupt = (InterruptFn)(game + 0x7CB610);
     if (hf_hook_StartAbility(self, DStart, &o_start, 0)) { o_start = NULL; Log("StartAbility could not be hooked: nothing is logged or stopped"); return; }
     if (hf_hook_DispatchReinforcement(self, DDispatch, &o_dispatch, 0)) { o_dispatch = NULL; Log("DispatchReinforcement could not be hooked: breaches and drops are not logged"); }
+    if (!hf->code_matches(game + 0x957390, "40 55 53 41 55 41 56 41 57 48 8d ac 24 a0 f6 ff ff 48 81 ec 60 0a 00 00") ||
+        hf->hook_ex(self, game + 0x957390, (void*)DRequest, (void**)&o_request, 0) || !o_request)
+    { o_request = NULL; Log("the encounter request could not be hooked: Numpad 8 does nothing"); }
+    else Log("encounter request hooked (game.dll+0x957390)");
     Log("ability interrupt %s; StartAbility hooked; reinforcements %s", g_interrupt ? "ready" : "off (not the reviewed code)", o_dispatch ? "logged" : "not logged");
-    Log("ready: in a mission, Numpad 4 silences the enemies 25 x 25 m ahead for 8 s, Numpad 5 the method, Numpad 6 the basic attack let through or not, Numpad 7 everyone silenced on/off, Numpad 8 only the reinforcement calls refused on/off");
+    Log("ready: in a mission, Numpad 4 silences the enemies 25 x 25 m ahead for 8 s, Numpad 5 the method, Numpad 6 the basic attack let through or not, Numpad 7 everyone silenced on/off, Numpad 8 the encounter requests (breach and drop calls) refused on/off");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
