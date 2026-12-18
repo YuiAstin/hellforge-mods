@@ -10,6 +10,8 @@
  *   Numpad 5  the method: I interrupt (it starts, then is interrupted the next frame; the default), R refuse
  *             (StartAbility is not called: riskier, its callers may not expect it), L log only (nothing stopped)
  *   Numpad 6  what is let through: nothing, or each kind's basic attack (its most started ability before the silence)
+ *   Numpad 7  every enemy silenced until pressed again: a breach or drop that still comes was not stopped by it
+ * Every reinforcement the game dispatches (DispatchReinforcement) is logged with the abilities started in the 6 s before.
  * Every 10 s the log gives, for each enemy kind seen, the abilities it started (id x count) and, while silenced, what
  * was stopped. A mission's end gives the whole table.
  */
@@ -26,7 +28,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -35,6 +37,7 @@
 
 static const char* const kMethod[3] = {"I (interrupt the next frame)", "R (refuse: StartAbility not called)", "L (log only)"};
 static int g_method, g_allowBasic = 1;
+static _Atomic int g_all; /* Numpad 7: every enemy is silenced, so a breach or drop that still comes was not stopped */
 typedef void (*InterruptFn)(void* mgr, uint32_t entity, int a, int b);
 static InterruptFn g_interrupt;
 static HfFn_StartAbility o_start;
@@ -89,20 +92,53 @@ static int Silent(uint32_t e)
     for (int i = 0; i < SILENT; i++) if (atomic_load_explicit(&g_silent[i], memory_order_relaxed) == e) return 1;
     return 0;
 }
+/* The last ability starts, to name the ability behind a reinforcement: a dispatch logs the ones just before it. */
+#define RECENT 512
+typedef struct Recent { double at; uint64_t res; uint32_t entity; uint16_t ability; uint8_t fate; } Recent; /* fate: 0 ran, 1 stopped, 2 let through */
+static Recent g_recent[RECENT];
+static unsigned g_recentNext;
+static HfFn_DispatchReinforcement o_dispatch;
+static _Atomic unsigned g_dispatches;
+static float DDispatch(void* encounters, uint32_t rdx, void* r8)
+{
+    unsigned n = atomic_fetch_add(&g_dispatches, 1) + 1;
+    char line[1500];
+    int k = 0;
+    AcquireSRWLockExclusive(&g_lock);
+    for (unsigned i = 0; i < RECENT && k < (int)sizeof line - 64; i++)
+    {
+        Recent* r = &g_recent[(g_recentNext + i) % RECENT];
+        if (!r->res || g_now - r->at > 6.0) continue;
+        KindRow* row = RowOf(r->res);
+        if (row && r->ability == Basic(row) && r->fate == 0) continue; /* the kind's everyday ability says nothing */
+        k += snprintf(line + k, sizeof line - k, " %016llx:%u@-%.1fs%s", (unsigned long long)r->res, r->ability, g_now - r->at,
+                      r->fate == 1 ? "[stopped]" : r->fate == 2 ? "[let through]" : "");
+    }
+    ReleaseSRWLockExclusive(&g_lock);
+    if (n <= 60) Log("REINFORCEMENT %u dispatched (%s); the abilities enemies started in the 6 s before it, kind:ability:%s", n,
+                     atomic_load(&g_all) ? "everyone silenced" : "no global silence", k ? line : " none but basic ones");
+    return o_dispatch(encounters, rdx, r8);
+}
 static uint64_t DStart(void* abilities, uint32_t entity, uint32_t ability, uint32_t mode, float speed, uint64_t s6, uint64_t s7)
 {
     uint64_t res = entity ? FoeRes(entity) : 0;
     if (!res) return o_start(abilities, entity, ability, mode, speed, s6, s7);
-    int silent = Silent(entity), stop = 0;
+    int silent = atomic_load_explicit(&g_all, memory_order_relaxed) || Silent(entity), stop = 0, fate = 0;
     AcquireSRWLockExclusive(&g_lock);
     KindRow* r = RowOf(res);
     Ab* a = r ? AbOf(r, ability & 0xFFF) : NULL;
     if (a)
     {
         if (!silent) a->started++;
-        else if (g_allowBasic && (ability & 0xFFF) == Basic(r)) a->passed++;
-        else { a->stopped++; stop = g_method != 2; }
+        else if (g_allowBasic && (ability & 0xFFF) == Basic(r)) { a->passed++; fate = 2; }
+        else { a->stopped++; stop = g_method != 2; fate = 1; }
     }
+    Recent* rc = &g_recent[g_recentNext++ % RECENT];
+    rc->at = g_now;
+    rc->res = res;
+    rc->entity = entity;
+    rc->ability = (uint16_t)(ability & 0xFFF);
+    rc->fate = (uint8_t)fate;
     ReleaseSRWLockExclusive(&g_lock);
     if (stop && g_method == 1) return 0;
     if (stop && g_method == 0)
@@ -210,7 +246,7 @@ static void Report(void)
     next = g_now + 10;
     int n = 0;
     for (int k = 0; k < SILENT; k++) if (atomic_load(&g_silent[k])) n++;
-    Log("every 10 s: %d silenced now", n);
+    Log("every 10 s: %d silenced now%s; %u reinforcement(s) dispatched so far", n, atomic_load(&g_all) ? " (and everyone, Numpad 7)" : "", atomic_load(&g_dispatches));
     Table("abilities so far", 0);
 }
 
@@ -227,7 +263,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static int prev[3];
+    static int prev[4];
     g_now += dt;
     if (!game) return;
     uintptr_t pool = Pointer(game + 0x347CEA8);
@@ -240,15 +276,24 @@ static void Tick(HfMod* mod, float dt, void* user)
         {
             Table("the mission's whole table", 1);
             for (int k = 0; k < SILENT; k++) { atomic_store(&g_silent[k], 0); atomic_store(&g_late[k], 0); }
+            atomic_store(&g_all, 0);
             memset(g_foe, 0, sizeof g_foe);
         }
         return;
     }
     int f = Focused();
-    int k[3] = {f && (GetAsyncKeyState(VK_NUMPAD4) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD5) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD6) & 0x8000)};
+    int k[4] = {f && (GetAsyncKeyState(VK_NUMPAD4) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD5) & 0x8000), f && (GetAsyncKeyState(VK_NUMPAD6) & 0x8000),
+                f && (GetAsyncKeyState(VK_NUMPAD7) & 0x8000)};
     if (k[0] && !prev[0]) SilenceZone();
     if (k[1] && !prev[1]) { g_method = (g_method + 1) % 3; Log("Numpad 5: method %s", kMethod[g_method]); }
     if (k[2] && !prev[2]) { g_allowBasic = !g_allowBasic; Log("Numpad 6: %s", g_allowBasic ? "each kind's basic attack let through" : "nothing let through"); }
+    if (k[3] && !prev[3])
+    {
+        int on = !atomic_load(&g_all);
+        atomic_store(&g_all, on);
+        Log("Numpad 7: %s; method %s, %s", on ? "EVERY enemy silenced until pressed again" : "global silence off", kMethod[g_method],
+            g_allowBasic ? "each kind's basic attack let through" : "nothing let through");
+    }
     memcpy(prev, k, sizeof prev);
     SilenceFrame();
     Report();
@@ -265,8 +310,9 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         hf->code_matches(game + 0x941FAC, "48 8b 0d 8d 46 9e 02 41 b9 01 00 00 00 8b d3 45 8d 41 01 e8"))
         g_interrupt = (InterruptFn)(game + 0x7CB610);
     if (hf_hook_StartAbility(self, DStart, &o_start, 0)) { o_start = NULL; Log("StartAbility could not be hooked: nothing is logged or stopped"); return; }
-    Log("ability interrupt %s; StartAbility hooked", g_interrupt ? "ready" : "off (not the reviewed code)");
-    Log("ready: in a mission, Numpad 4 silences the enemies 25 x 25 m ahead for 8 s, Numpad 5 the method, Numpad 6 the basic attack let through or not");
+    if (hf_hook_DispatchReinforcement(self, DDispatch, &o_dispatch, 0)) { o_dispatch = NULL; Log("DispatchReinforcement could not be hooked: breaches and drops are not logged"); }
+    Log("ability interrupt %s; StartAbility hooked; reinforcements %s", g_interrupt ? "ready" : "off (not the reviewed code)", o_dispatch ? "logged" : "not logged");
+    Log("ready: in a mission, Numpad 4 silences the enemies 25 x 25 m ahead for 8 s, Numpad 5 the method, Numpad 6 the basic attack let through or not, Numpad 7 everyone silenced on/off");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
