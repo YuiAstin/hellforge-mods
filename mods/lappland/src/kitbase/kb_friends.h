@@ -130,11 +130,25 @@ KB_FN int FriendRes(uint64_t res)
     }
     return 0;
 }
+/* An enemy kind is no Helldiver and no friend, and one of three things. A unit that runs a behaviour, unless it only
+ * has seats. A turret that runs a behaviour: a base's cannon, a tank's turret (sentries and emplacements are friends).
+ * Or anything the AI keeps as an enemy and that has health: a War Strider's behaviour is not found by its resource. */
 static int FoeKindOf(uint64_t res)
 {
     uint32_t stride;
-    return hf->component_record("BehaviorComponentData", res, &stride) != 0 && !hf->component_record("TurretComponentData", res, &stride) &&
-           !hf->component_record("AvatarComponentData", res, &stride) && !hf->component_record("SeatCollectionComponentData", res, &stride) && !FriendRes(res); /* no friend: exosuits and their parts, dog drones, sentries, SEAF, the Pelican (FriendRes) */
+    if (hf->component_record("AvatarComponentData", res, &stride) || FriendRes(res)) return 0;
+    int turret = hf->component_record("TurretComponentData", res, &stride) != 0;
+    if (hf->component_record("BehaviorComponentData", res, &stride))
+    {
+        if (!turret && !hf->component_record("SeatCollectionComponentData", res, &stride)) return 1;
+        if (turret) { static unsigned told; if (told++ < 16) Log("an enemy turret kind: %016llx", (unsigned long long)res); return 1; }
+    }
+    if (hf->component_record("AiEnemyComponentData", res, &stride) && hf->component_record("HealthComponentData", res, &stride))
+    {
+        static unsigned told; if (told++ < 16) Log("an enemy kind by the AI's record: %016llx", (unsigned long long)res);
+        return 1;
+    }
+    return 0;
 }
 KB_FN int FoeKind(uint64_t res)
 {

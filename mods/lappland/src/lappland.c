@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.3"
+#define VERSION "0.2.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -141,35 +141,6 @@ static int Wolf(void) { return atomic_load(&g_wolfOn); }
 static double Mult(void) { return 1 + (atomic_load(&g_sundialOn) ? s_s1Mult : 0) + (Wolf() ? s_s2Mult : 0); }
 static uint64_t FoeRes(uint32_t e) { for (int k = 0; k < FOES; k++) if (e && g_foe[k] == e) return g_foeRes[k]; return 0; }
 static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e, d) && UnitNode(Word(d + 12), 0, p); }
-/* An enemy kind. The kit base's FoeKind leaves out everything with a turret record, so that sentries are never targets;
- * that also leaves out the enemy's own turrets and the War Strider (0.2.2: her shots did nothing to one and charged
- * nothing). Lemuen's two tests bring those back: a turret that runs a behaviour, or anything with the AI's enemy record
- * and health, that is no Helldiver's and no friend. Asked from the damage and spawn events too, so an answer is written
- * before its key. */
-static int Enemy(uint64_t res)
-{
-    static uint64_t keys[128];
-    static int8_t vals[128];
-    if (!res || res == AVATAR) return 0;
-    unsigned h = (unsigned)(res ^ (res >> 29)) & 127;
-    for (unsigned i = 0; i < 128; i++)
-    {
-        unsigned k = (h + i) & 127;
-        if (keys[k] == res) return vals[k];
-        if (keys[k]) continue;
-        uint32_t stride;
-        int foe = FoeKind(res), more = 0;
-        if (!foe && !FriendRes(res) && !hf->component_record("AvatarComponentData", res, &stride))
-            more = (hf->component_record("TurretComponentData", res, &stride) && hf->component_record("BehaviorComponentData", res, &stride)) ||
-                   (hf->component_record("AiEnemyComponentData", res, &stride) && hf->component_record("HealthComponentData", res, &stride));
-        vals[k] = (int8_t)(foe || more);
-        keys[k] = res;
-        if (more) { static unsigned told; if (told++ < 12) Log("an enemy kind the kit base's test leaves out: %016llx (hers to hit all the same)", (unsigned long long)res); }
-        return foe || more;
-    }
-    return FoeKind(res);
-}
-
 /* ---- her damage: a round of hers spawned over an enemy, its hit set to the amount (HellForge has no call that deals
  * damage: Mostima's, Ascalon's and Loreley's way) ------------------------------------------------------------------- */
 #define TICKS 64
@@ -1078,7 +1049,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     if (d->kind == 0 && d->amount <= SHOT_MARK && g_now < g_shot.until && MineHit(d))
     {
         uint8_t id[24];
-        int swung = 0, foe = Descriptor(d->target, id) && Quad(id) != AVATAR && !FriendRes(Quad(id)) && Enemy(Quad(id));
+        int swung = 0, foe = Descriptor(d->target, id) && Quad(id) != AVATAR && FoeKind(Quad(id));
         for (int j = 0; j < g_swing.nhit; j++) swung |= g_swing.hit[j] == d->target;
         float reach = s_slashReach + 1.5f;
         if (!foe || swung || Dist2(d->position, g_shot.from) > reach * reach)
@@ -1106,7 +1077,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     double mult = Mult();
     if (mult != 1) ScaleDamage(d, mult);
     /* only an enemy charges her skills, is silenced and is passed over by the swing's slash (not a crate or a fence) */
-    if (!Enemy(Quad(tid))) return;
+    if (!FoeKind(Quad(tid))) return;
     AddFoe(d->target, Quad(tid));
     QueueHit(d->target, base, 0);
 }
@@ -1121,7 +1092,7 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
-    if (s->resource != AVATAR) { if (Enemy(s->resource)) AddFoe(s->entity, s->resource); return; }
+    if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
     if (!s->authority) return;
     g_spawnEntity[g_spawnNext % 8] = s->entity;
     g_spawnNet[g_spawnNext % 8] = s->network;
