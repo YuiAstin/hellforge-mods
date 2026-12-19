@@ -124,8 +124,8 @@ run cycle has `beat_r_foot` at 0, `beat_l_foot` at 0.5 and `beat_r_foot` at 1.0.
 
 | Chain | Bones |
 |---|---|
-| 0, 1, 5 | left leg (thigh, knee, foot) |
-| 2, 3, 6 | right leg |
+| 0, 1, 5 | left leg (thigh, knee, foot). 0 and 1 are type 0: a fourth bone and 30 more parameters. 5 is type 1 |
+| 2, 3, 6 | right leg. 3 and 6 are type 0, 2 is type 1 |
 | 4 | **left arm**: shoulder, elbow, hand |
 | 7 | right arm |
 
@@ -388,6 +388,15 @@ A swing with the Saber sends five events at once: `aim_hip`, `0xE24C534D`, `0x8D
   a held pose. `melee_done` takes them back.
 - Layer 1's swing states name constraint 3 in their 0x70 list and layer 9's name constraint 0 (the count is at the
   state's +0x70). The slide's states and layer 18's name none.
+- `aim_hip` takes layer 3 from its empty default (S67) to S60, S61 or S64 by a selector. Their masks (4, 18, 44)
+  cover `spine2`, the chest, the right arm and, for 18 and 44, neck and head. Mask 18 and 44 give `spine2` 1.0;
+  mask 4 gives it 0.2. [file]
+- Mask 40 gives `spine1` 0.2 and `spine2` 0.4. So under a layer-9 swing state `spine2` is mostly layer 3's stance.
+  A clip that must show as made needs mask -1 at the layer-9 state's +0x6C. [file]
+- `aim_hip` also moves two additive layers: 23 (breathing, on the spine) and 24 (S1, mask 45: trunk and legs). The
+  four clips of layer 24's S1 hold no rotation but 3 degrees on the neck. [file]
+- Layer 0's standing states (S16, S58, S59 and 17 more) name constraint 3 too. Emptying the layer-1 list alone
+  leaves it named. [file]
 - A state's end event is sent its end time (0.2 s here) before the clip ends. No state handles `0xE62AFEFC`, the
   layer-18 states' own end.
 - The first swing's clips: layer 1 `0x20730EDC49A22000` (1.33 s), layer 9 `0x0A4F3DFD8A4CBCC5` (1.0 s), layer 0

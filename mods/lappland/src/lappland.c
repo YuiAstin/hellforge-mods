@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.4.0"
+#define VERSION "0.4.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -76,6 +76,7 @@ static float s_s3Speed = 20, s_s3Time = 0.5f, s_s3Damage = 600, s_s3Cooldown = 1
 static int s_dashPose = 1;       /* her own pose for Wolf's Path (0: the game's slide) */
 static int s_dashSlash = 1;      /* she attacks where Wolf's Path ends (0: the rest of her clip plays there) */
 static int s_dashSlashTurn = 0;  /* 1: the game's own turn of her body in a swing stays on her slash */
+static int s_dashSlashBody = 1;  /* her slash clip poses all of her (0: the sword arm's layer keeps the game's share of her spine) */
 /* Her slash clip moves for its first dash_slash_frames frames and is still after (Yui's second export: 14 of 45).
  * The swing's states are ended that long after the start plus dash_slash_linger s, and she is kept in place until then. */
 static int s_dashSlashFrames = 14;
@@ -104,7 +105,7 @@ static const KbSetting kSettings[] = {
     KB_I("s2_hits", s_s2Hits, 1, 1000), KB_F("s2_seconds", s_s2Seconds, 1, 600), KB_F("s2_mult", s_s2Mult, 0, 10),
     KB_I("s2_targets", s_s2Targets, 1, 8), KB_F("s2_ap", s_s2Ap, 0, 12),
     KB_F("s3_speed", s_s3Speed, 5, 60), KB_F("s3_time", s_s3Time, 0.1, 2), KB_F("s3_damage", s_s3Damage, 0, 100000), KB_F("s3_cooldown", s_s3Cooldown, 0, 300),
-    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_slash_turn", s_dashSlashTurn, 0, 1), KB_I("dash_slash_frames", s_dashSlashFrames, 1, 45), KB_F("dash_slash_linger", s_dashSlashLinger, 0, 3), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
+    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_slash_turn", s_dashSlashTurn, 0, 1), KB_I("dash_slash_body", s_dashSlashBody, 0, 1), KB_I("dash_slash_frames", s_dashSlashFrames, 1, 45), KB_F("dash_slash_linger", s_dashSlashLinger, 0, 3), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
     KB_F("dash_pose_linger", s_dashPoseLinger, 0, 3), KB_I("shroud", s_shroud, 0, 1), KB_F("parry_window", s_parryWindow, 0.05, 2), KB_F("parry_invuln", s_parryInvuln, 0, 5), KB_F("parry_stun", s_parryStun, 0, 1000),
     KB_F("trail_seconds", s_trailSeconds, 0, 60), KB_F("trail_every", s_trailEvery, 0.2, 10), KB_F("cloud_seconds", s_cloudSeconds, 1, 60), KB_F("cloud_radius", s_cloudRadius, 1, 20),
     KB_F("smoke_stealth", s_smokeStealth, 0, 99), KB_F("forget_every", s_forgetEvery, 0.2, 10), KB_F("forget_range", s_forgetRange, 10, 300), KB_I("coop", s_coop, 0, 1),
@@ -151,11 +152,12 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; dash_slash 1: where the slide ends she attacks, as the melee key would; on a sword with dash_pose 1 the\n"
                "; swing is her own slash: the first dash_slash_frames frames of its clip, then its last pose for\n"
                "; dash_slash_linger s, and she is kept in place until then. dash_slash_turn 1: the game's own turn of her\n"
-               "; body in a swing stays on top of her slash (0: the slash plays as made).\n"
+               "; body in a swing stays on top of her slash (0: the slash plays as made). dash_slash_body 1: her slash clip\n"
+               "; poses all of her (0: the game's aiming stance stays mixed into her lower spine).\n"
                "; dash_slash 0: the rest of the dash clip plays where she stops, dash_pose_after times as fast as made, and\n"
                "; its last frame stays for dash_pose_linger s; she is kept in place for dash_pose_hold s, then moving on\n"
                "; cuts it short.\n"
-               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\ndash_pose = %d\ndash_slash = %d\ndash_slash_turn = %d\ndash_slash_frames = %d\ndash_slash_linger = %g\ndash_pose_frame = %d\ndash_pose_after = %g\ndash_pose_hold = %g\ndash_pose_linger = %g\n"
+               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\ndash_pose = %d\ndash_slash = %d\ndash_slash_turn = %d\ndash_slash_body = %d\ndash_slash_frames = %d\ndash_slash_linger = %g\ndash_pose_frame = %d\ndash_pose_after = %g\ndash_pose_hold = %g\ndash_pose_linger = %g\n"
                "; Wolf's Shroud (shroud 1): with a melee weapon in hand, right-click within parry_window s before a hit lands:\n"
                "; the hit does nothing, nothing hits her for parry_invuln s and the attacker is stunned (parry_stun). For\n"
                "; trail_seconds s after it she leaves a smoke cloud at her feet every trail_every s. Within cloud_radius m of\n"
@@ -175,7 +177,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
-        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashSlash, s_dashSlashTurn, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger,
+        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashSlash, s_dashSlashTurn, s_dashSlashBody, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger,
         s_shroud, (double)s_parryWindow, (double)s_parryInvuln, (double)s_parryStun, (double)s_trailSeconds, (double)s_trailEvery, (double)s_cloudSeconds, (double)s_cloudRadius,
         (double)s_smokeStealth, (double)s_forgetEvery, (double)s_forgetRange, s_coop, s_optionsKey);
 }
@@ -1671,6 +1673,14 @@ static const struct { uint32_t at, ev; } kSlashQuiet[] = {
     {0x3AC2C, 0xED5708CAu}, {0x3AC34, 0xFF6F5373u}, {0x2E63C, 0xF8B62730u}, {0x2E644, 0xED5708CAu}, {0x2EBA4, 0xED5708CAu}, {0x2EBAC, 0xFF6F5373u},
 };
 #define NSLASHQ (int)(sizeof kSlashQuiet / sizeof kSlashQuiet[0])
+/* A swing also sends aim_hip: the aim layer (3) takes her second spine bone, chest, sword arm and head for its
+ * stance, and the sword arm's layer (9) puts her clip over it through mask 40, which gives her clip a fifth of the
+ * first spine bone and two fifths of the second. So her lower spine was mostly the stance's, 25 degrees from her
+ * clip's, under a chest that was hers (0.4.0 played: "the body still twist oddly"). While her clip is in, layer
+ * 9's swing states have no mask: all of her is her clip. (The mask index's place in each of the 12 states.) */
+static const uint32_t kSlashMask[] = {0x26DF64, 0x27159C, 0x295044, 0x29849C, 0x26E3BC, 0x2719F4, 0x29546C, 0x2988C4, 0x26E814, 0x271E4C, 0x295894, 0x298CEC};
+#define NSLASHM (int)(sizeof kSlashMask / sizeof kSlashMask[0])
+#define SLASH_MASK 40
 #define EV_MELEE_MOVE_DONE 0x8BE3CDC7u
 #define EV_MELEE_DONE 0x937E0968u
 static int g_slashState;      /* 0 not looked at, 1 as the game ships it, -1 not */
@@ -1693,13 +1703,14 @@ static void SlashSwap(int on)
         if (kSlash[i].con) { uint32_t c = on && !s_dashSlashTurn ? 0 : 1; bad += !PoseWrite(g_sm + kSlash[i].con, &c, 4); }
     }
     for (int i = 0; i < NSLASHQ; i++) { uint32_t e = kSlashQuiet[i].ev + (on ? 1u : 0u); bad += !PoseWrite(g_sm + kSlashQuiet[i].at, &e, 4); }
+    for (int i = 0; i < NSLASHM; i++) { int32_t m = on && s_dashSlashBody ? -1 : SLASH_MASK; bad += !PoseWrite(g_sm + kSlashMask[i], &m, 4); }
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&hz);
     g_slashOn = on;
     if (on) g_slashSwaps++;
     if (g_slashSwaps <= 4 || bad)
-        Log("her slash after the dash: %s (%.2f ms)%s", on ? s_dashSlashTurn ? "her clip in the sword swing's states, their constraints kept" : "her clip in the sword swing's states, their constraints off" : "the game's swing back",
-            (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)(hz.QuadPart ? hz.QuadPart : 1), bad ? " (some writes failed)" : "");
+        Log("her slash after the dash: %s%s (%.2f ms)%s", on ? s_dashSlashTurn ? "her clip in the sword swing's states, their constraints kept" : "her clip in the sword swing's states, their constraints off" : "the game's swing back",
+            !on ? "" : s_dashSlashBody ? ", all of her from the clip" : ", the sword arm's mask kept", (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)(hz.QuadPart ? hz.QuadPart : 1), bad ? " (some writes failed)" : "");
 }
 static int SlashFind(void)
 {
@@ -1736,6 +1747,16 @@ static int SlashFind(void)
         }
         stale |= e != kSlashQuiet[i].ev;
     }
+    for (int i = 0; i < NSLASHM; i++)
+    {
+        int32_t m = 0;
+        if (hf->read(g_sm + kSlashMask[i], &m, 4) || (m != SLASH_MASK && m != -1))
+        {
+            Log("her slash after the dash: the game's swing plays (a sword arm state's mask is not as the game ships it: another mod's?)");
+            return 0;
+        }
+        stale |= m != SLASH_MASK;
+    }
     g_slashState = 1;
     if (stale) { g_slashOn = 1; SlashSwap(0); }
     return 1;
@@ -1750,6 +1771,7 @@ typedef uint8_t (*TryMeleeFn)(uint32_t* context);
 typedef void (*EndMeleeFn)(uint32_t* context, uint8_t interrupt);
 static TryMeleeFn g_tryMelee;
 static EndMeleeFn g_endMelee;
+static uint64_t g_meleeWords[3];   /* her record's state words (+0x53E880, 88, 90): what the game's "may she swing" reads */
 static uint32_t* MeleeContext(uint32_t me, int* swinging)
 {
     uint32_t ai = 0, named = 0;
@@ -1759,6 +1781,7 @@ static uint32_t* MeleeContext(uint32_t me, int* swinging)
     rec = actions + (uintptr_t)ai * 0x1238;
     if (!ReadAt(rec + 0x53E170, &named, 4) || named != me || !ReadAt(rec + 0x53E888, &flags, 8)) return NULL;
     *swinging = (int)(flags >> 25 & 1);
+    if (!ReadAt(rec + 0x53E880, g_meleeWords, sizeof g_meleeWords)) memset(g_meleeWords, 0, sizeof g_meleeWords);
     return ReadAt(rec + 0x53E118, &named, 4) && named == me ? (uint32_t*)(rec + 0x53E118) : (uint32_t*)(rec + 0x53E170);
 }
 #define PATH_CUTS 32
@@ -1970,7 +1993,9 @@ static void PathFrame(void)
                 static unsigned told;
                 atomic_store(&g_afterOn, 0);
                 if (hers) SlashSwap(0);
-                if (told++ < 6) Log("Wolf's Path: no attack where it ends (%s)", ctx ? "the game does not let her swing now" : "her action record was not found");
+                if (told++ < 12)
+                    Log("Wolf's Path: no attack where it ends (%s; her state words %016llx %016llx %016llx, a swing %s)", ctx ? "the game does not let her swing now" : "her action record was not found",
+                        (unsigned long long)g_meleeWords[0], (unsigned long long)g_meleeWords[1], (unsigned long long)g_meleeWords[2], swinging ? "was on" : "was not on");
             }
         }
         if (slashed) g_path.exitAt = 0;
@@ -2819,7 +2844,7 @@ static const KbOption kOptions[] = {
     {"s1_hits", NULL, &s_s1Hits}, {"s1_mult", &s_s1Mult, NULL}, {"s1_resist", &s_s1Resist, NULL},
     {"s2_hits", NULL, &s_s2Hits}, {"s2_seconds", &s_s2Seconds, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_targets", NULL, &s_s2Targets}, {"s2_ap", &s_s2Ap, NULL},
     {"s3_speed", &s_s3Speed, NULL}, {"s3_time", &s_s3Time, NULL}, {"s3_damage", &s_s3Damage, NULL}, {"s3_cooldown", &s_s3Cooldown, NULL}, {"s3_width", &s_s3Width, NULL},
-    {"dash_pose", NULL, &s_dashPose}, {"dash_slash", NULL, &s_dashSlash}, {"dash_slash_turn", NULL, &s_dashSlashTurn}, {"dash_slash_frames", NULL, &s_dashSlashFrames}, {"dash_slash_linger", &s_dashSlashLinger, NULL}, {"dash_pose_frame", NULL, &s_dashPoseFrame}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
+    {"dash_pose", NULL, &s_dashPose}, {"dash_slash", NULL, &s_dashSlash}, {"dash_slash_turn", NULL, &s_dashSlashTurn}, {"dash_slash_body", NULL, &s_dashSlashBody}, {"dash_slash_frames", NULL, &s_dashSlashFrames}, {"dash_slash_linger", &s_dashSlashLinger, NULL}, {"dash_pose_frame", NULL, &s_dashPoseFrame}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
     {"dash_pose_linger", &s_dashPoseLinger, NULL},
     {"shroud", NULL, &s_shroud}, {"parry_window", &s_parryWindow, NULL}, {"parry_invuln", &s_parryInvuln, NULL}, {"parry_stun", &s_parryStun, NULL},
     {"trail_seconds", &s_trailSeconds, NULL}, {"trail_every", &s_trailEvery, NULL}, {"cloud_seconds", &s_cloudSeconds, NULL}, {"cloud_radius", &s_cloudRadius, NULL},

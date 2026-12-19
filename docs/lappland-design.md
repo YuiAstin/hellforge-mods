@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.4.0 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.4.1 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -215,8 +215,17 @@ As built (0.3.0):
     Those 24 event entries are quieted while her clip is in.
   - Another weapon's swing (0.3.9): told from the swing's events (or the ability, 1 to 3, without the event hook).
     The game's ids go back at once and its swing ends by itself.
-  - A third export (in `data/` since 0.3.9's second install, not yet seen in play): the same 14 moving frames and
+  - A third export (in `data/` since 0.3.9's second install): the same 14 moving frames and
     last pose, from a higher start (the body root at 0.67 m, not the dash pose's 0.29 m).
+  - Played (0.4.0): "better, but the body still twist oddly". Yui asked for the mask off, so the feet play too.
+  - All of her from the clip (0.4.1, not yet seen in play). No mask holds her legs: layer 1's swing states are
+    full body. The mix is in her spine:
+    - A swing sends `aim_hip`. Layer 3 then poses `spine2`, the chest, the sword arm, neck and head for its stance.
+    - Layer 9 puts her clip over that through mask 40: `spine1` 0.2, `spine2` 0.4, the rest 1.
+    - So `spine2` was mostly the stance's, 25 degrees from her clip's, between a `spine1` and a chest that were hers.
+    - While her clip is in, layer 9's 12 swing states have no mask. `dash_slash_body` 0 keeps mask 40.
+  - `dash_slash_turn` is still 1 in Yui's settings since his 0.3.7 test: each run since kept the constraints.
+  - Refused attacks (0.4.0's log: 3 of 9 dashes). 0.4.1 logs her record's three state words on a refusal.
 - Her key should be one the game leaves alone: on Space the game also asks for its own jump or climb.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive
