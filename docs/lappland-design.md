@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.3.9 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.4.0 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -23,7 +23,8 @@ silenced caller are not yet seen in play.
 | The slash as a plasma shot along her aim (`slash_shot`), a stand-in for its look | Built |
 | Wolf's Path (C) | Built |
 | Co-op: the host acts for every player who plays her; her swords drawn on every machine | Built, not played by two players |
-| The blink swing and its two poses, her parry, her HUD and the silence mark | Not built |
+| Wolf's Shroud: her parry and its smoke trail (0.4.0) | Built, not yet seen in play |
+| The blink swing and its two poses, her parry's pose, her HUD and the silence mark | Not built |
 
 A release needs her HUD first (`tools/precheck.py` fails a kit without one).
 
@@ -223,6 +224,23 @@ As built (0.3.0):
 
 ### Parry: Wolf's Shroud
 
+As built (0.4.0, not yet seen in play):
+
+- The parry is a right-click press within `parry_window` (0.3 s) before a hit, with her swords or a CQC weapon in
+  hand. Hits over time (fire, gas, acid) and her own are not parried. Nothing lands for `parry_invuln` (0.5 s) after.
+- The attacker is the hit's owner if that is an enemy, else what dealt it. It takes the medium stun (`parry_stun`).
+- A parry counts as one hit toward Sundial and Wolf Spirit.
+- The trail: a G-3 Smoke blast at her feet every `trail_every` (1 s, not the plan's 0.5 s: twelve blasts a parry is a
+  lot of smoke and sound) for `trail_seconds` (6 s). The game decides how long the smoke is seen.
+- In her smoke: within `cloud_radius` (4 m) of a cloud for `cloud_seconds` (8 s) from its start. Her visibility row
+  is cut by `smoke_stealth` (85%), and every `forget_every` (1 s) each enemy within `forget_range` (80 m) drops her as
+  its target and loses its perception entries of her, whether it senses her or not.
+- Not built: her parry pose (it needs a sword copy of her own, below), the clash's spark and sound.
+- Co-op: `LP_PARRY` and `LP_PUFF` ask the host for the stun and each cloud, and `LP_STATE` says when she is in her
+  smoke: the host cuts her row and makes enemies lose her.
+
+The plan:
+
 Ascalon's parry, with a different reward: instead of a counter behind the attacker, a successful parry leaves a trail of
 smoke she can vanish in.
 
@@ -283,6 +301,8 @@ enemies. The host's copy of the mod therefore acts for every player who plays he
 | `LP_HIT` | the host, to her | One of her hits landed: it charges Sundial and Wolf Spirit on her machine. |
 | `LP_SLASH` | a joiner, to the host | Her slash: the host fires its bolts and deals their damage. |
 | `LP_CUT` | a joiner, to the host | Wolf's Path: the enemies she passed; the host cuts them. |
+| `LP_PARRY` | a joiner, to the host | Wolf's Shroud: the enemy she parried; the host stuns it. |
+| `LP_PUFF` | a joiner, to the host | Wolf's Shroud: a smoke cloud where she stands; the host makes it for everyone. |
 
 - **Her melee:** the host sees a hit dealt by her Helldiver, gives it her bonus and silences its target.
 - **Whose bolt a hit is:** the host's bolts for different players look alike to the damage event, so a marked hit

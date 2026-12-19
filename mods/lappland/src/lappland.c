@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.9"
+#define VERSION "0.4.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -88,6 +88,9 @@ static float s_dashSlashLinger = 0.15f;
 static int s_dashPoseFrame = 37;
 static float s_dashPoseAfter = 1.0f, s_dashPoseHold = 0.35f, s_dashPoseLinger = 0.3f;
 #define s_dashPoseSplit ((float)s_dashPoseFrame / 30.0f)
+static int s_shroud = 1;         /* Wolf's Shroud: her parry and the smoke it leaves */
+static float s_parryWindow = 0.3f, s_parryInvuln = 0.5f, s_parryStun = 300, s_trailSeconds = 6, s_trailEvery = 1, s_cloudSeconds = 8, s_cloudRadius = 4,
+             s_smokeStealth = 85, s_forgetEvery = 1, s_forgetRange = 80;
 static int s_coop = 1;           /* co-op handling (0: every machine acts as if alone, as 0.2.9 did) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -102,7 +105,9 @@ static const KbSetting kSettings[] = {
     KB_I("s2_targets", s_s2Targets, 1, 8), KB_F("s2_ap", s_s2Ap, 0, 12),
     KB_F("s3_speed", s_s3Speed, 5, 60), KB_F("s3_time", s_s3Time, 0.1, 2), KB_F("s3_damage", s_s3Damage, 0, 100000), KB_F("s3_cooldown", s_s3Cooldown, 0, 300),
     KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_slash_turn", s_dashSlashTurn, 0, 1), KB_I("dash_slash_frames", s_dashSlashFrames, 1, 45), KB_F("dash_slash_linger", s_dashSlashLinger, 0, 3), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
-    KB_F("dash_pose_linger", s_dashPoseLinger, 0, 3), KB_I("coop", s_coop, 0, 1),
+    KB_F("dash_pose_linger", s_dashPoseLinger, 0, 3), KB_I("shroud", s_shroud, 0, 1), KB_F("parry_window", s_parryWindow, 0.05, 2), KB_F("parry_invuln", s_parryInvuln, 0, 5), KB_F("parry_stun", s_parryStun, 0, 1000),
+    KB_F("trail_seconds", s_trailSeconds, 0, 60), KB_F("trail_every", s_trailEvery, 0.2, 10), KB_F("cloud_seconds", s_cloudSeconds, 1, 60), KB_F("cloud_radius", s_cloudRadius, 1, 20),
+    KB_F("smoke_stealth", s_smokeStealth, 0, 99), KB_F("forget_every", s_forgetEvery, 0.2, 10), KB_F("forget_range", s_forgetRange, 10, 300), KB_I("coop", s_coop, 0, 1),
     KB_I("options_key", s_optionsKey, 0, 255),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
 };
@@ -151,6 +156,13 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; its last frame stays for dash_pose_linger s; she is kept in place for dash_pose_hold s, then moving on\n"
                "; cuts it short.\n"
                "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\ndash_pose = %d\ndash_slash = %d\ndash_slash_turn = %d\ndash_slash_frames = %d\ndash_slash_linger = %g\ndash_pose_frame = %d\ndash_pose_after = %g\ndash_pose_hold = %g\ndash_pose_linger = %g\n"
+               "; Wolf's Shroud (shroud 1): with a melee weapon in hand, right-click within parry_window s before a hit lands:\n"
+               "; the hit does nothing, nothing hits her for parry_invuln s and the attacker is stunned (parry_stun). For\n"
+               "; trail_seconds s after it she leaves a smoke cloud at her feet every trail_every s. Within cloud_radius m of\n"
+               "; one, for cloud_seconds s from its start, enemies see her smoke_stealth percent less far, and every\n"
+               "; forget_every s the enemies within forget_range m that are after her lose her.\n"
+               "shroud = %d\nparry_window = %g\nparry_invuln = %g\nparry_stun = %g\ntrail_seconds = %g\ntrail_every = %g\ncloud_seconds = %g\ncloud_radius = %g\n"
+               "smoke_stealth = %g\nforget_every = %g\nforget_range = %g\n"
                "; Co-op (coop 1): the host deals the hits, silences and slashes of every player who plays her, and every\n"
                "; machine draws her swords. Every player needs the same value. 0: each machine acts as if alone.\n"
                "coop = %d\n"
@@ -163,7 +175,9 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
-        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashSlash, s_dashSlashTurn, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger, s_coop, s_optionsKey);
+        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashSlash, s_dashSlashTurn, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger,
+        s_shroud, (double)s_parryWindow, (double)s_parryInvuln, (double)s_parryStun, (double)s_trailSeconds, (double)s_trailEvery, (double)s_cloudSeconds, (double)s_cloudRadius,
+        (double)s_smokeStealth, (double)s_forgetEvery, (double)s_forgetRange, s_coop, s_optionsKey);
 }
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
@@ -200,11 +214,18 @@ static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e
 #define LP_PLAYING 1u
 #define LP_HELD 2u
 #define LP_WOLF 4u
+#define LP_SMOKE 8u            /* she stands in her own smoke (Wolf's Shroud) */
+#define LP_PUFF 0x4C505046u
+#define LP_PARRY 0x4C505052u
 #define CUT_MAX 16
 typedef struct LpState { uint32_t flags; float mult, ap, turn[3], move[3]; } LpState;
 typedef struct LpSlash { float from[3], dir[3]; uint32_t count; int32_t amount; float ap; } LpSlash;
 typedef struct LpCut { uint32_t count; int32_t amount; uint32_t net[CUT_MAX]; } LpCut;
 typedef struct LpHit { uint32_t target; int32_t base; uint32_t slash; } LpHit;
+typedef struct LpPuff { float at[3]; } LpPuff;          /* a joiner, to the host: a smoke cloud here */
+typedef struct LpParry { uint32_t attacker; } LpParry;   /* a joiner, to the host: stun what she parried (its network id) */
+/* a Helldiver's visibility row while it is cut (Wolf's Shroud): what was there and what was written */
+typedef struct Vis { uint32_t entity; int cut; float oldBase, wroteBase, oldFloor, wroteFloor; } Vis;
 /* her swords drawn on a Helldiver of this machine's world (DrawnFrame) */
 typedef struct Drawn { uint32_t avatar, body, unit[2], hid; int32_t node[2]; int shown; } Drawn;
 typedef struct Other
@@ -215,8 +236,13 @@ typedef struct Other
     LpState st;
     struct { double until; int32_t amount; float from[3], dir[3]; } shot;   /* the bolts last fired here for her */
     Drawn drawn;
+    Vis vis;
+    double forgetAt, puffAt, parryAt;
 } Other;
 static Other g_others[KB_PEERS];
+static int g_inSmoke;              /* she stands in her own smoke */
+static unsigned g_hides;
+static void ShroudOther(Other* o);
 static Drawn g_selfDrawn;
 static int g_cosmetic;             /* a joiner's swords: a look over the sidearm she holds (ZPress) */
 static unsigned g_served[4];       /* for other players this mission: melee hits, bolts, cuts, hits told */
@@ -1325,7 +1351,7 @@ static void CoopFrame(void)
     s.mult = 1;
     if (kb_kit_on && g_alive)
     {
-        s.flags = LP_PLAYING | (SwordsHeld() ? LP_HELD : 0) | (Wolf() ? LP_WOLF : 0);
+        s.flags = LP_PLAYING | (SwordsHeld() ? LP_HELD : 0) | (Wolf() ? LP_WOLF : 0) | (g_inSmoke ? LP_SMOKE : 0);
         s.mult = (float)Mult();
         s.ap = Wolf() ? s_s2Ap : 0;
         memcpy(s.turn, s_leftTurn, sizeof s.turn);
@@ -1342,7 +1368,9 @@ static void CoopFrame(void)
     for (int i = 0; i < KB_PEERS; i++)
     {
         Other* o = &g_others[i];
-        if (o->peer) DrawnFrame(&o->drawn, o->avatar, Plays(o) && (o->st.flags & LP_HELD), o->st.turn, o->st.move);
+        if (!o->peer) continue;
+        DrawnFrame(&o->drawn, o->avatar, Plays(o) && (o->st.flags & LP_HELD), o->st.turn, o->st.move);
+        ShroudOther(o);
     }
     if (kb_kit_on || !Hosting()) return;
     if (!NetOk(g_avatarNet)) NetFromPlayers();
@@ -2035,6 +2063,267 @@ static void PathFrame(void)
     }
 }
 
+/* ---- Wolf's Shroud: her parry, and the smoke it leaves (docs/lappland-design.md) ------------------------------------
+ * The parry is Ascalon's: a right-click press within parry_window s before a hit, a melee weapon in hand: the hit does
+ * nothing and the attacker is stunned. Its reward is hers: for trail_seconds s a smoke cloud (the G-3 Smoke's blast)
+ * is left at her feet every trail_every s. Within cloud_radius m of one, for cloud_seconds s from its start, enemies
+ * see her smoke_stealth percent less far (Ascalon's visibility row) and whoever is after her loses her every
+ * forget_every s (Lost Contact's records).
+ * Co-op: the hit is cancelled on her own machine, where it is applied. The stun, the clouds and what enemies sense are
+ * the host's: a joiner asks for the stun and each cloud, and her state says when she is in her smoke. */
+static uintptr_t VisRow(uint32_t e)
+{
+    uint32_t i;
+    uintptr_t m = Pointer(game + 0x3326540), rows;
+    if (!e || !m || !Lookup(m + 0x20, e, 1048576, &i) || i >= 262144 || !(rows = Pointer(m + 0x40))) return 0;
+    return rows + 20ull * i;
+}
+/* a Helldiver's visibility row (base +0, floor +12) cut or given back; a row another value was written to since is left */
+static void VisCut(Vis* v, uint32_t e, int on)
+{
+    if (v->cut && v->entity != e) v->cut = 0;   /* a new Helldiver: the old one's row went with it */
+    if (!on && !v->cut) return;
+    uintptr_t row = VisRow(e);
+    float base, floor, mult = 1 - fminf(fmaxf(s_smokeStealth, 0), 99) / 100;
+    if (!row || !ReadAt(row, &base, 4) || !ReadAt(row + 12, &floor, 4)) { v->cut = 0; return; }
+    if (on)
+    {
+        if (!(base >= 0 && base <= 10) || !(floor >= 0 && floor <= 10)) return;
+        if (!v->cut && !(base >= 0.1f)) return;   /* not a row the research knows */
+        if (!v->cut || fabsf(base - v->wroteBase) > 1e-6f) { v->oldBase = base; v->wroteBase = base * mult; hf->write(row, &v->wroteBase, 4); }
+        if (!v->cut || fabsf(floor - v->wroteFloor) > 1e-6f) { v->oldFloor = floor; v->wroteFloor = floor * mult; hf->write(row + 12, &v->wroteFloor, 4); }
+        if (!v->cut && g_hides++ < 12) Log("Wolf's Shroud: Helldiver %u in her smoke: enemies see her %.0f%% less far", e, (double)s_smokeStealth);
+        v->cut = 1;
+        v->entity = e;
+        return;
+    }
+    if (fabsf(base - v->wroteBase) <= 1e-6f) hf->write(row, &v->oldBase, 4);
+    if (fabsf(floor - v->wroteFloor) <= 1e-6f) hf->write(row + 12, &v->oldFloor, 4);
+    v->cut = 0;
+}
+/* forgetting her (Lost Contact's records, as Ascalon reads them: behaviour game+0x3326740, perception game+0x3326548) */
+static uintptr_t Behaviour(uint32_t e)
+{
+    uintptr_t m = Pointer(game + 0x3326740), recs;
+    uint32_t i, count;
+    if (!m || !Lookup(m + 0x40, e, 1048576, &i) || !ReadAt(m + 0x20, &count, 4) || i >= count || i >= 16384 || !(recs = Pointer(m + 0x60))) return 0;
+    return recs + 0x1F8ull * i;
+}
+static uintptr_t Perception(uint32_t e)
+{
+    uintptr_t m = Pointer(game + 0x3326548), recs;
+    uint32_t i;
+    if (!m || !Lookup(m + 0x30, e, 1048576, &i) || i >= 16384 || !(recs = Pointer(m + 0x50))) return 0;
+    return recs + 0x13F8ull * i;
+}
+static const struct { uint32_t count, entries; } kSenseLists[3] = {{0x310, 0x318}, {0x818, 0x820}, {0xD20, 0xD28}};
+static const uint32_t kSenseSingles[3] = {0x1228, 0x1278, 0x12C8};
+/* her entries taken out of a perception record: how many */
+static int ForgetIn(uintptr_t pr, uint32_t her)
+{
+    int n = 0;
+    for (int l = 0; l < 3; l++)
+    {
+        uint32_t c = 0;
+        if (!ReadAt(pr + kSenseLists[l].count, &c, 4) || c > 16 || !c) continue;
+        uint8_t list[16 * 0x50];
+        if (!ReadAt(pr + kSenseLists[l].entries, list, 0x50u * c)) continue;
+        uint32_t keep = 0;
+        for (uint32_t k = 0; k < c; k++)
+            if (Word(list + 0x50u * k) != her) { if (keep != k) memmove(list + 0x50u * keep, list + 0x50u * k, 0x50); keep++; }
+        if (keep == c) continue;
+        if (keep && hf->write(pr + kSenseLists[l].entries, list, 0x50u * keep)) continue;
+        if (hf->write(pr + kSenseLists[l].count, &keep, 4)) continue;
+        n += (int)(c - keep);
+    }
+    for (int s = 0; s < 3; s++)
+    {
+        uintptr_t at = pr + kSenseSingles[s];
+        uint32_t id = 0, used = 0;
+        static const uint32_t zero = 0;
+        if (ReadAt(at, &id, 4) && id == her && ReadAt(at + 0x48, &used, 4) && used && !hf->write(at + 0x48, &zero, 4)) n++;
+    }
+    return n;
+}
+/* every enemy within forget_range m of her drops her as its target and loses what it sensed of her: how many did */
+static int ForgetHer(uint32_t her, const float at[3])
+{
+    int n = 0;
+    for (int j = 0; j < FOES; j++)
+    {
+        uint32_t id = g_foe[j];
+        uint8_t d[24], b[0xA0];
+        float p[3];
+        if (!id || !Descriptor(id, d) || Quad(d) != g_foeRes[j] || !UnitNode(Word(d + 12), 0, p) || Dist2(p, at) > s_forgetRange * s_forgetRange) continue;
+        uintptr_t br = Behaviour(id), pr = Perception(id), sq = 0;
+        uint32_t perceiver = 0;
+        int had = 0;
+        if (br && ReadAt(br, b, sizeof b))
+        {
+            perceiver = Word(b + 0x68);
+            if (Word(b + 0x18) == her)
+            {
+                static const uint32_t z = 0;
+                static const uint64_t z8 = 0;
+                hf->write(br + 0x18, &z, 4); hf->write(br + 0x78, &z, 4); hf->write(br + 0x98, &z8, 8);
+                had = 1;
+            }
+        }
+        if (perceiver && perceiver != id) sq = Perception(perceiver);
+        if (pr && ForgetIn(pr, her)) had = 1;
+        if (sq && ForgetIn(sq, her)) had = 1;
+        n += had;
+    }
+    return n;
+}
+static uint64_t g_smokePackage;   /* the G-3 Smoke's (its LoadoutPackage record +0x08); all ones: not to be had */
+static void SmokePackage(void)
+{
+    static double next;
+    if (!g_smokePackage)
+    {
+        uint32_t stride = 0;
+        uintptr_t p = hf->component_record("LoadoutPackageComponentData", HF_ENTITY_G3_SMOKE, &stride);
+        if (!p || !ReadAt(p + 8, &g_smokePackage, 8) || !g_smokePackage) { g_smokePackage = ~0ull; Log("Wolf's Shroud: the G-3 Smoke's package is not known: her clouds may show no smoke"); }
+    }
+    if (g_smokePackage == ~0ull || g_now < next) return;
+    next = g_now + (hf->load_package(self, g_smokePackage) == HF_PACKAGE_RESIDENT ? 10 : 0.5);
+}
+#define CLOUDS 32
+static struct { float at[3]; double until; } g_cloud[CLOUDS];
+static double g_trailUntil, g_trailNext, g_forgetAt;
+static Vis g_selfVis;
+static atomic_ullong g_pressMs, g_parrySafeMs;   /* her last right-click press; no hit lands on her before the second */
+static atomic_int g_meleeHeld;
+static atomic_uint g_parrySeq, g_parryDealer, g_parryOwner;
+static _Atomic int32_t g_parryAmount;
+static unsigned g_parries, g_puffs, g_forgot;
+static int MeleeRes(uint64_t res)
+{
+    static const uint64_t k[] = {HF_ENTITY_CQC20_BREACHING_HAMMER, HF_ENTITY_CQC72_ENTRENCHMENT_TOOL, HF_ENTITY_CQC9_DEFOLIATION_TOOL, HF_ENTITY_CQC1_ONE_TRUE_FLAG,
+                                 HF_ENTITY_CQC19_STUN_LANCE, HF_ENTITY_CQC2_SABER, HF_ENTITY_CQC30_STUN_BATON, HF_ENTITY_CQC42_MACHETE, HF_ENTITY_CQC5_COMBAT_HATCHET};
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) if (res == k[i]) return 1;
+    return 0;
+}
+static int InSmoke(const float at[3])
+{
+    for (int i = 0; i < CLOUDS; i++)
+        if (g_now < g_cloud[i].until && Dist2(g_cloud[i].at, at) <= s_cloudRadius * s_cloudRadius) return 1;
+    return 0;
+}
+/* a cloud where she stands: counted here for cloud_seconds, and made by the host */
+static void Puff(const float feet[3])
+{
+    int slot = 0;
+    LpPuff m = {{feet[0], feet[1], feet[2] + 0.3f}};
+    for (int i = 1; i < CLOUDS; i++) if (g_cloud[i].until < g_cloud[slot].until) slot = i;
+    memcpy(g_cloud[slot].at, feet, sizeof g_cloud[slot].at);
+    g_cloud[slot].until = g_now + s_cloudSeconds;
+    g_puffs++;
+    if (Asks()) KbSend(HF_TO_HOST, LP_PUFF, &m, sizeof m);
+    else KbExplosion(HF_EXPLOSION_G3_SMOKE_DETONATION, m.at, atomic_load(&g_avatar));
+}
+/* the enemy behind a hit: its owner if that is an enemy, else what dealt it */
+static uint32_t Attacker(uint32_t dealerNet, uint32_t ownerNet)
+{
+    uint32_t o = NetOk(ownerNet) ? EntityOfNet(ownerNet) : 0, d = NetOk(dealerNet) ? EntityOfNet(dealerNet) : 0;
+    if (o && FoeKind(ResOf(o))) return o;
+    return d && FoeKind(ResOf(d)) ? d : 0;
+}
+static void ShroudFrame(void)
+{
+    static int prevR;
+    static unsigned seen;
+    uint32_t me = atomic_load(&g_avatar);
+    float at[3];
+    int rdown = Focused() && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+    if (rdown && !prevR) atomic_store(&g_pressMs, GetTickCount64());
+    prevR = rdown;
+    atomic_store(&g_meleeHeld, s_shroud && g_alive && (SwordsHeld() || MeleeRes(g_heldRes)));
+    if (s_shroud) SmokePackage();
+    unsigned seq = atomic_load(&g_parrySeq);
+    if (seq != seen)
+    {
+        seen = seq;
+        uint32_t foe = Attacker(atomic_load(&g_parryDealer), atomic_load(&g_parryOwner));
+        g_parries++;
+        Charge();   /* the parry counts as a hit of hers */
+        if (foe && s_parryStun > 0)
+        {
+            LpParry m = {NetOf(foe)};
+            if (Asks()) { if (m.attacker) KbSend(HF_TO_HOST, LP_PARRY, &m, sizeof m); }
+            else if (hf->apply_status) hf->apply_status(self, foe, HF_STATUS_STUN_MEDIUM, s_parryStun);
+        }
+        g_trailUntil = g_now + s_trailSeconds;
+        g_trailNext = g_now;
+        if (g_parries <= 20)
+            Log("Wolf's Shroud: a parry: a hit of %d came to nothing; %s; her smoke trails for %.0f s", atomic_load(&g_parryAmount),
+                !foe ? "its attacker is not an enemy known here" : Asks() ? "the host is asked to stun its attacker" : "its attacker is stunned", (double)s_trailSeconds);
+    }
+    int have = g_alive && me && PlayerPose(at, NULL);
+    if (have && g_now < g_trailUntil && g_now >= g_trailNext) { g_trailNext = g_now + fmaxf(s_trailEvery, 0.2f); Puff(at); }
+    g_inSmoke = s_shroud && have && InSmoke(at);
+    if (Asks()) return;   /* (the host cuts what enemies sense of a joiner, from her state) */
+    VisCut(&g_selfVis, me, g_inSmoke);
+    if (g_inSmoke && g_now >= g_forgetAt) { g_forgetAt = g_now + fmaxf(s_forgetEvery, 0.2f); g_forgot += (unsigned)ForgetHer(me, at); }
+}
+/* on the host, another player who plays her: in her smoke by her own word */
+static void ShroudOther(Other* o)
+{
+    float at[3];
+    if (!Hosting()) return;
+    int in = s_shroud && Plays(o) && (o->st.flags & LP_SMOKE) != 0;
+    if (Plays(o)) SmokePackage();
+    VisCut(&o->vis, o->avatar, in);
+    if (in && g_now >= o->forgetAt && EntityPos(o->avatar, at)) { o->forgetAt = g_now + fmaxf(s_forgetEvery, 0.2f); g_forgot += (unsigned)ForgetHer(o->avatar, at); }
+}
+/* a joiner's cloud and a joiner's parry, done here on the host */
+static void PuffMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    static unsigned told;
+    LpPuff m;
+    memcpy(&m, payload, sizeof m);
+    Other* o = OtherOfPeer(peer, 0);
+    float at[3];
+    const char* why = NULL;
+    if (!Hosting()) why = "this machine is not the host";
+    else if (!o || !Plays(o) || !caster || caster != o->avatar) why = "its sender is not known to play her";
+    else if (!KbFinite(m.at, 3) || !EntityPos(caster, at) || Dist2(at, m.at) > 8.0f * 8.0f) why = "it is not where she is";
+    else if (g_now - o->puffAt < 0.15) why = "too soon after her last";
+    if (why) { if (told++ < 20) Log("co-op: a smoke cloud another player asked for was refused: %s", why); return; }
+    o->puffAt = g_now;
+    KbExplosion(HF_EXPLOSION_G3_SMOKE_DETONATION, m.at, caster);
+}
+static void ParryMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    static unsigned told;
+    LpParry m;
+    memcpy(&m, payload, sizeof m);
+    Other* o = OtherOfPeer(peer, 0);
+    uint32_t foe = NetOk(m.attacker) ? EntityOfNet(m.attacker) : 0;
+    float at[3], p[3];
+    const char* why = NULL;
+    if (!Hosting()) why = "this machine is not the host";
+    else if (!o || !Plays(o) || !caster || caster != o->avatar) why = "its sender is not known to play her";
+    else if (!foe || !FoeKind(ResOf(foe)) || !Alive(foe)) why = "its attacker is not a living enemy here";
+    else if (!EntityPos(caster, at) || !EntityPos(foe, p) || Dist2(at, p) > 40.0f * 40.0f) why = "its attacker is not near her";
+    else if (g_now - o->parryAt < 0.2) why = "too soon after her last";
+    if (why) { if (told++ < 20) Log("co-op: a parry's stun another player asked for was refused: %s", why); return; }
+    o->parryAt = g_now;
+    if (hf->apply_status && s_parryStun > 0) hf->apply_status(self, foe, HF_STATUS_STUN_MEDIUM, s_parryStun);
+}
+static void ShroudReset(void)
+{
+    VisCut(&g_selfVis, g_selfVis.entity, 0);
+    for (int i = 0; i < KB_PEERS; i++) VisCut(&g_others[i].vis, g_others[i].vis.entity, 0);
+    memset(g_cloud, 0, sizeof g_cloud);
+    g_trailUntil = g_trailNext = g_forgetAt = 0;
+    g_inSmoke = 0;
+    atomic_store(&g_parrySafeMs, 0);
+    atomic_store(&g_pressMs, 0);
+    g_parries = g_puffs = g_forgot = g_hides = 0;
+}
+
 /* ---- her readout: Sundial's and Wolf Spirit's charge over the game, until she has a HUD (0.1.0: nothing said Wolf
  * Spirit was charged, so it was never started). A screen of HellForge's overlay host that is always open and takes no
  * input, as Portals' minimap icons are; drawn on the render thread from the game thread's numbers. ---------------- */
@@ -2128,8 +2417,27 @@ static float Chance(void) { g_rng ^= g_rng << 13; g_rng ^= g_rng >> 17; g_rng ^=
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
     (void)me;
+    unsigned long long now = GetTickCount64();
     /* Wolf's Path: no hit lands on her while she slides */
-    if (GetTickCount64() < atomic_load(&g_pathSafeMs)) { e->cancel = 1; atomic_fetch_add(&g_pathSaved, 1); return; }
+    if (now < atomic_load(&g_pathSafeMs)) { e->cancel = 1; atomic_fetch_add(&g_pathSaved, 1); return; }
+    /* Wolf's Shroud: a right-click press just before a hit of something else's, a melee weapon in hand (not fire,
+     * gas or acid over time); then nothing lands for parry_invuln s */
+    if (now < atomic_load(&g_parrySafeMs) && d->amount > 0) { e->cancel = 1; return; }
+    if (atomic_load(&g_meleeHeld) && d->amount > 0 && d->kind != 2 && !MineHit(d))
+    {
+        unsigned long long press = atomic_load(&g_pressMs);
+        if (press && now >= press && now - press <= (unsigned long long)(s_parryWindow * 1000))
+        {
+            e->cancel = 1;
+            atomic_store(&g_parryDealer, d->dealer);
+            atomic_store(&g_parryOwner, d->owner);
+            atomic_store(&g_parryAmount, d->amount);
+            atomic_store(&g_parrySafeMs, now + (unsigned long long)(s_parryInvuln * 1000));
+            atomic_store(&g_pressMs, 0);   /* one press, one parry */
+            atomic_fetch_add(&g_parrySeq, 1);
+            return;
+        }
+    }
     /* her own slash's shot never hurts her (a joiner's is the host's round, fired for her) */
     if (d->kind == 0 && d->amount > 0 && d->amount <= SHOT_MARK && g_now < g_shot.until && (Asks() || MineHit(d))) { e->cancel = 1; return; }
     if (!atomic_load(&g_sundialOn) || d->kind == 2 || d->amount <= 0 || Chance() >= s_s1Resist) return;
@@ -2346,6 +2654,9 @@ static void Reset(const char* why)
             why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_swings, g_meleeHits, g_slashes, g_slashHits, g_shots, g_shotHits, g_shotPassed, g_shotWhy[0],
             g_shotWhy[1], g_shotWhy[2], g_ticks,
             g_tickHits, g_silences, g_cuts, atomic_load(&g_callsRefused), g_wolves, g_resisted, g_pierced);
+    if (g_parries || g_puffs || g_forgot)
+        Log("%s: Wolf's Shroud: %u parries, %u smoke clouds, enemies lost a Helldiver in her smoke %u times", why, g_parries, g_puffs, g_forgot);
+    ShroudReset();
     if (g_paths || g_served[0] || g_served[1] || g_served[2] || g_fromHost)
         Log("%s: Wolf's Path %u times, %u cuts, %u hits on her came to nothing; for other players: %u melee hits, %u plasma shots, %u cuts, %u hits told; %u of her hits told by the host",
             why, g_paths, g_pathCuts, atomic_load(&g_pathSaved), g_served[0], g_served[1], g_served[2], g_served[3], g_fromHost);
@@ -2488,6 +2799,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     LeftFrame();
     if (Asks() || g_selfDrawn.shown > 0 || g_selfDrawn.hid) DrawnFrame(&g_selfDrawn, atomic_load(&g_avatar), Asks() && g_cosmetic && SwordsHeld(), s_leftTurn, s_leftMove);
     PathFrame();
+    ShroudFrame();
     SwingFrame();
     HitsFrame();
     SilenceFrame();
@@ -2509,6 +2821,9 @@ static const KbOption kOptions[] = {
     {"s3_speed", &s_s3Speed, NULL}, {"s3_time", &s_s3Time, NULL}, {"s3_damage", &s_s3Damage, NULL}, {"s3_cooldown", &s_s3Cooldown, NULL}, {"s3_width", &s_s3Width, NULL},
     {"dash_pose", NULL, &s_dashPose}, {"dash_slash", NULL, &s_dashSlash}, {"dash_slash_turn", NULL, &s_dashSlashTurn}, {"dash_slash_frames", NULL, &s_dashSlashFrames}, {"dash_slash_linger", &s_dashSlashLinger, NULL}, {"dash_pose_frame", NULL, &s_dashPoseFrame}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
     {"dash_pose_linger", &s_dashPoseLinger, NULL},
+    {"shroud", NULL, &s_shroud}, {"parry_window", &s_parryWindow, NULL}, {"parry_invuln", &s_parryInvuln, NULL}, {"parry_stun", &s_parryStun, NULL},
+    {"trail_seconds", &s_trailSeconds, NULL}, {"trail_every", &s_trailEvery, NULL}, {"cloud_seconds", &s_cloudSeconds, NULL}, {"cloud_radius", &s_cloudRadius, NULL},
+    {"smoke_stealth", &s_smokeStealth, NULL}, {"forget_every", &s_forgetEvery, NULL}, {"forget_range", &s_forgetRange, NULL},
     {"coop", NULL, &s_coop},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
 };
@@ -2522,6 +2837,9 @@ static const KbOpSkill kSkills[] = {
         "meets within {slash_reach} m that the swing itself did not hit. It is a plasma shot for now. Any melee weapon will do.", NULL},
     {-1, "SPIRITUAL DESTRUCTION", "An enemy her swing or slash hits is silenced for {silence_seconds} s: no call for reinforcements, "
         "summon, leap, charge or spit. Its plain attacks stay.", NULL},
+    {-1, "WOLF'S SHROUD", "With a melee weapon in hand, right-click within {parry_window} s before a hit lands: the hit does nothing and the "
+        "attacker is stunned. For {trail_seconds} s after it she leaves smoke where she goes. In her smoke enemies see her {smoke_stealth}% less far "
+        "and those after her lose her.", NULL},
     {0, "SUNDIAL", "Press to take her two swords in hand, in her sidearm's place; press again to put them away. Each of her melee "
         "and slash hits charges Sundial. At {s1_hits} hits it turns on by itself and stays until she dies: {s1_mult%} more melee and "
         "slash damage, and {s1_resist%} of the hits on her are cancelled.", NULL},
@@ -2608,7 +2926,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     api->log(mod, g_swordEntity ? "her sword is entity %016llx" : "her sword was not added: Z gives nothing", (unsigned long long)g_swordEntity);
     kb_coopOn = s_coop != 0;
     if (!KbMsgOn(LP_STATE, "state", sizeof(LpState), sizeof(LpState), StateMessage) || !KbMsgOn(LP_SLASH, "slash", sizeof(LpSlash), sizeof(LpSlash), SlashMessage) ||
-        !KbMsgOn(LP_CUT, "cut", 12, sizeof(LpCut), CutMessage) || !KbMsgOn(LP_HIT, "hit", sizeof(LpHit), sizeof(LpHit), HitMessage) || !KbCoopInit())
+        !KbMsgOn(LP_CUT, "cut", 12, sizeof(LpCut), CutMessage) || !KbMsgOn(LP_HIT, "hit", sizeof(LpHit), sizeof(LpHit), HitMessage) ||
+        !KbMsgOn(LP_PUFF, "smoke cloud", sizeof(LpPuff), sizeof(LpPuff), PuffMessage) || !KbMsgOn(LP_PARRY, "parry", sizeof(LpParry), sizeof(LpParry), ParryMessage) || !KbCoopInit())
         api->log(mod, "co-op: the message or player events are unavailable: other players will not see or share her kit");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamage, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
