@@ -391,6 +391,9 @@ A swing with the Saber sends five events at once: `aim_hip`, `0xE24C534D`, `0x8D
 - The first swing's clips: layer 1 `0x20730EDC49A22000` (1.33 s), layer 9 `0x0A4F3DFD8A4CBCC5` (1.0 s), layer 0
   `0xB62588A8DDC4B13F` (0.67 s), layer 18 0.17 s clips.
 
+- The swing's body clip keys `boss_aim` (a leaf under `boss`) to one place in model space, (0, 2.02, 1.32) facing
+  ahead, whatever `boss` does. The slide's clips and the arm clip leave it at its rest, 2.02 m along `boss`'s y. [file]
+
 Swing 1's places in the file:
 
 | State | Clip list (count) | End time | Speed word |

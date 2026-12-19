@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.3.7 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.3.8 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -189,8 +189,18 @@ As built (0.3.0):
     writes). Her body twists to the left in the slash; Yui: the clip's spine is right.
   - Constraints off (0.3.7, not yet seen in play): the slide's states name no constraint, and her pose showed there
     as made. A swing's layer-1 states name constraint 3 and its layer-9 states constraint 0. Both lists are emptied
-    while her clip is in, as Blaze's swing states are. `dash_slash_turn` 1 keeps them. Which bones each turns is
-    not known.
+    while her clip is in. `dash_slash_turn` 1 keeps them. Which bones each turns is not known.
+  - Played (0.3.7): no word that it helped. Yui: Blaze's turn was her clip's spine1, twisted 90 degrees, and the fix
+    was in the clip; her constraints off were only a test.
+  - `boss_aim` put ahead (0.3.8, not yet seen in play). The slash clip is frames 36 to 45 of the first clip, bone
+    for bone. One bone differs from the game's swing clips: `boss_aim`, a child of `boss` (the body root) that no
+    other bone hangs from. The game's sword swing keeps it at (0, 2.02, 1.32) in model space, facing ahead, while
+    `boss` turns from -59 to -41 degrees. HD2SDK exports it unposed, 2.02 m along `boss`'s own y axis: with her
+    `boss` at -41 degrees it sits 41 degrees to her right. The game's slide clips leave it unposed too, which fits
+    the dash pose showing as made. `data/`'s slash has it keyed to the game's place
+    (`tools/lappland/slash_boss_aim.py`). What reads the bone is not known.
+  - All three swings of the sword's set hold her clip (0.3.8): swinging just before the dash made the attack the
+    set's second swing, which played the game's clip (0.3.7, played).
 - Her key should be one the game leaves alone: on Space the game also asks for its own jump or climb.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive

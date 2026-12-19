@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.7"
+#define VERSION "0.3.8"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1545,36 +1545,77 @@ static void PoseSpeed(float speed)
 }
 /* The attack where her dash ends (0.3.6; Yui: "after dashing make her do the regular attack and replace it animation
  * with that"). She attacks as the melee key would (the game's own melee start, on her action record), and for that one
- * swing the states a sword's first swing plays hold a clip of Yui's (yui/lappland/dash_slash, in data/): the body's
- * (layers 0 and 1), the sword arm's (layer 9) and the left arm's pose (layer 18).
+ * swing the states a sword's three swings play hold a clip of Yui's (yui/lappland/dash_slash, in data/): the body's
+ * (layers 0 and 1), the sword arm's (layer 9) and the left arm's pose (layer 18). All three: the game goes on with
+ * the set's next swing when she swung just before the dash (0.3.7, played: ability 2).
  * Her clip is 0.33 s and the game's swing 1.33 s. A swing state sends its end 0.2 s before its clip ends, which would
  * fade her clip out from its fourth frame: the end goes to the clip's end. Layer 1 plays by a variable and layer 18
  * holds its pose still: both get the speed 1, so every layer shows the same frame of her clip.
  * 0.3.6, played: her body twisted to the left in the slash, her clip's spine being right. The slide's states, where
  * her pose showed as made, name no constraint; a swing's body states name one (3) and its arm states another (0).
- * Those lists are emptied for her swing, as Blaze's are (dash_slash_turn 1 keeps them). */
+ * Those lists are emptied for her swing (dash_slash_turn 1 keeps them). Played (0.3.7): no word that it helped.
+ * 0.3.8: the clip itself. The game's swing clips keep boss_aim, a bone 2 m ahead of her, straight ahead whatever her
+ * body root does; her export left it unposed, 41 degrees to her right. data/ holds the clip with it put ahead. */
 #define SLASH_CLIP UINT64_C(0x078514B820406C95)
 #define SLASH_END 0.02f
 #define SPEED_ONE 0x3F800000u
 /* (the clip list's place in the file and its length; the end time's place, 0 for none; the speed's place and the
  * game's word there, 0 for none; the place of the count of its one constraint, 0 for none; the game's clips) */
+#define SLASH_GENERIC {UINT64_C(0xC3E1A362BB7510B3), UINT64_C(0xE9B286B4E68EBE26), UINT64_C(0x68C8B07069CDDEE8), UINT64_C(0xE9F72B52EEC5036B), UINT64_C(0xC3E1A362BB7510B3)}
 static const struct { uint32_t clips, n, end, speed, speedGame, con; uint64_t game[10]; } kSlash[] = {
-    {0x38078, 1, 0x3801C, 0x384A0, 0x7F90001Du, 0x38040, {UINT64_C(0x20730EDC49A22000)}},   /* layer 1: standing, still (S60) */
-    {0x38A78, 10, 0x38A1C, 0x38EE4, 0x7F90001Du, 0x38A40,                                   /* standing, moving (S62) */
+    /* swing 1. Layer 1: standing still (S60), moving (S62); crouching still (S22), moving (S24) */
+    {0x38078, 1, 0x3801C, 0x384A0, 0x7F90001Du, 0x38040, {UINT64_C(0x20730EDC49A22000)}},
+    {0x38A78, 10, 0x38A1C, 0x38EE4, 0x7F90001Du, 0x38A40,
      {UINT64_C(0x20730EDC49A22000), UINT64_C(0x3C6C069F9F0C95B6), UINT64_C(0x8D713FD2400ADB78), UINT64_C(0x9839DD3CC7855CB7), UINT64_C(0x3BE9DFAE8429EFCA),
       UINT64_C(0x9D72691F1CE97EB1), UINT64_C(0xCBC29826CE9E30FC), UINT64_C(0x9A7AD84CF3E58771), UINT64_C(0x1E4814DF9608DC5B), UINT64_C(0x3C6C069F9F0C95B6)}},
-    {0x2C140, 1, 0x2C0E4, 0x2C538, 0x7F90001Du, 0x2C108, {UINT64_C(0x62180269CC46E4A3)}},   /* crouching, still (S22) */
-    {0x2CAE0, 10, 0x2CA84, 0x2CF1C, 0x7F90001Du, 0x2CAA8,                                   /* crouching, moving (S24) */
+    {0x2C140, 1, 0x2C0E4, 0x2C538, 0x7F90001Du, 0x2C108, {UINT64_C(0x62180269CC46E4A3)}},
+    {0x2CAE0, 10, 0x2CA84, 0x2CF1C, 0x7F90001Du, 0x2CAA8,
      {UINT64_C(0x62180269CC46E4A3), UINT64_C(0x41A661A3C8A1EB4E), UINT64_C(0xC0C90A3C57F6C51F), UINT64_C(0x69CC2250A78AAC0E), UINT64_C(0xF19507A6F8B1B84A),
       UINT64_C(0x065B0B6C2BBEB4AC), UINT64_C(0xD105A028EB59E7FA), UINT64_C(0xFAA8D0A45B67B85F), UINT64_C(0xB1B456F74AAA528E), UINT64_C(0x41A661A3C8A1EB4E)}},
-    {0x103C0, 5, 0x10364, 0, 0, 0,                                                    /* layer 0 (S53) */
+    /* layer 0 (S53) */
+    {0x103C0, 5, 0x10364, 0, 0, 0,
      {UINT64_C(0xB62588A8DDC4B13F), UINT64_C(0x8BE6A7F1CD53572B), UINT64_C(0xF3F24358840AA5FA), UINT64_C(0x9E3DAF105292EA10), UINT64_C(0xB62588A8DDC4B13F)}},
-    {0x26DFA0, 1, 0x26DF44, 0, 0, 0x26DF68, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},                 /* layer 9: the sword arm (S156, S169, S316, S329) */
+    /* layer 9, the sword arm (S156, S169, S316, S329) */
+    {0x26DFA0, 1, 0x26DF44, 0, 0, 0x26DF68, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},
     {0x2715D8, 1, 0x27157C, 0, 0, 0x2715A0, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},
     {0x295080, 1, 0x295024, 0, 0, 0x295048, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},
     {0x2984D8, 1, 0x29847C, 0, 0, 0x2984A0, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},
-#define SLASH_GENERIC {UINT64_C(0xC3E1A362BB7510B3), UINT64_C(0xE9B286B4E68EBE26), UINT64_C(0x68C8B07069CDDEE8), UINT64_C(0xE9F72B52EEC5036B), UINT64_C(0xC3E1A362BB7510B3)}
-    {0xAA7598, 5, 0, 0xAA7788, 0, 0, SLASH_GENERIC},                                  /* layer 18: melee_generic (S4, S20, S32, S42, S46, S62) */
+    /* swing 2. Layer 1: S61 (its speed is 1 already), S63, S23, S25 */
+    {0x38578, 1, 0x3851C, 0, 0, 0x38540, {UINT64_C(0x8F19EB31CC77C4DB)}},
+    {0x39178, 10, 0x3911C, 0x395E4, 0x7F90001Du, 0x39140,
+     {UINT64_C(0x8F19EB31CC77C4DB), UINT64_C(0x4A34B085B0872C45), UINT64_C(0xA91DE350100D59F5), UINT64_C(0xB5E20F3AF7AE90BA), UINT64_C(0xFD4F4F8DF4F90350),
+      UINT64_C(0x65ADD057C30D9F1E), UINT64_C(0x372F94E479B929F1), UINT64_C(0xD67D531E122A4315), UINT64_C(0x5765BAE6C193E5B4), UINT64_C(0x4A34B085B0872C45)}},
+    {0x2C610, 1, 0x2C5B4, 0x2CA08, 0x7F90001Du, 0x2C5D8, {UINT64_C(0x3137A315502D32D5)}},
+    {0x2D1B0, 10, 0x2D154, 0x2D5EC, 0x7F90001Du, 0x2D178,
+     {UINT64_C(0x3137A315502D32D5), UINT64_C(0xC664DA16B41A5FFE), UINT64_C(0xEEDEFB3AFE53260F), UINT64_C(0x8192DA59CB5BA539), UINT64_C(0x8F6A128677E87213),
+      UINT64_C(0xA669AF4EAF4FF9FE), UINT64_C(0x2A554612C2FE46B5), UINT64_C(0xA829C8A0448518B0), UINT64_C(0xC302FCDF3C9F5F15), UINT64_C(0xC664DA16B41A5FFE)}},
+    /* layer 0 (S54) */
+    {0x10910, 5, 0x108B4, 0, 0, 0,
+     {UINT64_C(0x48D919EF4664FB20), UINT64_C(0x5F66CF2EEDC13869), UINT64_C(0xABE26F7D7BF720F8), UINT64_C(0x5D865CF0BBBBEDE5), UINT64_C(0x48D919EF4664FB20)}},
+    /* layer 9 (S157, S170, S317, S330) */
+    {0x26E3F8, 1, 0x26E39C, 0, 0, 0x26E3C0, {UINT64_C(0x60CED4E251C4BBA2)}},
+    {0x271A30, 1, 0x2719D4, 0, 0, 0x2719F8, {UINT64_C(0x60CED4E251C4BBA2)}},
+    {0x2954A8, 1, 0x29544C, 0, 0, 0x295470, {UINT64_C(0x60CED4E251C4BBA2)}},
+    {0x298900, 1, 0x2988A4, 0, 0, 0x2988C8, {UINT64_C(0x60CED4E251C4BBA2)}},
+    /* swing 3. Layer 1: S66, S67, S28, S29 */
+    {0x3A678, 3, 0x3A61C, 0x3AAAC, 0x7F90001Du, 0x3A640, {UINT64_C(0x404C0F777953567C), UINT64_C(0x2691EC1DBE14727F), UINT64_C(0x6DADD49B07D0158D)}},
+    {0x3ABD8, 10, 0x3AB7C, 0x3B044, 0x7F90001Du, 0x3ABA0,
+     {UINT64_C(0x2691EC1DBE14727F), UINT64_C(0x586AA6A2978DBC99), UINT64_C(0xB2932A761C673E8B), UINT64_C(0x89FDE0D47DA62BDE), UINT64_C(0x1907D8049B8A097F),
+      UINT64_C(0x12A2100292EBD25E), UINT64_C(0x0A5E8F9248456E1D), UINT64_C(0x07ABADB931A8B2C9), UINT64_C(0x63ED3550FD5B7855), UINT64_C(0x586AA6A2978DBC99)}},
+    {0x2E620, 3, 0x2E5C4, 0x2EA24, 0x7F90001Du, 0x2E5E8, {UINT64_C(0xDE30ED154699C76F), UINT64_C(0x62A01139F44A0872), UINT64_C(0x59AA716256640996)}},
+    {0x2EB50, 10, 0x2EAF4, 0x2EF8C, 0x7F90001Du, 0x2EB18,
+     {UINT64_C(0x62A01139F44A0872), UINT64_C(0xFF01DCED066C25C0), UINT64_C(0xE3D74D1B37B82515), UINT64_C(0xD62D2379CF4955F4), UINT64_C(0xBA0A2E6DA265EBF9),
+      UINT64_C(0x7566273FD93483BA), UINT64_C(0x3A136557563D1E85), UINT64_C(0x584C548FFE20C17D), UINT64_C(0x420B11A76DACF664), UINT64_C(0xFF01DCED066C25C0)}},
+    /* layer 0 (S55) */
+    {0x10E60, 5, 0x10E04, 0, 0, 0,
+     {UINT64_C(0x94219E91AE613798), UINT64_C(0x7DA9C08FDABA6807), UINT64_C(0x66783AF741A800F3), UINT64_C(0x06555C65EC280909), UINT64_C(0x2A8E0697C8AD9AC5)}},
+    /* layer 9 (S158, S171, S318, S331) */
+    {0x26E850, 1, 0x26E7F4, 0, 0, 0x26E818, {UINT64_C(0x57AF70F1ABAC3F2D)}},
+    {0x271E88, 1, 0x271E2C, 0, 0, 0x271E50, {UINT64_C(0x57AF70F1ABAC3F2D)}},
+    {0x2958D0, 1, 0x295874, 0, 0, 0x295898, {UINT64_C(0x57AF70F1ABAC3F2D)}},
+    {0x298D28, 1, 0x298CCC, 0, 0, 0x298CF0, {UINT64_C(0x57AF70F1ABAC3F2D)}},
+    /* every swing. Layer 18: melee_generic (S4, S20, S32, S42, S46, S62) */
+    {0xAA7598, 5, 0, 0xAA7788, 0, 0, SLASH_GENERIC},
     {0xAAA3E8, 5, 0, 0xAAA5D8, 0, 0, SLASH_GENERIC},
     {0xAAC1D0, 1, 0, 0xAAC374, 0, 0, {UINT64_C(0xACBA7052F11802C8)}},
     {0xAAD858, 1, 0, 0xAAD9FC, 0, 0, {UINT64_C(0xACBA7052F11802C8)}},
@@ -1858,7 +1899,7 @@ static void PathFrame(void)
                 g_slashOffAt = hers ? g_now + SLASH_CLIP_LEN + 0.35 : 0;
                 if (g_poseOn) g_poseOffAt = g_now + 0.3;   /* (the swing takes her out of the slide's states) */
                 if (g_dashSlashes++ < 12)
-                    Log("Wolf's Path: she attacks where it ends (%s)%s", hers ? "her own slash on a sword's first swing" : "the game's swing: her clip or the swing's states are not to be had",
+                    Log("Wolf's Path: she attacks where it ends (%s)%s", hers ? "her own slash on a sword's swing" : "the game's swing: her clip or the swing's states are not to be had",
                         swinging ? "; a swing still on from before the dash was ended for it" : "");
             }
             else
