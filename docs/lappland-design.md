@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.3.2 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.3.3 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path and the co-op
@@ -158,6 +158,13 @@ As built (0.3.0):
   back 0.4 s after the slide's exit, as Blaze's swing does; no game clip is replaced. `dash_pose` 0 keeps the game's
   slide; `dash_pose_speed` sets how fast the clip plays. At speed 1 a dash shows the clip's first 0.6 s.
 - The clip was exported under the CQC-9 swing's id; `data/`'s patch holds it under her own name.
+- Played (0.3.2): her pose shows, and looks wrong part of the time. The slide's states leave on many events
+  ([research/helldiver-state-machine.md](research/helldiver-state-machine.md), section 8): the start's own end (to
+  the loop, which starts her clip over), `sprint` and `jog`, `fall` and the landings, and the steep-ground slide.
+- Held for the dash (0.3.3, not yet seen in play): while her pose is in, those event entries are made events nobody
+  sends, as Blaze's legs are freed, so the start state holds her pose until the dash's own exit. Death, prone, the
+  dive, jumps and melee stay. The log lists the animation events her unit is sent during each of the first dashes.
+- Her key should be one the game leaves alone: on Space the game also asks for its own jump or climb.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive
   asked for during the slide is not started.

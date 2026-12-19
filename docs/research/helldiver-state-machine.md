@@ -348,5 +348,21 @@ The slide is three states of layer 1, twice: one set for a crouching Helldiver a
 | Loop | `7380a307a54c695d` `309c1905e90b67e2` `312b718358e16687` `5d06c7e788411215` `7380a307a54c695d` | 0x25298, 0x30C48 |
 | Exit | `0f7ad8f2ffbc465e` `51ba57f7ae216001` `bd66b3cd6651dc80` `7775587c6b3cd964` `be461aa936708655` | 0x25D70, 0x317B0 |
 
+What takes a slide state elsewhere (the standing start, S40; the others alike): [file]
+
+| Event | Goes to |
+|---|---|
+| its own end (`0xC3B52186`) | the loop |
+| `action_slide_exit` | the exit |
+| `sprint`, `jog` | S42 |
+| `fall`, `jump_done`, `sliding_exit`, `land_done`, `land_light`, `land_roll`, `land_medium`, `land_heavy`, `melee_move_done` | S43, the layer's default |
+| `sliding_forward`, `sliding_backwards` | S70, S69: the slide down steep ground |
+| `jump_generic`, `jump_loco` | S49; S50 or S51 |
+| `crouch`, `prone`, `dodge`, `dead`, `brace`, `emote_front_kick` | S2, S36, S34, S0, S46, S48 |
+| six unnamed events, two of them the melee swings' | pairs of states by a selector |
+
+Layer 1's states 0 and 33 to 38 do not handle `action_slide`: the dead state, the dive (S34), prone (S36) and four
+unnamed ones.
+
 Lappland's Wolf's Path sends `action_slide`, then `action_slide_exit` 0.6 s later. A pose of her own goes into these
 lists while she dashes, as Blaze's swing goes into the CQC-9's (`swing_swap.h`).

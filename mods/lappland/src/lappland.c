@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.2"
+#define VERSION "0.3.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1352,9 +1352,20 @@ static void SendAnim(uint32_t entity, uint32_t event)
 #define DASH_CLIP UINT64_C(0xE78558878EEB5D1F)
 #define SLIDE_START {UINT64_C(0xBC025188D79C20AB), UINT64_C(0x82C85FF630D9FD77), UINT64_C(0xCE22CF85EAA34D2F), UINT64_C(0xCF2D0ABA3CB5644C), UINT64_C(0x990B5EEDBA847A5E)}
 #define SLIDE_LOOP {UINT64_C(0x7380A307A54C695D), UINT64_C(0x309C1905E90B67E2), UINT64_C(0x312B718358E16687), UINT64_C(0x5D06C7E788411215), UINT64_C(0x7380A307A54C695D)}
-/* (the clip list's and the playback speed's place in the file; the game's five clips) */
-static const struct { uint32_t clips, speed; uint64_t game[5]; } kDash[4] = {
-    {0x257F8, 0x25C08, SLIDE_START}, {0x311F0, 0x31648, SLIDE_START}, {0x25298, 0x25690, SLIDE_LOOP}, {0x30C48, 0x31088, SLIDE_LOOP}};
+/* (the clip list's, the playback speed's and the event entries' place in the file; how many entries and the first
+ * one's event; the game's five clips) */
+static const struct { uint32_t clips, speed, events, nev, first; uint64_t game[5]; } kDash[4] = {
+    {0x257F8, 0x25C08, 0x25820, 29, 0xC3B52186u, SLIDE_START}, {0x311F0, 0x31648, 0x31218, 32, 0xC3B52186u, SLIDE_START},
+    {0x25298, 0x25690, 0x252C0, 28, 0xB3AB4072u, SLIDE_LOOP}, {0x30C48, 0x31088, 0x30C70, 31, 0xB3AB4072u, SLIDE_LOOP}};
+/* What takes a slide state to another while she dashes, and so drops her pose part of the way (0.3.2, played: "weird
+ * sometimes"): the start state's own end (it goes to the loop, which starts her clip over), the game's sprint and jog,
+ * a fall and its landings (a step she is moved over), and the steep-ground slide (rocks). For her dash these entries'
+ * events are made ones nobody sends (the event plus 1, as Blaze's legs are freed), so the state holds her pose until
+ * the dash's own exit. Death, prone, the dive, jumps and melee stay. */
+static const uint32_t kQuiet[] = {0xC3B52186u, 0x2113EA75u, 0x6337D460u, 0x7ACD1186u, 0xAD3636B0u, 0x75E9ADA3u, 0xCD95BCD1u, 0xFE265687u,
+                                  0xF10CCEE4u, 0x47F619C5u, 0x68896BABu, 0xABA8202Eu, 0x9409F835u, 0x8BE3CDC7u};
+static uint32_t g_evGame[4][64];   /* each state's event entries as the game has them (event, target) */
+static int Quiet(uint32_t ev) { for (size_t i = 0; i < sizeof kQuiet / sizeof kQuiet[0]; i++) if (kQuiet[i] == ev) return 1; return 0; }
 typedef void* (*SmGetFn)(void* manager, const uint64_t* type, const uint64_t* name, uint64_t* resolved);
 static uintptr_t g_sm;        /* the loaded machine (its file's first byte); 0 not found */
 static int g_smState;         /* 0 not looked for, 1 found, -1 not to be had */
@@ -1363,7 +1374,7 @@ static double g_poseOffAt;
 static unsigned g_poses;
 static int PoseWrite(uintptr_t at, const void* v, size_t n)
 {
-    uint8_t got[40];
+    uint8_t got[256];
     return n <= sizeof got && !hf->write(at, v, n) && !hf->read(at, got, n) && !memcmp(got, v, n);
 }
 static int PoseFind(void)
@@ -1387,7 +1398,12 @@ static int PoseFind(void)
         if (hf->read(data + kDash[i].clips, got, sizeof got) || hf->read(data + kDash[i].speed, &speed, 4)) { data = 0; break; }
         for (int k = 0; k < 5; k++) { ours &= got[k] == DASH_CLIP; games &= got[k] == kDash[i].game[k]; }
         /* the game's own, or hers from an earlier write the game did not reload */
-        if (!(games || ours) || !(speed > 0.05f && speed < 20)) data = 0;
+        if (!(games || ours) || !(speed > 0.05f && speed < 20)) { data = 0; break; }
+        /* its events: the game's, or quieted ones from an earlier write (put back as the game's) */
+        uint32_t* ev = g_evGame[i];
+        if (hf->read(data + kDash[i].events, ev, 8 * kDash[i].nev)) { data = 0; break; }
+        for (uint32_t k = 0; k < kDash[i].nev; k++) if (Quiet(ev[2 * k] - 1)) ev[2 * k]--;
+        if (ev[0] != kDash[i].first) data = 0;
     }
     if (!data) { Log("her dash pose: off (the Helldiver's state machine is not as the game ships it there: another mod's?)"); return 0; }
     g_sm = data;
@@ -1414,10 +1430,76 @@ static void PoseSet(int on)
         for (int k = 0; k < 5; k++) want[k] = on ? DASH_CLIP : kDash[i].game[k];
         bad += !PoseWrite(g_sm + kDash[i].clips, want, sizeof want);
         bad += !PoseWrite(g_sm + kDash[i].speed, &speed, 4);
+        uint32_t ev[64];
+        memcpy(ev, g_evGame[i], 8 * kDash[i].nev);
+        for (uint32_t k = 0; on && k < kDash[i].nev; k++) if (Quiet(ev[2 * k])) ev[2 * k]++;
+        bad += !PoseWrite(g_sm + kDash[i].events, ev, 8 * kDash[i].nev);
     }
     g_poseOn = on;
     if (on) g_poses++;
     if (g_poses <= 4 || bad) Log("her dash pose: %s%s", on ? "hers for this dash" : "the game's slide back", bad ? " (some writes failed)" : "");
+}
+/* The animation events her unit is sent during a dash, for the log (the Dodge Probe's and Blaze's hook on the engine's
+ * event trigger): what the game itself asks of her while she is moved. The first dozen dashes of a mission. */
+typedef uint64_t (*TrigFn)(uint64_t a, uint64_t b, uint64_t c, uint64_t d);
+static TrigFn o_trigger;
+static atomic_uint g_myUnit, g_evN;
+static atomic_ullong g_evStartMs, g_evUntilMs;
+static struct { _Atomic uint32_t ev, ms; } g_evLog[40];
+static uint64_t TrigDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
+{
+    uint32_t unit = atomic_load_explicit(&g_myUnit, memory_order_relaxed);
+    if (unit && (uint32_t)a == unit)
+    {
+        unsigned long long now = GetTickCount64();
+        if (now < atomic_load(&g_evUntilMs))
+        {
+            unsigned n = atomic_fetch_add(&g_evN, 1);
+            if (n < 40) { atomic_store(&g_evLog[n].ev, (uint32_t)b); atomic_store(&g_evLog[n].ms, (uint32_t)(now - atomic_load(&g_evStartMs))); }
+        }
+    }
+    return o_trigger(a, b, c, d);
+}
+static void TrigHook(void)
+{
+    static int done;
+    static double next;
+    if (done || g_now < next) return;
+    next = g_now + 2;
+    size_t xs = 0;
+    uintptr_t x = hf->module_base("helldivers2.exe", &xs);
+    uintptr_t g = Pointer(game + 0x3326308), unitApi = g ? Pointer(g + 0x18) : 0, t = unitApi ? Pointer(unitApi + 0x370) : 0;
+    if (!t || t < x || t >= x + xs) return;
+    done = 1;
+    if (hf->hook(self, t, (void*)TrigDetour, (void**)&o_trigger) || !o_trigger) { o_trigger = NULL; Log("Wolf's Path: the animation events sent to her cannot be listed (the trigger could not be hooked)"); }
+}
+static const char* EvName(uint32_t e)
+{
+    static const struct { uint32_t e; const char* n; } k[] = {{0x3064EDCCu, "action_slide"}, {0xB3AB4072u, "action_slide_exit"}, {0xF2F926ABu, "stand"},
+        {0xFF6F5373u, "idle"}, {0xF8B62730u, "walk"}, {0x6337D460u, "jog"}, {0x2113EA75u, "sprint"}, {0xB65540ABu, "crouch"}, {0x7ACD1186u, "fall"},
+        {0xAD3636B0u, "jump_done"}, {0xA8FBD3CDu, "jump_generic"}, {0xAF687FD6u, "jump_loco"}, {0x75E9ADA3u, "sliding_exit"}, {0xABA8202Eu, "sliding_forward"},
+        {0x9409F835u, "sliding_backwards"}, {0xCD95BCD1u, "land_done"}, {0xFE265687u, "land_light"}, {0xF10CCEE4u, "land_roll"}, {0x47F619C5u, "land_medium"},
+        {0x68896BABu, "land_heavy"}, {0xDA2AA4D7u, "dodge"}, {0x13AEB16Bu, "prone"}, {0x02888514u, "dead"}, {0x45FA1230u, "brace"}, {0x8BE3CDC7u, "melee_move_done"}};
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) if (k[i].e == e) return k[i].n;
+    return NULL;
+}
+static void TrigLogFrame(void)
+{
+    unsigned long long until = atomic_load(&g_evUntilMs);
+    if (!until || GetTickCount64() < until) return;
+    atomic_store(&g_evUntilMs, 0);
+    unsigned n = atomic_load(&g_evN);
+    char line[900];
+    size_t at = 0;
+    line[0] = 0;
+    for (unsigned i = 0; i < n && i < 40 && at + 40 < sizeof line; i++)
+    {
+        uint32_t e = atomic_load(&g_evLog[i].ev);
+        const char* name = EvName(e);
+        if (name) at += (size_t)snprintf(line + at, sizeof line - at, " +%u %s", atomic_load(&g_evLog[i].ms), name);
+        else at += (size_t)snprintf(line + at, sizeof line - at, " +%u %08x", atomic_load(&g_evLog[i].ms), e);
+    }
+    Log("Wolf's Path: animation events sent to her in the 1.3 s from the press (%u):%s", n, n ? line : " none");
 }
 #define PATH_CUTS 32
 static struct { double until, start, readyAt, exitAt, standAt; float dir[2], gone; uint32_t cut[PATH_CUTS]; int ncut, told; float top; } g_path;
@@ -1493,6 +1575,14 @@ static void PathPress(void)
     atomic_store(&g_pathSafeMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.15f) * 1000));
     atomic_store(&g_pathEndMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.1f) * 1000));
     g_path.top = top;
+    if (o_trigger && g_paths < 12)
+    {
+        uint8_t my[24];
+        atomic_store(&g_myUnit, Descriptor(me, my) ? Word(my + 12) : 0);
+        atomic_store(&g_evN, 0);
+        atomic_store(&g_evStartMs, GetTickCount64());
+        atomic_store(&g_evUntilMs, GetTickCount64() + 1300);
+    }
     PoseSet(1);
     SendAnim(me, EV_SLIDE);
     g_paths++;
@@ -1537,6 +1627,8 @@ static void PathFrame(void)
     }
     if (!g_alive) { if (g_now < g_path.until) g_path.until = g_now; g_path.exitAt = g_path.standAt = 0; if (g_poseOn) PoseSet(0); }
     if (g_poseOffAt && g_now >= g_poseOffAt) { g_poseOffAt = 0; PoseSet(0); }
+    TrigHook();
+    TrigLogFrame();
     if (g_now < g_path.until && me && QueryIdle())
     {
         uint8_t d[24];
@@ -1980,13 +2072,13 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         Log("silence: the call for reinforcements could not be reached: a silenced enemy's call still brings them");
     }
     if (hf->code_matches(game + 0x808810, "48 89 5C 24 18 56 57 41 57 48 83 EC 20 3B 15")) g_anim = (AnimEventFn)(game + 0x808810);
+    else Log("Wolf's Path: the animation event is not the reviewed code: she moves without the slide's look");
     if (!hf->code_matches(game + 0xA50890, "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57") ||
         hf->hook_ex(self, game + 0xA50890, (void*)DiveDetour, (void**)&o_dive, 0) || !o_dive)
     {
         o_dive = NULL;
         Log("Wolf's Path: her dive could not be reached: only her body's height tells a dive from standing");
     }
-    else Log("Wolf's Path: the animation event is not the reviewed code: she moves without the slide's look");
     ReadoutInstall();
     Log("ready: silence %s, a running special %s; her swords on %s (%s, her left one %s); Wolf Spirit on %s",
         o_request ? "stops calls for reinforcements" : "leaves calls for reinforcements", g_interrupt ? "is interrupted" : "runs out (the interrupt is not the reviewed code)",
