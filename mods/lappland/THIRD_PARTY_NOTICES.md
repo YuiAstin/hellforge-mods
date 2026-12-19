@@ -17,4 +17,4 @@ included. The mod icon is the author's own placeholder.
 
 ## Animations
 
-Her dash pose (`data/`, `yui/lappland/dash`) is an animation by Yui.
+Her dash pose and the slash that ends it (`data/`, `yui/lappland/dash` and `yui/lappland/dash_slash`) are animations by Yui.

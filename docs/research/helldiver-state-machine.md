@@ -366,3 +366,55 @@ unnamed ones.
 
 Lappland's Wolf's Path sends `action_slide`, then `action_slide_exit` 0.6 s later. A pose of her own goes into these
 lists while she dashes, as Blaze's swing goes into the CQC-9's (`swing_swap.h`).
+
+## 9. A sword's swings, and the melee start
+
+A swing with the Saber sends five events at once: `aim_hip`, `0xE24C534D`, `0x8DEF4609`, `melee_generic` and
+`weapon_end`. [log] The second and third swings of its set have their own pair of events. [file]
+
+| Swing | Body event | Layer 0 | Layer 1 standing (still / moving) | Layer 1 crouching | Arm event | Layer 9 |
+|---|---|---|---|---|---|---|
+| 1 | `0x8DEF4609` | S53 | S60 / S62 | S22 / S24 | `0xE24C534D` | S156, S169, S316, S329 |
+| 2 | `0xEEC0DD8D` | S54 | S61 / S63 | S23 / S25 | `0x63CC541C` | S157, S170, S317, S330 |
+| 3 | `0x27854699` | S55 | S66 / S67 | S28 / S29 | `0xF2CFA3A7` | S158, S171, S318, S331 |
+
+- Layer 1 picks still or moving by a selector (0 to 0.5, 0.5 to 100). The moving state blends 10 clips. Its states
+  are full body, play at variable 29's speed and end with `melee_move_done`, which goes to S43.
+- Layer 0's S53 is entered only from its states 38 to 57. The slide leaves layer 0 in S16, which `stand` takes out.
+- Layer 9's states use mask 40 (chest, arms, neck, head), play at speed 1 and end with `melee_done`.
+- `melee_generic` goes to six layer-18 states (S4, S20, S32, S42, S46, S62; mask 41, the left arm). Their speed is 0:
+  a held pose. `melee_done` takes them back.
+- A state's end event is sent its end time (0.2 s here) before the clip ends. No state handles `0xE62AFEFC`, the
+  layer-18 states' own end.
+- The first swing's clips: layer 1 `0x20730EDC49A22000` (1.33 s), layer 9 `0x0A4F3DFD8A4CBCC5` (1.0 s), layer 0
+  `0xB62588A8DDC4B13F` (0.67 s), layer 18 0.17 s clips.
+
+Swing 1's places in the file:
+
+| State | Clip list (count) | End time | Speed word |
+|---|---|---|---|
+| L1 S60 | 0x38078 (1) | 0x3801C | 0x384A0 |
+| L1 S62 | 0x38A78 (10) | 0x38A1C | 0x38EE4 |
+| L1 S22 | 0x2C140 (1) | 0x2C0E4 | 0x2C538 |
+| L1 S24 | 0x2CAE0 (10) | 0x2CA84 | 0x2CF1C |
+| L0 S53 | 0x103C0 (5) | 0x10364 | 0x107A8 |
+| L9 S156, S169, S316, S329 | 0x26DFA0, 0x2715D8, 0x295080, 0x2984D8 (1 each) | 0x26DF44, 0x27157C, 0x295024, 0x29847C | |
+| L18 S4, S20, S46, S62 | 0xAA7598, 0xAAA3E8, 0xAAE2B0, 0xAB1118 (5 each) | | 0xAA7788, 0xAAA5D8, 0xAAE4A0, 0xAB1308 |
+| L18 S32, S42 | 0xAAC1D0, 0xAAD858 (1 each) | | 0xAAC374, 0xAAD9FC |
+
+A state's end time is at its +0x4C and its speed expression at the offset its +0x54 holds. The expression's first
+word is a float constant, or `0x7F90` and a variable's index; `0x7FA00000` ends it. [file]
+
+The melee key's code, in `game.dll` (build 25480438): [dump]
+
+| Function | At | Does |
+|---|---|---|
+| is swinging | 0xA69000 | bit 25 of her record's flags (+0x53E888) |
+| can swing | 0xA69140 | her state flags allow it |
+| start | 0xA69670 | picks the ability from her weapon's melee record, spends stamina, `StartAbility` |
+| try | 0xA690D0 | not swinging, can swing, then start: 1 when it started |
+| end | 0xA69A00 | clears the flags; its second argument 1 also interrupts the ability |
+
+- Each takes a pointer to her entity id inside her record of the action manager (`[game.dll+0x3326D20]`, records
+  0x1238 apart; the game passes +0x53E118). They read only the id.
+- Lappland's Wolf's Path calls try where the slide ends, with her slash clip in swing 1's states for that swing.
