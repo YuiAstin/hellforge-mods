@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.9"
+#define VERSION "0.3.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -46,6 +46,7 @@
 #include "kitbase/kb_settings.h"
 #include "kitbase/kb_options.h"
 #include "kitbase/kb_roster.h"
+#include "kitbase/kb_coop.h"
 /* kb_wield.h and kb_world.h both define ResOf (the same read); kb_wield's is renamed while it is included */
 #define ResOf ResOfWield
 #include "kitbase/kb_wield.h"
@@ -71,6 +72,8 @@ static int s_s1Hits = 30;
 static float s_s1Mult = 0.7f, s_s1Resist = 0.4f;
 static int s_s2Hits = 17, s_s2Targets = 2;
 static float s_s2Seconds = 20, s_s2Mult = 1.2f, s_s2Ap = 10;
+static float s_s3Speed = 20, s_s3Time = 0.5f, s_s3Damage = 600, s_s3Cooldown = 12, s_s3Width = 2.5f;
+static int s_coop = 1;           /* co-op handling (0: every machine acts as if alone, as 0.2.9 did) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
@@ -82,6 +85,8 @@ static const KbSetting kSettings[] = {
     KB_I("s1_hits", s_s1Hits, 1, 1000), KB_F("s1_mult", s_s1Mult, 0, 10), KB_F("s1_resist", s_s1Resist, 0, 1),
     KB_I("s2_hits", s_s2Hits, 1, 1000), KB_F("s2_seconds", s_s2Seconds, 1, 600), KB_F("s2_mult", s_s2Mult, 0, 10),
     KB_I("s2_targets", s_s2Targets, 1, 8), KB_F("s2_ap", s_s2Ap, 0, 12),
+    KB_F("s3_speed", s_s3Speed, 5, 60), KB_F("s3_time", s_s3Time, 0.1, 2), KB_F("s3_damage", s_s3Damage, 0, 100000), KB_F("s3_cooldown", s_s3Cooldown, 0, 300),
+    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("coop", s_coop, 0, 1),
     KB_I("options_key", s_optionsKey, 0, 255),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
 };
@@ -91,7 +96,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
 {
 fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
                "; combo (Shift+Q), or Shift, Ctrl or Alt alone. The game still sees the keys too, so pick ones it leaves alone.\n"
-               "; key_s1: her two swords in hand, and away again. key_s3 (Wolf's Path) comes in a later build.\n"
+               "; key_s1: her two swords in hand, and away again. key_s2: Wolf Spirit. key_s3: Wolf's Path.\n"
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
                "; Lord: each melee swing also sends a slash forward, when the blade lands or slash_delay s into a swing that\n"
                "; hits nothing: slash_share of the swing's damage (0.8: 80%%) within slash_reach m of her, to an enemy the swing\n"
@@ -117,6 +122,13 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; (1.2: +120%%), each slash at the swing's full damage on s2_targets enemies, and her melee and slash hits\n"
                "; with the armour penetration s2_ap (10: through any armour; 0: as they are).\n"
                "s2_hits = %d\ns2_seconds = %g\ns2_mult = %g\ns2_targets = %d\ns2_ap = %g\n"
+               "; Wolf's Path (key_s3): she slides s3_speed m/s for s3_time s the way she moves (standing: the way you\n"
+               "; look), through enemies, and no hit lands on her meanwhile. Every enemy within s3_width m of her path takes\n"
+               "; s3_damage with her bonuses and is silenced. s3_cooldown s between two.\n"
+               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\n"
+               "; Co-op (coop 1): the host deals the hits, silences and slashes of every player who plays her, and every\n"
+               "; machine draws her swords. Every player needs the same value. 0: each machine acts as if alone.\n"
+               "coop = %d\n"
                "; The options screen's key (120: F9; 0: none).\noptions_key = %d\n"
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint.\n"
                "hp_mult = 1\nstamina_mult = 1\nhellbomb_on_exhaustion = 0\n",
@@ -125,7 +137,8 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         s_leftSword, (double)s_leftTurn[0], (double)s_leftTurn[1], (double)s_leftTurn[2], (double)s_leftMove[0], (double)s_leftMove[1], (double)s_leftMove[2],
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
-        s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap, s_optionsKey);
+        s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
+        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_coop, s_optionsKey);
 }
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
@@ -146,11 +159,76 @@ static int Wolf(void) { return atomic_load(&g_wolfOn); }
 static double Mult(void) { return 1 + (atomic_load(&g_sundialOn) ? s_s1Mult : 0) + (Wolf() ? s_s2Mult : 0); }
 static uint64_t FoeRes(uint32_t e) { for (int k = 0; k < FOES; k++) if (e && g_foe[k] == e) return g_foeRes[k]; return 0; }
 static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e, d) && UnitNode(Word(d + 12), 0, p); }
+/* ---- co-op (docs/lappland-design.md, "Co-op: which machine does what") ---------------------------------------------
+ * A hit is applied, and its damage event raised, on the machine that owns its target: an enemy's on the host. So the
+ * host's copy of this mod acts for every player who plays her, whether its own kit is picked or not:
+ *   - each of her machines tells the others she is played, her bonus and whether her swords are in hand (LP_STATE);
+ *   - the host gives her melee hits their bonus, silences what she hits and tells her of each hit (LP_HIT): that is
+ *     what charges her skills on her own machine;
+ *   - a joiner cannot fire a round, so she asks the host for her slash's bolts (LP_SLASH) and Wolf's Path's cuts (LP_CUT);
+ *   - every machine draws her two swords at her hands (units are each machine's own).
+ * Not yet played by two players. coop 0 turns all of it off. */
+#define LP_STATE 0x4C505354u
+#define LP_SLASH 0x4C50534Cu
+#define LP_CUT 0x4C504354u
+#define LP_HIT 0x4C504854u
+#define LP_PLAYING 1u
+#define LP_HELD 2u
+#define LP_WOLF 4u
+#define CUT_MAX 16
+typedef struct LpState { uint32_t flags; float mult, ap, turn[3], move[3]; } LpState;
+typedef struct LpSlash { float from[3], dir[3]; uint32_t count; int32_t amount; float ap; } LpSlash;
+typedef struct LpCut { uint32_t count; int32_t amount; uint32_t net[CUT_MAX]; } LpCut;
+typedef struct LpHit { uint32_t target; int32_t base; uint32_t slash; } LpHit;
+/* her swords drawn on a Helldiver of this machine's world (DrawnFrame) */
+typedef struct Drawn { uint32_t avatar, body, unit[2], hid; int32_t node[2]; int shown; } Drawn;
+typedef struct Other
+{
+    uint64_t peer;
+    uint32_t avatar, net;
+    double seen, slashAt, cutAt;
+    LpState st;
+    struct { double until; int32_t amount; float from[3], dir[3]; } shot;   /* the bolts last fired here for her */
+    Drawn drawn;
+} Other;
+static Other g_others[KB_PEERS];
+static Drawn g_selfDrawn;
+static int g_cosmetic;             /* a joiner's swords: a look over the sidearm she holds (ZPress) */
+static unsigned g_served[4];       /* for other players this mission: melee hits, bolts, cuts, hits told */
+static unsigned g_fromHost;        /* her hits the host told her of */
+/* the role now, kept for the damage event's thread (KbRole asks HellForge: the game thread's to call) */
+static atomic_uint g_roleA = HF_SESSION_SOLO;
+static int Hosting(void) { return kb_coopOn && atomic_load(&g_roleA) == HF_SESSION_HOST; }
+/* a joiner whose co-op is handled: the host acts for her */
+static int Asks(void) { return kb_coopOn && atomic_load(&g_roleA) == HF_SESSION_JOINER; }
+static int Joiner(void) { return atomic_load(&g_roleA) == HF_SESSION_JOINER; }
+static Other* OtherOfPeer(uint64_t peer, int make)
+{
+    for (int i = 0; i < KB_PEERS; i++) if (g_others[i].peer == peer) return &g_others[i];
+    if (!make) return NULL;
+    for (int i = 0; i < KB_PEERS; i++)
+        if (!g_others[i].peer) { memset(&g_others[i], 0, sizeof g_others[i]); g_others[i].peer = peer; return &g_others[i]; }
+    return NULL;
+}
+static int Plays(const Other* o) { return o->peer && (o->st.flags & LP_PLAYING) && g_now - o->seen < 6; }
+static int AnyPlays(void) { for (int i = 0; i < KB_PEERS; i++) if (Plays(&g_others[i])) return 1; return 0; }
+/* the player whose hit this is, if she plays her (the event's dealer and owner are network ids) */
+static Other* OtherOfHit(const HfDamageEvent* d)
+{
+    for (int i = 0; i < KB_PEERS; i++)
+    {
+        Other* o = &g_others[i];
+        if (Plays(o) && NetOk(o->net) && (d->dealer == o->net || (d->owner == o->net && !NetOk(d->dealer)))) return o;
+    }
+    return NULL;
+}
+
 /* ---- her damage: a round of hers spawned over an enemy, its hit set to the amount (HellForge has no call that deals
  * damage: Mostima's, Ascalon's and Loreley's way) ------------------------------------------------------------------- */
 #define TICKS 64
-static struct { uint32_t e; int left; double until; int32_t amount; } g_tick[TICKS];
-static int Hurt(uint32_t e, double amount)
+/* (owner: 0 hers; else the player it was fired for, g_others[owner - 1]) */
+static struct { uint32_t e; int left; double until; int32_t amount; int owner; } g_tick[TICKS];
+static int Hurt(uint32_t e, double amount, int owner)
 {
     float q[3];
     if (!g_tickType || amount < 1 || !TargetPos(e, 0, q)) return 0;
@@ -165,6 +243,7 @@ static int Hurt(uint32_t e, double amount)
     g_tick[slot].left++;
     g_tick[slot].until = g_now + 2;
     g_tick[slot].amount = (int32_t)fmin(amount, 2e9);
+    g_tick[slot].owner = owner;
     g_ticks++;
     return 1;
 }
@@ -288,7 +367,6 @@ static _Atomic uint32_t g_silent[SILENT];
 static uint64_t g_silentRes[SILENT];
 static double g_silentUntil[SILENT], g_silentCutAt[SILENT];
 static float g_silentAt[SILENT][3];   /* where each silenced enemy stands, for the request hook (another thread) */
-static int Joiner(void) { return g_role == HF_SESSION_JOINER; }
 /* Her options held on cooldown: the kind's specials (all 16 until its table has been read), from the moment the enemy
  * has a combat state: it chooses in the same update that sets its options (Probe 0.6.1: held later, each enemy's first
  * ability got through). hf->write is heavy, so a cooldown is put to 2 s and rewritten when it falls under 1 s; near the
@@ -358,7 +436,7 @@ static EncounterRequestFn o_request;
 static uint32_t* DRequest(void* director, uint32_t* out, const float* position, void* params)
 {
     int refuse = 0;
-    for (int k = 0; k < SILENT && !refuse && position && s_silenceCalls && kb_kit_on; k++)
+    for (int k = 0; k < SILENT && !refuse && position && s_silenceCalls && (kb_kit_on || Hosting()); k++)
     {
         if (!atomic_load_explicit(&g_silent[k], memory_order_relaxed)) continue;
         float dx = g_silentAt[k][0] - position[0], dy = g_silentAt[k][1] - position[1], dz = g_silentAt[k][2] - position[2];
@@ -374,15 +452,17 @@ static uint32_t* DRequest(void* director, uint32_t* out, const float* position, 
 
 /* ---- her hits, from the damage event to the game thread --------------------------------------------------------- */
 #define HITQ 64
-typedef struct HerHit { uint32_t e; int32_t base; int slash; } HerHit;
+typedef struct HerHit { uint32_t e; int32_t base; int slash, owner; } HerHit;
 static HerHit g_hitQ[HITQ];
 static atomic_uint g_hitIn, g_hitOut;
-static void QueueHit(uint32_t e, int32_t base, int slash)
+/* owner: 0 her own hit; else another player's, dealt here for her (g_others[owner - 1]) */
+static void QueueHit(uint32_t e, int32_t base, int slash, int owner)
 {
     HerHit* h = &g_hitQ[atomic_fetch_add(&g_hitIn, 1) % HITQ];
     h->e = e;
     h->base = base;
     h->slash = slash;
+    h->owner = owner;
 }
 /* each hit charges Sundial until it is on, and Wolf Spirit while it is off */
 static void Charge(void)
@@ -430,7 +510,7 @@ static int32_t g_swingDamage;   /* her held weapon's last melee hit, before her 
 #define SCORCHER_BOLT 142u
 #define SCORCHER_PACKAGE UINT64_C(0xC51F160470B34AE3)   /* packages/generated/loadout/plasma_rifle: the bolt's look */
 #define SHOT_MARK 4
-static struct { double until; int32_t amount; float from[3]; } g_shot;
+static struct { double until; int32_t amount; float from[3], dir[3]; } g_shot;
 static uint32_t g_left;   /* her left sword's unit (0: not spawned this mission) */
 /* How far along the camera's line her crosshair's point is (len + 1: nothing within len), for the shot's log. Her
  * target is beyond her, so whatever the line meets before it has passed her is passed over, as are her own unit and
@@ -469,10 +549,9 @@ static float CrosshairStop(const float cam[3], const float look[3], const float 
  * nothing to). The life is the reach over the bolt's own speed; the hit's own check of the reach stays, since a round
  * is only ended between frames. */
 static float g_shotSpeed, g_shotLife;
-static void ShotRows(void)
+static void ShotRows(float ap)
 {
     HfDamageInfo* d = g_shotDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_shotDamage) : NULL;
-    float ap = Wolf() && s_s2Ap > s_slashAp ? s_s2Ap : s_slashAp;
     if (d) for (int i = 0; i < 4; i++) d->armor_penetration[i] = (uint32_t)(ap + 0.5f);
     HfProjectileSettings* p = g_shotType && g_shotSpeed > 0 && hf->projectile_row ? (HfProjectileSettings*)hf->projectile_row(g_shotType) : NULL;
     if (!p) return;
@@ -497,7 +576,7 @@ static void ShotReady(HfMod* mod, HfEvent event, void* user)
      * life is 0, so only the speed is asked to read as a bolt's) */
     g_shotSpeed = p && speed > 20 && speed < 3000 && life >= 0 && life < 120 ? speed : 0;
     g_shotLife = life;
-    ShotRows();
+    ShotRows(s_slashAp);
     Log("her slash's shot: its damage row marks its hits (%d standard and durable, armour penetration %u); the bolt flies %.0f m/s and lived %.2f s: %s", d->standard_damage,
         d->armor_penetration[0], (double)speed, (double)life, !g_shotSpeed ? "not a bolt's numbers, so its life stays and it flies on past the reach" : s_shotEnds ? "its life now ends at the slash's reach" : "shot_ends 0: it flies on");
     if (p) Log("her slash's shot: now %.0f m/s for %.3f s, its blast at the end is type %u", (double)p->velocity, (double)p->lifetime, p->expiry_explosion);
@@ -510,6 +589,21 @@ static int ShotPackage(void)
     state = hf->load_package(self, SCORCHER_PACKAGE);
     next = g_now + (state == HF_PACKAGE_RESIDENT ? 10 : 0.5);
     return state;
+}
+/* count bolts from a point along a line, fanned 5 degrees apart (Wolf Spirit's); how many were fired. The host's or
+ * a solo player's to call: HellForge fires no round for a joiner. */
+static int FireBolts(const float from[3], const float dir[3], int count, float ap)
+{
+    int sent = 0;
+    ShotRows(ap);
+    for (int i = 0; i < count; i++)
+    {
+        float a = ((float)i - (float)(count - 1) / 2) * 5.0f * 0.01745329f, c = cosf(a), sn = sinf(a);
+        float d[3] = {dir[0] * c - dir[1] * sn, dir[0] * sn + dir[1] * c, dir[2]};
+        int r = hf->spawn_projectile(self, g_shotType, from, d);
+        sent += r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
+    }
+    return sent;
 }
 static void Shot(void)
 {
@@ -537,19 +631,19 @@ static void Shot(void)
     int wolf = Wolf(), count = wolf ? s_s2Targets : 1, sent = 0;
     double base = g_swing.base > 0 ? g_swing.base : g_swingDamage > 0 ? g_swingDamage : s_slashBase;
     double amount = base * (wolf ? 1.0 : s_slashShare) * Mult();
-    ShotRows();
-    for (int i = 0; i < count; i++)
+    float ap = wolf && s_s2Ap > s_slashAp ? s_s2Ap : s_slashAp;
+    if (Asks())
     {
-        /* Wolf Spirit's shots fan out to either side of her aim, 5 degrees apart */
-        float a = ((float)i - (float)(count - 1) / 2) * 5.0f * 0.01745329f, c = cosf(a), sn = sinf(a);
-        float d[3] = {dir[0] * c - dir[1] * sn, dir[0] * sn + dir[1] * c, dir[2]};
-        int r = hf->spawn_projectile(self, g_shotType, from, d);
-        sent += r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
+        /* a joiner: the host fires them for her (SlashMessage) */
+        LpSlash ask = {{from[0], from[1], from[2]}, {dir[0], dir[1], dir[2]}, (uint32_t)count, (int32_t)fmin(amount, 1e7), ap};
+        sent = KbSend(HF_TO_HOST, LP_SLASH, &ask, sizeof ask) ? count : 0;
     }
-    if (!sent) { static unsigned told; if (told++ < 5) Log("Lord: her slash's shot was refused"); return; }
+    else sent = FireBolts(from, dir, count, ap);
+    if (!sent) { static unsigned told; if (told++ < 5) Log("Lord: her slash's shot was refused%s", Asks() ? " (the host could not be asked)" : ""); return; }
     g_shot.until = g_now + 3;
     g_shot.amount = (int32_t)fmin(amount, 2e9);
     memcpy(g_shot.from, from, sizeof from);
+    memcpy(g_shot.dir, dir, sizeof dir);
     g_shots += (unsigned)sent;
     if (g_slashes++ < 60)
     {
@@ -565,7 +659,9 @@ static void Shot(void)
 static void Slash(void)
 {
     g_swing.pending = 0;
-    if (s_slashShot && g_shotType && s_slashReach > 0) { Shot(); return; }
+    /* (a joiner fires no round of her own, so her slash is always the shot the host fires for her) */
+    if ((s_slashShot || Asks()) && g_shotType && s_slashReach > 0) { Shot(); return; }
+    if (Asks()) return;
     float me[3], aim[3], cam[3], look[3];
     if (s_slashReach <= 0 || !PlayerPose(me, aim)) return;
     if (!View(cam, look, NULL))
@@ -615,7 +711,7 @@ static void Slash(void)
     {
         float root[3];
         if (!Pos(c[i].e, root) || !InSight(cam, look, root, c[i].e)) { blocked++; continue; }
-        if (!Hurt(c[i].e, amount)) { refused++; continue; }
+        if (!Hurt(c[i].e, amount, 0)) { refused++; continue; }
         sent++;
         if (g_slashes++ < 40) Log("Lord: a slash of %.0f to an enemy %.1f m away (the swing's damage %.0f%s)", amount, sqrt(c[i].d), base, wolf ? ", Wolf Spirit" : "");
     }
@@ -654,6 +750,15 @@ static void HitsFrame(void)
     for (; out != in; out++)
     {
         HerHit h = g_hitQ[out % HITQ];
+        if (h.owner)
+        {
+            /* another player's hit, dealt here: its target silenced here, and she is told (her charge is her machine's) */
+            Other* o = &g_others[h.owner - 1];
+            LpHit m = {NetOf(h.e), h.base, (uint32_t)h.slash};
+            Silence(h.e);
+            if (o->peer && KbSend(o->peer, LP_HIT, &m, sizeof m)) g_served[3]++;
+            continue;
+        }
         if (h.slash) g_slashHits++;
         else
         {
@@ -819,6 +924,15 @@ static void ZPress(void)
     uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
     uintptr_t rec;
     if (g_now < g_wSwapAt + 1.5) return;   /* a swap a moment ago: let it settle */
+    if (Asks() && g_w == W_IDLE)
+    {
+        /* a joiner: an entity she spawned would be this machine's alone, and her sidearm is not hers to remove, so
+         * her swords are drawn over the sidearm she holds (DrawnFrame) and her swings are that sidearm's */
+        g_cosmetic = !g_cosmetic;
+        g_wSwapAt = g_now - 1.0;
+        Log("her swords: %s (a joiner's: drawn over her sidearm while it is in her hand)", g_cosmetic ? "out" : "away");
+        return;
+    }
     if (g_w == W_HELD)
     {
         g_wPkg = 0;
@@ -988,6 +1102,389 @@ static void LeftFrame(void)
     LeftShow(1);
 }
 
+/* ---- co-op: her swords on every machine ----------------------------------------------------------------------------
+ * Her two swords drawn on a Helldiver of this machine's world: units of the sword's model with no physics, set at the
+ * hands' attach joints each frame, as her own left one is. For another player who plays her, and for herself as a
+ * joiner: her sword's entity would be this machine's alone, so there her swords are a look over the sidearm she holds
+ * and her swings are that sidearm's. What that Helldiver holds as its sidearm is hidden meanwhile. */
+static int32_t HandNode(uint32_t unit, int right)
+{
+    uint32_t h = NameHash(right ? "attach_hand_r" : "attach_hand_l");
+    return s_unitHasNode(unit, h) ? (int32_t)s_unitNode(unit, h) : -1;
+}
+/* a sword at a hand's joint (l: the joint's world pose), turned about its own x, y and z and moved along them */
+static void HandSet(uint32_t sword, const float l[16], const float turn[3], const float move[3])
+{
+    float ax = turn[0] * 0.01745329f, ay = turn[1] * 0.01745329f, az = turn[2] * 0.01745329f;
+    float cx = cosf(ax), sx = sinf(ax), cy = cosf(ay), sy = sinf(ay), cz = cosf(az), sz = sinf(az);
+    float t[9] = {cy * cz, cy * sz, -sy, sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy, cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy};
+    float pose[16];
+    for (int a = 0; a < 3; a++)
+        for (int j = 0; j < 3; j++) pose[3 * a + j] = t[3 * a] * l[j] + t[3 * a + 1] * l[4 + j] + t[3 * a + 2] * l[8 + j];
+    for (int j = 0; j < 3; j++) pose[9 + j] = l[12 + j] + move[0] * l[j] + move[1] * l[4 + j] + move[2] * l[8 + j];
+    pose[12] = pose[13] = pose[14] = 1;
+    pose[15] = 0;
+    s_setPose(sword, 0, pose);
+}
+static void DrawnShow(Drawn* w, int on)
+{
+    if (w->shown == on) return;
+    for (int k = 0; k < 2; k++) if (w->unit[k]) s_unitShow(w->unit[k], (uint8_t)on, 1);
+    w->shown = on;
+}
+static void DrawnFrame(Drawn* w, uint32_t avatar, int want, const float turn[3], const float move[3])
+{
+    static const float none[3] = {0, 0, 0};
+    uint8_t d[24];
+    uint32_t slots[8] = {0};
+    uintptr_t rec;
+    if (!g_unitsReady || !g_leftUnit) return;
+    if (!want || !avatar || !Descriptor(avatar, d) || Quad(d) != AVATAR)
+    {
+        DrawnShow(w, 0);
+        if (w->hid)
+        {
+            /* what was hidden shows again, if that Helldiver still has it */
+            if ((rec = InventoryRecord(w->avatar)) && ReadAt(rec, slots, sizeof slots) && slots[1] && UnitOf(slots[1]) == w->hid) s_unitShow(w->hid, 1, 1);
+            w->hid = 0;
+        }
+        return;
+    }
+    uint32_t body = Word(d + 12);
+    if (avatar != w->avatar || body != w->body)
+    {
+        w->avatar = avatar;
+        w->body = body;
+        w->node[0] = HandNode(body, 0);
+        w->node[1] = HandNode(body, 1);
+        if (w->node[0] < 0 || w->node[1] < 0) Log("co-op: entity %u's unit %08x has no hand joints: her swords are not drawn on it", avatar, body);
+    }
+    if (w->node[0] < 0 || w->node[1] < 0) { DrawnShow(w, 0); return; }
+    for (int k = 0; k < 2; k++)
+    {
+        const float* l = s_worldPose(body, w->node[k]);
+        float hand[16];
+        if (!l) { DrawnShow(w, 0); return; }
+        memcpy(hand, l, sizeof hand);
+        if (!w->unit[k])
+        {
+            void* world = s_mainWorld();
+            if (!world || !(s_canGet(UNIT_TYPE, g_leftUnit) & 1)) return;
+            uint64_t res = g_leftUnit, name = 0;
+            float pose[16];
+            memcpy(pose, hand, sizeof pose);
+            void* u = s_spawnUnit(world, &res, &name, pose, 0, 0, 1, 0);
+            if (!u || !ReadAt((uintptr_t)u + 8, &w->unit[k], 4) || !w->unit[k]) { w->unit[k] = 0; return; }
+            w->shown = -1;   /* (a new unit: shown or hidden again below) */
+            Log("co-op: her %s sword drawn on entity %u is unit %08x", k ? "right" : "left", avatar, w->unit[k]);
+        }
+        HandSet(w->unit[k], hand, k ? none : turn, k ? none : move);
+    }
+    DrawnShow(w, 1);
+    uint32_t held = (rec = InventoryRecord(avatar)) && ReadAt(rec, slots, sizeof slots) && slots[7] == 2 && slots[1] ? UnitOf(slots[1]) : 0;
+    if (held && held != w->hid) { s_unitShow(held, 0, 1); w->hid = held; }
+}
+/* her swords are what she holds now (for the other machines, and a joiner's own look) */
+static int SwordsHeld(void)
+{
+    uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
+    uintptr_t rec = InventoryRecord(me);
+    if (!g_alive || !rec || !ReadAt(rec, slots, sizeof slots) || slots[7] != 2 || !slots[1]) return 0;
+    return g_cosmetic ? 1 : g_w == W_HELD && slots[1] == g_sword && g_now > g_wSwapAt + 0.6;
+}
+
+/* ---- co-op: the messages ------------------------------------------------------------------------------------------- */
+static void NetFromPlayers(void);
+static void StateMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    LpState s;
+    memcpy(&s, payload, sizeof s);
+    Other* o = OtherOfPeer(peer, 1);
+    if (!o || !KbFinite(&s.mult, 8)) return;
+    s.mult = fminf(fmaxf(s.mult, 1), 30);
+    s.ap = fminf(fmaxf(s.ap, 0), 12);
+    for (int k = 0; k < 3; k++) { s.turn[k] = fminf(fmaxf(s.turn[k], -180), 180); s.move[k] = fminf(fmaxf(s.move[k], -1), 1); }
+    int was = Plays(o);
+    o->st = s;
+    o->seen = g_now;
+    if (caster) { o->avatar = caster; o->net = NetOf(caster); }
+    if (!was && Plays(o))
+        Log("co-op: player %016llx plays Lappland (their Helldiver is entity %u, network %u)%s", (unsigned long long)peer, o->avatar, o->net,
+            Hosting() ? ": this machine deals her hits' bonus, her silences, her slashes and her cuts" : "");
+}
+/* a joiner's slash: its bolts are fired here, on the host */
+static void SlashMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    static unsigned told;
+    LpSlash s;
+    memcpy(&s, payload, sizeof s);
+    Other* o = OtherOfPeer(peer, 0);
+    float at[3], n = s.dir[0] * s.dir[0] + s.dir[1] * s.dir[1] + s.dir[2] * s.dir[2];
+    const char* why = NULL;
+    if (!Hosting()) why = "this machine is not the host";
+    else if (!o || !Plays(o) || !caster || caster != o->avatar) why = "its sender is not known to play her";
+    else if (!KbFinite(s.from, 6) || !isfinite(s.ap) || fabsf(n - 1) > 0.05f) why = "numbers that are not a point and a direction";
+    else if (s.count < 1 || s.count > 5 || s.amount < 1 || s.amount > 10000000) why = "a count or a damage out of range";
+    else if (!EntityPos(caster, at) || Dist2(at, s.from) > 8.0f * 8.0f) why = "it does not start beside her";
+    else if (g_now - o->slashAt < 0.12) why = "too soon after her last";
+    else if (!g_shotType) why = "the plasma shot is off here";
+    if (why) { if (told++ < 20) Log("co-op: a slash another player asked for was refused: %s", why); return; }
+    o->slashAt = g_now;
+    int sent = FireBolts(s.from, s.dir, (int)s.count, fminf(fmaxf(s.ap, 0), 12));
+    if (!sent) { if (told++ < 20) Log("co-op: a slash another player asked for could not be fired"); return; }
+    o->shot.until = g_now + 3;
+    o->shot.amount = s.amount;
+    memcpy(o->shot.from, s.from, sizeof s.from);
+    memcpy(o->shot.dir, s.dir, sizeof s.dir);
+    if (g_served[1] < 20) Log("co-op: %d plasma shot%s fired for player %016llx, %d each", sent, sent == 1 ? "" : "s", (unsigned long long)peer, s.amount);
+    g_served[1] += (unsigned)sent;
+}
+/* a joiner's Wolf's Path: what she passed is cut here, on the host */
+static void CutMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    static unsigned told;
+    LpCut c;
+    memset(&c, 0, sizeof c);
+    memcpy(&c, payload, bytes < sizeof c ? bytes : sizeof c);
+    Other* o = OtherOfPeer(peer, 0);
+    float at[3];
+    const char* why = NULL;
+    if (!Hosting()) why = "this machine is not the host";
+    else if (!o || !Plays(o) || !caster || caster != o->avatar) why = "its sender is not known to play her";
+    else if (c.count < 1 || c.count > CUT_MAX || bytes != 8 + 4 * c.count) why = "a bad list";
+    else if (c.amount < 1 || c.amount > 10000000) why = "a damage out of range";
+    else if (!EntityPos(caster, at)) why = "her Helldiver is not known here";
+    else if (g_now - o->cutAt < 0.01) why = "too soon after her last";
+    if (why) { if (told++ < 20) Log("co-op: cuts another player asked for were refused: %s", why); return; }
+    o->cutAt = g_now;
+    int cut = 0;
+    for (uint32_t i = 0; i < c.count; i++)
+    {
+        uint32_t e = EntityOfNet(c.net[i]);
+        uint64_t res = e ? ResOf(e) : 0;
+        float p[3];
+        if (!e || !FoeKind(res) || !Alive(e) || !TargetPos(e, res, p) || Dist2(p, at) > 12.0f * 12.0f) continue;
+        AddFoe(e, res);
+        cut += Hurt(e, c.amount, (int)(o - g_others) + 1);
+    }
+    if (g_served[2] < 20) Log("co-op: %d of %u enemies cut for player %016llx's Wolf's Path, %d each", cut, c.count, (unsigned long long)peer, c.amount);
+    g_served[2] += (unsigned)cut;
+}
+/* one of her hits, told by the host: it charges her skills as a hit seen here would */
+static void HitMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    LpHit h;
+    memcpy(&h, payload, sizeof h);
+    if (!Asks() || !kb_kit_on || h.base < 0 || h.base > 100000000) return;
+    QueueHit(EntityOfNet(h.target), h.base, h.slash != 0, 0);
+    if (g_fromHost++ < 10) Log("co-op: the host told of her %s hit (%u so far)", h.slash ? "slash's" : "melee", g_fromHost);
+}
+/* Each frame, the kit picked or not: the role, her state told to the others, the others' swords, and on a host that
+ * stands by what is done for the others */
+static void CoopFrame(void)
+{
+    static double stateAt;
+    static LpState last;
+    kb_coopOn = s_coop != 0;
+    atomic_store(&g_roleA, KbRole());
+    if (!KbInCoop()) return;
+    LpState s;
+    memset(&s, 0, sizeof s);
+    s.mult = 1;
+    if (kb_kit_on && g_alive)
+    {
+        s.flags = LP_PLAYING | (SwordsHeld() ? LP_HELD : 0) | (Wolf() ? LP_WOLF : 0);
+        s.mult = (float)Mult();
+        s.ap = Wolf() ? s_s2Ap : 0;
+        memcpy(s.turn, s_leftTurn, sizeof s.turn);
+        memcpy(s.move, s_leftMove, sizeof s.move);
+    }
+    /* on a change at once, else once a second while she is played */
+    int changed = memcmp(&s, &last, sizeof s) != 0;
+    if ((changed && g_now - stateAt > 0.1) || (s.flags && g_now - stateAt > 1.0))
+    {
+        KbSend(HF_TO_ALL, LP_STATE, &s, sizeof s);
+        last = s;
+        stateAt = g_now;
+    }
+    for (int i = 0; i < KB_PEERS; i++)
+    {
+        Other* o = &g_others[i];
+        if (o->peer) DrawnFrame(&o->drawn, o->avatar, Plays(o) && (o->st.flags & LP_HELD), o->st.turn, o->st.move);
+    }
+    if (kb_kit_on || !Hosting()) return;
+    if (!NetOk(g_avatarNet)) NetFromPlayers();
+    if (g_shotType && AnyPlays()) ShotPackage();
+    HitsFrame();
+    SilenceFrame();
+}
+
+/* ---- Wolf's Path (key_s3): Blaze's stepped slide, further and faster, cutting and silencing what it passes -----------
+ * The Helldiver's slide animation (the Dodge Probe's events), with her moved a step each frame along a set path by the
+ * Warp Pack's setters: each step looks ahead at knee and chest height (walls and structures stop it; bodies and enemies
+ * do not: she goes through what she cuts) and finds the ground where it lands. No hit lands on her while she slides. */
+#define EV_SLIDE 0x3064EDCCu
+#define EV_SLIDE_EXIT 0xB3AB4072u
+#define EV_STAND 0xF2F926ABu
+#define EV_IDLE 0xFF6F5373u
+#define EV_WALK 0xF8B62730u
+#define EV_JOG 0x6337D460u
+typedef void (*AnimEventFn)(void* mgr, uint32_t entity, uint32_t event, uint8_t flag, uint32_t one);
+static AnimEventFn g_anim;
+static void SendAnim(uint32_t entity, uint32_t event)
+{
+    void* mgr = (void*)Pointer(game + 0x3326DE8);
+    if (g_anim && mgr && entity) g_anim(mgr, entity, event, 0, 1);
+}
+#define PATH_CUTS 32
+static struct { double until, start, readyAt, exitAt, standAt; float dir[2], gone; uint32_t cut[PATH_CUTS]; int ncut, told; } g_path;
+static atomic_ullong g_pathSafeMs;   /* no hit lands on her before this (the damage event's thread reads it) */
+static unsigned g_paths, g_pathCuts;
+static atomic_uint g_pathSaved;
+static float g_was[8][3];
+static double g_wasAt[8];
+static int g_wasN;
+/* the way she goes: the way she is moving, else the way the camera looks along the ground, else the way she faces */
+static int PathDir(float out[2])
+{
+    float me[3], aim[3], cam[3], look[3];
+    if (!PlayerPose(me, aim)) return 0;
+    for (int i = 0; i < g_wasN; i++)
+    {
+        double age = g_now - g_wasAt[i];
+        if (age < 0.1 || age > 0.5) continue;
+        float dx = me[0] - g_was[i][0], dy = me[1] - g_was[i][1], n = sqrtf(dx * dx + dy * dy);
+        if (n / (float)age >= 1.5f) { out[0] = dx / n; out[1] = dy / n; return 1; }
+    }
+    if (!View(cam, look, NULL)) memcpy(look, aim, sizeof look);
+    float n = sqrtf(look[0] * look[0] + look[1] * look[1]);
+    if (!(n > 0.05f)) { memcpy(look, aim, sizeof look); n = sqrtf(look[0] * look[0] + look[1] * look[1]); }
+    if (!(n > 0.05f)) return 0;
+    out[0] = look[0] / n;
+    out[1] = look[1] / n;
+    return 1;
+}
+static void PathPress(void)
+{
+    static unsigned told;
+    uint32_t me = atomic_load(&g_avatar);
+    if (g_now < g_path.until) return;
+    if (g_now < g_path.readyAt) { if (told++ < 6) Log("Wolf's Path: %.0f s to go", g_path.readyAt - g_now); return; }
+    if (!g_setPosition || !g_raycast) { if (told++ < 6) Log("Wolf's Path: off (the game's movement or ray code is not the reviewed one)"); return; }
+    if (!PathDir(g_path.dir)) return;
+    g_path.start = g_now;
+    g_path.until = g_now + s_s3Time;
+    g_path.exitAt = g_path.until + 0.1;
+    g_path.readyAt = g_now + s_s3Cooldown;
+    g_path.gone = 0;
+    g_path.ncut = 0;
+    g_path.told = 0;
+    atomic_store(&g_pathSafeMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.15f) * 1000));
+    SendAnim(me, EV_SLIDE);
+    g_paths++;
+}
+/* every enemy within s3_width of her as she passes is cut once: s3_damage with her bonuses, and silenced as any hit of
+ * hers. A joiner asks the host for the cuts. */
+static void PathCuts(const float at[3])
+{
+    LpCut ask;
+    double amount = s_s3Damage * Mult();
+    float near2 = (s_s3Width + 8) * (s_s3Width + 8);
+    memset(&ask, 0, sizeof ask);
+    for (int k = 0; k < FOES && g_path.ncut < PATH_CUTS; k++)
+    {
+        uint32_t e = g_foe[k];
+        float q[3];
+        int had = 0;
+        if (!e || !Pos(e, q) || Dist2(q, at) > near2 || !TargetPos(e, g_foeRes[k], q) || !Alive(e)) continue;
+        float dx = q[0] - at[0], dy = q[1] - at[1], dz = q[2] - (at[2] + 1.0f);
+        if (dx * dx + dy * dy > s_s3Width * s_s3Width || fabsf(dz) > 3.0f) continue;
+        for (int j = 0; j < g_path.ncut; j++) had |= g_path.cut[j] == e;
+        if (had) continue;
+        g_path.cut[g_path.ncut++] = e;
+        if (Asks()) { uint32_t net = NetOf(e); if (net && ask.count < CUT_MAX) ask.net[ask.count++] = net; }
+        else if (Hurt(e, amount, 0)) g_pathCuts++;
+    }
+    if (!ask.count) return;
+    ask.amount = (int32_t)fmin(amount, 1e7);
+    if (KbSend(HF_TO_HOST, LP_CUT, &ask, 8 + 4 * ask.count)) g_pathCuts += ask.count;
+}
+static void PathFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    float at[3];
+    if (PlayerPose(at, NULL))
+    {
+        memmove(&g_was[1], &g_was[0], sizeof g_was[0] * 7);
+        memmove(&g_wasAt[1], &g_wasAt[0], sizeof g_wasAt[0] * 7);
+        memcpy(g_was[0], at, sizeof at);
+        g_wasAt[0] = g_now;
+        if (g_wasN < 8) g_wasN++;
+    }
+    if (!g_alive) { if (g_now < g_path.until) g_path.until = g_now; g_path.exitAt = g_path.standAt = 0; }
+    if (g_now < g_path.until && me && QueryIdle())
+    {
+        uint8_t d[24];
+        uint32_t mu = Descriptor(me, d) ? Word(d + 12) : 0;
+        float want = fminf(s_s3Speed * s_s3Time, (float)(g_now - g_path.start) * s_s3Speed), step = want - g_path.gone;
+        if (mu && step > 0.001f && PlayerPose(at, NULL))
+        {
+            float dir[3] = {g_path.dir[0], g_path.dir[1], 0}, clear = 1e9f;
+            int bodies = g_rayBodies;
+            g_rayBodies = 1;
+            for (int k = 0; k < 2; k++)
+            {
+                float from[3] = {at[0], at[1], at[2] + (k ? 1.2f : 0.6f)};
+                float hit = RayWith(mu, from, dir, step + 0.45f, 0, 0x80000009u, NULL);
+                if (hit >= 0 && hit < clear) clear = hit;
+            }
+            if (clear <= step + 0.45f)
+            {
+                g_path.until = g_now;
+                g_path.exitAt = g_now + 0.1;
+                if (g_paths <= 12) Log("Wolf's Path: stopped by something %.1f m ahead after %.1f m", (double)clear, (double)g_path.gone);
+            }
+            else
+            {
+                float nx = at[0] + dir[0] * step, ny = at[1] + dir[1] * step, nz = at[2];
+                float top[3] = {nx, ny, at[2] + 0.6f}, down[3] = {0, 0, -1};
+                float g = RayWith(mu, top, down, 2.1f, 0, 0x80000009u, NULL);
+                if (g >= 0 && g <= 2.1f) nz = top[2] - g;   /* the ground there (none in reach: a drop; she falls after) */
+                float p[3] = {nx, ny, nz};
+                g_setPosition(NULL, me, p);
+                if (g_setVelocity) { float v[3] = {dir[0] * s_s3Speed, dir[1] * s_s3Speed, 0}; g_setVelocity(NULL, me, v); }
+                g_path.gone = want;
+                memcpy(at, p, sizeof p);
+            }
+            g_rayBodies = bodies;
+            PathCuts(at);
+        }
+    }
+    if (g_path.exitAt && g_now >= g_path.exitAt)
+    {
+        g_path.exitAt = 0;
+        g_path.standAt = g_now + 0.05;
+        SendAnim(me, EV_SLIDE_EXIT);
+        if (g_setVelocity && me) { float v[3] = {0, 0, 0}; g_setVelocity(NULL, me, v); }
+    }
+    if (g_path.standAt && g_now >= g_path.standAt)
+    {
+        g_path.standAt = 0;
+        /* (standing, then the walk or the idle by how fast she goes now, as Blaze's slide ends) */
+        float v = g_wasN >= 2 && g_wasAt[0] > g_wasAt[1] ? sqrtf(Dist2(g_was[0], g_was[1])) / (float)(g_wasAt[0] - g_wasAt[1]) : 0;
+        SendAnim(me, EV_STAND);
+        SendAnim(me, v > 1.0f ? EV_WALK : EV_IDLE);
+        if (v > 1.0f) SendAnim(me, EV_JOG);
+    }
+    if (g_path.start && !g_path.told && g_now >= g_path.until)
+    {
+        g_path.told = 1;
+        if (g_paths <= 30)
+            Log("Wolf's Path: %.1f m, %d enem%s cut for %.0f each%s; %u hits on her came to nothing so far", (double)g_path.gone, g_path.ncut, g_path.ncut == 1 ? "y" : "ies",
+                s_s3Damage * Mult(), Asks() ? " (asked of the host)" : "", atomic_load(&g_pathSaved));
+    }
+}
+
 /* ---- her readout: Sundial's and Wolf Spirit's charge over the game, until she has a HUD (0.1.0: nothing said Wolf
  * Spirit was charged, so it was never started). A screen of HellForge's overlay host that is always open and takes no
  * input, as Portals' minimap icons are; drawn on the render thread from the game thread's numbers. ---------------- */
@@ -1005,7 +1502,7 @@ static int ReadoutDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
     static float t;
     t += dt > 0 && dt < 1 ? dt : 0;
     const HfColour steel = HF_RGBA(206, 214, 226, 230), hot = HF_RGBA(240, 110, 70, 240);
-    float w = 200, gap = 28, x = d->width / 2 - w - gap / 2, y = 1012;
+    float w = 200, gap = 28, x = d->width / 2 - w * 1.5f - gap, y = 1012;
     char text[40];
     int s1 = g_s1Charge, s2 = g_s2Charge, n1 = s_s1Hits, n2 = s_s2Hits;
     if (atomic_load(&g_sundialOn)) ReadoutBar(d, x, y, w, "SUNDIAL", "ON", 1, hot);
@@ -1024,6 +1521,10 @@ static int ReadoutDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         ReadoutBar(d, x, y, w, "WOLF SPIRIT", text, 1, HF_RGBA(240, 110, 70, (int)(150 + 90 * sinf(t * 6))));
     }
     else { snprintf(text, sizeof text, "%d / %d", s2, n2); ReadoutBar(d, x, y, w, "WOLF SPIRIT", text, n2 > 0 ? (float)s2 / (float)n2 : 0, steel); }
+    x += w + gap;
+    double wait = g_path.readyAt - g_now;
+    if (wait > 0) { snprintf(text, sizeof text, "%.0f s", wait); ReadoutBar(d, x, y, w, "WOLF'S PATH", text, s_s3Cooldown > 0 ? 1 - (float)(wait / s_s3Cooldown) : 1, steel); }
+    else { snprintf(text, sizeof text, "PRESS %s", s_keys[2].label); ReadoutBar(d, x, y, w, "WOLF'S PATH", text, 1, steel); }
     return 1;
 }
 static void ReadoutInstall(void)
@@ -1077,16 +1578,42 @@ static float Chance(void) { g_rng ^= g_rng << 13; g_rng ^= g_rng >> 17; g_rng ^=
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
     (void)me;
-    /* her own slash's shot never hurts her */
-    if (d->kind == 0 && d->amount > 0 && d->amount <= SHOT_MARK && g_now < g_shot.until && MineHit(d)) { e->cancel = 1; return; }
+    /* Wolf's Path: no hit lands on her while she slides */
+    if (GetTickCount64() < atomic_load(&g_pathSafeMs)) { e->cancel = 1; atomic_fetch_add(&g_pathSaved, 1); return; }
+    /* her own slash's shot never hurts her (a joiner's is the host's round, fired for her) */
+    if (d->kind == 0 && d->amount > 0 && d->amount <= SHOT_MARK && g_now < g_shot.until && (Asks() || MineHit(d))) { e->cancel = 1; return; }
     if (!atomic_load(&g_sundialOn) || d->kind == 2 || d->amount <= 0 || Chance() >= s_s1Resist) return;
     e->cancel = 1;
     if (g_resisted++ < 20) Log("Sundial: a hit of %d on her cancelled", d->amount);
 }
+/* Whose plasma shot a marked hit at this point is: hers (0) or one fired here for another player (her place in
+ * g_others, plus 1), by the line it flew along; -1 none in flight. Its damage and where it started are given back. */
+static int ShotOwner(const float at[3], int32_t* amount, float from[3])
+{
+    int best = -1;
+    float bestOff = 1e30f;
+    for (int i = -1; i < KB_PEERS; i++)
+    {
+        const float* f = i < 0 ? g_shot.from : g_others[i].shot.from;
+        const float* dr = i < 0 ? g_shot.dir : g_others[i].shot.dir;
+        double until = i < 0 ? g_shot.until : g_others[i].shot.until;
+        if (!(g_now < until)) continue;
+        float v[3] = {at[0] - f[0], at[1] - f[1], at[2] - f[2]}, along = v[0] * dr[0] + v[1] * dr[1] + v[2] * dr[2];
+        float off = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - along * along;
+        if (along < -2 || off >= bestOff) continue;
+        bestOff = off;
+        best = i + 1;
+        *amount = i < 0 ? g_shot.amount : g_others[i].shot.amount;
+        memcpy(from, f, 3 * sizeof(float));
+    }
+    return best;
+}
+/* A hit on anything but her. With the kit picked: her own. On a host: also the hits of the other players who play her,
+ * and of the rounds fired here for them (docs/lappland-design.md, "Co-op"). */
 static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
     if (e->cancel || d->amount <= 0 || d->target == me) return;
-    /* a slash landing: her damage round on an enemy it was spawned over */
+    /* a damage round landing on an enemy it was spawned over: her slash or Wolf's Path, or another player's */
     if (d->kind == 0 && MineHit(d))
         for (int j = 0; j < TICKS; j++)
             if (g_tick[j].e == d->target && g_tick[j].left > 0 && g_tick[j].until >= g_now)
@@ -1094,20 +1621,23 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
                 g_tick[j].left--;
                 d->amount = g_tick[j].amount > 0 ? g_tick[j].amount : 1;
                 g_tickHits++;
-                QueueHit(d->target, 0, 1);
+                QueueHit(d->target, 0, 1, g_tick[j].owner);
                 return;
             }
-    /* her slash's shot landing (its mark, see Shot): the slash's damage on an enemy within her reach the swing has not
-     * hit; nothing on anyone else */
-    if (d->kind == 0 && d->amount <= SHOT_MARK && g_now < g_shot.until && MineHit(d))
+    /* a plasma shot landing (its mark, see Shot): the slash's damage on an enemy the swing has not hit; nothing on
+     * anyone else */
+    int32_t shotAmount = 0;
+    float shotFrom[3];
+    int owner = d->kind == 0 && d->amount <= SHOT_MARK && MineHit(d) ? ShotOwner(d->position, &shotAmount, shotFrom) : -1;
+    if (owner >= 0)
     {
         uint8_t id[24];
         uint32_t of = d->target;   /* the enemy itself, when the bolt met something it wears */
         int swung = 0, foe = Descriptor(d->target, id) && FoeEntity(d->target, Quad(id), &of);
-        for (int j = 0; j < g_swing.nhit; j++) swung |= g_swing.hit[j] == d->target || g_swing.hit[j] == of;
+        for (int j = 0; j < g_swing.nhit && !owner; j++) swung |= g_swing.hit[j] == d->target || g_swing.hit[j] == of;
         /* (an ending bolt's own life is the reach: whatever it lands on counts) */
         float reach = s_shotEnds && g_shotSpeed > 0 ? 1000 : s_slashReach + 1.5f;
-        if (!foe || swung || Dist2(d->position, g_shot.from) > reach * reach)
+        if (!foe || swung || Dist2(d->position, shotFrom) > reach * reach)
         {
             e->cancel = 1;
             g_shotWhy[!foe ? 0 : swung ? 1 : 2]++;
@@ -1115,22 +1645,46 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
             if (!WielderOf(d->target, &by)) by = 0;
             if (g_shotPassed++ < 40)
                 Log("Lord: a plasma shot met entity %u (kind %016llx, held by entity %u) %.1f m out and did nothing (%s)", d->target, (unsigned long long)Quad(id), by,
-                    sqrt(Dist2(d->position, g_shot.from)), !foe ? "not an enemy" : swung ? "the swing itself hit it" : "beyond slash_reach");
+                    sqrt(Dist2(d->position, shotFrom)), !foe ? "not an enemy" : swung ? "the swing itself hit it" : "beyond slash_reach");
             return;
         }
-        d->amount = g_shot.amount > 0 ? g_shot.amount : 1;
+        d->amount = shotAmount > 0 ? shotAmount : 1;
         if (g_shotHits++ < 30 || of != d->target)
-            Log("Lord: a plasma shot hit entity %u %.1f m out for %d%s", d->target, sqrt(Dist2(d->position, g_shot.from)), d->amount,
-                of != d->target ? " (what an enemy wears: the hit is on its wearer)" : FoeKind(Quad(id)) ? "" : " (an enemy's gear, its wearer not known)");
+            Log("Lord: a plasma shot hit entity %u %.1f m out for %d%s%s", d->target, sqrt(Dist2(d->position, shotFrom)), d->amount,
+                of != d->target ? " (what an enemy wears: the hit is on its wearer)" : FoeKind(Quad(id)) ? "" : " (an enemy's gear, its wearer not known)",
+                owner ? " (another player's)" : "");
         if (FoeKind(Quad(id))) AddFoe(d->target, Quad(id));
-        QueueHit(of, 0, 1);
+        QueueHit(of, 0, 1, owner);
         return;
     }
+    int melee = d->kind == 5 || d->kind == 6 || d->kind == 7;
+    uint8_t tid[24];
+    /* another player's melee, dealt here: her bonus, and the hit queued for its silence and for telling her */
+    Other* o = melee && Hosting() ? OtherOfHit(d) : NULL;
+    if (o)
+    {
+        float at[3];
+        uint32_t of = d->target;
+        if (!EntityPos(o->avatar, at) || Dist2(d->position, at) >= 7.0f * 7.0f || !Descriptor(d->target, tid) || !FoeEntity(d->target, Quad(tid), &of)) return;
+        int32_t base = d->amount;
+        if (o->st.mult > 1) ScaleDamage(d, o->st.mult);
+        if (FoeKind(Quad(tid))) AddFoe(d->target, Quad(tid));
+        QueueHit(of, base, 0, (int)(o - g_others) + 1);
+        if (g_served[0]++ < 10) Log("co-op: a melee hit of player %016llx's on entity %u: %d, x%.2f", (unsigned long long)o->peer, d->target, base, (double)o->st.mult);
+        return;
+    }
+    if (!kb_kit_on) return;   /* standing by: only what is done for the others */
     /* her melee, told as Voymastina and Ascalon tell it: a hit of hers of kind 5, 6 or 7 (impact, ability, flat) that
      * lands within 6 m of her, on anything but a Helldiver or a friend */
     float mePos[3];
-    uint8_t tid[24];
-    if (!(d->kind == 5 || d->kind == 6 || d->kind == 7) || !MineHit(d) || !PlayerPose(mePos, NULL) || Dist2(d->position, mePos) >= 6.0f * 6.0f) return;
+    if (!melee || !MineHit(d) || !PlayerPose(mePos, NULL) || Dist2(d->position, mePos) >= 6.0f * 6.0f) return;
+    if (Asks())
+    {
+        /* a joiner: the host sees this hit and deals with it; one raised here too would count twice */
+        static unsigned told;
+        if (told++ < 5) Log("co-op: a melee hit of hers was raised on this machine too (left to the host)");
+        return;
+    }
     if (!Descriptor(d->target, tid) || Quad(tid) == AVATAR || FriendRes(Quad(tid))) return;
     int32_t base = d->amount;
     double mult = Mult();
@@ -1139,7 +1693,16 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     uint32_t of = d->target;
     if (!FoeEntity(d->target, Quad(tid), &of)) return;
     if (FoeKind(Quad(tid))) AddFoe(d->target, Quad(tid));
-    QueueHit(of, base, 0);
+    QueueHit(of, base, 0, 0);
+}
+/* HF_ON_DAMAGE_PRE: the kit base's routing while the kit is picked; on a host that stands by, only the hits of the
+ * other players who play her */
+static void OnDamage(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    if (kb_kit_on) { OnDamagePre(mod, info, user); return; }
+    HfDamagePreEvent* e = (HfDamagePreEvent*)(void*)info;
+    if (!g_inMission || e->cancel || !Hosting()) return;
+    DamageDealt(e, &e->damage, atomic_load(&g_avatar));
 }
 
 /* ---- events ------------------------------------------------------------------------------------------------------ */
@@ -1199,7 +1762,7 @@ static void SessionFrame(int force)
     if (!pm || !ReadAt(pm + 0x84, &n, 4) || n > 4) n = 0;
     if (force || ses.role != g_role || n != g_players)
         Log("co-op: %s, %u player%s in the lobby%s%s", RoleName(ses.role), n, n == 1 ? "" : "s", hf->session ? "" : " (no session API: read as solo)",
-            ses.role == HF_SESSION_JOINER ? ": as a joiner her silence does not reach the host yet" : "");
+            ses.role != HF_SESSION_JOINER ? "" : s_coop ? ": the host deals her hits' bonus, her silences, her slashes and her cuts" : ": coop 0, so her silence does not reach the host");
     g_role = ses.role;
     g_players = n;
 }
@@ -1233,7 +1796,21 @@ static void Reset(const char* why)
             why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_swings, g_meleeHits, g_slashes, g_slashHits, g_shots, g_shotHits, g_shotPassed, g_shotWhy[0],
             g_shotWhy[1], g_shotWhy[2], g_ticks,
             g_tickHits, g_silences, g_cuts, atomic_load(&g_callsRefused), g_wolves, g_resisted, g_pierced);
+    if (g_paths || g_served[0] || g_served[1] || g_served[2] || g_fromHost)
+        Log("%s: Wolf's Path %u times, %u cuts, %u hits on her came to nothing; for other players: %u melee hits, %u plasma shots, %u cuts, %u hits told; %u of her hits told by the host",
+            why, g_paths, g_pathCuts, atomic_load(&g_pathSaved), g_served[0], g_served[1], g_served[2], g_served[3], g_fromHost);
+    if (!start) KbCoopEnd();
     Body(start);
+    g_paths = g_pathCuts = g_fromHost = 0;
+    atomic_store(&g_pathSaved, 0);
+    atomic_store(&g_pathSafeMs, 0);
+    memset(&g_path, 0, sizeof g_path);
+    memset(g_served, 0, sizeof g_served);
+    g_wasN = 0;
+    /* the units drawn for her swords go with the mission's world; the players are told of again */
+    memset(g_others, 0, sizeof g_others);
+    memset(&g_selfDrawn, 0, sizeof g_selfDrawn);
+    g_cosmetic = 0;
     g_swings = g_meleeHits = g_slashes = g_slashHits = g_ticks = g_tickHits = g_silences = g_cuts = g_resisted = g_wolves = g_pierced = 0;
     g_shots = g_shotHits = g_shotPassed = 0;
     memset(g_shotWhy, 0, sizeof g_shotWhy);
@@ -1280,6 +1857,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         o_request = NULL;
         Log("silence: the call for reinforcements could not be reached: a silenced enemy's call still brings them");
     }
+    if (hf->code_matches(game + 0x808810, "48 89 5C 24 18 56 57 41 57 48 83 EC 20 3B 15")) g_anim = (AnimEventFn)(game + 0x808810);
+    else Log("Wolf's Path: the animation event is not the reviewed code: she moves without the slide's look");
     ReadoutInstall();
     Log("ready: silence %s, a running special %s; her swords on %s (%s, her left one %s); Wolf Spirit on %s",
         o_request ? "stops calls for reinforcements" : "leaves calls for reinforcements", g_interrupt ? "is interrupted" : "runs out (the interrupt is not the reviewed code)",
@@ -1294,7 +1873,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_frame = dt > g_frame ? fminf(dt, 0.1f) : g_frame + (dt - g_frame) * 0.02f;   /* up at once, down slowly */
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
-    if (!g_inMission || !game || !kb_kit_on) return;   /* (standing by: another kit is picked) */
+    if (!g_inMission || !game) return;
+    CoopFrame();
+    if (!kb_kit_on) return;   /* (standing by: another kit is picked) */
     MyItems();
     SessionFrame(0);
     if (!NetOk(g_avatarNet)) NetFromPlayers();
@@ -1325,15 +1906,16 @@ static void Tick(HfMod* mod, float dt, void* user)
         }
         if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
         {
-            static unsigned told;
             if (i == 0) ZPress();
             else if (i == 1) WolfSpirit();
-            else if (told++ < 4) Log("%s: Wolf's Path is not in this build yet", s_keys[i].label);
+            else PathPress();
         }
         prev[i] = down;
     }
     SwordFrame();
     LeftFrame();
+    if (Asks() || g_selfDrawn.shown > 0 || g_selfDrawn.hid) DrawnFrame(&g_selfDrawn, atomic_load(&g_avatar), Asks() && g_cosmetic && SwordsHeld(), s_leftTurn, s_leftMove);
+    PathFrame();
     SwingFrame();
     HitsFrame();
     SilenceFrame();
@@ -1352,6 +1934,8 @@ static const KbOption kOptions[] = {
     {"silence_seconds", &s_silenceSeconds, NULL}, {"silence_calls", NULL, &s_silenceCalls},
     {"s1_hits", NULL, &s_s1Hits}, {"s1_mult", &s_s1Mult, NULL}, {"s1_resist", &s_s1Resist, NULL},
     {"s2_hits", NULL, &s_s2Hits}, {"s2_seconds", &s_s2Seconds, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_targets", NULL, &s_s2Targets}, {"s2_ap", &s_s2Ap, NULL},
+    {"s3_speed", &s_s3Speed, NULL}, {"s3_time", &s_s3Time, NULL}, {"s3_damage", &s_s3Damage, NULL}, {"s3_cooldown", &s_s3Cooldown, NULL}, {"s3_width", &s_s3Width, NULL},
+    {"coop", NULL, &s_coop},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
 };
 HF_MOD_EXPORT int lappland_option_get(const char* name, double* out) { return OptionGet(name, out); }
@@ -1369,7 +1953,8 @@ static const KbOpSkill kSkills[] = {
         "slash damage, and {s1_resist%} of the hits on her are cancelled.", NULL},
     {1, "WOLF SPIRIT", "Charged by {s2_hits} of her hits. Press to start {s2_seconds} s of {s2_mult%} more damage: each slash deals "
         "the swing's full damage to {s2_targets} enemies, and her hits go through armour. Its charge starts again when it ends.", NULL},
-    {2, "WOLF'S PATH", "A dash that cuts and silences everything on its path. Not in this build yet.", NULL},
+    {2, "WOLF'S PATH", "She slides {s3_speed} m/s for {s3_time} s the way she moves, through enemies, and no hit lands on her "
+        "meanwhile. Every enemy on her path takes {s3_damage} damage with her bonuses and is silenced. {s3_cooldown} s between two.", NULL},
 };
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -1399,7 +1984,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
     kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "lappland", "Lappland", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
-    api->log(mod, "Lappland %s: her swings send slashes and silence; her swords on %s, Wolf Spirit on %s", VERSION, s_keys[0].label, s_keys[1].label);
+    api->log(mod, "Lappland %s: her swings send slashes and silence; her swords on %s, Wolf Spirit on %s, Wolf's Path on %s; co-op handling %s", VERSION, s_keys[0].label,
+             s_keys[1].label, s_keys[2].label, s_coop ? "on" : "off (coop 0)");
     if (s_badKey) api->log(mod, "lappland.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     /* her damage round: a copy of the Liberator's */
@@ -1445,7 +2031,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     g_swordEntity = api->add_entity ? api->add_entity(mod, &sword) : 0;
     g_leftUnit = api->resource_hash ? api->resource_hash("yui/lappland/sword_left") : 0;
     api->log(mod, g_swordEntity ? "her sword is entity %016llx" : "her sword was not added: Z gives nothing", (unsigned long long)g_swordEntity);
-    int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
+    kb_coopOn = s_coop != 0;
+    if (!KbMsgOn(LP_STATE, "state", sizeof(LpState), sizeof(LpState), StateMessage) || !KbMsgOn(LP_SLASH, "slash", sizeof(LpSlash), sizeof(LpSlash), SlashMessage) ||
+        !KbMsgOn(LP_CUT, "cut", 12, sizeof(LpCut), CutMessage) || !KbMsgOn(LP_HIT, "hit", sizeof(LpHit), sizeof(LpHit), HitMessage) || !KbCoopInit())
+        api->log(mod, "co-op: the message or player events are unavailable: other players will not see or share her kit");
+    int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamage, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) &&
              api->on_game_thread(mod, Tick, NULL);

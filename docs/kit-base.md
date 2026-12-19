@@ -293,7 +293,8 @@ Not covered yet, to find out in a co-op test (the Acolyte Staff does not answer 
 - Kills from the host's strikes for a joiner are credited to the host.
 - Weapons a kit spawns for a joiner: entities are the host's to spawn; not changed yet.
 
-First user: the Melee Sword commission (private repo, 0.8.0). The released kits are unchanged until they adopt it.
+First user: the Melee Sword commission (private repo, 0.8.0). Lappland (0.3.0) is the first kit: its host acts for
+every player who plays her (docs/lappland-design.md, "Co-op"). The released kits are unchanged until they adopt it.
 
 
 ## The shared hit hook

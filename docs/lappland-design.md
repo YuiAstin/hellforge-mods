@@ -7,10 +7,11 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.2.9 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.3.0 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
-Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4).
-The bolt ending at the slash's reach, hits on what an enemy wears (0.2.5) and a silenced caller are not yet seen in play.
+Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
+hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path and the co-op
+handling (0.3.0) and a silenced caller are not yet seen in play.
 
 | Part | State |
 |---|---|
@@ -19,8 +20,9 @@ The bolt ending at the slash's reach, hits on what an enemy wears (0.2.5) and a 
 | Her charges at the bottom of the screen (HellForge's overlay, no HUD addon) | Built |
 | Her two swords from Z: a CQC-2 Saber copy with her sword's model, and the same model at her left hand | Built |
 | The slash as a plasma shot along her aim (`slash_shot`), a stand-in for its look | Built |
-| The blink swing and its two poses, Wolf's Path (C), her parry, her HUD and the silence mark | Not built |
-| Co-op as a joiner: her silence reaching the host | Not built |
+| Wolf's Path (C) | Built |
+| Co-op: the host acts for every player who plays her; her swords drawn on every machine | Built, not played by two players |
+| The blink swing and its two poses, her parry, her HUD and the silence mark | Not built |
 
 A release needs her HUD first (`tools/precheck.py` fails a kit without one).
 
@@ -139,6 +141,16 @@ Blaze's dodge (the Helldiver's slide, Dodge Probe mode 3), made longer and faste
 - No grab or counter window: the damage on the path takes its place.
 - Cooldown `s3_cooldown` (12 s); her hits on the way count toward Sundial's and Wolf Spirit's charges.
 
+As built (0.3.0):
+
+- It is Blaze's stepped slide: the slide's animation events, and she is moved a step each frame by the Warp Pack's
+  setters. Each step looks ahead at knee and chest height and finds the ground where it lands.
+- Walls and structures stop it. Bodies and enemies do not: she goes through what she cuts.
+- The way she goes is the way she is moving; standing, the way the camera looks along the ground.
+- An enemy within `s3_width` (2.5 m) of her as she passes is cut once, by a damage round as the unseen slash's, with
+  the slash's armour penetration (`slash_ap`, or `s2_ap` in Wolf Spirit).
+- Every hit on her is cancelled from the press until 0.15 s after the slide.
+
 ### Parry: Wolf's Shroud
 
 Ascalon's parry, with a different reward: instead of a counter behind the attacker, a successful parry leaves a trail of
@@ -189,6 +201,34 @@ answer is not built yet. Melee Sword's AOE was invisible to the joiner because i
 | Hits cancelled on her (Sundial, parry) | Her own machine: a hit is applied where its target lives | Nothing to send |
 
 Messages carry network ids, never entity ids (`NetOf`, `EntityOfNet`).
+
+### As built (0.3.0), not yet played by two players
+
+A hit's damage event is raised on the machine that owns its target, so a joiner's machine never sees her hits on
+enemies. The host's copy of the mod therefore acts for every player who plays her, whether the host plays her or not.
+
+| Message | From, to | What it does |
+|---|---|---|
+| `LP_STATE` | her machine, to all | She is played, her damage bonus, whether her swords are in hand. Sent on a change and once a second. |
+| `LP_HIT` | the host, to her | One of her hits landed: it charges Sundial and Wolf Spirit on her machine. |
+| `LP_SLASH` | a joiner, to the host | Her slash: the host fires its bolts and deals their damage. |
+| `LP_CUT` | a joiner, to the host | Wolf's Path: the enemies she passed; the host cuts them. |
+
+- **Her melee:** the host sees a hit dealt by her Helldiver, gives it her bonus and silences its target.
+- **Whose bolt a hit is:** the host's bolts for different players look alike to the damage event, so a marked hit
+  goes to the shot whose line it lies nearest.
+- **Her swords:** every machine draws two sword units at her hands and hides the sidearm she holds. A joiner gets no
+  sword entity: hers are that look over her own sidearm, and her swings are the sidearm's.
+- **Checks on a request:** the sender plays her, the numbers are finite and in range, it starts beside her, and a rate.
+- `coop` 0 turns all of it off; every player needs the same value.
+
+To find out with two players:
+
+- Whether joiners see the bolts the host fires.
+- Whether the host accepts a joiner moving herself (Wolf's Path).
+- Whether her melee hits on enemies are raised on the host with her Helldiver as their dealer.
+- Wolf Spirit's armour penetration does not reach a joiner's melee hits, nor her cuts when the host stands by.
+- Kills from the host's rounds for a joiner are credited to the host.
 
 ## Decisions
 
