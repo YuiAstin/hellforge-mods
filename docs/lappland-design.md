@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.4.5 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.4.6 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -265,6 +265,22 @@ As built (0.3.0):
     - `data/` holds the third export with the three bones at the game's places on all 46 frames, built by
       `tools/lappland/slash_aim_bones.py`. 0.3.8 moved `boss_aim` alone, which changed nothing.
     - `head_aim` is not one of them: the game's clips leave it riding on the head.
+  - Played (0.4.5): Yui: "hard the strike a good pose when legs are not part of the equation maybe replace a base
+    temporarily and play that instead of the slash". Why her legs are not the clip's is not found: layers 1 and 9
+    both held her clip over the whole body.
+  - Her slash's body in the slide's state (0.4.6, not yet seen in play; `dash_slash_base` 1):
+    - Where the dash ends the slide's start state is entered again on her slash clip, as the dash pose plays.
+    - The swing still starts, for its hit. The trigger hook holds back its body events from her machine: the seven
+      that take layers 0 and 1 into a swing state, the three of layer 18, and `aim_hip`.
+    - Its arm events pass. Layer 9's sword states sit over the slide's state (mask 73 or 40, and they do not take
+      `action_slide`), so the sword arm's state still holds her clip.
+    - At the end: `melee_done` for the arm, the slide's exit, and `aim_hip` if one was held back.
+    - A refused swing leaves the slash a pose without the sword arm's part.
+  - Her legs' IK off (0.4.6; `dash_slash_legs` 1): the engine's per-unit switch, for chains 0 to 3, 5 and 6, while
+    her slash plays. Layer 0's standing and crouching states ask for leg chains 1 and 3 at full weight. [guess]
+    that this is what took her legs.
+  - The log measures her: eight bones' places in her own frame at 0.10, 0.25, 0.40 and 0.55 s of a slash, and once
+    in the dash pose. Set beside the clip's places it tells whether her legs follow.
 - Her key should be one the game leaves alone: on Space the game also asks for its own jump or climb.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive

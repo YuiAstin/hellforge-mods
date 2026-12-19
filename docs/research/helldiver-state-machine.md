@@ -424,6 +424,12 @@ A swing with the Saber sends five events at once: `aim_hip`, `0xE24C534D`, `0x8D
   `weapon_aim` (0, 1.83, 1.20). `head_aim` rides on the head, 2.02 m along its -z. [file]
 - A clip that leaves `aim_weapon` or `weapon_aim` riding on the chest or the hand bends her trunk while a swing's
   constraints are on. [played, Lappland 0.4.4]
+- Layer 9's sword states: S155 holds the sword (mask 73, the right arm), S168, S315 and S328 are stances (mask 40).
+  None takes `action_slide`, so they stay over the slide's states. The sword's arm events take them to the swing's
+  arm states. [file]
+- 35 events take a state that is no melee state into one: seven for layers 0 and 1, 23 arm events and `prone` and
+  `dig` for layer 9, three for layer 18. [file]
+- Mask 51 is everything but the root and the legs. Layer 1's default state has it. [file]
 - The slide's clips leave `boss_aim` at its rest, 2.02 m along `boss`'s y. [file]
 
 Swing 1's places in the file:
