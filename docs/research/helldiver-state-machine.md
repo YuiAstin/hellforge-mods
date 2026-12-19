@@ -378,6 +378,8 @@ A swing with the Saber sends five events at once: `aim_hip`, `0xE24C534D`, `0x8D
 | 2 | `0xEEC0DD8D` | S54 | S61 / S63 | S23 / S25 | `0x63CC541C` | S157, S170, S317, S330 |
 | 3 | `0x27854699` | S55 | S66 / S67 | S28 / S29 | `0xF2CFA3A7` | S158, S171, S318, S331 |
 
+- A layer-1 swing state goes to its twin on `walk` (still to moving) and `idle` (moving to still), and to a third
+  state on `walk_back`. The new state starts its clip from the beginning. [file]
 - Layer 1 picks still or moving by a selector (0 to 0.5, 0.5 to 100). The moving state blends 10 clips. Its states
   are full body, play at variable 29's speed and end with `melee_move_done`, which goes to S43.
 - Layer 0's S53 is entered only from its states 38 to 57. The slide leaves layer 0 in S16, which `stand` takes out.

@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.3.8 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.3.9 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -201,6 +201,19 @@ As built (0.3.0):
     (`tools/lappland/slash_boss_aim.py`). What reads the bone is not known.
   - All three swings of the sword's set hold her clip (0.3.8): swinging just before the dash made the attack the
     set's second swing, which played the game's clip (0.3.7, played).
+  - Played (0.3.8): the same twist. `boss_aim` was not it.
+  - Yui's own fix, a new export (0.3.9, not yet seen in play). One clip of 45 frames under the CQC-9 swing's id. It
+    starts in the dash pose, the body rises to frame 8, the arms slash to frame 14, and it is still to frame 45.
+    Against the old slash: the trunk, neck and arms are posed anew, and `aim_weapon` and `weapon_aim` are moved
+    from behind her to ahead of her. `data/` holds it as exported, with no `boss_aim` step.
+  - Its length (0.3.9): `dash_slash_frames` (14) frames play, the last pose stays `dash_slash_linger` (0.15 s), and
+    she is kept in place until then. The mod then sends `melee_move_done` and `melee_done`, the ends the swing's
+    states send themselves, and puts the game's ids back 0.35 s later.
+  - The body starting over (0.3.9): a layer-1 swing state goes to its moving or still twin on `walk`, `walk_back`
+    and `idle`, which starts the clip over in the body alone. 0.3.7's logs show `idle` up to 0.4 s into a swing.
+    Those 24 event entries are quieted while her clip is in.
+  - Another weapon's swing (0.3.9): told from the swing's events (or the ability, 1 to 3, without the event hook).
+    The game's ids go back at once and its swing ends by itself.
 - Her key should be one the game leaves alone: on Space the game also asks for its own jump or climb.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive
