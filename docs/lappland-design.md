@@ -7,10 +7,10 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.2.4 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.2.5 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
-Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). The bolt ending at the slash's reach, hits on turret
-kinds (0.2.3, in the kit base since 0.2.4) and a silenced caller are not yet seen in play.
+Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4).
+The bolt ending at the slash's reach, hits on what an enemy wears (0.2.5) and a silenced caller are not yet seen in play.
 
 | Part | State |
 |---|---|
@@ -77,8 +77,10 @@ cut in a blink.
   beside her where that line passes her, its blast only a look ([research/aiming.md](research/aiming.md)). It deals
   the slash's damage to the first enemy it meets within `slash_reach`. Wolf
   Spirit fires `s2_targets` of them, 5 degrees apart. The lines below about the heading are `slash_shot` 0, the unseen slash.
-- The bolt's life ends at `slash_reach`, where its blast's look shows how far the slash went.
-- An enemy is the kit base's `FoeKind`, which counts enemy turrets and the War Strider
+- The bolt's life ends at `slash_reach`, where its blast's look shows how far the slash went (`shot_ends` 1). The
+  Scorcher bolt's own life reads 0, so the life is set whenever its speed reads as a bolt's. `shot_ends` 0 lets it fly on.
+- An enemy is the kit base's `FoeEntity`: an enemy kind (turrets and the War Strider too), or what one wears or holds.
+  A hit on a jump trooper's pack charges her and silences its wearer when the holder is known
   (see [kit-base.md](kit-base.md), "What counts as an enemy").
 - The damage event does not name the projectile, so the bolt has a damage row of its own of 4: a projectile hit of
   hers of 1 to 4 within 3 s of a shot is the bolt's.

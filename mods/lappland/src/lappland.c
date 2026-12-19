@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.4"
+#define VERSION "0.2.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -58,6 +58,7 @@ KB_OPTIONS_EXPORTS(lappland)
 static float s_slashReach = 15, s_slashAngle = 8, s_slashShare = 0.8f, s_slashDelay = 0.4f, s_slashBase = 110, s_slashAp = 3;
 static int s_slashTargets = 1;
 static int s_slashShot = 1;      /* her slash as a plasma shot along her aim (a stand-in for its look); 0: unseen */
+static int s_shotEnds = 1;       /* the bolt ends at her reach; 0: it flies on, and past the reach it does nothing */
 /* her left sword against her left hand: degrees about the sword's own axes and metres along them, on top of how her
  * right hand holds its sword */
 static float s_leftTurn[3] = {0, 0, 0}, s_leftMove[3] = {0, 0, 0};
@@ -72,7 +73,7 @@ static int s_optionsKey = 0x78;   /* options_key: the key that opens the options
 static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
     KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_base", s_slashBase, 1, 100000),
-    KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1),
+    KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("shot_ends", s_shotEnds, 0, 1),
     KB_I("left_sword", s_leftSword, 0, 1), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
     KB_F("left_turn_z", s_leftTurn[2], -180, 180), KB_F("left_x", s_leftMove[0], -1, 1), KB_F("left_y", s_leftMove[1], -1, 1), KB_F("left_z", s_leftMove[2], -1, 1),
     KB_F("silence_seconds", s_silenceSeconds, 0, 60), KB_I("silence_calls", s_silenceCalls, 0, 1),
@@ -95,8 +96,9 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; itself did not hit. slash_shot 1: a plasma shot along her aim (a stand-in for the slash's look), to the first\n"
                "; enemy it meets. slash_shot 0: unseen, to the first slash_targets enemies within slash_angle degrees of the\n"
                "; way you look. slash_base: the swing's damage until a hit has shown it. slash_ap: the slash's armour\n"
-               "; penetration (3: medium; 0: light).\n"
-               "slash_shot = %d\nslash_reach = %g\nslash_angle = %g\nslash_share = %g\nslash_targets = %d\nslash_delay = %g\nslash_base = %g\nslash_ap = %g\n"
+               "; penetration (3: medium; 0: light). shot_ends 1: the plasma shot ends at slash_reach; 0: it flies on, and\n"
+               "; what it meets past the reach takes nothing.\n"
+               "slash_shot = %d\nshot_ends = %d\nslash_reach = %g\nslash_angle = %g\nslash_share = %g\nslash_targets = %d\nslash_delay = %g\nslash_base = %g\nslash_ap = %g\n"
                "; Her swords (key_s1): left_sword 1 shows the second one at her left hand. It is held as her right hand holds\n"
                "; its own; left_turn_x, _y, _z turn it about its own axes (degrees) and left_x, _y, _z move it along them (m).\n"
                "left_sword = %d\nleft_turn_x = %g\nleft_turn_y = %g\nleft_turn_z = %g\nleft_x = %g\nleft_y = %g\nleft_z = %g\n"
@@ -116,7 +118,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint.\n"
                "hp_mult = 1\nstamina_mult = 1\nhellbomb_on_exhaustion = 0\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
-        s_slashShot, (double)s_slashReach, (double)s_slashAngle, (double)s_slashShare, s_slashTargets, (double)s_slashDelay, (double)s_slashBase, (double)s_slashAp,
+        s_slashShot, s_shotEnds, (double)s_slashReach, (double)s_slashAngle, (double)s_slashShare, s_slashTargets, (double)s_slashDelay, (double)s_slashBase, (double)s_slashAp,
         s_leftSword, (double)s_leftTurn[0], (double)s_leftTurn[1], (double)s_leftTurn[2], (double)s_leftMove[0], (double)s_leftMove[1], (double)s_leftMove[2],
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
@@ -463,7 +465,7 @@ static float CrosshairStop(const float cam[3], const float look[3], const float 
  * slash's reach, where its blast's look shows how far the slash went (0.2.2: it flew on and met enemies it then did
  * nothing to). The life is the reach over the bolt's own speed; the hit's own check of the reach stays, since a round
  * is only ended between frames. */
-static float g_shotSpeed;
+static float g_shotSpeed, g_shotLife;
 static void ShotRows(void)
 {
     HfDamageInfo* d = g_shotDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_shotDamage) : NULL;
@@ -471,7 +473,7 @@ static void ShotRows(void)
     if (d) for (int i = 0; i < 4; i++) d->armor_penetration[i] = (uint32_t)(ap + 0.5f);
     HfProjectileSettings* p = g_shotType && g_shotSpeed > 0 && hf->projectile_row ? (HfProjectileSettings*)hf->projectile_row(g_shotType) : NULL;
     if (!p) return;
-    p->lifetime = fmaxf(0.02f, (s_slashReach + 1.0f) / g_shotSpeed);
+    p->lifetime = s_shotEnds ? fmaxf(0.02f, (s_slashReach + 1.0f) / g_shotSpeed) : g_shotLife;
     p->lifetime_variance = 0;
 }
 static void ShotReady(HfMod* mod, HfEvent event, void* user)
@@ -483,11 +485,14 @@ static void ShotReady(HfMod* mod, HfEvent event, void* user)
     d->push_force = 0;
     HfProjectileSettings* p = hf->projectile_row ? (HfProjectileSettings*)hf->projectile_row(g_shotType) : NULL;
     float speed = p ? p->velocity : 0, life = p ? p->lifetime : 0;
-    /* (the row's speed and life are read as HellForge's layout names them; only values that read as a bolt's are used) */
-    g_shotSpeed = p && speed > 20 && speed < 3000 && life > 0.05f && life < 120 ? speed : 0;
+    /* (the game's spawn reads the row's speed and life where HellForge's layout names them; the Scorcher bolt's own
+     * life is 0, so only the speed is asked to read as a bolt's) */
+    g_shotSpeed = p && speed > 20 && speed < 3000 && life >= 0 && life < 120 ? speed : 0;
+    g_shotLife = life;
     ShotRows();
     Log("her slash's shot: its damage row marks its hits (%d standard and durable, armour penetration %u); the bolt flies %.0f m/s and lived %.2f s: %s", d->standard_damage,
-        d->armor_penetration[0], (double)speed, (double)life, g_shotSpeed > 0 ? "its life now ends at the slash's reach" : "not a bolt's numbers, so its life stays and it flies on past the reach");
+        d->armor_penetration[0], (double)speed, (double)life, !g_shotSpeed ? "not a bolt's numbers, so its life stays and it flies on past the reach" : s_shotEnds ? "its life now ends at the slash's reach" : "shot_ends 0: it flies on");
+    if (p) Log("her slash's shot: its life is %.3f s, its blast at the end is type %u", (double)p->lifetime, p->expiry_explosion);
 }
 static int ShotPackage(void)
 {
@@ -1049,22 +1054,27 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     if (d->kind == 0 && d->amount <= SHOT_MARK && g_now < g_shot.until && MineHit(d))
     {
         uint8_t id[24];
-        int swung = 0, foe = Descriptor(d->target, id) && Quad(id) != AVATAR && FoeKind(Quad(id));
-        for (int j = 0; j < g_swing.nhit; j++) swung |= g_swing.hit[j] == d->target;
+        uint32_t of = d->target;   /* the enemy itself, when the bolt met something it wears */
+        int swung = 0, foe = Descriptor(d->target, id) && FoeEntity(d->target, Quad(id), &of);
+        for (int j = 0; j < g_swing.nhit; j++) swung |= g_swing.hit[j] == d->target || g_swing.hit[j] == of;
         float reach = s_slashReach + 1.5f;
         if (!foe || swung || Dist2(d->position, g_shot.from) > reach * reach)
         {
             e->cancel = 1;
             g_shotWhy[!foe ? 0 : swung ? 1 : 2]++;
+            uint32_t by = 0;
+            if (!WielderOf(d->target, &by)) by = 0;
             if (g_shotPassed++ < 40)
-                Log("Lord: a plasma shot met entity %u (kind %016llx) %.1f m out and did nothing (%s)", d->target, (unsigned long long)Quad(id),
+                Log("Lord: a plasma shot met entity %u (kind %016llx, held by entity %u) %.1f m out and did nothing (%s)", d->target, (unsigned long long)Quad(id), by,
                     sqrt(Dist2(d->position, g_shot.from)), !foe ? "not an enemy" : swung ? "the swing itself hit it" : "beyond slash_reach");
             return;
         }
         d->amount = g_shot.amount > 0 ? g_shot.amount : 1;
-        if (g_shotHits++ < 30) Log("Lord: a plasma shot hit entity %u %.1f m out for %d", d->target, sqrt(Dist2(d->position, g_shot.from)), d->amount);
-        AddFoe(d->target, Quad(id));
-        QueueHit(d->target, 0, 1);
+        if (g_shotHits++ < 30 || of != d->target)
+            Log("Lord: a plasma shot hit entity %u %.1f m out for %d%s", d->target, sqrt(Dist2(d->position, g_shot.from)), d->amount,
+                of != d->target ? " (what an enemy wears: the hit is on its wearer)" : FoeKind(Quad(id)) ? "" : " (an enemy's gear, its wearer not known)");
+        if (FoeKind(Quad(id))) AddFoe(d->target, Quad(id));
+        QueueHit(of, 0, 1);
         return;
     }
     /* her melee, told as Voymastina and Ascalon tell it: a hit of hers of kind 5, 6 or 7 (impact, ability, flat) that
@@ -1077,9 +1087,10 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     double mult = Mult();
     if (mult != 1) ScaleDamage(d, mult);
     /* only an enemy charges her skills, is silenced and is passed over by the swing's slash (not a crate or a fence) */
-    if (!FoeKind(Quad(tid))) return;
-    AddFoe(d->target, Quad(tid));
-    QueueHit(d->target, base, 0);
+    uint32_t of = d->target;
+    if (!FoeEntity(d->target, Quad(tid), &of)) return;
+    if (FoeKind(Quad(tid))) AddFoe(d->target, Quad(tid));
+    QueueHit(of, base, 0);
 }
 
 /* ---- events ------------------------------------------------------------------------------------------------------ */
@@ -1285,7 +1296,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"slash_reach", &s_slashReach, NULL}, {"slash_angle", &s_slashAngle, NULL}, {"slash_share", &s_slashShare, NULL}, {"slash_targets", NULL, &s_slashTargets},
-    {"slash_delay", &s_slashDelay, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot},
+    {"slash_delay", &s_slashDelay, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"shot_ends", NULL, &s_shotEnds},
     {"left_sword", NULL, &s_leftSword}, {"left_turn_x", &s_leftTurn[0], NULL}, {"left_turn_y", &s_leftTurn[1], NULL}, {"left_turn_z", &s_leftTurn[2], NULL},
     {"left_x", &s_leftMove[0], NULL}, {"left_y", &s_leftMove[1], NULL}, {"left_z", &s_leftMove[2], NULL},
     {"silence_seconds", &s_silenceSeconds, NULL}, {"silence_calls", NULL, &s_silenceCalls},
