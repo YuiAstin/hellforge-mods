@@ -16,7 +16,7 @@
  *     pursuit_bonus x k more and she runs pursuit_speed x k faster, for pursuit_hold s.
  *   Determined Counterpounce (passive): never knocked down or ragdolled (steady = 1); her own gas spares her, and while
  *     she stands in it she takes damage_taken of any hit (0.1: 90% less). Gas immunity (0.4.9: gas statuses refused and gas damage
- *     cancelled on her only, while she is the kit picked).
+ *     cancelled on her only, while she is the kit picked; in co-op every machine spares a Faelynn player, kb_net.h).
  *   Corrosion: every second an enemy spends in her gas adds a stack (her skills add more): gas on it hits
  *     corrosion_per_stack x stacks harder, and every hit on it (anyone's) pierces shred_per_stack x stacks more armour.
  *   Last Bark: a hit that would kill her is blocked; a ring of gas blasts goes off where she stands (bark_damage a hit
@@ -47,6 +47,7 @@
 #define KB_STEADY 1
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
+#include "kitbase/kb_net.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
@@ -889,7 +890,6 @@ static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 /* Any other hit: hers on enemies, and anyone's on what her skills mark */
 static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
-    GasLearn(d);
     if (d->amount <= 0) return;
     /* Last Bark: her dying gas hits like a hellbomb */
     if (s_barkDamage > 0 && g_now < g_barkUntil && (d->kind == 2 || d->kind == 4) && d->target != me)
@@ -1012,15 +1012,23 @@ static int GassedLately(uint32_t e, unsigned long long within)
     return 0;
 }
 static int GasOnHer(void) { return atomic_load(&g_gasOn) && s_gasImmune && kb_kit_on && g_inMission; }
+/* co-op (kb_net.h): her row's flag for gas immunity, so any machine spares a Faelynn player its gas */
+#define FAE_NET_GAS 1u
+static int GasImmuneEntity(uint32_t e)
+{
+    if (!e || !g_inMission) return 0;
+    if (e == atomic_load(&g_avatar)) return GasOnHer();
+    return (KbNetFlagsOf(e) & FAE_NET_GAS) != 0;
+}
 static void AddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float buildup, uint32_t from, uint64_t z)
 {
     if (e && GasStatus(st))
     {
         unsigned i = atomic_fetch_add(&g_gassedNext, 1) % GASSED;
         g_gassed[i].ms = 0; g_gassed[i].e = e; g_gassed[i].ms = GetTickCount64();
-        if (e == atomic_load(&g_avatar) && GasOnHer())
+        if (GasImmuneEntity(e))
         {
-            if (g_gasRefused++ < 8) Log("gas status %u refused on her (build-up %.1f)", st, (double)buildup);
+            if (g_gasRefused++ < 8) Log("gas status %u refused on %s (entity %u, build-up %.1f)", st, e == atomic_load(&g_avatar) ? "her" : "a Faelynn player", e, (double)buildup);
             return;
         }
     }
@@ -1045,6 +1053,19 @@ static void GasLearn(const HfDamageEvent* d)
     if (s_gasElement >= 0 || g_gasElem >= 0 || d->kind != 2 || d->amount <= 0 || !GassedLately(d->target, 1500)) return;
     g_gasElem = (int)d->element;
     Log("gas's damage element learned: %d (kind 2 on entity %u; gas_element = %d in faelynn.ini skips the learning)", g_gasElem, d->target, g_gasElem);
+}
+/* any hit on any machine in a mission: learns gas's element, and spares another Faelynn player (kb_net.h) her gas
+ * damage where this machine applies it, whatever kit this machine's player picked */
+static void NetDamage(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    HfDamagePreEvent* e = (HfDamagePreEvent*)(void*)info;
+    HfDamageEvent* d = &e->damage;
+    if (!g_inMission || e->cancel) return;
+    GasLearn(d);
+    if (d->target == atomic_load(&g_avatar) || !IsGas(d) || !GasImmuneEntity(d->target)) return;
+    e->cancel = 1;
+    static unsigned told;
+    if (told++ < 6) Log("gas on a Faelynn player (entity %u): %d damage cancelled (kind %u, element %u)", d->target, d->amount, d->kind, d->element);
 }
 static void GasImmunity(int on)
 {
@@ -1211,6 +1232,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_now += dt > 0 && dt < 1 ? dt : 0;
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
+    kb_net_flags = GasOnHer() ? FAE_NET_GAS : 0;   /* 0.4.9: co-op */
+    KbNetFrame();
     if (!g_inMission || !kb_kit_on) return;   /* (standing by: another kit is picked) */
     MyItems();
     MoveTrack();
@@ -1383,7 +1406,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         s_keys[0].label, s_keys[1].label, s_keys[2].label, s_cpMax);
     if (s_badKey) api->log(mod, "faelynn.ini: a key could not be read (bits %d: maul, hunt, ult); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL) || api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL)) return 1;
-    int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
+    KbNetInit(api, mod);   /* 0.4.9: co-op */
+    int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_DAMAGE_PRE, NetDamage, NULL, 0) &&
+             api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) &&
              api->on_game_thread(mod, Tick, NULL);
