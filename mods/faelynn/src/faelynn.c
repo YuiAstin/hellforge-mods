@@ -62,7 +62,7 @@ KB_ROSTER_EXPORTS(faelynn)
 KB_OPTIONS_EXPORTS(faelynn)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
-static int s_cpMax = 3, s_htMax = 10, s_acidRow = 177, s_gasImmune = 1, s_gasElement = -1;
+static int s_cpMax = 3, s_htMax = 10, s_acidRow = 177, s_gasImmune = 1, s_gasElement = 5;   /* 5: learned in play, 2026-12-19 */
 static float s_tmCd = 10, s_tmRadius = 5, s_tmRange = 40, s_pursuitWindow = 4, s_pursuitBonus = 0.5f, s_pursuitHold = 4, s_pursuitSpeed = 0.15f;
 static float s_khCd = 35, s_khSeconds = 8, s_khSpeed = 1.3f, s_khMult = 1.3f;
 static float s_ldCd = 45, s_ldDistance = 12, s_ldWidth = 3, s_ldStep = 3, s_ldWindow = 1.5f;
@@ -108,7 +108,7 @@ fprintf(f, "; Faelynn %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; mist_radius m that last mist_seconds (her own gas spares her there). steady: 1 never knocked down.\n"
                "; gas_explosion: her blasts (177: the G-4 Gas grenade's; 0: none). gas_immune: 1 any gas leaves her alone (no damage,\n"
                "; cough or slow): the gas statuses never land on her and gas damage on her is cancelled, only while she is the kit\n"
-               "; picked. gas_element: the damage element gas deals (-1: learned from the first gas tick on an enemy).\n"
+               "; picked. gas_element: the damage element gas deals (5; -1: learned from the first gas tick on an enemy).\n"
                "mark_mult = %g\nmark_seconds = %g\nmist_seconds = %g\nmist_radius = %g\nsteady = %d\ngas_explosion = %d\ngas_immune = %d\ngas_element = %d\n"
                "; Last Bark: bark_blasts gas blasts in a ring of bark_radius m where she goes down; each hit of that gas on an enemy deals\n"
                "; at least bark_damage (0: the gas's own damage).\nbark_radius = %g\nbark_blasts = %d\nbark_damage = %d\n"
