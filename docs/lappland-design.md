@@ -7,8 +7,8 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.2.0 (branch `lappland`). Played once (0.1.0): swings, melee hits, silences and Sundial worked. Her
-swords, the plasma shot, Wolf Spirit and a silenced caller are not yet seen in play.
+`mods/lappland` 0.2.1 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+out and going away on Z (0.2.0). The plasma shot's aim (0.2.1), Wolf Spirit and a silenced caller are not yet seen in play.
 
 | Part | State |
 |---|---|
@@ -72,7 +72,8 @@ cut in a blink.
 - The heading is the camera's direction along the ground. A cone about the camera's own line passes over enemies
   further out: the camera of a Helldiver who is not aiming looks down at the ground a few metres ahead.
 - `slash_shot` (1) makes the slash a plasma shot: the PLAS-1 Scorcher's bolt from her chest at the point her crosshair
-  is on, its blast only a look. It deals the slash's damage to the first enemy it meets within `slash_reach`. Wolf
+  is on, its blast only a look. The point is the first thing the camera's line meets beyond her
+  ([research/aiming.md](research/aiming.md)). It deals the slash's damage to the first enemy it meets within `slash_reach`. Wolf
   Spirit fires `s2_targets` of them, 5 degrees apart. The lines below about the heading are `slash_shot` 0, the unseen slash.
 - The damage event does not name the projectile, so the bolt has a damage row of its own of 4: a projectile hit of
   hers of 1 to 4 within 3 s of a shot is the bolt's.
