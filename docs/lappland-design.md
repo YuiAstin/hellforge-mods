@@ -7,15 +7,17 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.1.1 (branch `lappland`) is her first build. Played once (0.1.0): swings, melee hits, silences and Sundial
-worked. The slash past 5 m, Wolf Spirit and a silenced caller are not yet seen in play.
+`mods/lappland` 0.2.0 (branch `lappland`). Played once (0.1.0): swings, melee hits, silences and Sundial worked. Her
+swords, the plasma shot, Wolf Spirit and a silenced caller are not yet seen in play.
 
 | Part | State |
 |---|---|
 | Trait (the slash), talent (silence), Sundial's and Wolf Spirit's effects, with any melee weapon | Built |
 | Her page on the options screen and her place in the character picker | Built |
 | Her charges at the bottom of the screen (HellForge's overlay, no HUD addon) | Built |
-| Her sword (Z), Wolf's Path (C), her parry, her HUD and the silence mark | Not built |
+| Her two swords from Z: a CQC-2 Saber copy with her sword's model, and the same model at her left hand | Built |
+| The slash as a plasma shot along her aim (`slash_shot`), a stand-in for its look | Built |
+| The blink swing and its two poses, Wolf's Path (C), her parry, her HUD and the silence mark | Not built |
 | Co-op as a joiner: her silence reaching the host | Not built |
 
 A release needs her HUD first (`tools/precheck.py` fails a kit without one).
@@ -42,10 +44,14 @@ skills also work with any other melee weapon, without the blink.
 A copy of a one-handed melee weapon, hers alone (as Blaze's chainsaw is), with her own swing: not a swing at all but a
 cut in a blink.
 
-- **The base:** the CQC-72 Entrenchment Tool, the one melee weapon every player has (a mission pickup, no warbond or
-  Superstore). Only its records are used: its look is replaced by Yui's model of her sword, so the base never shows.
-- **Her second sword:** Yui has models of both. One is the weapon in her right hand; the other is attached to her left
-  hand as a model of its own, the way Blaze's grab holds an enemy at her left hand.
+- **The base:** the CQC-2 Saber, a one-handed sword with a swing set of its own. An entity copy needs no ownership, so
+  the Entrenchment Tool's one advantage (every player has it) does not matter. Only its records are used: its unit is
+  her sword's model, laid out as the Saber's is (grip at the origin, blade up +Z, guard toward +Y).
+- **The model:** "Lappland's Sword - Arknights" by lemonjoos (CC BY 4.0), 1.15 m long, built by
+  `mods/lappland/models/src/sword_build.py`. Its parts share one palette texture on a copy of a plain game material.
+- **Her second sword:** the same model as a unit of its own (`yui/lappland/sword_left`, no physics), set at
+  `attach_hand_l` each frame while the right one is in her hand. It takes the pose her right hand holds its sword in;
+  `left_turn_` and `left_` correct it, since the two hands' frames need not mirror.
 
 - **The swing:** the nearest enemy to her crosshair within `blink_reach` (6 m) is cut, and she is moved through it to
   `blink_past` (1.5 m) beyond it, facing the way she cut. `blink_damage` (400) to it, plus her trait's slash.
@@ -65,6 +71,11 @@ cut in a blink.
   `slash_share` (0.8) of the swing's damage to the first `slash_targets` (1) enemy there that the swing itself did not hit.
 - The heading is the camera's direction along the ground. A cone about the camera's own line passes over enemies
   further out: the camera of a Helldiver who is not aiming looks down at the ground a few metres ahead.
+- `slash_shot` (1) makes the slash a plasma shot: the PLAS-1 Scorcher's bolt from her chest at the point her crosshair
+  is on, its blast only a look. It deals the slash's damage to the first enemy it meets within `slash_reach`. Wolf
+  Spirit fires `s2_targets` of them, 5 degrees apart. The lines below about the heading are `slash_shot` 0, the unseen slash.
+- The damage event does not name the projectile, so the bolt has a damage row of its own of 4: a projectile hit of
+  hers of 1 to 4 within 3 s of a shot is the bolt's.
 - The slash goes out when the blade lands, or `slash_delay` (0.4 s) into a swing that hits nothing.
 - The swing's damage is her last melee hit's with the weapon in hand, before her bonuses; `slash_base` (110) until one has landed.
 - A swing is a melee ability starting in her ability record (Ascalon's list). A melee hit with no swing known starts one
@@ -171,7 +182,7 @@ Messages carry network ids, never entity ids (`NetOf`, `EntityOfNet`).
 | Charging | Sundial and Wolf Spirit by hits, as her offensive recovery (Sundial turns on by itself when charged; Z is her swords); Wolf's Path on a cooldown. |
 | Silence's reach | An enemy's special options: whatever has a timer (Yui). By its option row: a cooldown of 4 s or more at its longest, a shared slot, or an area lock. Its plain attacks stay. |
 | Her body | A normal Helldiver body, as the other Arknights kits. |
-| Her sword | From Z, as Mostima's wand; on the free CQC-72 Entrenchment Tool, with Yui's models of both her swords (one in each hand); a melee weapon copy of her own whose swing is a blink cut through the enemy nearest her crosshair within 6 m (two poses, no swing). |
+| Her sword | From Z, as Mostima's wand; on a CQC-2 Saber copy (one-handed, and an entity copy needs no ownership), with her sword's model in each hand; a melee weapon copy of her own whose swing is a blink cut through the enemy nearest her crosshair within 6 m (two poses, no swing). |
 | Her parry | Ascalon's parry; a success leaves a smoke trail: inside it, detection of her -85% and enemies lose her (Lost Contact). |
 
 ## Research results so far

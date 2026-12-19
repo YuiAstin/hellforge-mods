@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/lappland",
+      "load": "session",
+      "resources": [
+        {
+          "texture": "textures/sword_albedo.png",
+          "name": "yui/lappland/sword_albedo",
+          "format": "bc1"
+        },
+        {
+          "texture": "textures/flat_normal.png",
+          "name": "yui/lappland/flat_normal",
+          "format": "bc5"
+        },
+        {
+          "type": "material",
+          "copy": "0x7CFCE6C5BD563D9A",
+          "name": "yui/lappland/m_sword",
+          "textures": {
+            "color_map": "yui/lappland/sword_albedo",
+            "normal_map": "yui/lappland/flat_normal"
+          }
+        },
+        {
+          "model": "models/sword.glb",
+          "name": "yui/lappland/sword",
+          "materials": {
+            "Sword": "yui/lappland/m_sword"
+          },
+          "physics": "0xFCD8A6E67EAC635A"
+        },
+        {
+          "model": "models/sword.glb",
+          "name": "yui/lappland/sword_left",
+          "materials": {
+            "Sword": "yui/lappland/m_sword"
+          },
+          "lods": [
+            100
+          ]
+        }
+      ]
+    }
+  ]
+}

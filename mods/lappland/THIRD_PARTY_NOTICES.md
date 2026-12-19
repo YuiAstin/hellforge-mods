@@ -8,3 +8,9 @@ SkyeShade** (https://github.com/SkyeShade/HD2Runtime).
 
 Lappland is a character of Arknights (Hypergryph / Yostar). This is an unofficial fan mod; no character model is
 included. The mod icon is the author's own placeholder.
+
+## Models
+
+| File | Source | Licence |
+|---|---|---|
+| `models/sword.glb` | "Lappland's Sword - Arknights" by lemonjoos, Sketchfab (https://sketchfab.com/3d-models/lapplands-sword-arknights-59b2c190a668464a8c4956b3b7f37f26), rescaled, re-oriented and its parts put on one palette texture (`models/src/sword_build.py`) | [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/) |

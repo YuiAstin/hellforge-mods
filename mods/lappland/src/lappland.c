@@ -1,13 +1,16 @@
 /* Lappland (yui.lappland): Lappland the Decadenza's kit from Arknights (a Lord Guard) for your own Helldiver (solo or
- * host), built on the kit base (kitbase/, docs/kit-base.md, docs/lappland-design.md). First build: her trait, her
- * talent and her two skills' effects, with any melee weapon. Her own sword, Wolf's Path and her parry come later.
+ * host), built on the kit base (kitbase/, docs/kit-base.md, docs/lappland-design.md). Her trait, her talent and her
+ * two skills' effects with any melee weapon, and her own two swords from Z. Wolf's Path and her parry come later.
  *
- *   Lord (trait): each melee swing also sends a slash forward: slash_share of the swing's damage to the first
- *     slash_targets enemies ahead, the way the camera looks, within slash_reach m that the swing itself did not hit.
+ *   Lord (trait): each melee swing also sends a slash forward: a plasma shot along her aim for now (slash_shot 1, a
+ *     stand-in for its look), dealing slash_share of the swing's damage to the first enemy it meets within slash_reach
+ *     m that the swing itself did not hit. slash_shot 0: unseen, to the first slash_targets enemies ahead.
  *   Spiritual Destruction (talent): an enemy her swing or slash hits is silenced for silence_seconds s: its special
  *     abilities (calls, summons, leaps, charges, spit) cannot be used, its plain attacks stay.
- *   Sundial (key_s1, default Z: her swords, a later build): charged by her hits; at s1_hits it turns on by itself until
- *     she dies: s1_mult more melee and slash damage, s1_resist of the hits on her cancelled.
+ *   Sundial (key_s1, default Z): Z puts her two swords in her hands (a copy of the CQC-2 Saber with her sword's model
+ *     in her right hand, in her sidearm's place; the same model at her left hand) and puts them away. Charged by her
+ *     hits; at s1_hits it turns on by itself until she dies: s1_mult more melee and slash damage, s1_resist of the hits
+ *     on her cancelled.
  *   Wolf Spirit (key_s2, default X): charged by her hits (s2_hits); X starts s2_seconds s of s2_mult more damage,
  *     slashes at full damage on s2_targets enemies, and her hits through armour (s2_ap).
  *   Wolf's Path (key_s3, default C): a later build.
@@ -27,8 +30,10 @@
 #include "hellforge_mod.h"
 #include "hellforge_components.h"
 #include "hellforge_content.h"
+#include "hellforge_functions.h"
+#include "hellforge_globals.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -41,6 +46,10 @@
 #include "kitbase/kb_settings.h"
 #include "kitbase/kb_options.h"
 #include "kitbase/kb_roster.h"
+/* kb_wield.h and kb_world.h both define ResOf (the same read); kb_wield's is renamed while it is included */
+#define ResOf ResOfWield
+#include "kitbase/kb_wield.h"
+#undef ResOf
 
 KB_ROSTER_EXPORTS(lappland)
 KB_OPTIONS_EXPORTS(lappland)
@@ -48,6 +57,11 @@ KB_OPTIONS_EXPORTS(lappland)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_slashReach = 15, s_slashAngle = 8, s_slashShare = 0.8f, s_slashDelay = 0.4f, s_slashBase = 110, s_slashAp = 3;
 static int s_slashTargets = 1;
+static int s_slashShot = 1;      /* her slash as a plasma shot along her aim (a stand-in for its look); 0: unseen */
+/* her left sword against her left hand: degrees about the sword's own axes and metres along them, on top of how her
+ * right hand holds its sword */
+static float s_leftTurn[3] = {0, 0, 0}, s_leftMove[3] = {0, 0, 0};
+static int s_leftSword = 1;
 static float s_silenceSeconds = 5;
 static int s_silenceCalls = 1;   /* a silenced enemy's call for reinforcements comes to nothing */
 static int s_s1Hits = 30;
@@ -58,7 +72,9 @@ static int s_optionsKey = 0x78;   /* options_key: the key that opens the options
 static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
     KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_base", s_slashBase, 1, 100000),
-    KB_F("slash_ap", s_slashAp, 0, 12),
+    KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1),
+    KB_I("left_sword", s_leftSword, 0, 1), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
+    KB_F("left_turn_z", s_leftTurn[2], -180, 180), KB_F("left_x", s_leftMove[0], -1, 1), KB_F("left_y", s_leftMove[1], -1, 1), KB_F("left_z", s_leftMove[2], -1, 1),
     KB_F("silence_seconds", s_silenceSeconds, 0, 60), KB_I("silence_calls", s_silenceCalls, 0, 1),
     KB_I("s1_hits", s_s1Hits, 1, 1000), KB_F("s1_mult", s_s1Mult, 0, 10), KB_F("s1_resist", s_s1Resist, 0, 1),
     KB_I("s2_hits", s_s2Hits, 1, 1000), KB_F("s2_seconds", s_s2Seconds, 1, 600), KB_F("s2_mult", s_s2Mult, 0, 10),
@@ -72,14 +88,18 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
 {
 fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
                "; combo (Shift+Q), or Shift, Ctrl or Alt alone. The game still sees the keys too, so pick ones it leaves alone.\n"
-               "; key_s1 (her swords) and key_s3 (Wolf's Path) come in a later build.\n"
+               "; key_s1: her two swords in hand, and away again. key_s3 (Wolf's Path) comes in a later build.\n"
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
-               "; Lord: each melee swing also sends a slash forward: slash_share of the swing's damage (0.8: 80%%) to the first\n"
-               "; slash_targets enemies within slash_angle degrees of the way you look and slash_reach m of her that the swing\n"
-               "; itself did not hit. It goes out when the blade lands, or slash_delay s into a swing that hits nothing.\n"
-               "; slash_base: the swing's damage until a hit has shown it. slash_ap: the slash's armour penetration (3: medium;\n"
-               "; 0: light).\n"
-               "slash_reach = %g\nslash_angle = %g\nslash_share = %g\nslash_targets = %d\nslash_delay = %g\nslash_base = %g\nslash_ap = %g\n"
+               "; Lord: each melee swing also sends a slash forward, when the blade lands or slash_delay s into a swing that\n"
+               "; hits nothing: slash_share of the swing's damage (0.8: 80%%) within slash_reach m of her, to an enemy the swing\n"
+               "; itself did not hit. slash_shot 1: a plasma shot along her aim (a stand-in for the slash's look), to the first\n"
+               "; enemy it meets. slash_shot 0: unseen, to the first slash_targets enemies within slash_angle degrees of the\n"
+               "; way you look. slash_base: the swing's damage until a hit has shown it. slash_ap: the slash's armour\n"
+               "; penetration (3: medium; 0: light).\n"
+               "slash_shot = %d\nslash_reach = %g\nslash_angle = %g\nslash_share = %g\nslash_targets = %d\nslash_delay = %g\nslash_base = %g\nslash_ap = %g\n"
+               "; Her swords (key_s1): left_sword 1 shows the second one at her left hand. It is held as her right hand holds\n"
+               "; its own; left_turn_x, _y, _z turn it about its own axes (degrees) and left_x, _y, _z move it along them (m).\n"
+               "left_sword = %d\nleft_turn_x = %g\nleft_turn_y = %g\nleft_turn_z = %g\nleft_x = %g\nleft_y = %g\nleft_z = %g\n"
                "; Spiritual Destruction: an enemy her swing or slash hits is silenced for silence_seconds s: its special\n"
                "; abilities cannot be used, its plain attacks stay. silence_calls (1): a silenced enemy's call brings no\n"
                "; reinforcements either.\n"
@@ -96,7 +116,8 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint.\n"
                "hp_mult = 1\nstamina_mult = 1\nhellbomb_on_exhaustion = 0\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
-        (double)s_slashReach, (double)s_slashAngle, (double)s_slashShare, s_slashTargets, (double)s_slashDelay, (double)s_slashBase, (double)s_slashAp,
+        s_slashShot, (double)s_slashReach, (double)s_slashAngle, (double)s_slashShare, s_slashTargets, (double)s_slashDelay, (double)s_slashBase, (double)s_slashAp,
+        s_leftSword, (double)s_leftTurn[0], (double)s_leftTurn[1], (double)s_leftTurn[2], (double)s_leftMove[0], (double)s_leftMove[1], (double)s_leftMove[2],
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap, s_optionsKey);
@@ -104,11 +125,15 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
 static uint64_t g_heldRes;
-static uint32_t g_tickType;        /* her damage round (a Liberator round copy): the slash's damage */
+static uint32_t g_tickType;        /* her damage round (a Liberator round copy): the unseen slash's damage */
+static uint32_t g_shotType, g_shotDamage;   /* her slash as a plasma shot, and the damage row that marks its hits */
+static uint64_t g_swordEntity;     /* her sword: an entity copy of the CQC-2 Saber with her model (its unit has the same name) */
+static uint64_t g_leftUnit;        /* her left hand's sword: the same model as a unit of its own, without the Saber's physics */
 static int g_s1Charge, g_s2Charge;
 static atomic_int g_sundialOn, g_wolfOn;   /* read by the damage and hit code (other threads) */
 static double g_wolfUntil;
 static unsigned g_swings, g_meleeHits, g_slashes, g_slashHits, g_ticks, g_tickHits, g_silences, g_cuts, g_resisted, g_wolves, g_pierced;
+static unsigned g_shots, g_shotHits, g_shotPassed;
 static atomic_uint g_callsRefused;
 static uint32_t g_role = ~0u, g_players = ~0u;
 static int Wolf(void) { return atomic_load(&g_wolfOn); }
@@ -385,9 +410,93 @@ static void WolfSpirit(void)
 #define SWING_HITS 12
 static struct { int active, pending; uint32_t id; float elapsed; double at; int32_t base; uint32_t hit[SWING_HITS]; int nhit; } g_swing;
 static int32_t g_swingDamage;   /* her held weapon's last melee hit, before her bonuses */
+
+/* Her slash as a plasma shot (Yui: a placeholder along her aim): the PLAS-1 Scorcher's bolt, its blast a look with no
+ * damage, fired from her chest at the point her crosshair is on. HellForge's damage event does not say which projectile
+ * hit, so the bolt deals a damage row of its own of SHOT_MARK: a projectile hit of hers of 1 to SHOT_MARK within a few
+ * seconds of a shot is the bolt's, and takes the slash's damage. A mark that is missed deals next to nothing. */
+#define SCORCHER_BOLT 142u
+#define SCORCHER_PACKAGE UINT64_C(0xC51F160470B34AE3)   /* packages/generated/loadout/plasma_rifle: the bolt's look */
+#define SHOT_MARK 4
+static struct { double until; int32_t amount; float from[3]; } g_shot;
+static void ShotAp(void)
+{
+    HfDamageInfo* d = g_shotDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_shotDamage) : NULL;
+    if (!d) return;
+    float ap = Wolf() && s_s2Ap > s_slashAp ? s_s2Ap : s_slashAp;
+    for (int i = 0; i < 4; i++) d->armor_penetration[i] = (uint32_t)(ap + 0.5f);
+}
+static void ShotReady(HfMod* mod, HfEvent event, void* user)
+{
+    HfDamageInfo* d = g_shotDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_shotDamage) : NULL;
+    if (!d) { Log("her slash's shot: its damage row was not found: slash_shot is off"); g_shotType = 0; return; }
+    d->standard_damage = d->durable_damage = SHOT_MARK;
+    d->demolition = 0;
+    d->push_force = 0;
+    ShotAp();
+}
+static int ShotPackage(void)
+{
+    static double next;
+    static int state;
+    if (g_now < next) return state;
+    state = hf->load_package(self, SCORCHER_PACKAGE);
+    next = g_now + (state == HF_PACKAGE_RESIDENT ? 10 : 0.5);
+    return state;
+}
+static void Shot(void)
+{
+    float me[3], aim[3], cam[3], look[3];
+    if (!PlayerPose(me, aim)) return;
+    if (!View(cam, look, NULL))
+    {
+        memcpy(look, aim, sizeof look);
+        cam[0] = me[0]; cam[1] = me[1]; cam[2] = me[2] + 1.5f;
+    }
+    float hx = look[0], hy = look[1], hn = sqrtf(hx * hx + hy * hy);
+    if (hn > 0.05f) { hx /= hn; hy /= hn; } else { hx = hy = 0; }
+    float from[3] = {me[0] + hx * 0.7f, me[1] + hy * 0.7f, me[2] + 1.25f};
+    /* at the point her crosshair is on (the first wall along the camera's line, bodies passed over), so the shot from
+     * her chest and the crosshair meet there */
+    uint32_t world = 0;
+    float far_ = 60;
+    if (WorldId(&world))
+    {
+        int hit = 0;
+        float w = FirstWall(world, cam, look, 60, UnitOf(atomic_load(&g_avatar)), 0, 0, &hit);
+        if (w < far_) far_ = w;
+    }
+    if (far_ < 4) far_ = 4;
+    float dir[3] = {cam[0] + look[0] * far_ - from[0], cam[1] + look[1] * far_ - from[1], cam[2] + look[2] * far_ - from[2]};
+    float dn = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+    if (!(dn > 0.5f)) return;
+    for (int k = 0; k < 3; k++) dir[k] /= dn;
+    int wolf = Wolf(), count = wolf ? s_s2Targets : 1, sent = 0;
+    double base = g_swing.base > 0 ? g_swing.base : g_swingDamage > 0 ? g_swingDamage : s_slashBase;
+    double amount = base * (wolf ? 1.0 : s_slashShare) * Mult();
+    ShotAp();
+    for (int i = 0; i < count; i++)
+    {
+        /* Wolf Spirit's shots fan out to either side of her aim, 5 degrees apart */
+        float a = ((float)i - (float)(count - 1) / 2) * 5.0f * 0.01745329f, c = cosf(a), sn = sinf(a);
+        float d[3] = {dir[0] * c - dir[1] * sn, dir[0] * sn + dir[1] * c, dir[2]};
+        int r = hf->spawn_projectile(self, g_shotType, from, d);
+        sent += r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
+    }
+    if (!sent) { static unsigned told; if (told++ < 5) Log("Lord: her slash's shot was refused"); return; }
+    g_shot.until = g_now + 3;
+    g_shot.amount = (int32_t)fmin(amount, 2e9);
+    memcpy(g_shot.from, from, sizeof from);
+    g_shots += (unsigned)sent;
+    if (g_slashes++ < 40)
+        Log("Lord: %d plasma shot%s for %.0f each (the swing's damage %.0f%s), %.0f degrees %s the level, at a point %.1f m along her crosshair%s", sent,
+            sent == 1 ? "" : "s", amount, base, wolf ? ", Wolf Spirit" : "", fabs(asin(dir[2])) * 57.29578, dir[2] < 0 ? "below" : "above", (double)far_,
+            ShotPackage() == HF_PACKAGE_RESIDENT ? "" : " (the bolt's look is still loading)");
+}
 static void Slash(void)
 {
     g_swing.pending = 0;
+    if (s_slashShot && g_shotType && s_slashReach > 0) { Shot(); return; }
     float me[3], aim[3], cam[3], look[3];
     if (s_slashReach <= 0 || !PlayerPose(me, aim)) return;
     if (!View(cam, look, NULL))
@@ -504,6 +613,273 @@ static void HitsFrame(void)
     if (g_swing.pending && g_swing.nhit) Slash();
 }
 
+/* ---- Z: her two swords ---------------------------------------------------------------------------------------------
+ * Her right hand's is a weapon: an entity copy of the CQC-2 Saber with her sword's model (hellforge-data.json), taken
+ * into her sidearm's slot and given back as Mostima's wand is (kitbase wield: spawned at her feet, 0.75 s for its
+ * spawn, the inventory's take, her switch request; back: a new sidearm of her own kind the same way).
+ * Her left hand's is only a model: a unit of the same model with no physics of the Saber's (a body of its own would
+ * fall and be dragged back each frame), spawned once a mission and set at her left hand each frame while the right
+ * one is in her hand (as Hoshino's shield bands ride her shield), hidden otherwise. It is held as
+ * her right hand holds its own: the right sword's pose against attach_hand_r, read once, on attach_hand_l, then
+ * turned and moved by left_turn_ and left_ (the two hands' frames need not mirror: the numbers are for Yui to set). */
+#define UNIT_TYPE UINT64_C(0xE0A48D0BE9A7453F)
+static HfFn_WorldSpawnUnit s_spawnUnit;
+static HfFn_MainWorld s_mainWorld;
+static HfFn_UnitSetUnitVisibility s_unitShow;
+static HfFn_UnitWorldPose s_worldPose;
+static HfFn_UnitSetLocalPose s_setPose;
+static HfFn_CanGetResource s_canGet;
+static HfFn_UnitNode s_unitNode;
+static HfFn_UnitHasNode s_unitHasNode;
+static int g_unitsReady;
+static void* Fn(const char* name, uintptr_t rva, const char* code)
+{
+    void* f = (void*)hf->function(self, name);
+    if (!f && exe && hf->code_matches(exe + rva, code)) f = (void*)(exe + rva);
+    if (!f) Log("%s is not there (not mapped, and its code is not the reviewed one)", name);
+    return f;
+}
+static void UnitsInstall(void)
+{
+    s_spawnUnit = (HfFn_WorldSpawnUnit)Fn("WorldSpawnUnit", 0x1A7E50, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 83 EC 60 65 48 8B 04 25 58 00 00 00 49 8B E9");
+    s_mainWorld = (HfFn_MainWorld)Fn("MainWorld", 0x317DE0, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9 0F 57 C0 8B D1 8B D9 44 8B 98 90 05 00 00");
+    s_unitShow = (HfFn_UnitSetUnitVisibility)Fn("UnitSetUnitVisibility", 0x205680, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 41 0F B6 F0 8B FA 8B D9 E8");
+    s_worldPose = (HfFn_UnitWorldPose)Fn("UnitWorldPose", 0x1FD220, "40 53 48 83 EC 20 48 63 DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1");
+    s_setPose = (HfFn_UnitSetLocalPose)Fn("UnitSetLocalPose", 0x1FCAD0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 49 8B D8 48 63 FA E8");
+    s_canGet = (HfFn_CanGetResource)Fn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
+    s_unitNode = (HfFn_UnitNode)Fn("UnitNode", 0x1FE5E0, "40 53 48 83 EC 20 8B DA E8 ?? ?? ?? ?? 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B D0 33 C0 44");
+    s_unitHasNode = (HfFn_UnitHasNode)Fn("UnitHasNode", 0x1FE590, "40 53 48 83 EC 20 8B DA E8 23 F3 E9 FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 33 C9 44 8B 40 10");
+    g_unitsReady = s_spawnUnit && s_mainWorld && s_unitShow && s_worldPose && s_setPose && s_canGet && s_unitNode && s_unitHasNode;
+}
+/* the engine's name hash (the upper half of its 64-bit murmur), as a unit's joints are named */
+static uint32_t NameHash(const char* str)
+{
+    const uint64_t m = UINT64_C(0xC6A4A7935BD1E995);
+    size_t len = strlen(str), whole = len / 8 * 8;
+    uint64_t h = (uint64_t)len * m;
+    for (size_t i = 0; i < whole; i += 8)
+    {
+        uint64_t k;
+        memcpy(&k, str + i, 8);
+        k *= m; k ^= k >> 47; k *= m;
+        h ^= k; h *= m;
+    }
+    if (whole != len) { uint64_t t = 0; memcpy(&t, str + whole, len - whole); h ^= t; h *= m; }
+    h ^= h >> 47; h *= m; h ^= h >> 47;
+    return (uint32_t)(h >> 32);
+}
+/* one of her hands' attach joints in the world (16 floats: its x, y and z axes and its place, 4 each); NULL: not there */
+static const float* HandPose(uint32_t unit, int right)
+{
+    static uint32_t of[2];
+    static int32_t node[2] = {-1, -1};
+    right = right ? 1 : 0;
+    if (!unit || !g_unitsReady) return NULL;
+    if (unit != of[right])
+    {
+        uint32_t h = NameHash(right ? "attach_hand_r" : "attach_hand_l");
+        of[right] = unit;
+        node[right] = s_unitHasNode(unit, h) ? (int32_t)s_unitNode(unit, h) : -1;
+        if (node[right] < 0) Log("her swords: her %s hand's attach joint is not on her unit %08x", right ? "right" : "left", unit);
+    }
+    return node[right] >= 0 ? s_worldPose(unit, node[right]) : NULL;
+}
+
+enum { W_IDLE, W_PACKAGE, W_SPAWNED, W_HELD, W_BACKPACKAGE, W_BACKSPAWNED };
+static int g_w;
+static uint32_t g_sword, g_wOld, g_wNew, g_wSel;
+static uint64_t g_wOldRes, g_wPkg;
+static double g_wAt, g_wSwapAt;
+/* a weapon the take dropped is removed 0.5 s later (Mostima 0.3.2 removed it in the take's frame and the game crashed
+ * a minute after quick toggles) */
+static struct { uint32_t e; uint64_t res; double at; } g_wGone[4];
+static void SwordRemoveNow(uint32_t e, uint64_t res)
+{
+    HfFn_RemoveEntity remove = hf_fn_RemoveEntity(self);
+    void* em = hf_global_EntityManager(self);
+    if (e && ResOf(e) == res && remove && em) remove(em, e);
+}
+static void SwordRemove(uint32_t e, uint64_t res)
+{
+    for (int i = 0; i < 4; i++)
+        if (!g_wGone[i].e) { g_wGone[i].e = e; g_wGone[i].res = res; g_wGone[i].at = g_now + 0.5; return; }
+    SwordRemoveNow(e, res);
+}
+static void SwordAbort(const char* why)
+{
+    if (g_w == W_IDLE) return;
+    Log("her swords: stopped (%s)", why);
+    if (g_inMission && g_sword) SwordRemoveNow(g_sword, g_swordEntity);
+    g_sword = g_wNew = 0;
+    g_w = W_IDLE;
+}
+static void ZPress(void)
+{
+    uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
+    uintptr_t rec;
+    if (g_now < g_wSwapAt + 1.5) return;   /* a swap a moment ago: let it settle */
+    if (g_w == W_HELD)
+    {
+        g_wPkg = 0;
+        if (g_wOldRes && !LoadoutPackage(g_wOldRes, &g_wPkg)) g_wPkg = 0;
+        g_w = W_BACKPACKAGE;
+        g_wAt = g_now + 8;
+        Log("her swords: away (her sidearm %016llx back)", (unsigned long long)g_wOldRes);
+        return;
+    }
+    if (g_w != W_IDLE) return;
+    if (!g_swordEntity || !WieldReady()) { Log("her swords: off (no sword was added, or the game's code is not the reviewed one)"); return; }
+    if (!(rec = InventoryRecord(me)) || !ReadAt(rec, slots, sizeof slots)) { Log("her swords: her inventory was not found"); return; }
+    g_wSel = slots[7] >= 1 && slots[7] <= 3 ? slots[7] : 1;
+    g_wOld = slots[1];
+    g_wOldRes = ResOf(g_wOld);
+    g_wPkg = 0;
+    if (!LoadoutPackage(HF_ENTITY_CQC2_SABER, &g_wPkg)) g_wPkg = 0;   /* the Saber's sounds and swings (her model is in the mod's own package) */
+    g_w = W_PACKAGE;
+    g_wAt = g_now + 8;
+    Log("her swords: out (her selection %u, her sidearm %u, %016llx; the Saber's package %016llx)", g_wSel, g_wOld, (unsigned long long)g_wOldRes, (unsigned long long)g_wPkg);
+}
+static void SwordFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    for (int i = 0; i < 4; i++)
+        if (g_wGone[i].e && g_now >= g_wGone[i].at) { SwordRemoveNow(g_wGone[i].e, g_wGone[i].res); g_wGone[i].e = 0; }
+    if (g_w == W_IDLE) return;
+    if (!g_alive || !InventoryRecord(me)) { SwordAbort("she is down or gone"); return; }
+    switch (g_w)
+    {
+    case W_PACKAGE:
+    case W_BACKPACKAGE:
+    {
+        int st = g_wPkg ? hf->load_package(self, g_wPkg) : HF_PACKAGE_RESIDENT;
+        if (st == HF_PACKAGE_LOADING) { if (g_now > g_wAt) SwordAbort("a package did not load in 8 s"); break; }
+        if (g_w == W_PACKAGE)
+        {
+            /* (Mostima 0.3.1 crashed the game drawing a wand whose model was not loaded) */
+            if (s_canGet && !(s_canGet(UNIT_TYPE, g_swordEntity) & 1)) { SwordAbort("her sword's model is not loaded (this mod's data did not build: see the session's log)"); break; }
+            if (!(g_sword = SpawnNear(g_swordEntity, "her sword"))) { SwordAbort("no sword came"); break; }
+            g_w = W_SPAWNED;
+        }
+        else if (g_wOldRes)
+        {
+            if (!(g_wNew = SpawnNear(g_wOldRes, "a sidearm of her own kind"))) { g_wOldRes = 0; break; }
+            g_w = W_BACKSPAWNED;
+        }
+        else
+        {
+            WieldDrop(me, g_sword, 0x4);
+            SwordRemove(g_sword, g_swordEntity);
+            g_sword = 0;
+            WieldAsk(g_wSel == 2 ? 1 : g_wSel, "her own weapon back in hand");
+            g_w = W_IDLE;
+            g_wSwapAt = g_now;
+            Log("her swords: away (she had no sidearm)");
+            break;
+        }
+        g_wAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+        break;
+    }
+    case W_SPAWNED:
+        if (g_now < g_wAt) break;
+        if (ResOf(g_sword) != g_swordEntity) { SwordAbort("the sword does not read as one"); break; }
+        WieldTake(me, g_sword, KB_SLOT_SECONDARY);   /* drops her sidearm */
+        if (g_wOld) SwordRemove(g_wOld, g_wOldRes);
+        WieldAsk(KB_SLOT_SECONDARY, "her sword in hand");
+        g_w = W_HELD;
+        g_wSwapAt = g_now;
+        Log("her swords: in her hands (entity %u)", g_sword);
+        break;
+    case W_HELD:
+        if (ResOf(g_sword) != g_swordEntity) SwordAbort("the sword is gone");
+        break;
+    case W_BACKSPAWNED:
+        if (g_now < g_wAt) break;
+        if (ResOf(g_wNew) != g_wOldRes) { Log("her swords: her new sidearm does not read as one: the sword stays"); g_w = W_HELD; break; }
+        WieldTake(me, g_wNew, KB_SLOT_SECONDARY);   /* drops the sword */
+        SwordRemove(g_sword, g_swordEntity);
+        FillUp(g_wNew);
+        WieldAsk(g_wSel, "her own weapon back in hand");
+        Log("her swords: away, her sidearm %u back", g_wNew);
+        g_wSwapAt = g_now;
+        g_sword = g_wNew = 0;
+        g_w = W_IDLE;
+        break;
+    default: g_w = W_IDLE;
+    }
+}
+
+/* her left hand's sword */
+static uint32_t g_left;          /* its unit (0: not spawned this mission) */
+static int g_leftShown;
+static float g_hold[12];         /* how her right hand holds its sword: the sword's axes (9) and place (3) in the hand's frame */
+static int g_holdKnown;
+static void LeftShow(int on)
+{
+    if (g_left && on != g_leftShown) { s_unitShow(g_left, (uint8_t)on, 1); g_leftShown = on; }
+}
+static void LeftFrame(void)
+{
+    uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
+    uintptr_t rec = InventoryRecord(me);
+    uint8_t d[24];
+    /* shown while the right one is the weapon in her hand */
+    int held = s_leftSword && g_unitsReady && g_w == W_HELD && g_alive && g_now > g_wSwapAt + 0.6 && rec && ReadAt(rec, slots, sizeof slots) &&
+               slots[1] == g_sword && slots[7] == 2 && Descriptor(me, d) && Quad(d) == AVATAR;
+    if (!held) { LeftShow(0); return; }
+    uint32_t unit = Word(d + 12), swordUnit = UnitOf(g_sword);
+    const float* hr = HandPose(unit, 1);
+    float r[16], l[16];
+    if (hr) memcpy(r, hr, sizeof r);
+    const float* hl = HandPose(unit, 0);
+    if (!hr || !hl) { LeftShow(0); return; }
+    memcpy(l, hl, sizeof l);
+    if (!g_holdKnown && swordUnit)
+    {
+        const float* sw = s_worldPose(swordUnit, 0);
+        if (sw)
+        {
+            float s[16];
+            memcpy(s, sw, sizeof s);
+            for (int a = 0; a < 3; a++)
+                for (int k = 0; k < 3; k++) g_hold[3 * a + k] = s[4 * a] * r[4 * k] + s[4 * a + 1] * r[4 * k + 1] + s[4 * a + 2] * r[4 * k + 2];
+            for (int k = 0; k < 3; k++) g_hold[9 + k] = (s[12] - r[12]) * r[4 * k] + (s[13] - r[13]) * r[4 * k + 1] + (s[14] - r[14]) * r[4 * k + 2];
+            g_holdKnown = 1;
+            Log("her swords: her right hand holds its sword with x (%.2f %.2f %.2f), y (%.2f %.2f %.2f), z (%.2f %.2f %.2f) at (%.3f %.3f %.3f) in the hand's frame",
+                (double)g_hold[0], (double)g_hold[1], (double)g_hold[2], (double)g_hold[3], (double)g_hold[4], (double)g_hold[5], (double)g_hold[6],
+                (double)g_hold[7], (double)g_hold[8], (double)g_hold[9], (double)g_hold[10], (double)g_hold[11]);
+        }
+    }
+    if (!g_holdKnown) { LeftShow(0); return; }
+    if (!g_left)
+    {
+        void* world = s_mainWorld();
+        if (!world || !g_leftUnit || !(s_canGet(UNIT_TYPE, g_leftUnit) & 1)) return;
+        uint64_t res = g_leftUnit, name = 0;
+        float pose[16];
+        memcpy(pose, l, sizeof pose);
+        void* u = s_spawnUnit(world, &res, &name, pose, 0, 0, 1, 0);
+        if (!u || !ReadAt((uintptr_t)u + 8, &g_left, 4) || !g_left) { static unsigned told; if (told++ < 3) Log("her swords: her left sword did not spawn"); g_left = 0; return; }
+        g_leftShown = 1;
+        Log("her swords: her left sword is unit %08x", g_left);
+    }
+    /* the sword in the hand's frame: the right hand's hold, turned about the sword's own x, y and z and moved along them */
+    float ax = s_leftTurn[0] * 0.01745329f, ay = s_leftTurn[1] * 0.01745329f, az = s_leftTurn[2] * 0.01745329f;
+    float cx = cosf(ax), sx = sinf(ax), cy = cosf(ay), sy = sinf(ay), cz = cosf(az), sz = sinf(az);
+    float t[9] = {cy * cz, cy * sz, -sy, sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy, cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy};
+    float h[12];
+    for (int a = 0; a < 3; a++)
+        for (int k = 0; k < 3; k++) h[3 * a + k] = t[3 * a] * g_hold[k] + t[3 * a + 1] * g_hold[3 + k] + t[3 * a + 2] * g_hold[6 + k];
+    for (int k = 0; k < 3; k++) h[9 + k] = g_hold[9 + k] + s_leftMove[0] * g_hold[k] + s_leftMove[1] * g_hold[3 + k] + s_leftMove[2] * g_hold[6 + k];
+    float pose[16];
+    for (int a = 0; a < 3; a++)
+        for (int j = 0; j < 3; j++) pose[3 * a + j] = h[3 * a] * l[j] + h[3 * a + 1] * l[4 + j] + h[3 * a + 2] * l[8 + j];
+    for (int j = 0; j < 3; j++) pose[9 + j] = l[12 + j] + h[9] * l[j] + h[10] * l[4 + j] + h[11] * l[8 + j];
+    pose[12] = pose[13] = pose[14] = 1;
+    pose[15] = 0;
+    s_setPose(g_left, 0, pose);
+    LeftShow(1);
+}
+
 /* ---- her readout: Sundial's and Wolf Spirit's charge over the game, until she has a HUD (0.1.0: nothing said Wolf
  * Spirit was charged, so it was never started). A screen of HellForge's overlay host that is always open and takes no
  * input, as Portals' minimap icons are; drawn on the render thread from the game thread's numbers. ---------------- */
@@ -593,6 +969,8 @@ static float Chance(void) { g_rng ^= g_rng << 13; g_rng ^= g_rng >> 17; g_rng ^=
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
     (void)me;
+    /* her own slash's shot never hurts her */
+    if (d->kind == 0 && d->amount > 0 && d->amount <= SHOT_MARK && g_now < g_shot.until && MineHit(d)) { e->cancel = 1; return; }
     if (!atomic_load(&g_sundialOn) || d->kind == 2 || d->amount <= 0 || Chance() >= s_s1Resist) return;
     e->cancel = 1;
     if (g_resisted++ < 20) Log("Sundial: a hit of %d on her cancelled", d->amount);
@@ -611,6 +989,21 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
                 QueueHit(d->target, 0, 1);
                 return;
             }
+    /* her slash's shot landing (its mark, see Shot): the slash's damage on an enemy within her reach the swing has not
+     * hit; nothing on anyone else */
+    if (d->kind == 0 && d->amount <= SHOT_MARK && g_now < g_shot.until && MineHit(d))
+    {
+        uint8_t id[24];
+        int swung = 0, foe = Descriptor(d->target, id) && Quad(id) != AVATAR && !FriendRes(Quad(id)) && FoeKind(Quad(id));
+        for (int j = 0; j < g_swing.nhit; j++) swung |= g_swing.hit[j] == d->target;
+        float reach = s_slashReach + 1.5f;
+        if (!foe || swung || Dist2(d->position, g_shot.from) > reach * reach) { e->cancel = 1; g_shotPassed++; return; }
+        d->amount = g_shot.amount > 0 ? g_shot.amount : 1;
+        g_shotHits++;
+        AddFoe(d->target, Quad(id));
+        QueueHit(d->target, 0, 1);
+        return;
+    }
     /* her melee, told as Voymastina and Ascalon tell it: a hit of hers of kind 5, 6 or 7 (impact, ability, flat) that
      * lands within 6 m of her, on anything but a Helldiver or a friend */
     float mePos[3];
@@ -665,7 +1058,7 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
     if (atomic_exchange(&g_sundialOn, 0)) Log("Sundial: off (she is down)");
     atomic_store(&g_wolfOn, 0);
     g_s1Charge = g_s2Charge = 0;
-    g_swing.pending = 0;
+    g_swing.pending = 0;   /* (her swords are let go on the game thread: SwordFrame) */
 }
 /* Co-op, for bug reports: whether this machine is solo, the host or a joiner. Enemies' abilities run on the host, so
  * her silence works solo and as the host; a joiner's does not reach it yet. */
@@ -711,12 +1104,21 @@ static void Reset(const char* why)
     if (start) KitDecide();
     if (start) g_role = g_players = ~0u;   /* logged again at the mission's first frame */
     if (g_swings || g_meleeHits || g_slashes)
-        Log("%s (%s, %u players): %u swings, %u melee hits; %u slashes sent, %u landed (%u damage rounds, %u landed); %u silences, %u running abilities "
-            "interrupted, %u calls for reinforcements refused; Wolf Spirit %u times; %u hits on her cancelled by Sundial; %u hits given her armour penetration",
-            why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_swings, g_meleeHits, g_slashes, g_slashHits, g_ticks, g_tickHits, g_silences, g_cuts,
-            atomic_load(&g_callsRefused), g_wolves, g_resisted, g_pierced);
+        Log("%s (%s, %u players): %u swings, %u melee hits; %u slashes sent, %u landed (%u plasma shots, %u landed, %u passed over; %u damage rounds, %u "
+            "landed); %u silences, %u running abilities interrupted, %u calls for reinforcements refused; Wolf Spirit %u times; %u hits on her cancelled by "
+            "Sundial; %u hits given her armour penetration",
+            why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_swings, g_meleeHits, g_slashes, g_slashHits, g_shots, g_shotHits, g_shotPassed, g_ticks,
+            g_tickHits, g_silences, g_cuts, atomic_load(&g_callsRefused), g_wolves, g_resisted, g_pierced);
     Body(start);
     g_swings = g_meleeHits = g_slashes = g_slashHits = g_ticks = g_tickHits = g_silences = g_cuts = g_resisted = g_wolves = g_pierced = 0;
+    g_shots = g_shotHits = g_shotPassed = 0;
+    memset(&g_shot, 0, sizeof g_shot);
+    /* her swords go with the mission's world: the weapon's entity, and the left one's unit */
+    g_w = W_IDLE;
+    g_sword = g_wNew = g_left = 0;
+    g_leftShown = g_holdKnown = 0;
+    g_wSwapAt = 0;
+    memset(g_wGone, 0, sizeof g_wGone);
     atomic_store(&g_callsRefused, 0);
     g_s1Charge = g_s2Charge = 0;
     atomic_store(&g_sundialOn, 0);
@@ -740,6 +1142,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     HitsInstall("her hits");
     KbWorldInstall();
+    WieldPins();
+    UnitsInstall();
     g_staminaOk = hf->code_matches(game + 0xA50E2D, "f3 42 0f 11 8c 11 54 78 54 00");
     /* the interrupt and its one caller, as reviewed (Silence Probe) */
     if (hf->code_matches(game + 0x7CB610, "44 89 4c 24 20 44 89 44 24 18 53 55 56 57 41 55 41 56 41 57 48 81 ec a0 00 00 00 33 f6 8b da 3b 15") &&
@@ -752,8 +1156,9 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         Log("silence: the call for reinforcements could not be reached: a silenced enemy's call still brings them");
     }
     ReadoutInstall();
-    Log("ready: silence %s, a running special %s; Wolf Spirit on %s", o_request ? "stops calls for reinforcements" : "leaves calls for reinforcements",
-        g_interrupt ? "is interrupted" : "runs out (the interrupt is not the reviewed code)", s_keys[1].label);
+    Log("ready: silence %s, a running special %s; her swords on %s (%s, her left one %s); Wolf Spirit on %s",
+        o_request ? "stops calls for reinforcements" : "leaves calls for reinforcements", g_interrupt ? "is interrupted" : "runs out (the interrupt is not the reviewed code)",
+        s_keys[0].label, g_swordEntity && WieldReady() ? "ready" : "off", g_unitsReady ? "ready" : "off: an engine function is missing", s_keys[1].label);
 }
 
 static void Tick(HfMod* mod, float dt, void* user)
@@ -768,6 +1173,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     SessionFrame(0);
     if (!NetOk(g_avatarNet)) NetFromPlayers();
     if (Wolf() && g_now >= g_wolfUntil) { atomic_store(&g_wolfOn, 0); Log("Wolf Spirit: over; its charge starts again"); }
+    if (s_slashShot && g_shotType) ShotPackage();   /* the bolt's look, kept in while she plays */
     static int prev[3], armed[3];
     static double downAt[3];
     int focused = Focused();
@@ -794,11 +1200,14 @@ static void Tick(HfMod* mod, float dt, void* user)
         if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
         {
             static unsigned told;
-            if (i == 1) WolfSpirit();
-            else if (told++ < 4) Log("%s: %s is not in this build yet", s_keys[i].label, i == 0 ? "her swords" : "Wolf's Path");
+            if (i == 0) ZPress();
+            else if (i == 1) WolfSpirit();
+            else if (told++ < 4) Log("%s: Wolf's Path is not in this build yet", s_keys[i].label);
         }
         prev[i] = down;
     }
+    SwordFrame();
+    LeftFrame();
     SwingFrame();
     HitsFrame();
     SilenceFrame();
@@ -811,7 +1220,9 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"slash_reach", &s_slashReach, NULL}, {"slash_angle", &s_slashAngle, NULL}, {"slash_share", &s_slashShare, NULL}, {"slash_targets", NULL, &s_slashTargets},
-    {"slash_delay", &s_slashDelay, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL},
+    {"slash_delay", &s_slashDelay, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot},
+    {"left_sword", NULL, &s_leftSword}, {"left_turn_x", &s_leftTurn[0], NULL}, {"left_turn_y", &s_leftTurn[1], NULL}, {"left_turn_z", &s_leftTurn[2], NULL},
+    {"left_x", &s_leftMove[0], NULL}, {"left_y", &s_leftMove[1], NULL}, {"left_z", &s_leftMove[2], NULL},
     {"silence_seconds", &s_silenceSeconds, NULL}, {"silence_calls", NULL, &s_silenceCalls},
     {"s1_hits", NULL, &s_s1Hits}, {"s1_mult", &s_s1Mult, NULL}, {"s1_resist", &s_s1Resist, NULL},
     {"s2_hits", NULL, &s_s2Hits}, {"s2_seconds", &s_s2Seconds, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_targets", NULL, &s_s2Targets}, {"s2_ap", &s_s2Ap, NULL},
@@ -823,13 +1234,13 @@ HF_MOD_EXPORT int lappland_option_set(const char* name, double value) { return O
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 /* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
 static const KbOpSkill kSkills[] = {
-    {-1, "LORD", "Each melee swing also sends a slash forward: {slash_share%} of the swing's damage to the first enemy ahead, "
-        "the way you look, within {slash_reach} m that the swing itself did not hit. Any melee weapon will do.", NULL},
+    {-1, "LORD", "Each melee swing also sends a slash along her aim: {slash_share%} of the swing's damage to the first enemy it "
+        "meets within {slash_reach} m that the swing itself did not hit. It is a plasma shot for now. Any melee weapon will do.", NULL},
     {-1, "SPIRITUAL DESTRUCTION", "An enemy her swing or slash hits is silenced for {silence_seconds} s: no call for reinforcements, "
         "summon, leap, charge or spit. Its plain attacks stay.", NULL},
-    {0, "SUNDIAL", "Each of her melee and slash hits charges it. At {s1_hits} hits it turns on by itself and stays until she dies: "
-        "{s1_mult%} more melee and slash damage, and {s1_resist%} of the hits on her are cancelled. Her own swords on this key come "
-        "in a later build.", NULL},
+    {0, "SUNDIAL", "Press to take her two swords in hand, in her sidearm's place; press again to put them away. Each of her melee "
+        "and slash hits charges Sundial. At {s1_hits} hits it turns on by itself and stays until she dies: {s1_mult%} more melee and "
+        "slash damage, and {s1_resist%} of the hits on her are cancelled.", NULL},
     {1, "WOLF SPIRIT", "Charged by {s2_hits} of her hits. Press to start {s2_seconds} s of {s2_mult%} more damage: each slash deals "
         "the swing's full damage to {s2_targets} enemies, and her hits go through armour. Its charge starts again when it ends.", NULL},
     {2, "WOLF'S PATH", "A dash that cuts and silences everything on its path. Not in this build yet.", NULL},
@@ -862,7 +1273,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
     kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "lappland", "Lappland", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
-    api->log(mod, "Lappland %s: her swings send slashes and silence; Wolf Spirit on %s", VERSION, s_keys[1].label);
+    api->log(mod, "Lappland %s: her swings send slashes and silence; her swords on %s, Wolf Spirit on %s", VERSION, s_keys[0].label, s_keys[1].label);
     if (s_badKey) api->log(mod, "lappland.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     /* her damage round: a copy of the Liberator's */
@@ -870,7 +1281,44 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     tick.base = 7;
     tick.name = "yui/lappland/slash";
     g_tickType = api->add_projectile(mod, &tick);
-    if (!g_tickType) api->log(mod, "her damage round was refused: her slashes deal no damage");
+    if (!g_tickType) api->log(mod, "her damage round was refused: her unseen slashes deal no damage");
+    /* her slash as a plasma shot: the Scorcher's bolt with a marked damage row of its own (ShotReady) and a blast that
+     * is only a look */
+    HfDamage none = {sizeof none};
+    none.base = HF_DAMAGE_PLAS1_SCORCHER_IMPACT;
+    none.name = "yui/lappland/shot_look_damage";
+    none.scale = 0.0001f;
+    uint32_t noDamage = api->add_damage ? api->add_damage(mod, &none) : 0;
+    HfExplosion look = {sizeof look};
+    look.base = HF_EXPLOSION_PLAS1_SCORCHER_IMPACT;
+    look.name = "yui/lappland/shot_look";
+    look.damage = noDamage;
+    look.shockwave_radius = 0.05f;
+    uint32_t lookBlast = noDamage && api->add_explosion ? api->add_explosion(mod, &look) : 0;
+    HfDamage mark = {sizeof mark};
+    mark.base = HF_DAMAGE_PLAS1_SCORCHER_AND_1_OTHER;
+    mark.name = "yui/lappland/shot_damage";
+    g_shotDamage = api->add_damage ? api->add_damage(mod, &mark) : 0;
+    HfProjectile shot = {sizeof shot};
+    shot.base = SCORCHER_BOLT;
+    shot.name = "yui/lappland/shot";
+    shot.damage = g_shotDamage;
+    shot.impact_explosion = shot.expiry_explosion = lookBlast;
+    g_shotType = g_shotDamage && lookBlast ? api->add_projectile(mod, &shot) : 0;
+    if (!g_shotType || api->on(mod, HF_EVENT_PROJECTILES_READY, ShotReady, NULL)) { g_shotType = 0; api->log(mod, "her slash's plasma shot was refused: her slashes stay unseen"); }
+    /* her sword: an entity copy of the CQC-2 Saber with her model, not an arsenal weapon (no armory entry, in no
+     * loadout). Its unit has the entity's name, so the unit's id is the entity's. */
+    HfEntity sword = {sizeof sword};
+    sword.base = HF_ENTITY_CQC2_SABER;
+    sword.name = "yui/lappland/sword";
+    sword.unit = "yui/lappland/sword";
+    sword.own_all = 1;
+    sword.designation = "LPD-1";
+    sword.title = "Lappland's Sword";
+    sword.description = "One of Lappland's two swords: a long straight blade with a crescent guard.";
+    g_swordEntity = api->add_entity ? api->add_entity(mod, &sword) : 0;
+    g_leftUnit = api->resource_hash ? api->resource_hash("yui/lappland/sword_left") : 0;
+    api->log(mod, g_swordEntity ? "her sword is entity %016llx" : "her sword was not added: Z gives nothing", (unsigned long long)g_swordEntity);
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnHeld, NULL, 0) &&
