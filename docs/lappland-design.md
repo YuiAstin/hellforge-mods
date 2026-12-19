@@ -7,11 +7,11 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.5.0 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.5.1 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
-dash pose (0.3.3), and the attack that ends it with her slash clip (0.3.6). Wolf's Path as a step (0.5.0), the co-op
+dash pose (0.3.3), and the attack that ends it with her slash clip (0.3.6). Wolf's Path as a step and its pose (0.5.0). Its two clips (0.5.1), the co-op
 handling (0.3.0) and a silenced caller are not yet seen in play.
 
 | Part | State |
@@ -140,7 +140,7 @@ cut in a blink.
 
 ### Wolf's Path (key_s3, C)
 
-A step past enemies that cuts them, as Ascalon's dash (0.5.0, not yet seen in play). Yui: "make her dash like
+A step past enemies that cuts them, as Ascalon's dash (0.5.0, played: the step and a still pose work). Yui: "make her dash like
 Ascalon where she teleport between 2 points".
 
 - C sets her down `s3_distance` (10 m) on, the way she moves; standing, the way the camera looks along the ground.
@@ -161,18 +161,21 @@ Where she lands (`TpSafeSpot`, Ascalon's checks on the kit base):
 - Spots are tried from `s3_distance` down to 2 m, 0.5 m apart. The first safe one is taken.
 - A spot under a huge enemy is refused. One among enemies is not: the game's test decides her room.
 
-Her pose (Yui: "use that and only that for before and after the dash"):
+Her two clips (0.5.1, not yet seen in play). Yui: a still pose was "a little stiff because of no leading and
+recovery".
 
-- Her dash clip is one still pose (`yui/lappland/dash`, 1.5 s, in `data/`).
-- It shows for `dash_before` (0.2 s) where she starts and `dash_after` (0.4 s) where she lands. She is kept in place.
-- It plays in an emote's state of layer 14
-  ([research/helldiver-state-machine.md](research/helldiver-state-machine.md), section 10). That state has no mask
-  and sits over the weapon arm's layer, so all of her is the clip.
+- The dash clip goes from standing into her lunge in 0.33 s. It plays for `dash_before` (0.33 s) where she starts.
+- The recovery goes from her landing stance up to standing in 0.33 s. It plays for `dash_after` (0.4 s) where she lands.
+- She is kept in place for both. Each clip is 1.5 s and loops, so both times end at 1.2 s.
+- They play in two emote states of layer 14
+  ([research/helldiver-state-machine.md](research/helldiver-state-machine.md), section 10). Those states have no
+  mask and sit over the weapon arm's layer, so all of her is the clip.
+- Played (0.5.0, one still pose in the first state): her body measured at the clip's places, legs included.
 - `dash_slash_legs` 1 turns her legs' IK off meanwhile. `dash_pose` 0 shows no pose.
 - No attack follows the step.
 - The log measures her body in the pose on the first six steps of a mission.
 
-`dash_teleport` 0 keeps the slide below. It shows the same still pose.
+`dash_teleport` 0 keeps the slide below. It shows the dash clip.
 
 The slide, as built (0.3.0):
 
@@ -396,7 +399,7 @@ enemies. The host's copy of the mod therefore acts for every player who plays he
 | `LP_CUT` | a joiner, to the host | Wolf's Path: the enemies she passed; the host cuts them. |
 | `LP_PARRY` | a joiner, to the host | Wolf's Shroud: the enemy she parried; the host stuns it. |
 | `LP_PUFF` | a joiner, to the host | Wolf's Shroud: a smoke cloud where she stands; the host makes it for everyone. |
-| `LP_POSE` | her machine, to all | Wolf's Path: her dash pose shows for this long. Each machine puts her clip in the state. |
+| `LP_POSE` | her machine, to all | Wolf's Path: how long her dash clip and her recovery play. Each machine puts her clips in the states. |
 
 - **Her melee:** the host sees a hit dealt by her Helldiver, gives it her bonus and silences its target.
 - **Whose bolt a hit is:** the host's bolts for different players look alike to the damage event, so a marked hit

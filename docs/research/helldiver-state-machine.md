@@ -479,4 +479,14 @@ own: [file]
 - Only layer 14 listens to the two events, in 25 of its 26 states. No other layer changes state on them.
 - The layer sits over the weapon arm's layer (9), so the clip's arms show too.
 - The standing states of layer 0 still ask for foot placement. With the legs' IK chains off, the legs are the clip's.
-- Lappland's Wolf's Path puts her dash pose there (0.5.0, not yet seen in play).
+- State 17 is its twin, and state 20 another: [file]
+
+| Property | State 17 |
+|---|---|
+| Clip list | 0xA9E9E8, the game's clip `0x6DE20894049C8D3C` |
+| In | `0xA8AFB7FB`, from the default state, state 10 and 23 more; only layer 14 listens |
+| Out | `0xED0F0CCE`, to S0 |
+| Blend in from state 10 | 0.2 s, the float at 0xA9CD50 |
+
+- Lappland's Wolf's Path plays her dash clip in state 10 and her recovery in state 17. A clip in state 10 showed on
+  all of her body in play (0.5.0).
