@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.6"
+#define VERSION "0.2.7"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -774,24 +774,32 @@ static void SwordAbort(const char* why)
     g_sword = g_wNew = 0;
     g_w = W_IDLE;
 }
-/* A stowed Saber is drawn as another unit (its Equipment record's holstered unit), one of the Saber's own package. That
- * package is not loaded for her copy, so her stowed sword showed as the game's "?" placeholder. Her copy's record is
- * her own: its holstered unit becomes her sword's second unit, the one with no physics. */
-static void SwordStowed(void)
+/* The unit a weapon's Equipment record names for its holster, and whether the game has it: 1, 0, or -1 for none */
+static int HolsterUnit(uint64_t res, uint64_t* unit)
+{
+    uint32_t stride = 0;
+    HfEquipment* e = res ? (HfEquipment*)hf->component_record("EquipmentComponentData", res, &stride) : NULL;
+    *unit = e ? e->holster_unit : 0;
+    return *unit && s_canGet ? (int)(s_canGet(UNIT_TYPE, *unit) & 1) : -1;
+}
+/* The Saber's Equipment record names a second unit for its holster: a "?" sat on her hip while her sword was drawn,
+ * since that unit is of the Saber's own package, which is not loaded for her copy. Her sword has no scabbard: her
+ * copy's record, which is her own, names none. */
+static void SwordScabbard(void)
 {
     static int done;
     uint32_t stride = 0;
+    uint64_t was = 0;
     if (done || !g_swordEntity) return;
     HfEquipment* mine = (HfEquipment*)hf->component_record("EquipmentComponentData", g_swordEntity, &stride);
     HfEquipment* base = (HfEquipment*)hf->component_record("EquipmentComponentData", HF_ENTITY_CQC2_SABER, &stride);
     if (!mine) { static int told; if (!told++) Log("her swords: her sword has no Equipment record yet"); return; }
     done = 1;
-    uint64_t was = mine->holster_unit;
-    int loaded = was && s_canGet ? (int)(s_canGet(UNIT_TYPE, was) & 1) : -1;
-    if (mine != base && was && g_leftUnit) mine->holster_unit = g_leftUnit;
-    Log("her swords: stowed, the Saber is drawn as unit %016llx (%s) at node %08x: %s", (unsigned long long)was,
-        loaded < 0 ? "none, or not asked" : loaded ? "loaded" : "not loaded: the \"?\" placeholder", mine->holster_node,
-        mine == base ? "her copy shares the Saber's record, left as it is" : !was ? "her sword stows as itself" : g_leftUnit ? "now her own sword" : "her second unit is missing, left as it is");
+    int loaded = HolsterUnit(g_swordEntity, &was);
+    if (mine != base && was) mine->holster_unit = 0;
+    Log("her swords: the Saber's holster unit is %016llx (%s), at node %08x: %s", (unsigned long long)was,
+        loaded < 0 ? "none" : loaded ? "loaded" : "not loaded: the \"?\" on her hip", mine->holster_node,
+        mine == base ? "her copy shares the Saber's record, left as it is" : was ? "her sword now has none" : "nothing to change");
 }
 static void ZPress(void)
 {
@@ -814,7 +822,8 @@ static void ZPress(void)
     g_wOld = slots[1];
     g_wOldRes = ResOf(g_wOld);
     g_wPkg = 0;
-    SwordStowed();
+    SwordScabbard();
+    { uint64_t u = 0; int l = HolsterUnit(g_wOldRes, &u); Log("her swords: her sidearm's own holster unit is %016llx (%s)", (unsigned long long)u, l < 0 ? "none" : l ? "loaded" : "not loaded"); }
     if (!LoadoutPackage(HF_ENTITY_CQC2_SABER, &g_wPkg)) g_wPkg = 0;   /* the Saber's sounds and swings (her model is in the mod's own package) */
     g_w = W_PACKAGE;
     g_wAt = g_now + 8;
@@ -872,6 +881,14 @@ static void SwordFrame(void)
         break;
     case W_HELD:
         if (ResOf(g_sword) != g_swordEntity) SwordAbort("the sword is gone");
+        else if (g_wOld && g_now > g_wSwapAt + 2)
+        {
+            /* (once the sidearm she had is gone: whether its holster unit, if any, is still the game's) */
+            uint64_t u = 0;
+            int l = HolsterUnit(g_wOldRes, &u);
+            Log("her swords: 2 s on, her old sidearm %u %s; its holster unit %s", g_wOld, ResOf(g_wOld) == g_wOldRes ? "is still there" : "is gone", l < 0 ? "none" : l ? "loaded" : "not loaded");
+            g_wOld = 0;
+        }
         break;
     case W_BACKSPAWNED:
         if (g_now < g_wAt) break;

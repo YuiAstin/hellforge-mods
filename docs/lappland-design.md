@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.2.6 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.2.7 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4).
 The bolt ending at the slash's reach, hits on what an enemy wears (0.2.5) and a silenced caller are not yet seen in play.
@@ -51,9 +51,9 @@ cut in a blink.
   her sword's model, laid out as the Saber's is (grip at the origin, blade up +Z, guard toward +Y).
 - **The model:** "Lappland's Sword - Arknights" by lemonjoos (CC BY 4.0), 1.15 m long, built by
   `mods/lappland/models/src/sword_build.py`. Its parts share one palette texture on a copy of a plain game material.
-- **Stowed:** the Saber stows as another unit (its Equipment record's `holster_unit`) from the Saber's own package,
-  which is not loaded for her copy: it showed as the "?" placeholder (played). Her copy's record names
-  `yui/lappland/sword_left` there. Not yet seen in play.
+- **No scabbard:** the Saber's Equipment record names a holster unit of the Saber's own package, which is not loaded
+  for her copy: a "?" sat on her hip while the sword was drawn (played). Her copy's record names none (0.2.7, not yet
+  seen in play). The stowed sword itself looks right (played).
 - **Her second sword:** the same model as a unit of its own (`yui/lappland/sword_left`, no physics), set at
   `attach_hand_l` each frame while the right one is in her hand. It takes the pose her right hand holds its sword in;
   `left_turn_` and `left_` correct it, since the two hands' frames need not mirror.
