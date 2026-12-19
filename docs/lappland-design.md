@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.4.1 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.4.2 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -148,6 +148,16 @@ As built (0.3.0):
 - It is Blaze's stepped slide: the slide's animation events, and she is moved a step each frame by the Warp Pack's
   setters. Each step looks ahead at knee and chest height and finds the ground where it lands.
 - Walls and structures stop it. Bodies and enemies do not: she goes through what she cuts.
+- The game's own slide (0.4.2, not yet seen in play). Yui: "blaze use actual sliding though". `dash_game_slide` 1:
+  - The dash starts the game's slide as Blaze's dodge does: her velocity set along the dash, then `SlideStart`.
+  - Her Avatar settings' slide speeds are `s3_speed`'s for the dash and its times longer than `s3_time`. The dash
+    ends the slide itself with the game's `SlideEnd`, and the game's values go back.
+  - `SlideEnd` sends the slide's exit. That entry is quieted in her pose's states for the call, so layer 1 keeps her
+    pose for the attack or the pose's last part, as on the stepped move.
+  - The game's slide does not pass an enemy. Under 30% of `s3_speed` after 0.12 s, or ended by the game, the stepped
+    move takes over from where she is.
+  - The game starts no swing in a slide, so the slide is ended before the attack.
+  - The game refusing the slide, or `dash_game_slide` 0: the stepped move from the start.
 - The way she goes is the way she is moving; standing, the way the camera looks along the ground.
 - An enemy within `s3_width` (2.5 m) of her as she passes is cut once, by a damage round as the unseen slash's, with
   the slash's armour penetration (`slash_ap`, or `s2_ap` in Wolf Spirit).

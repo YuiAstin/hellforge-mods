@@ -364,7 +364,23 @@ What takes a slide state elsewhere (the standing start, S40; the others alike): 
 Layer 1's states 0 and 33 to 38 do not handle `action_slide`: the dead state, the dive (S34), prone (S36) and four
 unnamed ones.
 
-Lappland's Wolf's Path sends `action_slide`, then `action_slide_exit` 0.6 s later. A pose of her own goes into these
+The slide's code, in `game.dll` (build 25480438): [dump]
+
+| Function | At | Does |
+|---|---|---|
+| is sliding | 0xA710C0 | bit 17 of her record's flags (+0x53E888) |
+| can slide | 0xA71200 | her state flags allow it |
+| start | 0xA722E0 | direction from her velocity in the movement records; sends `action_slide` |
+| update | 0xA71390 | moves her at her Avatar settings' speed (+0xD4 flat, +0xDC / +0xE4 on slopes); ends it after +0xD0 s (+0xD8 / +0xE0) |
+| end | 0xA72C50 | clears the flag and sends `action_slide_exit` |
+| Avatar settings | 0x508DB0 | the settings record of her action object (`[game.dll+0x3326D20]` +0x110, by her index) |
+
+- The action dispatcher (0x1097EE0) is given her record's base, `[game.dll+0x3326D20]` + 0x53D900 + index * 0x1238.
+- It passes base + 0xD58 to the slide (her entity at its +0xC), + 0xB84 to the dive and + 0x818 to the melee.
+- The slide's context holds its elapsed time at +0, so the real one must be passed.
+- While the slide flag is set, can swing says no.
+
+Lappland's Wolf's Path sends `action_slide`, then `action_slide_exit` 0.6 s later, or starts and ends the game's own slide. A pose of her own goes into these
 lists while she dashes, as Blaze's swing goes into the CQC-9's (`swing_swap.h`).
 
 ## 9. A sword's swings, and the melee start
