@@ -513,7 +513,7 @@ local OPTIONS = {
     {'stamina_mult', 'slider', 'Body: Stamina', 0.5, 6, 0.1, 'How long she sprints before the bar empties, times a Helldiver\'s.'},
     {'hellbomb_on_exhaustion', 'toggle', 'Body: Hellbomb When Exhausted', nil, nil, nil, 'Running her stamina dry sets off a Hellbomb on her. For fun.'},
     {'steady', 'toggle', 'Counterpounce: Never Knocked Down', nil, nil, nil, 'She is never knocked down or ragdolled.', true},
-    {'gas_immune', 'toggle', 'Gas Immunity', nil, nil, nil, 'Any gas leaves her alone: no damage, cough or slow. Uses the helmet passive slot (Advanced Filtration), solo only.', true},
+    {'gas_immune', 'toggle', 'Gas Immunity', nil, nil, nil, 'Any gas leaves her alone: no damage, cough or slow. Only while she is the kit picked.', true},
     {'bark_blasts', 'slider', 'Last Bark: Blasts', 0, 12, 1, 'Gas blasts in a ring where she goes down. 0: off.'},
     {'bark_damage', 'slider', 'Last Bark: Gas Damage', 0, 5000, 100, 'Least damage each hit of her dying gas deals. 0: the gas\'s own.'},
 }
