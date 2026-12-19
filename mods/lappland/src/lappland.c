@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1337,8 +1337,26 @@ static void SendAnim(uint32_t entity, uint32_t event)
     if (g_anim && mgr && entity) g_anim(mgr, entity, event, 0, 1);
 }
 #define PATH_CUTS 32
-static struct { double until, start, readyAt, exitAt, standAt; float dir[2], gone; uint32_t cut[PATH_CUTS]; int ncut, told; } g_path;
+static struct { double until, start, readyAt, exitAt, standAt; float dir[2], gone; uint32_t cut[PATH_CUTS]; int ncut, told; float top; } g_path;
 static atomic_ullong g_pathSafeMs;   /* no hit lands on her before this (the damage event's thread reads it) */
+/* Not from a dive, and no dive from it: moved while she dives, she is thrown as a ragdoll (0.3.0, played). Her dive is
+ * told from the game's DiveStart (game.dll+0xA50890, its first argument's first word her entity: Blaze's dodge hooks
+ * it the same way); one asked for during the slide is not started. */
+typedef uint64_t (*DiveFn)(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d);
+static DiveFn o_dive;
+static atomic_ullong g_diveMs, g_pathEndMs;
+static atomic_uint g_divesHeld;
+static uint64_t DiveDetour(uint32_t* ctx, uint64_t b, uint64_t c, uint64_t d)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    if (kb_kit_on && me && ctx && *ctx == me)
+    {
+        unsigned long long now = GetTickCount64();
+        if (now < atomic_load(&g_pathEndMs)) { atomic_fetch_add(&g_divesHeld, 1); return 0; }
+        atomic_store(&g_diveMs, now);
+    }
+    return o_dive(ctx, b, c, d);
+}
 static unsigned g_paths, g_pathCuts;
 static atomic_uint g_pathSaved;
 static float g_was[8][3];
@@ -1371,6 +1389,16 @@ static void PathPress(void)
     if (g_now < g_path.until) return;
     if (g_now < g_path.readyAt) { if (told++ < 6) Log("Wolf's Path: %.0f s to go", g_path.readyAt - g_now); return; }
     if (!g_setPosition || !g_raycast) { if (told++ < 6) Log("Wolf's Path: off (the game's movement or ray code is not the reviewed one)"); return; }
+    /* not while she dives, lies prone or is thrown: her body's top is then under a crouch's height over her root */
+    uint8_t d[24];
+    float root[3], top = Descriptor(me, d) && PlayerPose(root, NULL) ? UnitTop(Word(d + 12), root) : 0;
+    int diving = GetTickCount64() - atomic_load(&g_diveMs) < 1500;
+    if (diving || (top > 0 && top < 0.9f))
+    {
+        static unsigned no;
+        if (no++ < 12) Log("Wolf's Path: not now (%s; her body's top is %.2f m over her feet)", diving ? "she is diving" : "she is down", (double)top);
+        return;
+    }
     if (!PathDir(g_path.dir)) return;
     g_path.start = g_now;
     g_path.until = g_now + s_s3Time;
@@ -1380,6 +1408,8 @@ static void PathPress(void)
     g_path.ncut = 0;
     g_path.told = 0;
     atomic_store(&g_pathSafeMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.15f) * 1000));
+    atomic_store(&g_pathEndMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.1f) * 1000));
+    g_path.top = top;
     SendAnim(me, EV_SLIDE);
     g_paths++;
 }
@@ -1480,8 +1510,9 @@ static void PathFrame(void)
     {
         g_path.told = 1;
         if (g_paths <= 30)
-            Log("Wolf's Path: %.1f m, %d enem%s cut for %.0f each%s; %u hits on her came to nothing so far", (double)g_path.gone, g_path.ncut, g_path.ncut == 1 ? "y" : "ies",
-                s_s3Damage * Mult(), Asks() ? " (asked of the host)" : "", atomic_load(&g_pathSaved));
+            Log("Wolf's Path: %.1f m, %d enem%s cut for %.0f each%s; %u hits on her came to nothing and %u dives were held so far; her body's top was %.2f m over her feet at the start",
+                (double)g_path.gone, g_path.ncut, g_path.ncut == 1 ? "y" : "ies", s_s3Damage * Mult(), Asks() ? " (asked of the host)" : "", atomic_load(&g_pathSaved),
+                atomic_load(&g_divesHeld), (double)g_path.top);
     }
 }
 
@@ -1804,6 +1835,8 @@ static void Reset(const char* why)
     g_paths = g_pathCuts = g_fromHost = 0;
     atomic_store(&g_pathSaved, 0);
     atomic_store(&g_pathSafeMs, 0);
+    atomic_store(&g_pathEndMs, 0);
+    atomic_store(&g_divesHeld, 0);
     memset(&g_path, 0, sizeof g_path);
     memset(g_served, 0, sizeof g_served);
     g_wasN = 0;
@@ -1858,6 +1891,12 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         Log("silence: the call for reinforcements could not be reached: a silenced enemy's call still brings them");
     }
     if (hf->code_matches(game + 0x808810, "48 89 5C 24 18 56 57 41 57 48 83 EC 20 3B 15")) g_anim = (AnimEventFn)(game + 0x808810);
+    if (!hf->code_matches(game + 0xA50890, "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57") ||
+        hf->hook_ex(self, game + 0xA50890, (void*)DiveDetour, (void**)&o_dive, 0) || !o_dive)
+    {
+        o_dive = NULL;
+        Log("Wolf's Path: her dive could not be reached: only her body's height tells a dive from standing");
+    }
     else Log("Wolf's Path: the animation event is not the reviewed code: she moves without the slide's look");
     ReadoutInstall();
     Log("ready: silence %s, a running special %s; her swords on %s (%s, her left one %s); Wolf Spirit on %s",

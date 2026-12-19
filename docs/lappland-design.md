@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.3.0 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.3.1 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path and the co-op
@@ -150,6 +150,10 @@ As built (0.3.0):
 - An enemy within `s3_width` (2.5 m) of her as she passes is cut once, by a damage round as the unseen slash's, with
   the slash's armour penetration (`slash_ap`, or `s2_ap` in Wolf Spirit).
 - Every hit on her is cancelled from the press until 0.15 s after the slide.
+- Played (0.3.0): the slide, its cuts and its cooldown bar work. Pressed during a dive it threw her as a ragdoll.
+- Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
+  hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive
+  asked for during the slide is not started.
 
 ### Parry: Wolf's Shroud
 
