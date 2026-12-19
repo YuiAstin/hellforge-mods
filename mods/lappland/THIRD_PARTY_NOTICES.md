@@ -14,3 +14,7 @@ included. The mod icon is the author's own placeholder.
 | File | Source | Licence |
 |---|---|---|
 | `models/sword.glb` | "Lappland's Sword - Arknights" by lemonjoos, Sketchfab (https://sketchfab.com/3d-models/lapplands-sword-arknights-59b2c190a668464a8c4956b3b7f37f26), rescaled, re-oriented and its parts put on one palette texture (`models/src/sword_build.py`) | [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/) |
+
+## Animations
+
+Her dash pose (`data/`, `yui/lappland/dash`) is an animation by Yui.

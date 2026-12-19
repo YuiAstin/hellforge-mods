@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.3.1 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.3.2 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path and the co-op
@@ -151,9 +151,13 @@ As built (0.3.0):
   the slash's armour penetration (`slash_ap`, or `s2_ap` in Wolf Spirit).
 - Every hit on her is cancelled from the press until 0.15 s after the slide.
 - Played (0.3.0): the slide, its cuts and its cooldown bar work. Pressed during a dive it threw her as a ragdoll.
-- **Her dash pose (not built):** the slide is three states of the Helldiver's layer 1 (start, loop, exit), each 5
-  clips by horizontal aim ([research/helldiver-state-machine.md](research/helldiver-state-machine.md), section 8).
-  A clip of Yui's own goes into those lists while she dashes, as Blaze's swing does; no game clip is replaced.
+- **Her dash pose (0.3.2, not yet seen in play):** the slide is three states of the Helldiver's layer 1 (start,
+  loop, exit), each 5 clips by horizontal aim
+  ([research/helldiver-state-machine.md](research/helldiver-state-machine.md), section 8). Yui's clip
+  (`yui/lappland/dash`, 1.5 s, in `data/`) goes into the start and loop lists at the press and the game's ids go
+  back 0.4 s after the slide's exit, as Blaze's swing does; no game clip is replaced. `dash_pose` 0 keeps the game's
+  slide; `dash_pose_speed` sets how fast the clip plays. At speed 1 a dash shows the clip's first 0.6 s.
+- The clip was exported under the CQC-9 swing's id; `data/`'s patch holds it under her own name.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive
   asked for during the slide is not started.

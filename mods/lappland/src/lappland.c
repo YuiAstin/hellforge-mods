@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.1"
+#define VERSION "0.3.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -73,6 +73,8 @@ static float s_s1Mult = 0.7f, s_s1Resist = 0.4f;
 static int s_s2Hits = 17, s_s2Targets = 2;
 static float s_s2Seconds = 20, s_s2Mult = 1.2f, s_s2Ap = 10;
 static float s_s3Speed = 20, s_s3Time = 0.5f, s_s3Damage = 600, s_s3Cooldown = 12, s_s3Width = 2.5f;
+static int s_dashPose = 1;       /* her own pose for Wolf's Path (0: the game's slide) */
+static float s_dashPoseSpeed = 1; /* how fast her clip plays (1: as made) */
 static int s_coop = 1;           /* co-op handling (0: every machine acts as if alone, as 0.2.9 did) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -86,7 +88,7 @@ static const KbSetting kSettings[] = {
     KB_I("s2_hits", s_s2Hits, 1, 1000), KB_F("s2_seconds", s_s2Seconds, 1, 600), KB_F("s2_mult", s_s2Mult, 0, 10),
     KB_I("s2_targets", s_s2Targets, 1, 8), KB_F("s2_ap", s_s2Ap, 0, 12),
     KB_F("s3_speed", s_s3Speed, 5, 60), KB_F("s3_time", s_s3Time, 0.1, 2), KB_F("s3_damage", s_s3Damage, 0, 100000), KB_F("s3_cooldown", s_s3Cooldown, 0, 300),
-    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("coop", s_coop, 0, 1),
+    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_F("dash_pose_speed", s_dashPoseSpeed, 0.2, 5), KB_I("coop", s_coop, 0, 1),
     KB_I("options_key", s_optionsKey, 0, 255),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
 };
@@ -125,7 +127,9 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; Wolf's Path (key_s3): she slides s3_speed m/s for s3_time s the way she moves (standing: the way you\n"
                "; look), through enemies, and no hit lands on her meanwhile. Every enemy within s3_width m of her path takes\n"
                "; s3_damage with her bonuses and is silenced. s3_cooldown s between two.\n"
-               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\n"
+               "; dash_pose 1: her own pose while she slides (0: the game's slide). dash_pose_speed: how fast its clip plays\n"
+               "; (1: as made; the slide shows its first s3_time + 0.1 s).\n"
+               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\ndash_pose = %d\ndash_pose_speed = %g\n"
                "; Co-op (coop 1): the host deals the hits, silences and slashes of every player who plays her, and every\n"
                "; machine draws her swords. Every player needs the same value. 0: each machine acts as if alone.\n"
                "coop = %d\n"
@@ -138,7 +142,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
-        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_coop, s_optionsKey);
+        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, (double)s_dashPoseSpeed, s_coop, s_optionsKey);
 }
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
@@ -1336,6 +1340,85 @@ static void SendAnim(uint32_t entity, uint32_t event)
     void* mgr = (void*)Pointer(game + 0x3326DE8);
     if (g_anim && mgr && entity) g_anim(mgr, entity, event, 0, 1);
 }
+/* Her dash pose: a clip of Yui's own (yui/lappland/dash, in data/) in place of the slide's, while she dashes only. The
+ * slide is three states of layer 1 of the Helldiver's state machine, once for crouching and once for standing; its
+ * start and loop states each blend 5 clips by horizontal aim (docs/research/helldiver-state-machine.md, section 8).
+ * As Blaze's swing: the loaded machine is found by the engine's own lookup, its lists checked against the game's
+ * before any write, and the game's ids go back when the dash is over. Every Helldiver of this machine shares the
+ * machine: one that slides during her dash slides in her pose. */
+#define SM_TYPE UINT64_C(0xA486D4045106165C)
+#define SM_NAME UINT64_C(0x4D1C334D294DFA97)
+#define ANIM_TYPE UINT64_C(0x931E336D7646CC26)
+#define DASH_CLIP UINT64_C(0xE78558878EEB5D1F)
+#define SLIDE_START {UINT64_C(0xBC025188D79C20AB), UINT64_C(0x82C85FF630D9FD77), UINT64_C(0xCE22CF85EAA34D2F), UINT64_C(0xCF2D0ABA3CB5644C), UINT64_C(0x990B5EEDBA847A5E)}
+#define SLIDE_LOOP {UINT64_C(0x7380A307A54C695D), UINT64_C(0x309C1905E90B67E2), UINT64_C(0x312B718358E16687), UINT64_C(0x5D06C7E788411215), UINT64_C(0x7380A307A54C695D)}
+/* (the clip list's and the playback speed's place in the file; the game's five clips) */
+static const struct { uint32_t clips, speed; uint64_t game[5]; } kDash[4] = {
+    {0x257F8, 0x25C08, SLIDE_START}, {0x311F0, 0x31648, SLIDE_START}, {0x25298, 0x25690, SLIDE_LOOP}, {0x30C48, 0x31088, SLIDE_LOOP}};
+typedef void* (*SmGetFn)(void* manager, const uint64_t* type, const uint64_t* name, uint64_t* resolved);
+static uintptr_t g_sm;        /* the loaded machine (its file's first byte); 0 not found */
+static int g_smState;         /* 0 not looked for, 1 found, -1 not to be had */
+static int g_poseOn;
+static double g_poseOffAt;
+static unsigned g_poses;
+static int PoseWrite(uintptr_t at, const void* v, size_t n)
+{
+    uint8_t got[40];
+    return n <= sizeof got && !hf->write(at, v, n) && !hf->read(at, got, n) && !memcmp(got, v, n);
+}
+static int PoseFind(void)
+{
+    if (g_smState) return g_smState > 0;
+    g_smState = -1;
+    if (!s_canGet || !hf->code_matches(exe + 0x5F2290, "4C 89 44 24 18 48 89 54 24 10 53 55 56 57 41 55 41 56 41 57 48 83 EC 30 44 8B 99 C0 02 00 00 33 F6"))
+    {
+        Log("her dash pose: off (the engine's resource lookup is not the reviewed code)");
+        return 0;
+    }
+    uintptr_t core = Pointer(exe + 0x1A10208), manager = core ? Pointer(core + 0x3F8) : 0;
+    if (!manager || !(s_canGet(SM_TYPE, SM_NAME) & 1)) { g_smState = 0; return 0; }   /* not loaded yet: asked again */
+    uint64_t type = SM_TYPE, name = SM_NAME, resolved = 0;
+    uintptr_t data = (uintptr_t)((SmGetFn)(exe + 0x5F2290))((void*)manager, &type, &name, &resolved);
+    for (int i = 0; data && i < 4; i++)
+    {
+        uint64_t got[5];
+        float speed = 0;
+        int ours = 1, games = 1;
+        if (hf->read(data + kDash[i].clips, got, sizeof got) || hf->read(data + kDash[i].speed, &speed, 4)) { data = 0; break; }
+        for (int k = 0; k < 5; k++) { ours &= got[k] == DASH_CLIP; games &= got[k] == kDash[i].game[k]; }
+        /* the game's own, or hers from an earlier write the game did not reload */
+        if (!(games || ours) || !(speed > 0.05f && speed < 20)) data = 0;
+    }
+    if (!data) { Log("her dash pose: off (the Helldiver's state machine is not as the game ships it there: another mod's?)"); return 0; }
+    g_sm = data;
+    g_smState = 1;
+    Log("her dash pose: the Helldiver's state machine found; her clip %s", s_canGet(ANIM_TYPE, DASH_CLIP) & 1 ? "is loaded" : "is NOT loaded (the mod's data/ patch)");
+    return 1;
+}
+static void PoseSet(int on)
+{
+    if (on && (!s_dashPose || !PoseFind())) on = 0;
+    if (on && !(s_canGet(ANIM_TYPE, DASH_CLIP) & 1))
+    {
+        static unsigned told;
+        if (told++ < 3) Log("her dash pose: her clip is not loaded: the game's slide plays");
+        on = 0;
+    }
+    if (on) g_poseOffAt = 0;
+    if (on == g_poseOn || !g_sm) return;
+    int bad = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        uint64_t want[5];
+        float speed = on ? s_dashPoseSpeed : 1.0f;
+        for (int k = 0; k < 5; k++) want[k] = on ? DASH_CLIP : kDash[i].game[k];
+        bad += !PoseWrite(g_sm + kDash[i].clips, want, sizeof want);
+        bad += !PoseWrite(g_sm + kDash[i].speed, &speed, 4);
+    }
+    g_poseOn = on;
+    if (on) g_poses++;
+    if (g_poses <= 4 || bad) Log("her dash pose: %s%s", on ? "hers for this dash" : "the game's slide back", bad ? " (some writes failed)" : "");
+}
 #define PATH_CUTS 32
 static struct { double until, start, readyAt, exitAt, standAt; float dir[2], gone; uint32_t cut[PATH_CUTS]; int ncut, told; float top; } g_path;
 static atomic_ullong g_pathSafeMs;   /* no hit lands on her before this (the damage event's thread reads it) */
@@ -1410,6 +1493,7 @@ static void PathPress(void)
     atomic_store(&g_pathSafeMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.15f) * 1000));
     atomic_store(&g_pathEndMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.1f) * 1000));
     g_path.top = top;
+    PoseSet(1);
     SendAnim(me, EV_SLIDE);
     g_paths++;
 }
@@ -1451,7 +1535,8 @@ static void PathFrame(void)
         g_wasAt[0] = g_now;
         if (g_wasN < 8) g_wasN++;
     }
-    if (!g_alive) { if (g_now < g_path.until) g_path.until = g_now; g_path.exitAt = g_path.standAt = 0; }
+    if (!g_alive) { if (g_now < g_path.until) g_path.until = g_now; g_path.exitAt = g_path.standAt = 0; if (g_poseOn) PoseSet(0); }
+    if (g_poseOffAt && g_now >= g_poseOffAt) { g_poseOffAt = 0; PoseSet(0); }
     if (g_now < g_path.until && me && QueryIdle())
     {
         uint8_t d[24];
@@ -1495,6 +1580,7 @@ static void PathFrame(void)
         g_path.exitAt = 0;
         g_path.standAt = g_now + 0.05;
         SendAnim(me, EV_SLIDE_EXIT);
+        if (g_poseOn) g_poseOffAt = g_now + 0.4;   /* once the exit has blended her pose out */
         if (g_setVelocity && me) { float v[3] = {0, 0, 0}; g_setVelocity(NULL, me, v); }
     }
     if (g_path.standAt && g_now >= g_path.standAt)
@@ -1831,6 +1917,9 @@ static void Reset(const char* why)
         Log("%s: Wolf's Path %u times, %u cuts, %u hits on her came to nothing; for other players: %u melee hits, %u plasma shots, %u cuts, %u hits told; %u of her hits told by the host",
             why, g_paths, g_pathCuts, atomic_load(&g_pathSaved), g_served[0], g_served[1], g_served[2], g_served[3], g_fromHost);
     if (!start) KbCoopEnd();
+    if (g_poseOn) PoseSet(0);   /* the machine outlives the mission: the game's slide goes back */
+    g_poseOffAt = 0;
+    g_poses = 0;
     Body(start);
     g_paths = g_pathCuts = g_fromHost = 0;
     atomic_store(&g_pathSaved, 0);
@@ -1974,6 +2063,7 @@ static const KbOption kOptions[] = {
     {"s1_hits", NULL, &s_s1Hits}, {"s1_mult", &s_s1Mult, NULL}, {"s1_resist", &s_s1Resist, NULL},
     {"s2_hits", NULL, &s_s2Hits}, {"s2_seconds", &s_s2Seconds, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_targets", NULL, &s_s2Targets}, {"s2_ap", &s_s2Ap, NULL},
     {"s3_speed", &s_s3Speed, NULL}, {"s3_time", &s_s3Time, NULL}, {"s3_damage", &s_s3Damage, NULL}, {"s3_cooldown", &s_s3Cooldown, NULL}, {"s3_width", &s_s3Width, NULL},
+    {"dash_pose", NULL, &s_dashPose}, {"dash_pose_speed", &s_dashPoseSpeed, NULL},
     {"coop", NULL, &s_coop},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
 };
