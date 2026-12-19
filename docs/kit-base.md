@@ -195,6 +195,12 @@ There is no base mod to install. Each kit joins a roster kept in named shared me
   `KB_ROSTER_EXPORTS(id)` once (the HUD's `<id>_roster` and `<id>_pick`). Event handlers with side effects of their
   own (Leva's OnDamage and OnExplosion, Voymastina's weapon tuning) return when it is off.
 - **Co-op:** each machine picks for its own Helldiver, as before.
+- **Co-op passives (kb_net.h, Yui 2026-12-19: every mod from now on handles the network):** a passive that protects
+  her (an immunity, a damage share) must also work where another machine applies the status or hit. The kit sets
+  `kb_net_flags` (its own bits) each frame, before the standing-by return, and calls `KbNetFrame()`; `KbNetInit(api, mod)`
+  in hellforge_mod_init. The host keeps every player's row in HellForge's shared table (joiners send theirs to it), and
+  any machine's hooks ask `KbNetFlagsOf(entity)`, whatever kit its own player picked. Faelynn 0.4.9's gas immunity is
+  the first user.
 - **Later (after the test round):** the Active Character row works for a few kits, but a Mod Options choice row gets
   cluttered past 6 or so characters. Move the picker to an overlay of its own on a key (F8, say): the installed kits
   as a grid with icon and name, the picked one marked, the rest of the roster unchanged (`<id>_roster` / `<id>_pick`).

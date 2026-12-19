@@ -59,7 +59,7 @@ static const OpRow kOpRows[] = {
     {"steady", "Counterpounce", "Never Knocked Down", OP_TOGGLE, 0, 1, 1,
      "She is never knocked down or ragdolled."},
     {"gas_immune", "Counterpounce", "Gas Immunity", OP_TOGGLE, 0, 1, 1,
-     "Any gas leaves her alone: no damage, cough or slow. Uses the helmet passive slot (Advanced Filtration), solo only."},
+     "Any gas leaves her alone: no damage, cough or slow. Only while she is the kit picked."},
     {"bark_blasts", "Last Bark", "Blasts", OP_SLIDER, 0, 12, 1,
      "Gas blasts in a ring where she goes down. 0: off."},
     {"bark_damage", "Last Bark", "Gas Damage", OP_FIELD, 0, 5000, 100,

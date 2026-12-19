@@ -15,7 +15,8 @@
  *     Combo Pounce each; stage k adds k + 1 Corrosion stacks on the strip, her hits on marked enemies deal
  *     pursuit_bonus x k more and she runs pursuit_speed x k faster, for pursuit_hold s.
  *   Determined Counterpounce (passive): never knocked down or ragdolled (steady = 1); her own gas spares her, and while
- *     she stands in it she takes damage_taken of any hit (0.1: 90% less). Gas immunity (ADVANCED FILTRATION, solo).
+ *     she stands in it she takes damage_taken of any hit (0.1: 90% less). Gas immunity (0.4.9: gas statuses refused and gas damage
+ *     cancelled on her only, while she is the kit picked; in co-op every machine spares a Faelynn player, kb_net.h).
  *   Corrosion: every second an enemy spends in her gas adds a stack (her skills add more): gas on it hits
  *     corrosion_per_stack x stacks harder, and every hit on it (anyone's) pierces shred_per_stack x stacks more armour.
  *   Last Bark: a hit that would kill her is blocked; a ring of gas blasts goes off where she stands (bark_damage a hit
@@ -40,12 +41,13 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.4.8"
+#define VERSION "0.4.9"
 #define BUILD "25480438"
 
 #define KB_STEADY 1
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
+#include "kitbase/kb_net.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
@@ -60,7 +62,7 @@ KB_ROSTER_EXPORTS(faelynn)
 KB_OPTIONS_EXPORTS(faelynn)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
-static int s_cpMax = 3, s_htMax = 10, s_acidRow = 177, s_gasImmune = 1;
+static int s_cpMax = 3, s_htMax = 10, s_acidRow = 177, s_gasImmune = 1, s_gasElement = 5;   /* 5: learned in play, 2026-12-19 */
 static float s_tmCd = 10, s_tmRadius = 5, s_tmRange = 40, s_pursuitWindow = 4, s_pursuitBonus = 0.5f, s_pursuitHold = 4, s_pursuitSpeed = 0.15f;
 static float s_khCd = 35, s_khSeconds = 8, s_khSpeed = 1.3f, s_khMult = 1.3f;
 static float s_ldCd = 45, s_ldDistance = 12, s_ldWidth = 3, s_ldStep = 3, s_ldWindow = 1.5f;
@@ -81,7 +83,7 @@ static const KbSetting kSettings[] = {
     KB_F("ld_cooldown", s_ldCd, 0, 600), KB_F("ld_distance", s_ldDistance, 2, 30), KB_F("ld_width", s_ldWidth, 0.5, 15), KB_F("ld_step", s_ldStep, 1, 10),
     KB_F("ld_window", s_ldWindow, 0, 10), KB_F("lp_climb", s_lpClimb, 0.5, 30), KB_F("lp_drop", s_lpDrop, 0.5, 50),
     KB_F("mark_mult", s_markMult, 1, 10), KB_F("mark_seconds", s_markSeconds, 0.5, 60), KB_F("mist_seconds", s_mistSeconds, 0, 60),
-    KB_F("mist_radius", s_mistRadius, 1, 20), KB_I("steady", s_steady, 0, 1), KB_I("gas_explosion", s_acidRow, 0, 100000), KB_I("gas_immune", s_gasImmune, 0, 1),
+    KB_F("mist_radius", s_mistRadius, 1, 20), KB_I("steady", s_steady, 0, 1), KB_I("gas_explosion", s_acidRow, 0, 100000), KB_I("gas_immune", s_gasImmune, 0, 1), KB_I("gas_element", s_gasElement, -1, 255),
     KB_F("bark_radius", s_barkRadius, 0, 30), KB_F("corrosion_per_stack", s_corrPer, 0, 5), KB_F("damage_taken", s_taken, 0, 1), KB_F("damage_taken_outside", s_takenOut, 0, 1), KB_I("corrosion_max", s_corrMax, 1, 20), KB_I("bark_blasts", s_barkBlasts, 0, 24), KB_I("bark_damage", s_barkDamage, 0, 100000), KB_F("shred_per_stack", s_shredPer, 0, 5), KB_F("shred_max", s_shredMax, 0, 10),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1), KB_I("hellbomb_explosion", s_hellbombRow, 0, 100000), KB_F("hellbomb_hold", s_hellbombHold, 0, 10),
 };
@@ -105,8 +107,9 @@ fprintf(f, "; Faelynn %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; Scent Trail: marked enemies take mark_mult times the damage for mark_seconds. Toxic Mist: zones of\n"
                "; mist_radius m that last mist_seconds (her own gas spares her there). steady: 1 never knocked down.\n"
                "; gas_explosion: her blasts (177: the G-4 Gas grenade's; 0: none). gas_immune: 1 any gas leaves her alone (no damage,\n"
-               "; cough or slow): ADVANCED FILTRATION in the helmet's passive slot, its gas resistance set to full (solo).\n"
-               "mark_mult = %g\nmark_seconds = %g\nmist_seconds = %g\nmist_radius = %g\nsteady = %d\ngas_explosion = %d\ngas_immune = %d\n"
+               "; cough or slow): the gas statuses never land on her and gas damage on her is cancelled, only while she is the kit\n"
+               "; picked. gas_element: the damage element gas deals (5; -1: learned from the first gas tick on an enemy).\n"
+               "mark_mult = %g\nmark_seconds = %g\nmist_seconds = %g\nmist_radius = %g\nsteady = %d\ngas_explosion = %d\ngas_immune = %d\ngas_element = %d\n"
                "; Last Bark: bark_blasts gas blasts in a ring of bark_radius m where she goes down; each hit of that gas on an enemy deals\n"
                "; at least bark_damage (0: the gas's own damage).\nbark_radius = %g\nbark_blasts = %d\nbark_damage = %d\n"
                "; Corrosion: each of her gas hits on an enemy adds a stack (Pursuit Instinct I-III add 2, 3, 4; at most corrosion_max);\n"
@@ -126,7 +129,7 @@ fprintf(f, "; Faelynn %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         (double)s_tmCd, (double)s_tmRadius, (double)s_tmRange, (double)s_pursuitWindow, (double)s_pursuitBonus, (double)s_pursuitHold, (double)s_pursuitSpeed,
         (double)s_khCd, (double)s_khSeconds, (double)s_khSpeed, (double)s_khMult,
         (double)s_ldCd, (double)s_ldDistance, (double)s_ldWidth, (double)s_ldStep, (double)s_ldWindow, (double)s_lpClimb, (double)s_lpDrop,
-        (double)s_markMult, (double)s_markSeconds, (double)s_mistSeconds, (double)s_mistRadius, s_steady, s_acidRow, s_gasImmune,
+        (double)s_markMult, (double)s_markSeconds, (double)s_mistSeconds, (double)s_mistRadius, s_steady, s_acidRow, s_gasImmune, s_gasElement,
         (double)s_barkRadius, s_barkBlasts, s_barkDamage, (double)s_corrPer, s_corrMax, (double)s_shredPer, (double)s_shredMax, (double)s_taken, (double)s_takenOut,
         (double)s_hpMult, (double)s_staminaMult, s_hellbomb, s_hellbombRow, (double)s_hellbombHold);
 }
@@ -829,6 +832,10 @@ static int NearPulse(const float at[3], double within)
     return 0;
 }
 
+static int GasOnHer(void);
+static int IsGas(const HfDamageEvent* d);
+static void GasLearn(const HfDamageEvent* d);
+static unsigned g_gasRefused, g_gasCancelled;
 /* A hit on her (HellForge's damage event; kitbase/kb_damage.h routes it here) */
 static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
@@ -861,6 +868,8 @@ static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
             }
         }
     }
+    /* 0.4.9: gas immunity: any gas (hers or not) */
+    if (GasOnHer() && IsGas(d)) { e->cancel = 1; if (g_gasCancelled++ < 6) Log("gas on her: %d damage cancelled (kind %u, element %u)", d->amount, d->kind, d->element); return; }
     /* her own gas spares her: its blasts, and its cloud (damage over time) inside her mist */
     if ((d->kind == 4 || d->kind == 2) && NearPulse(d->position, 1.5)) { e->cancel = 1; g_selfSpared++; return; }
     if (d->kind == 2 && InMist(d->position)) { e->cancel = 1; g_selfSpared++; return; }
@@ -984,32 +993,86 @@ static void StaminaFull(void)
     hf->write(actions + 0x547854 + (uintptr_t)ai * 0x78, &one, 4);
 }
 
-/* ---- gas immunity: ADVANCED FILTRATION (armor passive 13) in the helmet's passive slot, its gas resistance (passive
- * modifier row 13 x 16 + 0, key 0x6E99CCE5, x0.2) set to 0 for the mission; both undone at its end ----------------- */
-static int g_gasOn;
+/* ---- gas immunity (0.4.9, as Alva's EMS and Vector's fire immunity): the gas statuses (42-45: gassed, confused) are
+ * refused on her in the game's status build-up (game.dll+0x699E40), and gas damage on her is cancelled in the damage
+ * event. Only while the kit is picked (kb_kit_on) and gas_immune is 1. Before 0.4.9 it was ADVANCED FILTRATION in the
+ * helmet's slot with its gas resistance at 0 (a shared row), which held even with the kit off. -------------------- */
+static atomic_int g_gasOn;
+static int g_gasElem = -1;
+typedef void (*AddStatusFn)(void*, uint32_t, uint32_t, uint32_t, float, uint32_t, uint64_t);
+static AddStatusFn original_add;
+#define GASSED 32
+static struct { uint32_t e; unsigned long long ms; } g_gassed[GASSED];
+static atomic_uint g_gassedNext;
+static int GasStatus(uint32_t st) { return st >= HF_STATUS_GAS && st <= HF_STATUS_GAS_CONFUSION_2; }
+static int GassedLately(uint32_t e, unsigned long long within)
+{
+    unsigned long long now = GetTickCount64();
+    for (int i = 0; i < GASSED; i++) if (g_gassed[i].e == e && g_gassed[i].ms && now - g_gassed[i].ms <= within) return 1;
+    return 0;
+}
+static int GasOnHer(void) { return atomic_load(&g_gasOn) && s_gasImmune && kb_kit_on && g_inMission; }
+/* co-op (kb_net.h): her row's flag for gas immunity, so any machine spares a Faelynn player its gas */
+#define FAE_NET_GAS 1u
+static int GasImmuneEntity(uint32_t e)
+{
+    if (!e || !g_inMission) return 0;
+    if (e == atomic_load(&g_avatar)) return GasOnHer();
+    return (KbNetFlagsOf(e) & FAE_NET_GAS) != 0;
+}
+static void AddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float buildup, uint32_t from, uint64_t z)
+{
+    if (e && GasStatus(st))
+    {
+        unsigned i = atomic_fetch_add(&g_gassedNext, 1) % GASSED;
+        g_gassed[i].ms = 0; g_gassed[i].e = e; g_gassed[i].ms = GetTickCount64();
+        if (GasImmuneEntity(e))
+        {
+            if (g_gasRefused++ < 8) Log("gas status %u refused on %s (entity %u, build-up %.1f)", st, e == atomic_load(&g_avatar) ? "her" : "a Faelynn player", e, (double)buildup);
+            return;
+        }
+    }
+    original_add(m, e, st, r9, buildup, from, z);
+}
+static void StatusInstall(void)
+{
+    if (!hf->code_matches(game + 0x699E40, "40 55 53 57 41 55 41 57 48 8d 6c 24 d0 48 81 ec 30 01 00 00"))
+    { Log("gas immunity off: game.dll+0x699E40 is not the reviewed code"); return; }
+    if (hf->hook(self, game + 0x699E40, (void*)AddStatus, (void**)&original_add)) { Log("gas immunity off: the status hook could not be placed"); return; }
+    Log("status guard ready: gas statuses %u-%u never land on her while she is picked", HF_STATUS_GAS, HF_STATUS_GAS_CONFUSION_2);
+}
+/* gas damage: the element of damage over time on something gassed just now; a hit of any kind of it when not 0 */
+static int IsGas(const HfDamageEvent* d)
+{
+    int el = s_gasElement >= 0 ? s_gasElement : g_gasElem;
+    if (el < 0 || (int)d->element != el) return 0;
+    return d->kind == 2 || el != 0;
+}
+static void GasLearn(const HfDamageEvent* d)
+{
+    if (s_gasElement >= 0 || g_gasElem >= 0 || d->kind != 2 || d->amount <= 0 || !GassedLately(d->target, 1500)) return;
+    g_gasElem = (int)d->element;
+    Log("gas's damage element learned: %d (kind 2 on entity %u; gas_element = %d in faelynn.ini skips the learning)", g_gasElem, d->target, g_gasElem);
+}
+/* any hit on any machine in a mission: learns gas's element, and spares another Faelynn player (kb_net.h) her gas
+ * damage where this machine applies it, whatever kit this machine's player picked */
+static void NetDamage(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    HfDamagePreEvent* e = (HfDamagePreEvent*)(void*)info;
+    HfDamageEvent* d = &e->damage;
+    if (!g_inMission || e->cancel) return;
+    GasLearn(d);
+    if (d->target == atomic_load(&g_avatar) || !IsGas(d) || !GasImmuneEntity(d->target)) return;
+    e->cancel = 1;
+    static unsigned told;
+    if (told++ < 6) Log("gas on a Faelynn player (entity %u): %d damage cancelled (kind %u, element %u)", d->target, d->amount, d->kind, d->element);
+}
 static void GasImmunity(int on)
 {
-    HfField val = HF_FIELD(PassiveModifier, value), key = HF_FIELD(PassiveModifier, key);
-    HfRef row = 13u * 16u + 0u;
-    if (!on)
-    {
-        if (g_gasOn) { hf->set_live(self, row, &val, NULL, HF_LIVE_SHARED); hf->set_passives(self, HF_PASSIVE_KIT, HF_PASSIVE_KIT); Log("gas immunity off"); }
-        g_gasOn = 0;
-        return;
-    }
-    if (!s_gasImmune || g_gasOn) return;
-    HfLiveValue k;
-    memset(&k, 0, sizeof k);
-    if (!hf->get_live(self, row, &key, &k) || (uint32_t)k.base.number != 0x6E99CCE5u)
-    { Log("gas immunity: ADVANCED FILTRATION's gas resistance is not where it was reviewed (key %.0f): off", k.base.number); return; }
-    HfValue zero = HF_F32(0.0f);
-    int r = hf->set_live(self, row, &val, &zero, HF_LIVE_SHARED);
-    int p = hf->set_passives(self, HF_PASSIVE_KIT, 13);
-    HfPassives st;
-    memset(&st, 0, sizeof st);
-    hf->get_passives(self, &st);
-    g_gasOn = 1;
-    Log("gas immunity: ADVANCED FILTRATION in the helmet's slot %s (%s), its gas resistance x0 (applies: %d)", p ? "held" : "refused", st.status, r);
+    if (!on) { if (atomic_exchange(&g_gasOn, 0)) Log("gas immunity off (gas statuses refused %u, gas damage cancelled %u)", g_gasRefused, g_gasCancelled); return; }
+    if (!s_gasImmune || !kb_kit_on || atomic_load(&g_gasOn)) return;
+    atomic_store(&g_gasOn, 1);
+    Log("gas immunity on (gas element %d)", s_gasElement >= 0 ? s_gasElement : g_gasElem);
 }
 
 static void Reset(const char* why)
@@ -1082,6 +1145,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     if (!HitsInstall("knockdown guard")) return;
+    StatusInstall();   /* 0.4.9: gas immunity */
     if (hf->code_matches(game + 0x5A2BB0, "48 89 5c 24 08 48 89 6c 24 10 56 57 41 54 41 56 41 57 48 83 ec 40") &&
         hf->code_matches(game + 0x4A7550, "48 89 5c 24 18 57 48 83 ec 20 3b 15 ?? ?? ?? ?? 48 8b 1d") &&
         hf->code_matches(exe + 0x79F860, "33 c0 4c 8d 05 c7 b2 01 02 0f 1f 80 00 00 00 00 49 39 0c c0 74 0c ff c0 83 f8 04 75 f3") &&
@@ -1168,6 +1232,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_now += dt > 0 && dt < 1 ? dt : 0;
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
+    kb_net_flags = GasOnHer() ? FAE_NET_GAS : 0;   /* 0.4.9: co-op */
+    KbNetFrame();
     if (!g_inMission || !kb_kit_on) return;   /* (standing by: another kit is picked) */
     MyItems();
     MoveTrack();
@@ -1340,7 +1406,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         s_keys[0].label, s_keys[1].label, s_keys[2].label, s_cpMax);
     if (s_badKey) api->log(mod, "faelynn.ini: a key could not be read (bits %d: maul, hunt, ult); its default stays", s_badKey);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL) || api->on(mod, HF_EVENT_ENTITIES_READY, EntitiesReady, NULL)) return 1;
-    int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
+    KbNetInit(api, mod);   /* 0.4.9: co-op */
+    int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_DAMAGE_PRE, NetDamage, NULL, 0) &&
+             api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) &&
              api->on_game_thread(mod, Tick, NULL);
