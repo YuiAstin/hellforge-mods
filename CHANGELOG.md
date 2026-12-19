@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-19: Faelynn 0.4.9
+
+- Fixed: her gas immunity no longer reaches you when another character kit is picked (or when Gas Immunity is off). It used to put Advanced Filtration in the helmet's passive slot at every mission start; now gas statuses (gassed, confused) are refused and gas damage is cancelled on her alone, only while she is the picked kit. Turning Gas Immunity off in F9 takes effect at once. Thanks to ElectroDasher for the report.
+- Co-op: a Faelynn player is spared gas on every machine of the lobby, whichever kit the other players picked (every machine needs the mod, as HellForge's mod sync ensures).
+- New: a SKILLS button on her page of the options screen (F9): a short line on each skill and passive with your own numbers, and a demo clip under each.
+
 ## 2026-12-15: Loreley 0.1.20
 
 - The T-Doll body's Hellbomb and low-stamina warning now work: running her stamina dry sets it off, and her HUD warns first. In 0.1.19 neither happened.
