@@ -7,9 +7,10 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.2.2 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.2.3 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
-Wolf Spirit ran (0.2.1). The shot along the camera's line (0.2.2) and a silenced caller are not yet seen in play.
+Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). The bolt ending at the slash's reach, hits on turret
+kinds (0.2.3) and a silenced caller are not yet seen in play.
 
 | Part | State |
 |---|---|
@@ -76,6 +77,10 @@ cut in a blink.
   beside her where that line passes her, its blast only a look ([research/aiming.md](research/aiming.md)). It deals
   the slash's damage to the first enemy it meets within `slash_reach`. Wolf
   Spirit fires `s2_targets` of them, 5 degrees apart. The lines below about the heading are `slash_shot` 0, the unseen slash.
+- The bolt's life ends at `slash_reach`, where its blast's look shows how far the slash went.
+- An enemy is the kit base's `FoeKind`, or an enemy turret, or anything with the AI's enemy record (Lemuen's tests):
+  `FoeKind` alone leaves out the War Strider and the enemy's turrets, so her shots did nothing to one and charged
+  nothing (0.2.2, played).
 - The damage event does not name the projectile, so the bolt has a damage row of its own of 4: a projectile hit of
   hers of 1 to 4 within 3 s of a shot is the bolt's.
 - The slash goes out when the blade lands, or `slash_delay` (0.4 s) into a swing that hits nothing.

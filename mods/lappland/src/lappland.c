@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.2"
+#define VERSION "0.2.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -133,7 +133,7 @@ static int g_s1Charge, g_s2Charge;
 static atomic_int g_sundialOn, g_wolfOn;   /* read by the damage and hit code (other threads) */
 static double g_wolfUntil;
 static unsigned g_swings, g_meleeHits, g_slashes, g_slashHits, g_ticks, g_tickHits, g_silences, g_cuts, g_resisted, g_wolves, g_pierced;
-static unsigned g_shots, g_shotHits, g_shotPassed;
+static unsigned g_shots, g_shotHits, g_shotPassed, g_shotWhy[3];   /* why a shot's hit did nothing: no enemy, the swing's own, past the reach */
 static atomic_uint g_callsRefused;
 static uint32_t g_role = ~0u, g_players = ~0u;
 static int Wolf(void) { return atomic_load(&g_wolfOn); }
@@ -141,6 +141,34 @@ static int Wolf(void) { return atomic_load(&g_wolfOn); }
 static double Mult(void) { return 1 + (atomic_load(&g_sundialOn) ? s_s1Mult : 0) + (Wolf() ? s_s2Mult : 0); }
 static uint64_t FoeRes(uint32_t e) { for (int k = 0; k < FOES; k++) if (e && g_foe[k] == e) return g_foeRes[k]; return 0; }
 static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e, d) && UnitNode(Word(d + 12), 0, p); }
+/* An enemy kind. The kit base's FoeKind leaves out everything with a turret record, so that sentries are never targets;
+ * that also leaves out the enemy's own turrets and the War Strider (0.2.2: her shots did nothing to one and charged
+ * nothing). Lemuen's two tests bring those back: a turret that runs a behaviour, or anything with the AI's enemy record
+ * and health, that is no Helldiver's and no friend. Asked from the damage and spawn events too, so an answer is written
+ * before its key. */
+static int Enemy(uint64_t res)
+{
+    static uint64_t keys[128];
+    static int8_t vals[128];
+    if (!res || res == AVATAR) return 0;
+    unsigned h = (unsigned)(res ^ (res >> 29)) & 127;
+    for (unsigned i = 0; i < 128; i++)
+    {
+        unsigned k = (h + i) & 127;
+        if (keys[k] == res) return vals[k];
+        if (keys[k]) continue;
+        uint32_t stride;
+        int foe = FoeKind(res), more = 0;
+        if (!foe && !FriendRes(res) && !hf->component_record("AvatarComponentData", res, &stride))
+            more = (hf->component_record("TurretComponentData", res, &stride) && hf->component_record("BehaviorComponentData", res, &stride)) ||
+                   (hf->component_record("AiEnemyComponentData", res, &stride) && hf->component_record("HealthComponentData", res, &stride));
+        vals[k] = (int8_t)(foe || more);
+        keys[k] = res;
+        if (more) { static unsigned told; if (told++ < 12) Log("an enemy kind the kit base's test leaves out: %016llx (hers to hit all the same)", (unsigned long long)res); }
+        return foe || more;
+    }
+    return FoeKind(res);
+}
 
 /* ---- her damage: a round of hers spawned over an enemy, its hit set to the amount (HellForge has no call that deals
  * damage: Mostima's, Ascalon's and Loreley's way) ------------------------------------------------------------------- */
@@ -389,6 +417,9 @@ static void Charge(void)
         Log("Sundial: on until she dies (%d hits): +%.0f%% damage, %.0f%% of the hits on her cancelled", s_s1Hits, (double)s_s1Mult * 100, (double)s_s1Resist * 100);
     }
     if (!Wolf() && g_s2Charge < s_s2Hits && ++g_s2Charge >= s_s2Hits) Log("Wolf Spirit: charged (%d hits): %s starts it", s_s2Hits, s_keys[1].label);
+    static unsigned told;
+    if (told++ < 120) Log("charge: Sundial %d of %d%s, Wolf Spirit %d of %d%s", g_s1Charge, s_s1Hits, atomic_load(&g_sundialOn) ? " (on)" : "", g_s2Charge, s_s2Hits,
+                          Wolf() ? " (on: no charge while it runs)" : "");
 }
 static void WolfSpirit(void)
 {
@@ -457,12 +488,20 @@ static float CrosshairStop(const float cam[3], const float look[3], const float 
     }
     return best;
 }
-static void ShotAp(void)
+/* The bolt's rows before each shot: its armour penetration (Wolf Spirit's while it is on), and a life that ends at the
+ * slash's reach, where its blast's look shows how far the slash went (0.2.2: it flew on and met enemies it then did
+ * nothing to). The life is the reach over the bolt's own speed; the hit's own check of the reach stays, since a round
+ * is only ended between frames. */
+static float g_shotSpeed;
+static void ShotRows(void)
 {
     HfDamageInfo* d = g_shotDamage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_shotDamage) : NULL;
-    if (!d) return;
     float ap = Wolf() && s_s2Ap > s_slashAp ? s_s2Ap : s_slashAp;
-    for (int i = 0; i < 4; i++) d->armor_penetration[i] = (uint32_t)(ap + 0.5f);
+    if (d) for (int i = 0; i < 4; i++) d->armor_penetration[i] = (uint32_t)(ap + 0.5f);
+    HfProjectileSettings* p = g_shotType && g_shotSpeed > 0 && hf->projectile_row ? (HfProjectileSettings*)hf->projectile_row(g_shotType) : NULL;
+    if (!p) return;
+    p->lifetime = fmaxf(0.02f, (s_slashReach + 1.0f) / g_shotSpeed);
+    p->lifetime_variance = 0;
 }
 static void ShotReady(HfMod* mod, HfEvent event, void* user)
 {
@@ -471,8 +510,13 @@ static void ShotReady(HfMod* mod, HfEvent event, void* user)
     d->standard_damage = d->durable_damage = SHOT_MARK;
     d->demolition = 0;
     d->push_force = 0;
-    ShotAp();
-    Log("her slash's shot: its damage row marks its hits (%d standard and durable, armour penetration %u)", d->standard_damage, d->armor_penetration[0]);
+    HfProjectileSettings* p = hf->projectile_row ? (HfProjectileSettings*)hf->projectile_row(g_shotType) : NULL;
+    float speed = p ? p->velocity : 0, life = p ? p->lifetime : 0;
+    /* (the row's speed and life are read as HellForge's layout names them; only values that read as a bolt's are used) */
+    g_shotSpeed = p && speed > 20 && speed < 3000 && life > 0.05f && life < 120 ? speed : 0;
+    ShotRows();
+    Log("her slash's shot: its damage row marks its hits (%d standard and durable, armour penetration %u); the bolt flies %.0f m/s and lived %.2f s: %s", d->standard_damage,
+        d->armor_penetration[0], (double)speed, (double)life, g_shotSpeed > 0 ? "its life now ends at the slash's reach" : "not a bolt's numbers, so its life stays and it flies on past the reach");
 }
 static int ShotPackage(void)
 {
@@ -509,7 +553,7 @@ static void Shot(void)
     int wolf = Wolf(), count = wolf ? s_s2Targets : 1, sent = 0;
     double base = g_swing.base > 0 ? g_swing.base : g_swingDamage > 0 ? g_swingDamage : s_slashBase;
     double amount = base * (wolf ? 1.0 : s_slashShare) * Mult();
-    ShotAp();
+    ShotRows();
     for (int i = 0; i < count; i++)
     {
         /* Wolf Spirit's shots fan out to either side of her aim, 5 degrees apart */
@@ -1034,15 +1078,16 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     if (d->kind == 0 && d->amount <= SHOT_MARK && g_now < g_shot.until && MineHit(d))
     {
         uint8_t id[24];
-        int swung = 0, foe = Descriptor(d->target, id) && Quad(id) != AVATAR && !FriendRes(Quad(id)) && FoeKind(Quad(id));
+        int swung = 0, foe = Descriptor(d->target, id) && Quad(id) != AVATAR && !FriendRes(Quad(id)) && Enemy(Quad(id));
         for (int j = 0; j < g_swing.nhit; j++) swung |= g_swing.hit[j] == d->target;
         float reach = s_slashReach + 1.5f;
         if (!foe || swung || Dist2(d->position, g_shot.from) > reach * reach)
         {
             e->cancel = 1;
-            if (g_shotPassed++ < 20)
-                Log("Lord: a plasma shot met entity %u %.1f m out and did nothing (%s)", d->target, sqrt(Dist2(d->position, g_shot.from)),
-                    !foe ? "not an enemy" : swung ? "the swing itself hit it" : "beyond slash_reach");
+            g_shotWhy[!foe ? 0 : swung ? 1 : 2]++;
+            if (g_shotPassed++ < 40)
+                Log("Lord: a plasma shot met entity %u (kind %016llx) %.1f m out and did nothing (%s)", d->target, (unsigned long long)Quad(id),
+                    sqrt(Dist2(d->position, g_shot.from)), !foe ? "not an enemy" : swung ? "the swing itself hit it" : "beyond slash_reach");
             return;
         }
         d->amount = g_shot.amount > 0 ? g_shot.amount : 1;
@@ -1061,7 +1106,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     double mult = Mult();
     if (mult != 1) ScaleDamage(d, mult);
     /* only an enemy charges her skills, is silenced and is passed over by the swing's slash (not a crate or a fence) */
-    if (!FoeKind(Quad(tid))) return;
+    if (!Enemy(Quad(tid))) return;
     AddFoe(d->target, Quad(tid));
     QueueHit(d->target, base, 0);
 }
@@ -1076,7 +1121,7 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
-    if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
+    if (s->resource != AVATAR) { if (Enemy(s->resource)) AddFoe(s->entity, s->resource); return; }
     if (!s->authority) return;
     g_spawnEntity[g_spawnNext % 8] = s->entity;
     g_spawnNet[g_spawnNext % 8] = s->network;
@@ -1151,14 +1196,16 @@ static void Reset(const char* why)
     if (start) KitDecide();
     if (start) g_role = g_players = ~0u;   /* logged again at the mission's first frame */
     if (g_swings || g_meleeHits || g_slashes)
-        Log("%s (%s, %u players): %u swings, %u melee hits; %u slashes sent, %u landed (%u plasma shots, %u landed, %u passed over; %u damage rounds, %u "
-            "landed); %u silences, %u running abilities interrupted, %u calls for reinforcements refused; Wolf Spirit %u times; %u hits on her cancelled by "
+        Log("%s (%s, %u players): %u swings, %u melee hits; %u slashes sent, %u landed (%u plasma shots, %u landed, %u met something and did nothing: %u no "
+            "enemy, %u the swing's own, %u past the reach; %u damage rounds, %u landed); %u silences, %u running abilities interrupted, %u calls for reinforcements refused; Wolf Spirit %u times; %u hits on her cancelled by "
             "Sundial; %u hits given her armour penetration",
-            why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_swings, g_meleeHits, g_slashes, g_slashHits, g_shots, g_shotHits, g_shotPassed, g_ticks,
+            why, RoleName(g_role), g_players == ~0u ? 0 : g_players, g_swings, g_meleeHits, g_slashes, g_slashHits, g_shots, g_shotHits, g_shotPassed, g_shotWhy[0],
+            g_shotWhy[1], g_shotWhy[2], g_ticks,
             g_tickHits, g_silences, g_cuts, atomic_load(&g_callsRefused), g_wolves, g_resisted, g_pierced);
     Body(start);
     g_swings = g_meleeHits = g_slashes = g_slashHits = g_ticks = g_tickHits = g_silences = g_cuts = g_resisted = g_wolves = g_pierced = 0;
     g_shots = g_shotHits = g_shotPassed = 0;
+    memset(g_shotWhy, 0, sizeof g_shotWhy);
     memset(&g_shot, 0, sizeof g_shot);
     /* her swords go with the mission's world: the weapon's entity, and the left one's unit */
     g_w = W_IDLE;
