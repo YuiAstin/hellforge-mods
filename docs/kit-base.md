@@ -229,6 +229,21 @@ buttons. At the right, the characters with their mod icons and an Off; a click p
 - A kit on the screen answers 1 from `<kit>_options_screen(1)`, and its HUD then leaves its rows off the Mod Options Menu.
 - On a HellForge without screens nothing changes: the Mod Options Menu, as released.
 
+## What counts as an enemy
+
+`FoeKind` (`kb_friends.h`) answers per kind of unit and keeps the answer. A Helldiver or a friend is never an enemy.
+Anything else is one when a row below fits.
+
+| Kind | Test | Examples |
+|---|---|---|
+| A unit that acts | a behaviour record, no turret record, no seats | troopers, bugs, Hulks |
+| An enemy turret | a turret record and a behaviour record | a base's cannon, a tank's turret |
+| The AI's enemy | the AI's enemy record and a health record | a War Strider |
+
+- Friends come first: `FriendRes` holds sentries, emplacements, exosuits, SEAF and mods' copies of them.
+- A Helldiver-side turret missing from the friend list reads as an enemy. Add it to `kFriends`.
+- A kit's copy of `kb_friends.h` decides for that kit. Kits with an older copy keep their own tests until their next sync.
+
 ## The shared hit hook
 
 HellForge chains at most 16 hooks on one function, and every kit hooks the hit calculation (game.dll+0x129DC30). So the
