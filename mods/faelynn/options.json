@@ -59,6 +59,7 @@
  "hidden": [
   "gas_explosion",
   "hellbomb_explosion",
-  "hellbomb_hold"
+  "hellbomb_hold",
+  "gas_element"
  ]
 }
