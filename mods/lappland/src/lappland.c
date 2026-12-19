@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -412,23 +412,23 @@ static struct { int active, pending; uint32_t id; float elapsed; double at; int3
 static int32_t g_swingDamage;   /* her held weapon's last melee hit, before her bonuses */
 
 /* Her slash as a plasma shot (Yui: a placeholder along her aim): the PLAS-1 Scorcher's bolt, its blast a look with no
- * damage, fired from her chest at the point her crosshair is on (CrosshairStop). HellForge's damage event does not say
+ * damage, fired along the camera's own line from beside her. HellForge's damage event does not say
  * which projectile hit, so the bolt deals a damage row of its own of SHOT_MARK: a projectile hit of hers of 1 to
  * SHOT_MARK within a few seconds of a shot is the bolt's, and takes the slash's damage. A mark that is missed deals
  * next to nothing.
  *
  * The game itself draws no line to the crosshair when a gun fires: a shot leaves the muzzle the way the muzzle points
  * (ProjectileFire, game.dll+0x6128B0), and the body's animation is what turns the gun to the crosshair's point
- * (docs/research/aiming.md). A shot with no gun has only the second half to copy: find that point, fly to it. */
+ * (docs/research/aiming.md). A shot with no gun has no muzzle to leave, so it takes the camera's line itself. */
 #define SCORCHER_BOLT 142u
 #define SCORCHER_PACKAGE UINT64_C(0xC51F160470B34AE3)   /* packages/generated/loadout/plasma_rifle: the bolt's look */
 #define SHOT_MARK 4
 static struct { double until; int32_t amount; float from[3]; } g_shot;
 static uint32_t g_left;   /* her left sword's unit (0: not spawned this mission) */
-/* How far along the camera's line her crosshair's point is (len + 1: nothing within len). Her target is beyond her, so
- * whatever the line meets before it has passed her is passed over, as are her own unit and what she holds, leaves, and
- * the zone faces some 2 m over the ground (0.2.0 used the sight check's ray, which stops on those faces and on her
- * sword: most shots flew at a point beside her head, up and to the right). Enemies stop it: they are what she aims at. */
+/* How far along the camera's line her crosshair's point is (len + 1: nothing within len), for the shot's log. Her
+ * target is beyond her, so whatever the line meets before it has passed her is passed over, as are her own unit and
+ * what she holds, leaves, and the zone faces some 2 m over the ground (0.2.0 aimed with the sight check's ray, which
+ * stops on those: most shots flew at a point beside her head). Enemies stop it: they are what she aims at. */
 static float CrosshairStop(const float cam[3], const float look[3], const float chest[3], float len, uint32_t* filt, uint32_t* unit, unsigned passed[3])
 {
     uint32_t id, me = atomic_load(&g_avatar), mine[6] = {UnitOf(me), g_left, 0, 0, 0, 0}, slots[8] = {0};
@@ -492,19 +492,20 @@ static void Shot(void)
         memcpy(look, aim, sizeof look);
         cam[0] = me[0]; cam[1] = me[1]; cam[2] = me[2] + 1.5f;
     }
-    float hx = look[0], hy = look[1], hn = sqrtf(hx * hx + hy * hy);
-    if (hn > 0.05f) { hx /= hn; hy /= hn; } else { hx = hy = 0; }
-    float chest[3] = {me[0], me[1], me[2] + 1.25f}, from[3] = {chest[0] + hx * 0.7f, chest[1] + hy * 0.7f, chest[2]};
-    /* to the point her crosshair is on, so the shot from her chest and the crosshair meet there; with nothing within
-     * 150 m, a point that far out, which is the camera's own direction to within a degree */
+    /* It starts on the camera's own line, 0.7 m past the point of that line nearest her chest (beside her sword
+     * shoulder), and flies along it: what the screen's centre is on is what it meets, at any distance. 0.2.1 started at
+     * her chest and flew to the crosshair's point: right for a far point, but she stands left of the screen's centre,
+     * so the shot crossed the screen to the right, up to 32 degrees off the camera's line for a point 2 m from her. */
+    float chest[3] = {me[0], me[1], me[2] + 1.25f};
+    float beside = (chest[0] - cam[0]) * look[0] + (chest[1] - cam[1]) * look[1] + (chest[2] - cam[2]) * look[2];
+    if (beside < 0) beside = 0;
+    float from[3] = {cam[0] + look[0] * (beside + 0.7f), cam[1] + look[1] * (beside + 0.7f), cam[2] + look[2] * (beside + 0.7f)};
+    float dir[3] = {look[0], look[1], look[2]};
+    float off = sqrtf(Dist2(from, chest));
+    /* (what the line first meets beyond her, for the log: what the shot should hit) */
     uint32_t filt = 0, stopUnit = 0;
     unsigned passed[3];
-    float stop = CrosshairStop(cam, look, chest, 150, &filt, &stopUnit, passed), far_ = stop < 150 ? stop : 150;
-    float dir[3] = {cam[0] + look[0] * far_ - from[0], cam[1] + look[1] * far_ - from[1], cam[2] + look[2] * far_ - from[2]};
-    float dn = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-    /* a point within arm's reach of her chest gives no direction worth flying: the camera's own instead */
-    if (dn > 1.5f) { for (int k = 0; k < 3; k++) dir[k] /= dn; }
-    else memcpy(dir, look, sizeof dir);
+    float stop = CrosshairStop(cam, look, chest, 150, &filt, &stopUnit, passed);
     int wolf = Wolf(), count = wolf ? s_s2Targets : 1, sent = 0;
     double base = g_swing.base > 0 ? g_swing.base : g_swingDamage > 0 ? g_swingDamage : s_slashBase;
     double amount = base * (wolf ? 1.0 : s_slashShare) * Mult();
@@ -525,13 +526,12 @@ static void Shot(void)
     if (g_slashes++ < 60)
     {
         char on[80];
-        if (stop < 150) snprintf(on, sizeof on, "on unit %08x (filter %08x)", stopUnit, filt);
-        else snprintf(on, sizeof on, "on nothing within 150 m");
-        Log("Lord: %d plasma shot%s for %.0f each (the swing's damage %.0f%s): her crosshair's point is %.1f m from the camera %s, %.1f m from her; the shot flies "
-            "%.0f degrees %s the level, %.1f degrees off the camera's line (passed over: %u of hers, %u zone faces or leaves, %u before her)%s", sent,
-            sent == 1 ? "" : "s", amount, base, wolf ? ", Wolf Spirit" : "", (double)far_, on, (double)dn, fabs(asin(dir[2])) * 57.29578, dir[2] < 0 ? "below" : "above",
-            acos(fmax(-1.0, fmin(1.0, dir[0] * look[0] + dir[1] * look[1] + dir[2] * look[2]))) * 57.29578, passed[0], passed[1], passed[2],
-            ShotPackage() == HF_PACKAGE_RESIDENT ? "" : " (the bolt's look is still loading)");
+        if (stop < 150) snprintf(on, sizeof on, "first meets unit %08x (filter %08x) %.1f m past her", stopUnit, filt, (double)(stop - beside));
+        else snprintf(on, sizeof on, "meets nothing within 150 m");
+        Log("Lord: %d plasma shot%s for %.0f each (the swing's damage %.0f%s) along the camera's line, %.0f degrees %s the level, from %.2f m off her chest; the "
+            "line %s (passed over: %u of hers, %u zone faces or leaves, %u before her); the camera is %.1f m behind her%s", sent,
+            sent == 1 ? "" : "s", amount, base, wolf ? ", Wolf Spirit" : "", fabs(asin(dir[2])) * 57.29578, dir[2] < 0 ? "below" : "above", (double)off, on,
+            passed[0], passed[1], passed[2], (double)beside, ShotPackage() == HF_PACKAGE_RESIDENT ? "" : " (the bolt's look is still loading)");
     }
 }
 static void Slash(void)

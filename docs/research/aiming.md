@@ -47,4 +47,14 @@ A ray from the camera along its forward meets these before the target. A kit's a
 
 The kit base's `FirstWall` is a sight check and stops on zone faces and held weapons. Lappland 0.2.0 used it for her
 aim: 20 of 32 logged shots took the nearest point its code allowed, 4 m from the camera and beside her head, and flew
-up and to the right. What stopped those rays was not logged. [played] `CrosshairStop` in `mods/lappland/src/lappland.c` is the aim ray.
+up and to the right. What stopped those rays was not logged. [played] `CrosshairStop` in `mods/lappland/src/lappland.c`
+is the ray that passes these over.
+
+## Where a kit's own shot starts
+
+| Way | What the player sees | Tag |
+|---|---|---|
+| From her chest to the crosshair's point (Lappland 0.2.1) | Right for a far point. She stands left of the screen's centre, so the shot crosses the screen to the right: 1 to 6 degrees off the camera's line for a point 12 to 45 m from her, 11 to 32 degrees for a point 1.6 to 4.5 m from her | [played] |
+| Along the camera's line, starting beside her where the line passes her (Lappland 0.2.2) | The shot recedes straight into the screen's centre and meets what the centre is on, at any distance. It starts some 0.7 m off her chest, at her sword shoulder | [guess] until played |
+
+In that session the camera sat about 3.5 m behind her on level looks and nearer on steep ones. [played]
