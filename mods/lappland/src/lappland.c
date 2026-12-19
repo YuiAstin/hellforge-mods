@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.3"
+#define VERSION "0.3.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -74,7 +74,9 @@ static int s_s2Hits = 17, s_s2Targets = 2;
 static float s_s2Seconds = 20, s_s2Mult = 1.2f, s_s2Ap = 10;
 static float s_s3Speed = 20, s_s3Time = 0.5f, s_s3Damage = 600, s_s3Cooldown = 12, s_s3Width = 2.5f;
 static int s_dashPose = 1;       /* her own pose for Wolf's Path (0: the game's slide) */
-static float s_dashPoseSpeed = 1; /* how fast her clip plays (1: as made) */
+/* Her clip in two parts: its first dash_pose_split s play while she moves, fitted to the move; the rest plays where she
+ * stops, dash_pose_after times as fast as made. She is kept in place for dash_pose_hold s of it; then moving on cuts it. */
+static float s_dashPoseSplit = 1.0f, s_dashPoseAfter = 1.0f, s_dashPoseHold = 0.25f;
 static int s_coop = 1;           /* co-op handling (0: every machine acts as if alone, as 0.2.9 did) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -88,7 +90,7 @@ static const KbSetting kSettings[] = {
     KB_I("s2_hits", s_s2Hits, 1, 1000), KB_F("s2_seconds", s_s2Seconds, 1, 600), KB_F("s2_mult", s_s2Mult, 0, 10),
     KB_I("s2_targets", s_s2Targets, 1, 8), KB_F("s2_ap", s_s2Ap, 0, 12),
     KB_F("s3_speed", s_s3Speed, 5, 60), KB_F("s3_time", s_s3Time, 0.1, 2), KB_F("s3_damage", s_s3Damage, 0, 100000), KB_F("s3_cooldown", s_s3Cooldown, 0, 300),
-    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_F("dash_pose_speed", s_dashPoseSpeed, 0.2, 5), KB_I("coop", s_coop, 0, 1),
+    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_F("dash_pose_split", s_dashPoseSplit, 0.1, 1.5), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2), KB_I("coop", s_coop, 0, 1),
     KB_I("options_key", s_optionsKey, 0, 255),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
 };
@@ -127,9 +129,10 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; Wolf's Path (key_s3): she slides s3_speed m/s for s3_time s the way she moves (standing: the way you\n"
                "; look), through enemies, and no hit lands on her meanwhile. Every enemy within s3_width m of her path takes\n"
                "; s3_damage with her bonuses and is silenced. s3_cooldown s between two.\n"
-               "; dash_pose 1: her own pose while she slides (0: the game's slide). dash_pose_speed: how fast its clip plays\n"
-               "; (1: as made; the slide shows its first s3_time + 0.1 s).\n"
-               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\ndash_pose = %d\ndash_pose_speed = %g\n"
+               "; dash_pose 1: her own pose while she slides (0: the game's slide). Its clip is 1.5 s: the first dash_pose_split s\n"
+               "; play while she moves, fitted to the move; the rest plays where she stops, dash_pose_after times as fast as\n"
+               "; made. She is kept in place for dash_pose_hold s of it; after that, moving on cuts it short.\n"
+               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\ndash_pose = %d\ndash_pose_split = %g\ndash_pose_after = %g\ndash_pose_hold = %g\n"
                "; Co-op (coop 1): the host deals the hits, silences and slashes of every player who plays her, and every\n"
                "; machine draws her swords. Every player needs the same value. 0: each machine acts as if alone.\n"
                "coop = %d\n"
@@ -142,7 +145,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
-        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, (double)s_dashPoseSpeed, s_coop, s_optionsKey);
+        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, (double)s_dashPoseSplit, (double)s_dashPoseAfter, (double)s_dashPoseHold, s_coop, s_optionsKey);
 }
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
@@ -1350,6 +1353,7 @@ static void SendAnim(uint32_t entity, uint32_t event)
 #define SM_NAME UINT64_C(0x4D1C334D294DFA97)
 #define ANIM_TYPE UINT64_C(0x931E336D7646CC26)
 #define DASH_CLIP UINT64_C(0xE78558878EEB5D1F)
+#define DASH_CLIP_LEN 1.5f   /* her clip's length (its header) */
 #define SLIDE_START {UINT64_C(0xBC025188D79C20AB), UINT64_C(0x82C85FF630D9FD77), UINT64_C(0xCE22CF85EAA34D2F), UINT64_C(0xCF2D0ABA3CB5644C), UINT64_C(0x990B5EEDBA847A5E)}
 #define SLIDE_LOOP {UINT64_C(0x7380A307A54C695D), UINT64_C(0x309C1905E90B67E2), UINT64_C(0x312B718358E16687), UINT64_C(0x5D06C7E788411215), UINT64_C(0x7380A307A54C695D)}
 /* (the clip list's, the playback speed's and the event entries' place in the file; how many entries and the first
@@ -1426,7 +1430,8 @@ static void PoseSet(int on)
     for (int i = 0; i < 4; i++)
     {
         uint64_t want[5];
-        float speed = on ? s_dashPoseSpeed : 1.0f;
+        /* (while she moves: the clip's first part in the move's time) */
+        float speed = on ? fminf(s_dashPoseSplit, DASH_CLIP_LEN) / fmaxf(s_s3Time, 0.05f) : 1.0f;
         for (int k = 0; k < 5; k++) want[k] = on ? DASH_CLIP : kDash[i].game[k];
         bad += !PoseWrite(g_sm + kDash[i].clips, want, sizeof want);
         bad += !PoseWrite(g_sm + kDash[i].speed, &speed, 4);
@@ -1444,6 +1449,16 @@ static void PoseSet(int on)
 typedef uint64_t (*TrigFn)(uint64_t a, uint64_t b, uint64_t c, uint64_t d);
 static TrigFn o_trigger;
 static atomic_uint g_myUnit, g_evN;
+/* while the pose after plays: an event that takes her elsewhere (a dive, a jump, a swing, death) ends it without the
+ * dash's own exit, which would cut into what she now does */
+static atomic_int g_afterOn, g_afterTook;
+static int Takes(uint32_t e)
+{
+    static const uint32_t k[] = {0xDA2AA4D7u, 0x13AEB16Bu, 0x02888514u, 0xA8FBD3CDu, 0xAF687FD6u, 0x45FA1230u, 0x5188A4E4u, 0xB65540ABu,
+                                 0xA8A77297u, 0x46A591EBu, 0x8DEF4609u, 0xEEC0DD8Du, 0x27854699u, 0x1946A255u, 0x47D8E74Bu};
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) if (k[i] == e) return 1;
+    return 0;
+}
 static atomic_ullong g_evStartMs, g_evUntilMs;
 static struct { _Atomic uint32_t ev, ms; } g_evLog[40];
 static uint64_t TrigDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
@@ -1452,6 +1467,7 @@ static uint64_t TrigDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
     if (unit && (uint32_t)a == unit)
     {
         unsigned long long now = GetTickCount64();
+        if (atomic_load_explicit(&g_afterOn, memory_order_relaxed) && Takes((uint32_t)b)) atomic_store(&g_afterTook, 1);
         if (now < atomic_load(&g_evUntilMs))
         {
             unsigned n = atomic_fetch_add(&g_evN, 1);
@@ -1501,8 +1517,15 @@ static void TrigLogFrame(void)
     }
     Log("Wolf's Path: animation events sent to her in the 1.3 s from the press (%u):%s", n, n ? line : " none");
 }
+/* her clip's speed from now on (the start states'; the loop is never reached while her pose is in) */
+static void PoseSpeed(float speed)
+{
+    if (!g_poseOn || !g_sm) return;
+    speed = fminf(fmaxf(speed, 0.05f), 19);
+    for (int i = 0; i < 2; i++) PoseWrite(g_sm + kDash[i].speed, &speed, 4);
+}
 #define PATH_CUTS 32
-static struct { double until, start, readyAt, exitAt, standAt; float dir[2], gone; uint32_t cut[PATH_CUTS]; int ncut, told; float top; } g_path;
+static struct { double until, start, readyAt, exitAt, standAt; float dir[2], gone; uint32_t cut[PATH_CUTS]; int ncut, told, ended, after; float top, end[3]; double afterFrom; } g_path;
 static atomic_ullong g_pathSafeMs;   /* no hit lands on her before this (the damage event's thread reads it) */
 /* Not from a dive, and no dive from it: moved while she dives, she is thrown as a ragdoll (0.3.0, played). Her dive is
  * told from the game's DiveStart (game.dll+0xA50890, its first argument's first word her entity: Blaze's dodge hooks
@@ -1567,7 +1590,8 @@ static void PathPress(void)
     if (!PathDir(g_path.dir)) return;
     g_path.start = g_now;
     g_path.until = g_now + s_s3Time;
-    g_path.exitAt = g_path.until + 0.1;
+    g_path.exitAt = 0;
+    g_path.ended = g_path.after = 0;
     g_path.readyAt = g_now + s_s3Cooldown;
     g_path.gone = 0;
     g_path.ncut = 0;
@@ -1575,15 +1599,17 @@ static void PathPress(void)
     atomic_store(&g_pathSafeMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.15f) * 1000));
     atomic_store(&g_pathEndMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.1f) * 1000));
     g_path.top = top;
+    uint8_t my[24];
+    atomic_store(&g_myUnit, Descriptor(me, my) ? Word(my + 12) : 0);
+    atomic_store(&g_afterOn, 0);
     if (o_trigger && g_paths < 12)
     {
-        uint8_t my[24];
-        atomic_store(&g_myUnit, Descriptor(me, my) ? Word(my + 12) : 0);
         atomic_store(&g_evN, 0);
         atomic_store(&g_evStartMs, GetTickCount64());
         atomic_store(&g_evUntilMs, GetTickCount64() + 1300);
     }
     PoseSet(1);
+    PoseSpeed(fminf(s_dashPoseSplit, DASH_CLIP_LEN) / fmaxf(s_s3Time, 0.05f));   /* (a pose still in from the dash before) */
     SendAnim(me, EV_SLIDE);
     g_paths++;
 }
@@ -1625,7 +1651,7 @@ static void PathFrame(void)
         g_wasAt[0] = g_now;
         if (g_wasN < 8) g_wasN++;
     }
-    if (!g_alive) { if (g_now < g_path.until) g_path.until = g_now; g_path.exitAt = g_path.standAt = 0; if (g_poseOn) PoseSet(0); }
+    if (!g_alive) { if (g_now < g_path.until) g_path.until = g_now; g_path.exitAt = g_path.standAt = 0; g_path.after = 0; g_path.ended = 1; atomic_store(&g_afterOn, 0); if (g_poseOn) PoseSet(0); }
     if (g_poseOffAt && g_now >= g_poseOffAt) { g_poseOffAt = 0; PoseSet(0); }
     TrigHook();
     TrigLogFrame();
@@ -1648,7 +1674,6 @@ static void PathFrame(void)
             if (clear <= step + 0.45f)
             {
                 g_path.until = g_now;
-                g_path.exitAt = g_now + 0.1;
                 if (g_paths <= 12) Log("Wolf's Path: stopped by something %.1f m ahead after %.1f m", (double)clear, (double)g_path.gone);
             }
             else
@@ -1667,13 +1692,52 @@ static void PathFrame(void)
             PathCuts(at);
         }
     }
+    /* The move is over. With her pose in, the rest of her clip plays where she stands: its after part, at a speed that
+     * ends it in that part's own time (a move cut short by a wall has more of the clip left). Without it, the exit. */
+    if (g_path.start && !g_path.ended && g_now >= g_path.until)
+    {
+        g_path.ended = 1;
+        float len = DASH_CLIP_LEN, split = fminf(s_dashPoseSplit, len), full = s_s3Speed * s_s3Time;
+        float done = full > 0 ? split * fminf(g_path.gone / full, 1) : split, afterTime = (len - split) / fmaxf(s_dashPoseAfter, 0.2f);
+        if (g_setVelocity && me) { float v[3] = {0, 0, 0}; g_setVelocity(NULL, me, v); }
+        if (g_poseOn && g_alive && afterTime > 0.05f && PlayerPose(g_path.end, NULL))
+        {
+            PoseSpeed((len - done) / afterTime);
+            g_path.after = 1;
+            g_path.afterFrom = g_now;
+            g_path.exitAt = g_now + afterTime;
+            atomic_store(&g_afterTook, 0);
+            atomic_store(&g_afterOn, 1);
+        }
+        else g_path.exitAt = g_now + 0.1;
+    }
+    if (g_path.after && atomic_load(&g_afterTook))
+    {
+        /* something else took her (a dive, a jump, a swing): no exit of the dash's, only the game's clips back */
+        g_path.after = 0;
+        g_path.exitAt = 0;
+        atomic_store(&g_afterOn, 0);
+        if (g_poseOn) g_poseOffAt = g_now + 0.3;
+    }
+    if (g_path.after && g_path.exitAt && me)
+    {
+        if (g_now < g_path.afterFrom + s_dashPoseHold)
+        {
+            /* kept where the move ended, so the pose is seen before she runs on */
+            float v[3] = {0, 0, 0};
+            if (g_setPosition && QueryIdle()) { g_setPosition(NULL, me, g_path.end); if (g_setVelocity) g_setVelocity(NULL, me, v); }
+        }
+        else if (g_wasN >= 2 && g_wasAt[0] > g_wasAt[1] && sqrtf(Dist2(g_was[0], g_was[1])) / (float)(g_wasAt[0] - g_wasAt[1]) > 2.0f)
+            g_path.exitAt = g_now;   /* she moves on: the rest of the pose is cut */
+    }
     if (g_path.exitAt && g_now >= g_path.exitAt)
     {
         g_path.exitAt = 0;
+        g_path.after = 0;
+        atomic_store(&g_afterOn, 0);
         g_path.standAt = g_now + 0.05;
         SendAnim(me, EV_SLIDE_EXIT);
         if (g_poseOn) g_poseOffAt = g_now + 0.4;   /* once the exit has blended her pose out */
-        if (g_setVelocity && me) { float v[3] = {0, 0, 0}; g_setVelocity(NULL, me, v); }
     }
     if (g_path.standAt && g_now >= g_path.standAt)
     {
@@ -2155,7 +2219,7 @@ static const KbOption kOptions[] = {
     {"s1_hits", NULL, &s_s1Hits}, {"s1_mult", &s_s1Mult, NULL}, {"s1_resist", &s_s1Resist, NULL},
     {"s2_hits", NULL, &s_s2Hits}, {"s2_seconds", &s_s2Seconds, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_targets", NULL, &s_s2Targets}, {"s2_ap", &s_s2Ap, NULL},
     {"s3_speed", &s_s3Speed, NULL}, {"s3_time", &s_s3Time, NULL}, {"s3_damage", &s_s3Damage, NULL}, {"s3_cooldown", &s_s3Cooldown, NULL}, {"s3_width", &s_s3Width, NULL},
-    {"dash_pose", NULL, &s_dashPose}, {"dash_pose_speed", &s_dashPoseSpeed, NULL},
+    {"dash_pose", NULL, &s_dashPose}, {"dash_pose_split", &s_dashPoseSplit, NULL}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
     {"coop", NULL, &s_coop},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
 };

@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.3.3 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.3.4 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path and the co-op
@@ -164,6 +164,12 @@ As built (0.3.0):
 - Held for the dash (0.3.3, not yet seen in play): while her pose is in, those event entries are made events nobody
   sends, as Blaze's legs are freed, so the start state holds her pose until the dash's own exit. Death, prone, the
   dive, jumps and melee stay. The log lists the animation events her unit is sent during each of the first dashes.
+- Played (0.3.3): the pose holds through the dash. Its ending pose never showed: the whole clip was squeezed into
+  the move, and the exit came straight after.
+- Two parts of one clip (0.3.4, not yet seen in play): the first `dash_pose_split` (1.0 s) of the clip plays while
+  she moves, fitted to the move's time; the rest plays where she stops, at `dash_pose_after` times its own speed.
+  She is kept in place for `dash_pose_hold` (0.25 s) of it; after that, moving on cuts it short. The clip's speed
+  is the state's playback speed word, rewritten when the move ends. `dash_pose_speed` is gone.
 - Her key should be one the game leaves alone: on Space the game also asks for its own jump or climb.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive
