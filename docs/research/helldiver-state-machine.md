@@ -461,3 +461,22 @@ The melee key's code, in `game.dll` (build 25480438): [dump]
 - Each takes a pointer to her entity id inside her record of the action manager (`[game.dll+0x3326D20]`, records
   0x1238 apart; the game passes +0x53E118). They read only the id.
 - Lappland's Wolf's Path calls try where the slide ends, with her slash clip in swing 1's states for that swing.
+
+## 10. A state for a full-body pose (layer 14)
+
+Layer 14 holds what plays over the arms: climbs, stims and some emotes. Its state 10 is a slot for a pose of one's
+own: [file]
+
+| Property | Value |
+|---|---|
+| State | 0xA9CB60: one clip, looping, mask -1 (every bone), no constraints, IK chain 4 at 0 |
+| Clip list | 0xA9CC08, the game's clip `0xB5085AB1F219FFE3` |
+| In | `emote_thumbsup_chainsaw_loop` (`0xAAB42C3A`), from the default state and 24 more |
+| Out | `0xED0F0CCE`, to the default state S0 |
+| Blend in from S0 | 0.2 s, the float at 0xA9A6C4 |
+| Blend out to S0 | 0.2 s, the float at 0xA9CDF0 |
+
+- Only layer 14 listens to the two events, in 25 of its 26 states. No other layer changes state on them.
+- The layer sits over the weapon arm's layer (9), so the clip's arms show too.
+- The standing states of layer 0 still ask for foot placement. With the legs' IK chains off, the legs are the clip's.
+- Lappland's Wolf's Path puts her dash pose there (0.5.0, not yet seen in play).

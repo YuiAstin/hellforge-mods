@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.4.6"
+#define VERSION "0.5.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -41,6 +41,7 @@
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
+#include "kitbase/kb_fit.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
 #include "kitbase/kb_settings.h"
@@ -73,7 +74,10 @@ static float s_s1Mult = 0.7f, s_s1Resist = 0.4f;
 static int s_s2Hits = 17, s_s2Targets = 2;
 static float s_s2Seconds = 20, s_s2Mult = 1.2f, s_s2Ap = 10;
 static float s_s3Speed = 20, s_s3Time = 0.5f, s_s3Damage = 600, s_s3Cooldown = 12, s_s3Width = 2.5f;
-static int s_dashPose = 1;       /* her own pose for Wolf's Path (0: the game's slide) */
+static int s_dashTeleport = 1;   /* Wolf's Path sets her down s3_distance m on at once, as Ascalon's dash (0: she slides) */
+static float s_s3Distance = 10, s_dashBefore = 0.2f, s_dashAfter = 0.4f;
+static int s_gameFit = 1;        /* where she lands, the game itself is asked whether she fits (0: the mod's own looks) */
+static int s_dashPose = 1;       /* her own pose for Wolf's Path (0: none with the step, the game's slide with the slide) */
 static int s_dashGameSlide = 1;  /* Wolf's Path moves her by the game's own slide, as Blaze's dodge (0: stepped along a line) */
 static int s_dashSlash = 1;      /* she attacks where Wolf's Path ends (0: the rest of her clip plays there) */
 static int s_dashSlashTurn = 0;  /* 1: the game's own turn of her body in a swing stays on her slash */
@@ -108,7 +112,8 @@ static const KbSetting kSettings[] = {
     KB_I("s2_hits", s_s2Hits, 1, 1000), KB_F("s2_seconds", s_s2Seconds, 1, 600), KB_F("s2_mult", s_s2Mult, 0, 10),
     KB_I("s2_targets", s_s2Targets, 1, 8), KB_F("s2_ap", s_s2Ap, 0, 12),
     KB_F("s3_speed", s_s3Speed, 5, 60), KB_F("s3_time", s_s3Time, 0.1, 2), KB_F("s3_damage", s_s3Damage, 0, 100000), KB_F("s3_cooldown", s_s3Cooldown, 0, 300),
-    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_game_slide", s_dashGameSlide, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_slash_turn", s_dashSlashTurn, 0, 1), KB_I("dash_slash_body", s_dashSlashBody, 0, 1), KB_I("dash_slash_base", s_dashSlashBase, 0, 1), KB_I("dash_slash_legs", s_dashSlashLegs, 0, 1), KB_I("dash_slash_frames", s_dashSlashFrames, 1, 45), KB_F("dash_slash_linger", s_dashSlashLinger, 0, 3), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
+    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_teleport", s_dashTeleport, 0, 1), KB_F("s3_distance", s_s3Distance, 2, 30), KB_F("dash_before", s_dashBefore, 0, 2),
+    KB_F("dash_after", s_dashAfter, 0, 3), KB_I("game_fit", s_gameFit, 0, 1), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_game_slide", s_dashGameSlide, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_slash_turn", s_dashSlashTurn, 0, 1), KB_I("dash_slash_body", s_dashSlashBody, 0, 1), KB_I("dash_slash_base", s_dashSlashBase, 0, 1), KB_I("dash_slash_legs", s_dashSlashLegs, 0, 1), KB_I("dash_slash_frames", s_dashSlashFrames, 1, 45), KB_F("dash_slash_linger", s_dashSlashLinger, 0, 3), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
     KB_F("dash_pose_linger", s_dashPoseLinger, 0, 3), KB_I("shroud", s_shroud, 0, 1), KB_F("parry_window", s_parryWindow, 0.05, 2), KB_F("parry_invuln", s_parryInvuln, 0, 5), KB_F("parry_stun", s_parryStun, 0, 1000),
     KB_F("trail_seconds", s_trailSeconds, 0, 60), KB_F("trail_every", s_trailEvery, 0.2, 10), KB_F("cloud_seconds", s_cloudSeconds, 1, 60), KB_F("cloud_radius", s_cloudRadius, 1, 20),
     KB_F("smoke_stealth", s_smokeStealth, 0, 99), KB_F("forget_every", s_forgetEvery, 0.2, 10), KB_F("forget_range", s_forgetRange, 10, 300), KB_I("coop", s_coop, 0, 1),
@@ -147,9 +152,15 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; (1.2: +120%%), each slash at the swing's full damage on s2_targets enemies, and her melee and slash hits\n"
                "; with the armour penetration s2_ap (10: through any armour; 0: as they are).\n"
                "s2_hits = %d\ns2_seconds = %g\ns2_mult = %g\ns2_targets = %d\ns2_ap = %g\n"
-               "; Wolf's Path (key_s3): she slides s3_speed m/s for s3_time s the way she moves (standing: the way you\n"
-               "; look), through enemies, and no hit lands on her meanwhile. Every enemy within s3_width m of her path takes\n"
-               "; s3_damage with her bonuses and is silenced. s3_cooldown s between two.\n"
+               "; Wolf's Path (key_s3): she is set down s3_distance m on, the way she moves (standing: the way you look),\n"
+               "; past enemies, and no hit lands on her meanwhile. Every enemy within s3_width m of the way takes s3_damage\n"
+               "; with her bonuses and is silenced. s3_cooldown s between two. Her dash pose shows for dash_before s where\n"
+               "; she starts and dash_after s where she lands (dash_pose 0: no pose), and she is kept in place meanwhile.\n"
+               "; She lands only where there is ground, a clear way and room for her; a nearer spot is taken when the far\n"
+               "; one is not safe. game_fit 1: the game itself is asked whether she fits there (0: the mod's own looks).\n"
+               "s3_distance = %g\ndash_before = %g\ndash_after = %g\ngame_fit = %d\n"
+               "; dash_teleport 0: she slides s3_speed m/s for s3_time s instead, and the rest of this block applies.\n"
+               "dash_teleport = %d\n"
                "; dash_game_slide 1: the game's own slide moves her, at s3_speed, with its collision and slopes; where an\n"
                "; enemy holds her, or the game ends its slide, she is moved the rest of the way herself (0: always that).\n"
                "; dash_pose 1: her own pose while she slides (0: the game's slide). Its clip is 45 frames: frames 0 to\n"
@@ -161,7 +172,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; poses all of her (0: the game's aiming stance stays mixed into her lower spine).\n"
                "; dash_slash_base 1: her slash's body plays where her dash pose does and the swing's own body animation is\n"
                "; held back (0: it plays in the swing's body animation). dash_slash_legs 1: the game's foot placement is\n"
-               "; off for her while the slash plays, so her legs are the clip's.\n"
+               "; off for her while the slash plays, and while her dash pose shows, so her legs are the clip's.\n"
                "; dash_slash 0: the rest of the dash clip plays where she stops, dash_pose_after times as fast as made, and\n"
                "; its last frame stays for dash_pose_linger s; she is kept in place for dash_pose_hold s, then moving on\n"
                "; cuts it short.\n"
@@ -185,6 +196,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
+        (double)s_s3Distance, (double)s_dashBefore, (double)s_dashAfter, s_gameFit, s_dashTeleport,
         (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashGameSlide, s_dashSlash, s_dashSlashTurn, s_dashSlashBody, s_dashSlashBase, s_dashSlashLegs, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger,
         s_shroud, (double)s_parryWindow, (double)s_parryInvuln, (double)s_parryStun, (double)s_trailSeconds, (double)s_trailEvery, (double)s_cloudSeconds, (double)s_cloudRadius,
         (double)s_smokeStealth, (double)s_forgetEvery, (double)s_forgetRange, s_coop, s_optionsKey);
@@ -215,7 +227,8 @@ static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e
  *   - the host gives her melee hits their bonus, silences what she hits and tells her of each hit (LP_HIT): that is
  *     what charges her skills on her own machine;
  *   - a joiner cannot fire a round, so she asks the host for her slash's bolts (LP_SLASH) and Wolf's Path's cuts (LP_CUT);
- *   - every machine draws her two swords at her hands (units are each machine's own).
+ *   - every machine draws her two swords at her hands (units are each machine's own);
+ *   - her machine tells the others of each step of Wolf's Path, and each shows her dash pose itself (LP_POSE).
  * Not yet played by two players. coop 0 turns all of it off. */
 #define LP_STATE 0x4C505354u
 #define LP_SLASH 0x4C50534Cu
@@ -227,6 +240,7 @@ static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e
 #define LP_SMOKE 8u            /* she stands in her own smoke (Wolf's Shroud) */
 #define LP_PUFF 0x4C505046u
 #define LP_PARRY 0x4C505052u
+#define LP_POSE 0x4C50504Fu
 #define CUT_MAX 16
 typedef struct LpState { uint32_t flags; float mult, ap, turn[3], move[3]; } LpState;
 typedef struct LpSlash { float from[3], dir[3]; uint32_t count; int32_t amount; float ap; } LpSlash;
@@ -234,6 +248,7 @@ typedef struct LpCut { uint32_t count; int32_t amount; uint32_t net[CUT_MAX]; } 
 typedef struct LpHit { uint32_t target; int32_t base; uint32_t slash; } LpHit;
 typedef struct LpPuff { float at[3]; } LpPuff;          /* a joiner, to the host: a smoke cloud here */
 typedef struct LpParry { uint32_t attacker; } LpParry;   /* a joiner, to the host: stun what she parried (its network id) */
+typedef struct LpPose { float seconds; } LpPose;        /* her machine, to all: her dash pose shows for this long from now */
 /* a Helldiver's visibility row while it is cut (Wolf's Shroud): what was there and what was written */
 typedef struct Vis { uint32_t entity; int cut; float oldBase, wroteBase, oldFloor, wroteFloor; } Vis;
 /* her swords drawn on a Helldiver of this machine's world (DrawnFrame) */
@@ -247,7 +262,8 @@ typedef struct Other
     struct { double until; int32_t amount; float from[3], dir[3]; } shot;   /* the bolts last fired here for her */
     Drawn drawn;
     Vis vis;
-    double forgetAt, puffAt, parryAt;
+    double forgetAt, puffAt, parryAt, poseOutAt;
+    uint32_t poseUnit;   /* her unit here whose legs' IK is off for her dash pose */
 } Other;
 static Other g_others[KB_PEERS];
 static int g_inSmoke;              /* she stands in her own smoke */
@@ -2075,6 +2091,404 @@ static int PathDir(float out[2])
     out[1] = look[1] / n;
     return 1;
 }
+/* ---- Wolf's Path as a step (dash_teleport 1; Yui: "make her dash like Ascalon where she teleport between 2 points") --
+ * Where she may be set down: Ascalon's landing checks on the kit base. The ground at the spot (no body, leaf or
+ * enemy's back; no ground that is underground), within a rise and a drop, a clear way to it at waist and head height
+ * both ways, the ground under her head there, and her room by the game's own fit test (kitbase/kb_fit.h; the mod's
+ * looks where it cannot be asked). An enemy is no wall on the way: she goes through what she cuts. A spawner
+ * structure is one, though the kit counts it among her enemies. */
+#define TP_CLIMB 12.0f
+#define TP_DROP 4.0f
+static uint32_t g_tpSpawner[8];
+static int g_tpSpawners, g_tpPhantoms, g_tpUnder;
+static float g_tpPhantom[8];
+static unsigned g_tpBuried;
+static int TpSpawnerUnit(uint32_t hu) { for (int i = 0; i < g_tpSpawners; i++) if (g_tpSpawner[i] == hu) return 1; return 0; }
+static int TpBody(uint32_t hu) { return hu && FoeUnit(hu) && !TpSpawnerUnit(hu); }
+/* every surface under (x, y) from TP_CLIMB m over `ref` to TP_DROP m under it, highest first; how many */
+static int TpSurfaces(uint32_t unit, float x, float y, float ref, float* z, int max)
+{
+    float top[3] = {x, y, ref + TP_CLIMB}, down[3] = {0, 0, -1}, len = TP_CLIMB + TP_DROP;
+    uint32_t id;
+    uint8_t hits[16 * 44];
+    int k = 0;
+    if (!WorldId(&id)) return 0;
+    memset(hits, 0, sizeof hits);
+    uint32_t n = g_raycast(id, top, down, len, 2, 1, 0, 0x80000009u, unit, hits, 16);
+    if (n > 16) return 0;
+    for (uint32_t i = 0; i < n && k < max; i++)
+    {
+        float d;
+        int phantom = 0;
+        memcpy(&d, hits + 44u * i + 24, 4);
+        uint32_t hu = Word(hits + 44u * i + 28);
+        if (hu == unit || !isfinite(d) || d < 0.02f || d > len) continue;
+        uint32_t filt = ActorFilter(Word(hits + 44u * i + 32), hu);
+        if (filt == FILTER_FOLIAGE || filt == FILTER_ZONE || (hu && (filt == FILTER_BODY || filt == FILTER_RAGDOLL))) continue;
+        if (TpBody(hu)) { g_tpUnder = 1; continue; }
+        for (int q = 0; q < g_tpPhantoms; q++) phantom |= fabsf(top[2] - d - g_tpPhantom[q]) < 0.35f;
+        if (!phantom) z[k++] = top[2] - d;
+    }
+    for (int i = 1; i < k; i++)
+        for (int j = i; j > 0 && z[j] > z[j - 1]; j--) { float t = z[j]; z[j] = z[j - 1]; z[j - 1] = t; }
+    return k;
+}
+/* an enemy's body over a spot (a Bile Titan, a Charger, a hulk): the spot is taken */
+static int TpFoeAbove(uint32_t unit, const float from[3], float len)
+{
+    uint32_t id;
+    uint8_t hits[16 * 44];
+    float up[3] = {0, 0, 1};
+    if (!WorldId(&id)) return 0;
+    memset(hits, 0, sizeof hits);
+    uint32_t n = g_raycast(id, from, up, len, 2, 1, 0, 0x80000009u, unit, hits, 16);
+    for (uint32_t i = 0; i < n && i < 16; i++) if (TpBody(Word(hits + 44u * i + 28))) return 1;
+    return 0;
+}
+/* her room by the mod's own looks (where the game's test cannot be asked): nothing within 1.8 m over her feet,
+ * nothing within 0.4 m around her at knee and chest height, no enemy standing within 1.5 m */
+static int TpFitsLooks(uint32_t unit, const float at[3])
+{
+    float up[3] = {0, 0, 1}, foot[3] = {at[0], at[1], at[2] + 0.1f}, p[3];
+    int bodies = g_rayBodies, fits = 1;
+    g_rayBodies = 1;
+    float r = RayWith(unit, foot, up, 1.8f, 0, 0x80000009u, NULL);
+    if (r < 0 || r <= 1.8f) fits = 0;
+    for (int h = 0; fits && h < 2; h++)
+        for (int k = 0; fits && k < 4; k++)
+        {
+            float a = 1.5708f * (float)k + 0.785f, c[3] = {at[0], at[1], at[2] + (h ? 1.3f : 0.6f)}, dir[3] = {cosf(a), sinf(a), 0};
+            float w = RayWith(unit, c, dir, 0.4f, 0, 0x80000009u, NULL);
+            if (w < 0 || w <= 0.4f) fits = 0;
+        }
+    g_rayBodies = bodies;
+    for (int k = 0; fits && k < FOES; k++)
+    {
+        if (!g_foe[k] || !Pos(g_foe[k], p)) continue;
+        float dx = p[0] - at[0], dy = p[1] - at[1], dz = p[2] - at[2];
+        if (dx * dx + dy * dy <= 1.5f * 1.5f && dz > -2 && dz < 2.5f) fits = 0;
+    }
+    return fits;
+}
+/* A surface with another `gap` m over it is a real floor under a real roof when a look up from it meets that roof.
+ * Terrain and many rocks are solid only from above: under them the look up meets nothing, and that floor is
+ * underground. */
+static int TpRoofed(uint32_t unit, float x, float y, float z, float gap)
+{
+    float up[3] = {0, 0, 1}, foot[3] = {x, y, z + 0.1f};
+    float r = RayWith(unit, foot, up, gap + 0.5f, 0, 0x80000009u, NULL);
+    return r >= 0 && r <= gap + 0.5f && fabsf(r - (gap - 0.1f)) < 0.6f;
+}
+/* the surface `dist` m along her way that is nearest her own height, is not underground and has no huge enemy over it */
+static int TpSpotAt(uint32_t unit, const float pos[3], const float dir[2], float dist, float out[3])
+{
+    float z[16], high[16], x = pos[0] + dir[0] * dist, y = pos[1] + dir[1] * dist;
+    int n = TpSurfaces(unit, x, y, pos[2], z, 16);
+    memcpy(high, z, sizeof(float) * (size_t)(n > 0 ? n : 0));
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && fabsf(z[j] - pos[2]) < fabsf(z[j - 1] - pos[2]); j--) { float t = z[j]; z[j] = z[j - 1]; z[j - 1] = t; }
+    for (int i = 0; i < n; i++)
+    {
+        float above = 1e9f, foot[3] = {x, y, z[i] + 0.1f};
+        for (int j = 0; j < n; j++) if (high[j] > z[i] + 0.3f && high[j] < above) above = high[j];
+        if (above < 1e8f && !TpRoofed(unit, x, y, z[i], above - z[i]))
+        {
+            /* under something a look up does not meet: underground, unless it lies open before her (the top of
+             * foliage is such a thing too): near her own height, and a look from her waist to a waist over it
+             * meets nothing */
+            int open = 0;
+            if (fabsf(z[i] - pos[2]) < 1.5f)
+            {
+                float a[3] = {pos[0], pos[1], pos[2] + 0.9f}, b[3] = {x - a[0], y - a[1], z[i] + 0.9f - a[2]};
+                float len = sqrtf(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+                if (len > 0.1f)
+                {
+                    int bodies = g_rayBodies;
+                    for (int k = 0; k < 3; k++) b[k] /= len;
+                    g_rayBodies = 1;
+                    open = RayWith(unit, a, b, len, 0, 0x80000009u, NULL) > len;
+                    g_rayBodies = bodies;
+                }
+            }
+            if (!open) { g_tpBuried++; continue; }
+        }
+        if (TpFoeAbove(unit, foot, 12.0f)) continue;
+        out[0] = x; out[1] = y; out[2] = z[i];
+        return 1;
+    }
+    return 0;
+}
+/* Nothing solid between two points. The stretch within `skipA` m of `a` or `skipB` m of `b` is left out where she
+ * stands there: a ray that starts inside her meets her own gear. */
+static int TpClear(uint32_t unit, const float a[3], const float b[3], float skipA, float skipB)
+{
+    static unsigned told;
+    float v[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    uint32_t id;
+    uint8_t hits[16 * 44];
+    if (len < skipA + skipB + 0.1f) return 1;
+    for (int k = 0; k < 3; k++) v[k] /= len;
+    float from[3] = {a[0] + v[0] * skipA, a[1] + v[1] * skipA, a[2] + v[2] * skipA};
+    len -= skipA + skipB;
+    if (!WorldId(&id)) return 0;
+    memset(hits, 0, sizeof hits);
+    uint32_t n = g_raycast(id, from, v, len, 2, 1, 0, 0x80000009u, unit, hits, 16);
+    for (uint32_t i = 0; i < n && i < 16; i++)
+    {
+        float d;
+        memcpy(&d, hits + 44u * i + 24, 4);
+        uint32_t hu = Word(hits + 44u * i + 28);
+        if (hu == unit || !isfinite(d) || d < 0.02f || d > len || TpBody(hu)) continue;
+        uint32_t filt = ActorFilter(Word(hits + 44u * i + 32), hu);
+        /* no walls: leaves, bodies, and the zone faces a look meets wherever she stands. The ground has no unit
+         * and always counts. */
+        if (filt == FILTER_FOLIAGE || (hu && (filt == FILTER_BODY || filt == FILTER_RAGDOLL || filt == FILTER_ZONE))) continue;
+        if (told++ < 24)
+            Log("Wolf's Path: in the way %.2f m along a %.1f m look: unit %u, filter %08x%s", (double)d, (double)len, hu, filt, TpSpawnerUnit(hu) ? " (a spawner structure)" : "");
+        return 0;
+    }
+    return 1;
+}
+/* what is over her where she stands and is no roof is no ground anywhere on this dash (a level sheet some maps have
+ * 2 m over a flat road: the road under it read as buried) */
+static void TpPhantoms(uint32_t unit, const float pos[3])
+{
+    float zs[16];
+    g_tpPhantoms = 0;
+    int n = TpSurfaces(unit, pos[0], pos[1], pos[2], zs, 16), k = 0;
+    for (int i = 0; i < n && k < 8; i++)
+        if (zs[i] > pos[2] + 1.0f && !TpRoofed(unit, pos[0], pos[1], pos[2], zs[i] - pos[2])) g_tpPhantom[k++] = zs[i];
+    g_tpPhantoms = k;
+}
+/* *why: 1 no surface there, 2 too high or too low, 3 something in the way, 4 not the ground she would stand on,
+ * 5 she does not fit (the game's test), 6 she does not fit (the mod's looks) */
+static int TpSafeSpot(uint32_t entity, uint32_t unit, const float pos[3], const float dir[2], float dist, float rise, float out[3], int* why)
+{
+    float down[3] = {0, 0, -1};
+    if (!TpSpotAt(unit, pos, dir, dist, out)) { *why = 1; return 0; }
+    if (out[2] - pos[2] > rise || pos[2] - out[2] > 3) { *why = 2; return 0; }
+    for (int h = 0; h < 2; h++)
+    {
+        float up = h ? 1.6f : 0.9f, a[3] = {pos[0], pos[1], pos[2] + up}, b[3] = {out[0], out[1], out[2] + up};
+        if (!TpClear(unit, a, b, 0.7f, 0) || !TpClear(unit, b, a, 0, 0.7f)) { *why = 3; return 0; }
+    }
+    float head[3] = {out[0], out[1], out[2] + 1.7f};
+    int bodies = g_rayBodies;
+    g_rayBodies = 1;   /* (an enemy standing there is not the ground) */
+    float g = RayWith(unit, head, down, 2.2f, 0, 0x80000009u, NULL);
+    g_rayBodies = bodies;
+    if (g < 0 || fabsf(g - 1.7f) > 0.35f) { *why = 4; return 0; }
+    int fit = KbFitsOn(entity, unit, out);
+    if (fit < 0) fit = TpFitsLooks(unit, out) ? 1 : -1;
+    if (fit <= 0) { *why = fit ? 6 : 5; return 0; }
+    return 1;
+}
+/* Her pose for the step: Yui's dash clip, one still pose, before and after it and nothing else. It plays in a state of
+ * layer 14 of the Helldiver's machine (docs/research/helldiver-state-machine.md, section 10): a looping one-clip
+ * state with no mask, over the weapon arm's layer, which only its own two events enter and leave, and which nothing
+ * else in the machine listens to. So all of her is the clip, arms and legs, and no other layer changes state. As her
+ * slide pose: the game's clip id goes back when the dash is over; any Helldiver of this machine playing that emote
+ * meanwhile shows her pose. */
+#define SLOT_CLIP 0xA9CC08u        /* the state's one clip */
+#define SLOT_GAME UINT64_C(0xB5085AB1F219FFE3)
+#define SLOT_BLEND 0xA9A6C4u       /* the blend time of the default state's link to it */
+#define SLOT_BLEND_GAME 0.2f
+#define EV_SLOT_IN 0xAAB42C3Au
+#define EV_SLOT_OUT 0xED0F0CCEu
+static int g_slotState;            /* 0 not looked at, 1 as the game ships it, -1 not */
+static int g_slotOn;
+static double g_slotOffAt;
+static unsigned g_slotSets;
+static int SlotFind(void)
+{
+    uint64_t clip = 0;
+    float blend = 0;
+    if (g_slotState) return g_slotState > 0;
+    if (!PoseFind()) return 0;
+    g_slotState = -1;
+    /* (the game's own, or hers from an earlier write the game did not reload) */
+    if (hf->read(g_sm + SLOT_CLIP, &clip, 8) || hf->read(g_sm + SLOT_BLEND, &blend, 4) || (clip != SLOT_GAME && clip != DASH_CLIP) || !(blend > 0.01f && blend < 1))
+    {
+        Log("her dash pose: off (its state of the Helldiver's machine is not as the game ships it)");
+        return 0;
+    }
+    g_slotState = 1;
+    return 1;
+}
+static void SlotSet(int on)
+{
+    if (on && (!s_dashPose || !SlotFind() || !(s_canGet(ANIM_TYPE, DASH_CLIP) & 1)))
+    {
+        static unsigned told;
+        if (s_dashPose && g_slotState > 0 && told++ < 3) Log("her dash pose: her clip is not loaded (the mod's data/ patch)");
+        on = 0;
+    }
+    if (on) g_slotOffAt = 0;
+    if (on == g_slotOn || !g_sm || g_slotState <= 0) return;
+    uint64_t clip = on ? DASH_CLIP : SLOT_GAME;
+    float blend = on ? 0.1f : SLOT_BLEND_GAME;
+    int bad = !PoseWrite(g_sm + SLOT_CLIP, &clip, 8) + !PoseWrite(g_sm + SLOT_BLEND, &blend, 4);
+    g_slotOn = on;
+    if (on) g_slotSets++;
+    if (g_slotSets <= 3 || bad) Log("her dash pose: %s%s", on ? "her clip is in its state" : "the game's clip is back", bad ? " (a write failed)" : "");
+}
+/* Co-op: her machine tells the others of each dash (LP_POSE: how long the pose stays). A machine with the kit puts
+ * her clip in the state and sends her Helldiver there the state's events itself, so it does not rest on the game
+ * passing them on. */
+static void PoseMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    static unsigned told;
+    LpPose m;
+    memcpy(&m, payload, sizeof m);
+    Other* o = OtherOfPeer(peer, 0);
+    if (!o || !Plays(o) || !caster || caster != o->avatar || !isfinite(m.seconds)) return;
+    SlotSet(1);
+    if (!g_slotOn) return;
+    o->poseOutAt = g_now + fminf(fmaxf(m.seconds, 0.1f), 5.5f);
+    o->poseUnit = s_dashSlashLegs && LegIk(UnitOf(caster), 0) ? UnitOf(caster) : 0;
+    SendAnim(caster, EV_SLOT_IN);
+    if (told++ < 6) Log("co-op: player %016llx's Wolf's Path: her pose for %.2f s", (unsigned long long)peer, (double)m.seconds);
+}
+static struct { int phase, measured; double wantUntil, at, moveAt, outAt; uint32_t me; float dir[2], from[3], to[3], dist, top; } g_tp;
+static unsigned g_tpNone;
+static void PathCuts(const float at[3]);
+static void TpEnd(uint32_t me)
+{
+    if (g_tp.phase && g_slotOn)
+    {
+        if (me && me == g_tp.me) SendAnim(me, EV_SLOT_OUT);
+        g_slotOffAt = g_now + 0.35;   /* (once the state has blended out) */
+    }
+    LegsBack(me);
+    g_tp.phase = 0;
+    g_tp.wantUntil = 0;
+}
+static void TpBegin(uint32_t me)
+{
+    uint32_t unit = UnitOf(me);
+    float pos[3], dest[3] = {0, 0, 0}, dist = 0;
+    int found = 0, why = 0, whys[7] = {0};
+    g_tp.wantUntil = 0;
+    if (!unit || !PlayerPose(pos, NULL)) return;
+    g_tpSpawners = 0;
+    for (int k = 0; k < FOES && g_tpSpawners < 8; k++)
+        if (g_foe[k] && Spawner(g_foeRes[k]) && (g_tpSpawner[g_tpSpawners] = UnitOf(g_foe[k]))) g_tpSpawners++;
+    g_tpBuried = 0;
+    g_tpUnder = 0;
+    kb_gameFit = s_gameFit;
+    TpPhantoms(unit, pos);
+    for (float d = s_s3Distance; !found && d >= 2.0f; d -= 0.5f)
+    {
+        if (TpSafeSpot(me, unit, pos, g_tp.dir, d, fmaxf(d * 0.6f, 1.0f), dest, &why)) { found = 1; dist = d; }
+        else whys[why]++;
+    }
+    if (!found)
+    {
+        if (g_tpNone++ < 60)
+            Log("Wolf's Path: nowhere to set her down ahead from %.1f %.1f %.1f, heading %.2f %.2f (spots refused: %d no surface, %d too high or too low, %d something in the way, %d not the "
+                "ground she would stand on, %d she does not fit by the game's test, %d by the mod's looks; %u underground, %d spawner structures near)",
+                (double)pos[0], (double)pos[1], (double)pos[2], (double)g_tp.dir[0], (double)g_tp.dir[1], whys[1], whys[2], whys[3], whys[4], whys[5], whys[6], g_tpBuried, g_tpSpawners);
+        return;
+    }
+    float before = fminf(fmaxf(s_dashBefore, 0), 2), after = fminf(fmaxf(s_dashAfter, 0), 3);
+    unsigned long long ms = GetTickCount64();
+    g_path.readyAt = g_now + s_s3Cooldown;
+    g_path.ncut = 0;
+    atomic_store(&g_pathSafeMs, ms + (unsigned long long)((before + after + 0.15f) * 1000));
+    atomic_store(&g_pathEndMs, ms + (unsigned long long)((before + after + 0.1f) * 1000));
+    atomic_store(&g_myUnit, unit);
+    if (o_trigger && g_paths < 12)
+    {
+        atomic_store(&g_evN, 0);
+        atomic_store(&g_evStartMs, ms);
+        atomic_store(&g_evUntilMs, ms + 1300);
+    }
+    g_tp.phase = 1;
+    g_tp.measured = 0;
+    g_tp.me = me;
+    g_tp.at = g_now;
+    g_tp.moveAt = g_now + before;
+    g_tp.dist = dist;
+    memcpy(g_tp.from, pos, sizeof pos);
+    memcpy(g_tp.to, dest, sizeof dest);
+    SlotSet(1);
+    if (g_slotOn)
+    {
+        LpPose m = {before + after};
+        if (s_dashSlashLegs && LegIk(unit, 0)) g_legsUnit = unit;
+        SendAnim(me, EV_SLOT_IN);
+        KbSend(HF_TO_ALL, LP_POSE, &m, sizeof m);
+    }
+    if (g_paths++ < PATH_LOGS)
+        Log("Wolf's Path: a step of %.1f m, from %.1f %.1f %.2f to %.1f %.1f %.2f (%s; %u of %u asks of the game's fit test said no so far, %u not asked); her pose %s, her legs' IK %s",
+            (double)dist, (double)pos[0], (double)pos[1], (double)pos[2], (double)dest[0], (double)dest[1], (double)dest[2],
+            dist + 0.01f < s_s3Distance ? "the spots further on were refused" : "the full distance", g_fitNo, g_fitAsked, g_fitSkipped, g_slotOn ? "is in" : "is not to be had", g_legsUnit ? "off" : "on");
+}
+static void TpFrame(uint32_t me)
+{
+    float zero[3] = {0, 0, 0}, at[3];
+    int posing = g_tp.phase != 0;
+    for (int i = 0; i < KB_PEERS; i++)
+    {
+        Other* o = &g_others[i];
+        if (!o->poseOutAt) continue;
+        if (g_now < o->poseOutAt && o->peer) { posing = 1; continue; }
+        o->poseOutAt = 0;
+        if (o->avatar) SendAnim(o->avatar, EV_SLOT_OUT);
+        if (o->poseUnit && UnitOf(o->avatar) == o->poseUnit) LegIk(o->poseUnit, 1);
+        o->poseUnit = 0;
+        if (g_slotOn) g_slotOffAt = g_now + 0.35;
+    }
+    if (g_slotOffAt && g_now >= g_slotOffAt && !posing) { g_slotOffAt = 0; SlotSet(0); }
+    if (g_tp.wantUntil && !g_tp.phase)
+    {
+        if (g_now > g_tp.wantUntil || !g_alive || !me) g_tp.wantUntil = 0;
+        else if (QueryIdle()) TpBegin(me);
+    }
+    if (!g_tp.phase) return;
+    if (!g_alive || !me || me != g_tp.me) { TpEnd(me); return; }
+    if (g_tp.phase == 1)
+    {
+        int idle = QueryIdle();
+        if (g_now < g_tp.moveAt)
+        {
+            /* kept where she pressed, so her pose is seen before she goes */
+            if (idle && PlayerPose(at, NULL)) { float p[3] = {g_tp.from[0], g_tp.from[1], at[2]}; g_setPosition(NULL, me, p); if (g_setVelocity) g_setVelocity(NULL, me, zero); }
+            return;
+        }
+        if (!idle) { if (g_now > g_tp.moveAt + 0.5) { Log("Wolf's Path: the game's physics queries never came to rest: no step"); TpEnd(me); } return; }
+        float to[3] = {g_tp.to[0], g_tp.to[1], g_tp.to[2] + 0.05f};
+        g_setPosition(NULL, me, to);
+        if (g_setVelocity) g_setVelocity(NULL, me, zero);
+        /* what stood on her way is cut as she passes: every metre of it */
+        int steps = (int)ceilf(g_tp.dist);
+        for (int i = 0; i <= steps; i++)
+        {
+            float t = steps ? (float)i / (float)steps : 1, p[3];
+            for (int k = 0; k < 3; k++) p[k] = g_tp.from[k] + (g_tp.to[k] - g_tp.from[k]) * t;
+            PathCuts(p);
+        }
+        g_tp.phase = 2;
+        g_tp.outAt = g_now + fminf(fmaxf(s_dashAfter, 0), 3);
+        g_tp.moveAt = g_now;
+        if (g_paths <= PATH_LOGS)
+            Log("Wolf's Path: %.1f m, %d enem%s cut for %.0f each%s; %u hits on her came to nothing and %u dives were held so far", (double)g_tp.dist, g_path.ncut, g_path.ncut == 1 ? "y" : "ies",
+                s_s3Damage * Mult(), Asks() ? " (asked of the host)" : "", atomic_load(&g_pathSaved), atomic_load(&g_divesHeld));
+        return;
+    }
+    if (g_now < g_tp.outAt)
+    {
+        /* kept where she landed, so her pose is seen before she runs on (her height is the game's: she settles) */
+        if (QueryIdle() && PlayerPose(at, NULL)) { float p[3] = {g_tp.to[0], g_tp.to[1], at[2]}; g_setPosition(NULL, me, p); if (g_setVelocity) g_setVelocity(NULL, me, zero); }
+        if (!g_tp.measured && g_paths <= 6 && g_now >= g_tp.moveAt + 0.15)
+        {
+            g_tp.measured = 1;
+            PoseMeasure(atomic_load(&g_myUnit), !g_slotOn ? "after her step, her pose not in" : g_legsUnit ? "her dash pose, legs' IK off" : "her dash pose, legs' IK on", g_now - g_tp.at);
+        }
+        return;
+    }
+    TpEnd(me);
+}
 static void PathPress(void)
 {
     static unsigned told;
@@ -2090,6 +2504,14 @@ static void PathPress(void)
     {
         static unsigned no;
         if (no++ < 12) Log("Wolf's Path: not now (%s; her body's top is %.2f m over her feet)", diving ? "she is diving" : "she is down", (double)top);
+        return;
+    }
+    if (s_dashTeleport)
+    {
+        /* (the spot is looked for at the next frame the game's physics queries rest) */
+        if (g_tp.phase || g_tp.wantUntil || !PathDir(g_tp.dir)) return;
+        g_tp.top = top;
+        g_tp.wantUntil = g_now + 0.25;
         return;
     }
     if (!PathDir(g_path.dir)) return;
@@ -2168,6 +2590,7 @@ static void PathFrame(void)
     }
     if (!g_alive) { atomic_store(&g_baseOn, 0); g_path.base = 0; LegsBack(me); if (g_path.game) { g_path.game = 0; SlideUntune(); } if (g_now < g_path.until) g_path.until = g_now; g_path.exitAt = g_path.standAt = 0; g_path.after = g_path.slash = 0; g_path.ended = 1; atomic_store(&g_afterOn, 0); if (g_poseOn) PoseSet(0); g_slashOffAt = 0; SlashSwap(0); }
     if (g_poseOffAt && g_now >= g_poseOffAt) { g_poseOffAt = 0; PoseSet(0); }
+    TpFrame(me);
     TrigHook();
     TrigLogFrame();
     if (g_path.game && g_now < g_path.until && me)
@@ -3046,6 +3469,12 @@ static void Reset(const char* why)
     LegsBack(atomic_load(&g_avatar));
     g_measures = 0;
     if (g_poseOn) PoseSet(0);   /* the machine outlives the mission: the game's slide goes back */
+    memset(&g_tp, 0, sizeof g_tp);
+    for (int i = 0; i < KB_PEERS; i++) { g_others[i].poseOutAt = 0; g_others[i].poseUnit = 0; }
+    g_slotOffAt = 0;
+    if (g_slotOn) SlotSet(0);   /* (and the emote her dash pose borrows) */
+    if (g_fitAsked || g_tpNone) Log("%s: the game's fit test was asked %u times and said no %u times (%u not asked); no spot for Wolf's Path %u times", why, g_fitAsked, g_fitNo, g_fitSkipped, g_tpNone);
+    g_fitAsked = g_fitNo = g_fitSkipped = g_tpNone = 0;
     g_poseOffAt = 0;
     g_poses = 0;
     g_slashOffAt = 0;
@@ -3098,6 +3527,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     HitsInstall("her hits");
     KbWorldInstall();
+    KbFitInit();
     WieldPins();
     UnitsInstall();
     g_staminaOk = hf->code_matches(game + 0xA50E2D, "f3 42 0f 11 8c 11 54 78 54 00");
@@ -3216,6 +3646,7 @@ static const KbOption kOptions[] = {
     {"s1_hits", NULL, &s_s1Hits}, {"s1_mult", &s_s1Mult, NULL}, {"s1_resist", &s_s1Resist, NULL},
     {"s2_hits", NULL, &s_s2Hits}, {"s2_seconds", &s_s2Seconds, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_targets", NULL, &s_s2Targets}, {"s2_ap", &s_s2Ap, NULL},
     {"s3_speed", &s_s3Speed, NULL}, {"s3_time", &s_s3Time, NULL}, {"s3_damage", &s_s3Damage, NULL}, {"s3_cooldown", &s_s3Cooldown, NULL}, {"s3_width", &s_s3Width, NULL},
+    {"dash_teleport", NULL, &s_dashTeleport}, {"s3_distance", &s_s3Distance, NULL}, {"dash_before", &s_dashBefore, NULL}, {"dash_after", &s_dashAfter, NULL}, {"game_fit", NULL, &s_gameFit},
     {"dash_pose", NULL, &s_dashPose}, {"dash_game_slide", NULL, &s_dashGameSlide}, {"dash_slash", NULL, &s_dashSlash}, {"dash_slash_turn", NULL, &s_dashSlashTurn}, {"dash_slash_body", NULL, &s_dashSlashBody}, {"dash_slash_base", NULL, &s_dashSlashBase}, {"dash_slash_legs", NULL, &s_dashSlashLegs}, {"dash_slash_frames", NULL, &s_dashSlashFrames}, {"dash_slash_linger", &s_dashSlashLinger, NULL}, {"dash_pose_frame", NULL, &s_dashPoseFrame}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
     {"dash_pose_linger", &s_dashPoseLinger, NULL},
     {"shroud", NULL, &s_shroud}, {"parry_window", &s_parryWindow, NULL}, {"parry_invuln", &s_parryInvuln, NULL}, {"parry_stun", &s_parryStun, NULL},
@@ -3324,7 +3755,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_coopOn = s_coop != 0;
     if (!KbMsgOn(LP_STATE, "state", sizeof(LpState), sizeof(LpState), StateMessage) || !KbMsgOn(LP_SLASH, "slash", sizeof(LpSlash), sizeof(LpSlash), SlashMessage) ||
         !KbMsgOn(LP_CUT, "cut", 12, sizeof(LpCut), CutMessage) || !KbMsgOn(LP_HIT, "hit", sizeof(LpHit), sizeof(LpHit), HitMessage) ||
-        !KbMsgOn(LP_PUFF, "smoke cloud", sizeof(LpPuff), sizeof(LpPuff), PuffMessage) || !KbMsgOn(LP_PARRY, "parry", sizeof(LpParry), sizeof(LpParry), ParryMessage) || !KbCoopInit())
+        !KbMsgOn(LP_PUFF, "smoke cloud", sizeof(LpPuff), sizeof(LpPuff), PuffMessage) || !KbMsgOn(LP_PARRY, "parry", sizeof(LpParry), sizeof(LpParry), ParryMessage) || !KbMsgOn(LP_POSE, "dash pose", sizeof(LpPose), sizeof(LpPose), PoseMessage) || !KbCoopInit())
         api->log(mod, "co-op: the message or player events are unavailable: other players will not see or share her kit");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamage, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&

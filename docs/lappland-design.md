@@ -7,12 +7,12 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.4.6 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.5.0 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
-dash pose (0.3.3), and the attack that ends it with her slash clip (0.3.6). The co-op handling (0.3.0) and a
-silenced caller are not yet seen in play.
+dash pose (0.3.3), and the attack that ends it with her slash clip (0.3.6). Wolf's Path as a step (0.5.0), the co-op
+handling (0.3.0) and a silenced caller are not yet seen in play.
 
 | Part | State |
 |---|---|
@@ -140,15 +140,43 @@ cut in a blink.
 
 ### Wolf's Path (key_s3, C)
 
-Blaze's dodge (the Helldiver's slide, Dodge Probe mode 3), made longer and faster, and it cuts:
+A step past enemies that cuts them, as Ascalon's dash (0.5.0, not yet seen in play). Yui: "make her dash like
+Ascalon where she teleport between 2 points".
 
-- C slides her `s3_speed` (20 m/s) for `s3_time` (0.5 s), about 10 m, with i-frames for the whole slide. Blaze's slide
-  is 10 m/s for 0.4 s.
-- Every enemy along the path takes `s3_damage` (600) and is silenced, as her talent.
-- No grab or counter window: the damage on the path takes its place.
-- Cooldown `s3_cooldown` (12 s); her hits on the way count toward Sundial's and Wolf Spirit's charges.
+- C sets her down `s3_distance` (10 m) on, the way she moves; standing, the way the camera looks along the ground.
+- Every enemy within `s3_width` (2.5 m) of the way takes `s3_damage` (600) and is silenced, as her talent.
+- No hit lands on her from the press until 0.15 s after her pose ends.
+- Cooldown `s3_cooldown` (12 s). A press that finds no spot costs none.
 
-As built (0.3.0):
+Where she lands (`TpSafeSpot`, Ascalon's checks on the kit base):
+
+| Check | Refuses |
+|---|---|
+| A surface at the spot | Bodies, leaves, enemies' backs, zone faces and ground that is underground |
+| Height | A rise over 0.6 of the distance (1 m at least) or a drop over 3 m |
+| The way | Anything solid at waist or head height, looked for both ways. An enemy is no wall; a spawner structure is |
+| The ground under her head there | A spot whose surface a look down from her head does not meet |
+| Her room | `game_fit` 1: the game's own fit test (`kitbase/kb_fit.h`), as the Melee Sword commission. Not asked: the mod's looks |
+
+- Spots are tried from `s3_distance` down to 2 m, 0.5 m apart. The first safe one is taken.
+- A spot under a huge enemy is refused. One among enemies is not: the game's test decides her room.
+
+Her pose (Yui: "use that and only that for before and after the dash"):
+
+- Her dash clip is one still pose (`yui/lappland/dash`, 1.5 s, in `data/`).
+- It shows for `dash_before` (0.2 s) where she starts and `dash_after` (0.4 s) where she lands. She is kept in place.
+- It plays in an emote's state of layer 14
+  ([research/helldiver-state-machine.md](research/helldiver-state-machine.md), section 10). That state has no mask
+  and sits over the weapon arm's layer, so all of her is the clip.
+- `dash_slash_legs` 1 turns her legs' IK off meanwhile. `dash_pose` 0 shows no pose.
+- No attack follows the step.
+- The log measures her body in the pose on the first six steps of a mission.
+
+`dash_teleport` 0 keeps the slide below. It shows the same still pose.
+
+The slide, as built (0.3.0):
+
+- C slides her `s3_speed` (20 m/s) for `s3_time` (0.5 s), about 10 m, with i-frames for the whole slide.
 
 - It is Blaze's stepped slide: the slide's animation events, and she is moved a step each frame by the Warp Pack's
   setters. Each step looks ahead at knee and chest height and finds the ground where it lands.
@@ -347,6 +375,7 @@ answer is not built yet. Melee Sword's AOE was invisible to the joiner because i
 | Damage to enemies (blink cut, slash, Wolf's Path) | The host; a joiner asks it (a checked request) | The game's own health sync |
 | Silence | The host: enemies' abilities and calls run there | A joiner sends the enemy's network id; the mark is a kit message |
 | Moving her (blink, Wolf's Path) | Her own machine | The game's own position sync. Open: whether the host accepts it for a joiner |
+| Her dash pose | Each machine, for her Helldiver there | `LP_POSE` from her machine; a machine with the kit sends her the state's events itself |
 | Smoke clouds | The host (entities are the host's to spawn) | The game's own |
 | Detection cut and forgetting in her smoke | The host: perception runs there | Nothing to show |
 | Charges (Sundial, Wolf Spirit), cooldowns | Her own machine | Only what others must see, as a kit message |
@@ -367,6 +396,7 @@ enemies. The host's copy of the mod therefore acts for every player who plays he
 | `LP_CUT` | a joiner, to the host | Wolf's Path: the enemies she passed; the host cuts them. |
 | `LP_PARRY` | a joiner, to the host | Wolf's Shroud: the enemy she parried; the host stuns it. |
 | `LP_PUFF` | a joiner, to the host | Wolf's Shroud: a smoke cloud where she stands; the host makes it for everyone. |
+| `LP_POSE` | her machine, to all | Wolf's Path: her dash pose shows for this long. Each machine puts her clip in the state. |
 
 - **Her melee:** the host sees a hit dealt by her Helldiver, gives it her bonus and silences its target.
 - **Whose bolt a hit is:** the host's bolts for different players look alike to the damage event, so a marked hit
@@ -380,6 +410,8 @@ To find out with two players:
 
 - Whether joiners see the bolts the host fires.
 - Whether the host accepts a joiner moving herself (Wolf's Path).
+- What a player without the mod sees during her dash pose. If the game passes the state's events on, it is 0.6 s of
+  the emote the state belongs to.
 - Whether her melee hits on enemies are raised on the host with her Helldiver as their dealer.
 - Wolf Spirit's armour penetration does not reach a joiner's melee hits, nor her cuts when the host stands by.
 - Kills from the host's rounds for a joiner are credited to the host.
@@ -388,7 +420,7 @@ To find out with two players:
 
 | Choice | Decided |
 |---|---|
-| Her C | Blaze's slide, further and faster, damaging and silencing everything on its path (no grab). |
+| Her C | A step as Ascalon's dash, damaging and silencing everything on its way (no grab). Blaze's slide stays as `dash_teleport` 0. |
 | Charging | Sundial and Wolf Spirit by hits, as her offensive recovery (Sundial turns on by itself when charged; Z is her swords); Wolf's Path on a cooldown. |
 | Silence's reach | An enemy's special options: whatever has a timer (Yui). By its option row: a cooldown of 4 s or more at its longest, a shared slot, or an area lock. Its plain attacks stay. |
 | Her body | A normal Helldiver body, as the other Arknights kits. |
