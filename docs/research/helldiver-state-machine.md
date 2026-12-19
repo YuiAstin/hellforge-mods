@@ -384,6 +384,8 @@ A swing with the Saber sends five events at once: `aim_hip`, `0xE24C534D`, `0x8D
 - Layer 9's states use mask 40 (chest, arms, neck, head), play at speed 1 and end with `melee_done`.
 - `melee_generic` goes to six layer-18 states (S4, S20, S32, S42, S46, S62; mask 41, the left arm). Their speed is 0:
   a held pose. `melee_done` takes them back.
+- Layer 1's swing states name constraint 3 in their 0x70 list and layer 9's name constraint 0 (the count is at the
+  state's +0x70). The slide's states and layer 18's name none.
 - A state's end event is sent its end time (0.2 s here) before the clip ends. No state handles `0xE62AFEFC`, the
   layer-18 states' own end.
 - The first swing's clips: layer 1 `0x20730EDC49A22000` (1.33 s), layer 9 `0x0A4F3DFD8A4CBCC5` (1.0 s), layer 0

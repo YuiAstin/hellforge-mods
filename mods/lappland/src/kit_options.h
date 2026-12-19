@@ -50,6 +50,8 @@ static const OpRow kOpRows[] = {
      "On: her own pose while she slides. Off: the game's slide.", NULL, 1, OP_LIVE},
     {"dash_slash", "Wolf's Path", "Attack At The End", OP_TOGGLE, 0, 1, 1,
      "On: she attacks where the slide ends, as the melee key would; on a sword the swing is her own slash. Off: the rest of her clip plays there.", NULL, 1, OP_LIVE},
+    {"dash_slash_turn", "Wolf's Path", "Slash: Game's Body Turn", OP_TOGGLE, 0, 1, 0,
+     "On: the game's own turn of her body in a swing stays on top of her slash. Off: the slash plays as made.", NULL, 1, OP_LIVE},
     {"dash_pose_frame", "Wolf's Path", "Pose: Dash Frames", OP_SLIDER, 1, 45, 1,
      "Frames of her 45-frame clip that play while she moves.", NULL, 1, OP_LIVE},
     {"dash_pose_hold", "Wolf's Path", "Pose: Hold", OP_SLIDER, 0, 1.5f, 0.05f,

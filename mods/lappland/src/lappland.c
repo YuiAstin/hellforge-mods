@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.6"
+#define VERSION "0.3.7"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -75,6 +75,7 @@ static float s_s2Seconds = 20, s_s2Mult = 1.2f, s_s2Ap = 10;
 static float s_s3Speed = 20, s_s3Time = 0.5f, s_s3Damage = 600, s_s3Cooldown = 12, s_s3Width = 2.5f;
 static int s_dashPose = 1;       /* her own pose for Wolf's Path (0: the game's slide) */
 static int s_dashSlash = 1;      /* she attacks where Wolf's Path ends (0: the rest of her clip plays there) */
+static int s_dashSlashTurn = 0;  /* 1: the game's own turn of her body in a swing stays on her slash */
 /* Her clip (45 frames at 30 a second) in two parts: frames 0 to dash_pose_frame play while she moves, fitted to the
  * move; the rest is for a dash that ends without her attack (dash_slash 0, or the game refusing one): it plays where she stops, dash_pose_after times as fast as made, and its last frame stays for
  * dash_pose_linger s. Yui's clip: she starts to stand up at frame 37 and is fully posed at 45. She is kept in place for
@@ -95,7 +96,7 @@ static const KbSetting kSettings[] = {
     KB_I("s2_hits", s_s2Hits, 1, 1000), KB_F("s2_seconds", s_s2Seconds, 1, 600), KB_F("s2_mult", s_s2Mult, 0, 10),
     KB_I("s2_targets", s_s2Targets, 1, 8), KB_F("s2_ap", s_s2Ap, 0, 12),
     KB_F("s3_speed", s_s3Speed, 5, 60), KB_F("s3_time", s_s3Time, 0.1, 2), KB_F("s3_damage", s_s3Damage, 0, 100000), KB_F("s3_cooldown", s_s3Cooldown, 0, 300),
-    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
+    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_slash_turn", s_dashSlashTurn, 0, 1), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
     KB_F("dash_pose_linger", s_dashPoseLinger, 0, 3), KB_I("coop", s_coop, 0, 1),
     KB_I("options_key", s_optionsKey, 0, 255),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
@@ -138,10 +139,11 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; dash_pose 1: her own pose while she slides (0: the game's slide). Its clip is 45 frames: frames 0 to\n"
                "; dash_pose_frame play while she moves, fitted to the move.\n"
                "; dash_slash 1: where the slide ends she attacks, as the melee key would; on a sword with dash_pose 1 the\n"
-               "; swing is her own slash. She is kept in place for dash_pose_hold s from the stop.\n"
+               "; swing is her own slash. She is kept in place for dash_pose_hold s from the stop. dash_slash_turn 1: the\n"
+               "; game's own turn of her body in a swing stays on top of her slash (0: the slash plays as made).\n"
                "; dash_slash 0: the rest of the clip plays where she stops, dash_pose_after times as fast as made, and its\n"
                "; last frame stays for dash_pose_linger s; after dash_pose_hold s, moving on cuts it short.\n"
-               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\ndash_pose = %d\ndash_slash = %d\ndash_pose_frame = %d\ndash_pose_after = %g\ndash_pose_hold = %g\ndash_pose_linger = %g\n"
+               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\ndash_pose = %d\ndash_slash = %d\ndash_slash_turn = %d\ndash_pose_frame = %d\ndash_pose_after = %g\ndash_pose_hold = %g\ndash_pose_linger = %g\n"
                "; Co-op (coop 1): the host deals the hits, silences and slashes of every player who plays her, and every\n"
                "; machine draws her swords. Every player needs the same value. 0: each machine acts as if alone.\n"
                "coop = %d\n"
@@ -154,7 +156,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
-        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashSlash, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger, s_coop, s_optionsKey);
+        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashSlash, s_dashSlashTurn, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger, s_coop, s_optionsKey);
 }
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
@@ -1547,34 +1549,37 @@ static void PoseSpeed(float speed)
  * (layers 0 and 1), the sword arm's (layer 9) and the left arm's pose (layer 18).
  * Her clip is 0.33 s and the game's swing 1.33 s. A swing state sends its end 0.2 s before its clip ends, which would
  * fade her clip out from its fourth frame: the end goes to the clip's end. Layer 1 plays by a variable and layer 18
- * holds its pose still: both get the speed 1, so every layer shows the same frame of her clip. */
+ * holds its pose still: both get the speed 1, so every layer shows the same frame of her clip.
+ * 0.3.6, played: her body twisted to the left in the slash, her clip's spine being right. The slide's states, where
+ * her pose showed as made, name no constraint; a swing's body states name one (3) and its arm states another (0).
+ * Those lists are emptied for her swing, as Blaze's are (dash_slash_turn 1 keeps them). */
 #define SLASH_CLIP UINT64_C(0x078514B820406C95)
 #define SLASH_END 0.02f
 #define SPEED_ONE 0x3F800000u
 /* (the clip list's place in the file and its length; the end time's place, 0 for none; the speed's place and the
- * game's word there, 0 for none; the game's clips) */
-static const struct { uint32_t clips, n, end, speed, speedGame; uint64_t game[10]; } kSlash[] = {
-    {0x38078, 1, 0x3801C, 0x384A0, 0x7F90001Du, {UINT64_C(0x20730EDC49A22000)}},   /* layer 1: standing, still (S60) */
-    {0x38A78, 10, 0x38A1C, 0x38EE4, 0x7F90001Du,                                   /* standing, moving (S62) */
+ * game's word there, 0 for none; the place of the count of its one constraint, 0 for none; the game's clips) */
+static const struct { uint32_t clips, n, end, speed, speedGame, con; uint64_t game[10]; } kSlash[] = {
+    {0x38078, 1, 0x3801C, 0x384A0, 0x7F90001Du, 0x38040, {UINT64_C(0x20730EDC49A22000)}},   /* layer 1: standing, still (S60) */
+    {0x38A78, 10, 0x38A1C, 0x38EE4, 0x7F90001Du, 0x38A40,                                   /* standing, moving (S62) */
      {UINT64_C(0x20730EDC49A22000), UINT64_C(0x3C6C069F9F0C95B6), UINT64_C(0x8D713FD2400ADB78), UINT64_C(0x9839DD3CC7855CB7), UINT64_C(0x3BE9DFAE8429EFCA),
       UINT64_C(0x9D72691F1CE97EB1), UINT64_C(0xCBC29826CE9E30FC), UINT64_C(0x9A7AD84CF3E58771), UINT64_C(0x1E4814DF9608DC5B), UINT64_C(0x3C6C069F9F0C95B6)}},
-    {0x2C140, 1, 0x2C0E4, 0x2C538, 0x7F90001Du, {UINT64_C(0x62180269CC46E4A3)}},   /* crouching, still (S22) */
-    {0x2CAE0, 10, 0x2CA84, 0x2CF1C, 0x7F90001Du,                                   /* crouching, moving (S24) */
+    {0x2C140, 1, 0x2C0E4, 0x2C538, 0x7F90001Du, 0x2C108, {UINT64_C(0x62180269CC46E4A3)}},   /* crouching, still (S22) */
+    {0x2CAE0, 10, 0x2CA84, 0x2CF1C, 0x7F90001Du, 0x2CAA8,                                   /* crouching, moving (S24) */
      {UINT64_C(0x62180269CC46E4A3), UINT64_C(0x41A661A3C8A1EB4E), UINT64_C(0xC0C90A3C57F6C51F), UINT64_C(0x69CC2250A78AAC0E), UINT64_C(0xF19507A6F8B1B84A),
       UINT64_C(0x065B0B6C2BBEB4AC), UINT64_C(0xD105A028EB59E7FA), UINT64_C(0xFAA8D0A45B67B85F), UINT64_C(0xB1B456F74AAA528E), UINT64_C(0x41A661A3C8A1EB4E)}},
-    {0x103C0, 5, 0x10364, 0, 0,                                                    /* layer 0 (S53) */
+    {0x103C0, 5, 0x10364, 0, 0, 0,                                                    /* layer 0 (S53) */
      {UINT64_C(0xB62588A8DDC4B13F), UINT64_C(0x8BE6A7F1CD53572B), UINT64_C(0xF3F24358840AA5FA), UINT64_C(0x9E3DAF105292EA10), UINT64_C(0xB62588A8DDC4B13F)}},
-    {0x26DFA0, 1, 0x26DF44, 0, 0, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},                 /* layer 9: the sword arm (S156, S169, S316, S329) */
-    {0x2715D8, 1, 0x27157C, 0, 0, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},
-    {0x295080, 1, 0x295024, 0, 0, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},
-    {0x2984D8, 1, 0x29847C, 0, 0, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},
+    {0x26DFA0, 1, 0x26DF44, 0, 0, 0x26DF68, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},                 /* layer 9: the sword arm (S156, S169, S316, S329) */
+    {0x2715D8, 1, 0x27157C, 0, 0, 0x2715A0, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},
+    {0x295080, 1, 0x295024, 0, 0, 0x295048, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},
+    {0x2984D8, 1, 0x29847C, 0, 0, 0x2984A0, {UINT64_C(0x0A4F3DFD8A4CBCC5)}},
 #define SLASH_GENERIC {UINT64_C(0xC3E1A362BB7510B3), UINT64_C(0xE9B286B4E68EBE26), UINT64_C(0x68C8B07069CDDEE8), UINT64_C(0xE9F72B52EEC5036B), UINT64_C(0xC3E1A362BB7510B3)}
-    {0xAA7598, 5, 0, 0xAA7788, 0, SLASH_GENERIC},                                  /* layer 18: melee_generic (S4, S20, S32, S42, S46, S62) */
-    {0xAAA3E8, 5, 0, 0xAAA5D8, 0, SLASH_GENERIC},
-    {0xAAC1D0, 1, 0, 0xAAC374, 0, {UINT64_C(0xACBA7052F11802C8)}},
-    {0xAAD858, 1, 0, 0xAAD9FC, 0, {UINT64_C(0xACBA7052F11802C8)}},
-    {0xAAE2B0, 5, 0, 0xAAE4A0, 0, SLASH_GENERIC},
-    {0xAB1118, 5, 0, 0xAB1308, 0, SLASH_GENERIC},
+    {0xAA7598, 5, 0, 0xAA7788, 0, 0, SLASH_GENERIC},                                  /* layer 18: melee_generic (S4, S20, S32, S42, S46, S62) */
+    {0xAAA3E8, 5, 0, 0xAAA5D8, 0, 0, SLASH_GENERIC},
+    {0xAAC1D0, 1, 0, 0xAAC374, 0, 0, {UINT64_C(0xACBA7052F11802C8)}},
+    {0xAAD858, 1, 0, 0xAAD9FC, 0, 0, {UINT64_C(0xACBA7052F11802C8)}},
+    {0xAAE2B0, 5, 0, 0xAAE4A0, 0, 0, SLASH_GENERIC},
+    {0xAB1118, 5, 0, 0xAB1308, 0, 0, SLASH_GENERIC},
 };
 #define NSLASH (int)(sizeof kSlash / sizeof kSlash[0])
 static int g_slashState;      /* 0 not looked at, 1 as the game ships it, -1 not */
@@ -1594,13 +1599,14 @@ static void SlashSwap(int on)
         bad += !PoseWrite(g_sm + kSlash[i].clips, want, 8 * kSlash[i].n);
         if (kSlash[i].end) { float e = on ? SLASH_END : 0.2f; bad += !PoseWrite(g_sm + kSlash[i].end, &e, 4); }
         if (kSlash[i].speed) { uint32_t w = on ? SPEED_ONE : kSlash[i].speedGame; bad += !PoseWrite(g_sm + kSlash[i].speed, &w, 4); }
+        if (kSlash[i].con) { uint32_t c = on && !s_dashSlashTurn ? 0 : 1; bad += !PoseWrite(g_sm + kSlash[i].con, &c, 4); }
     }
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&hz);
     g_slashOn = on;
     if (on) g_slashSwaps++;
     if (g_slashSwaps <= 4 || bad)
-        Log("her slash after the dash: %s (%.2f ms)%s", on ? "her clip in the sword swing's states" : "the game's swing back",
+        Log("her slash after the dash: %s (%.2f ms)%s", on ? s_dashSlashTurn ? "her clip in the sword swing's states, their constraints kept" : "her clip in the sword swing's states, their constraints off" : "the game's swing back",
             (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)(hz.QuadPart ? hz.QuadPart : 1), bad ? " (some writes failed)" : "");
 }
 static int SlashFind(void)
@@ -1612,7 +1618,7 @@ static int SlashFind(void)
     for (int i = 0; i < NSLASH; i++)
     {
         uint64_t got[10] = {0};
-        uint32_t sp[2] = {0, 0};
+        uint32_t sp[2] = {0, 0}, con = 1;
         float end = 0;
         int ours = 1, games = 1;
         if (hf->read(g_sm + kSlash[i].clips, got, 8 * kSlash[i].n)) games = ours = 0;
@@ -1620,12 +1626,13 @@ static int SlashFind(void)
         /* the game's own, or hers from an earlier write the game did not reload */
         if (kSlash[i].end && (hf->read(g_sm + kSlash[i].end, &end, 4) || !(fabsf(end - 0.2f) < 1e-4f || fabsf(end - SLASH_END) < 1e-4f))) games = ours = 0;
         if (kSlash[i].speed && (hf->read(g_sm + kSlash[i].speed, sp, 8) || (sp[0] != kSlash[i].speedGame && sp[0] != SPEED_ONE) || sp[1] != 0x7FA00000u)) games = ours = 0;
+        if (kSlash[i].con && (hf->read(g_sm + kSlash[i].con, &con, 4) || con > 1)) games = ours = 0;
         if (!(games || ours))
         {
             Log("her slash after the dash: the game's swing plays (the sword swing's states are not as the game ships them at list %d: another mod's?)", i);
             return 0;
         }
-        stale |= ours || (kSlash[i].end && fabsf(end - SLASH_END) < 1e-4f) || (kSlash[i].speed && sp[0] != kSlash[i].speedGame);
+        stale |= ours || (kSlash[i].end && fabsf(end - SLASH_END) < 1e-4f) || (kSlash[i].speed && sp[0] != kSlash[i].speedGame) || !con;
     }
     g_slashState = 1;
     if (stale) { g_slashOn = 1; SlashSwap(0); }
@@ -2415,7 +2422,7 @@ static const KbOption kOptions[] = {
     {"s1_hits", NULL, &s_s1Hits}, {"s1_mult", &s_s1Mult, NULL}, {"s1_resist", &s_s1Resist, NULL},
     {"s2_hits", NULL, &s_s2Hits}, {"s2_seconds", &s_s2Seconds, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_targets", NULL, &s_s2Targets}, {"s2_ap", &s_s2Ap, NULL},
     {"s3_speed", &s_s3Speed, NULL}, {"s3_time", &s_s3Time, NULL}, {"s3_damage", &s_s3Damage, NULL}, {"s3_cooldown", &s_s3Cooldown, NULL}, {"s3_width", &s_s3Width, NULL},
-    {"dash_pose", NULL, &s_dashPose}, {"dash_slash", NULL, &s_dashSlash}, {"dash_pose_frame", NULL, &s_dashPoseFrame}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
+    {"dash_pose", NULL, &s_dashPose}, {"dash_slash", NULL, &s_dashSlash}, {"dash_slash_turn", NULL, &s_dashSlashTurn}, {"dash_pose_frame", NULL, &s_dashPoseFrame}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
     {"dash_pose_linger", &s_dashPoseLinger, NULL},
     {"coop", NULL, &s_coop},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},

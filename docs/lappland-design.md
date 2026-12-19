@@ -7,12 +7,12 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.3.6 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.3.7 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
-dash pose (0.3.3). The attack that ends it (0.3.6), the co-op handling (0.3.0) and a silenced caller are not yet
-seen in play.
+dash pose (0.3.3), and the attack that ends it with her slash clip (0.3.6). The co-op handling (0.3.0) and a
+silenced caller are not yet seen in play.
 
 | Part | State |
 |---|---|
@@ -172,7 +172,7 @@ As built (0.3.0):
   to the move's time; the rest plays where she stops, at `dash_pose_after` times its own speed, and the last frame
   stays for `dash_pose_linger` (0.3 s). She is kept in place for `dash_pose_hold` (0.35 s); after that, moving on
   cuts it short. The clip's speed is the state's playback speed word, rewritten when the move ends.
-- **The attack that ends it (0.3.6, not yet seen in play).** Yui: "after dashing make her do the regular attack and
+- **The attack that ends it (0.3.6).** Yui: "after dashing make her do the regular attack and
   replace it animation with that", with a second clip, the slash standing up (10 frames, 0.33 s).
   - Where the move ends she attacks as the melee key would: the game's own melee start on her action record
     ([research/helldiver-state-machine.md](research/helldiver-state-machine.md), section 9). The weapon's hit, her
@@ -185,6 +185,12 @@ As built (0.3.0):
   - She is kept in place for `dash_pose_hold`. The log gives the ability started, whether a swing's events reached
     her, and how long after the start the hit landed.
   - The export held one clip, saved under the CQC-9 swing's id. The dash is frames 0 to 37 of the first clip.
+  - Played (0.3.6): the attack starts and her clip plays (ability 1, the swing's events reach her; 0.6 ms for the
+    writes). Her body twists to the left in the slash; Yui: the clip's spine is right.
+  - Constraints off (0.3.7, not yet seen in play): the slide's states name no constraint, and her pose showed there
+    as made. A swing's layer-1 states name constraint 3 and its layer-9 states constraint 0. Both lists are emptied
+    while her clip is in, as Blaze's swing states are. `dash_slash_turn` 1 keeps them. Which bones each turns is
+    not known.
 - Her key should be one the game leaves alone: on Space the game also asks for its own jump or climb.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive
