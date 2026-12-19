@@ -34,6 +34,8 @@ static const OpRow kOpRows[] = {
      "How long she sprints before the bar empties, times a Helldiver's.", NULL, 0, OP_NEXT_MISSION},
     {"shot_ends", "Lord", "Plasma Shot Ends at Reach", OP_TOGGLE, 0, 1, 1,
      "On: the shot ends at the slash's reach. Off: it flies on, and past the reach it does nothing.", NULL, 1, OP_LIVE},
+    {"shot_speed", "Lord", "Plasma Shot Speed", OP_SLIDER, 20, 300, 10,
+     "Metres a second the ending shot flies. Faster ends less exactly at the reach.", NULL, 1, OP_LIVE},
     {"slash_angle", "Lord", "Slash Width", OP_SLIDER, 2, 30, 1,
      "Degrees to either side of the way you look an unseen slash still reaches an enemy.", NULL, 1, OP_LIVE},
     {"left_turn_x", "Her Swords", "Left Sword Turn X", OP_SLIDER, -180, 180, 5,

@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.2.8 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.2.9 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4).
 The bolt ending at the slash's reach, hits on what an enemy wears (0.2.5) and a silenced caller are not yet seen in play.
@@ -84,6 +84,9 @@ cut in a blink.
   Spirit fires `s2_targets` of them, 5 degrees apart. The lines below about the heading are `slash_shot` 0, the unseen slash.
 - The bolt's life ends at `slash_reach`, where its blast's look shows how far the slash went (`shot_ends` 1). The
   Scorcher bolt's own life reads 0, so the life is set whenever its speed reads as a bolt's. `shot_ends` 0 lets it fly on.
+- A round is ended between frames. At 550 m/s a frame's step is 9 m or more, and the bolt ended short of a War
+  Strider 12 m away (0.2.8, played). The ending bolt flies `shot_speed` (80 m/s) and lives one frame longer than the
+  reach takes, so it ends at the reach or a little past it, and whatever it lands on counts.
 - An enemy is the kit base's `FoeEntity`: an enemy kind (turrets and the War Strider too), or what one wears or holds.
   A hit on a jump trooper's pack charges her and silences its wearer when the holder is known
   (see [kit-base.md](kit-base.md), "What counts as an enemy").
