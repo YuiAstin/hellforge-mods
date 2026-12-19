@@ -325,3 +325,28 @@ The engine's state machine is in helldivers2.exe (Themida), so its event rules c
 | state type 3 and its variable (0x78) | change the variable on `Base/Stand/Idle/Idle` |
 | the 0x70 list, 0x88 list and flags | copy unchanged until a test shows their use |
 | unnamed events with a role in the wiring (an end event of rifle states in layer 2, one sent after `land_dodge`, three in the aim layer) | log 1 |
+
+## 8. The slide (`action_slide`)
+
+The slide is three states of layer 1, twice: one set for a crouching Helldiver and one for a standing one. [file]
+
+| Part | Crouching | Standing | Clip length | What ends it |
+|---|---|---|---|---|
+| Start | S2 | S40 | 0.333 s | its own end event (`0xC3B52186`, 0.1 s before the clip's end) goes to the loop |
+| Loop | S1 | S39 | 0.317 s, looped | `action_slide_exit` |
+| Exit | S3 | S41 | 0.483 s | its own end event (`0x4E14502E`) goes to S5 (crouching) or S43 (standing, the layer's default) |
+
+- `action_slide` (`0x3064EDCC`) goes to S2 from layer 1's states 1 to 32 and to S40 from states 39 to 70.
+- Each state blends 5 clips by `aim_horizontal` (variable 35): tents at 0, 0.25, 0.5, 0.75 and 1. Clip 2 is straight
+  ahead (the variable's default is 0.5). The loop's clips 0 and 4 are the same clip.
+- Layer 0 goes to `Base/Crouch/Idle/Idle` (S16, clip `0xE826FAEACCD8D978`) on the same event: the crouch under it.
+- The states have no mask (full body) and no IK weights.
+
+| Part | Clips 0 to 4 | Clip list at (file offset) |
+|---|---|---|
+| Start | `bc025188d79c20ab` `82c85ff630d9fd77` `ce22cf85eaa34d2f` `cf2d0aba3cb5644c` `990b5eedba847a5e` | 0x257F8, 0x311F0 |
+| Loop | `7380a307a54c695d` `309c1905e90b67e2` `312b718358e16687` `5d06c7e788411215` `7380a307a54c695d` | 0x25298, 0x30C48 |
+| Exit | `0f7ad8f2ffbc465e` `51ba57f7ae216001` `bd66b3cd6651dc80` `7775587c6b3cd964` `be461aa936708655` | 0x25D70, 0x317B0 |
+
+Lappland's Wolf's Path sends `action_slide`, then `action_slide_exit` 0.6 s later. A pose of her own goes into these
+lists while she dashes, as Blaze's swing goes into the CQC-9's (`swing_swap.h`).

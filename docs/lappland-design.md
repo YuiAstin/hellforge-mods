@@ -151,6 +151,9 @@ As built (0.3.0):
   the slash's armour penetration (`slash_ap`, or `s2_ap` in Wolf Spirit).
 - Every hit on her is cancelled from the press until 0.15 s after the slide.
 - Played (0.3.0): the slide, its cuts and its cooldown bar work. Pressed during a dive it threw her as a ragdoll.
+- **Her dash pose (not built):** the slide is three states of the Helldiver's layer 1 (start, loop, exit), each 5
+  clips by horizontal aim ([research/helldiver-state-machine.md](research/helldiver-state-machine.md), section 8).
+  A clip of Yui's own goes into those lists while she dashes, as Blaze's swing does; no game clip is replaced.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive
   asked for during the slide is not started.
