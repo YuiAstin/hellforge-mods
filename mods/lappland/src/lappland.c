@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.7"
+#define VERSION "0.2.8"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -774,32 +774,37 @@ static void SwordAbort(const char* why)
     g_sword = g_wNew = 0;
     g_w = W_IDLE;
 }
-/* The unit a weapon's Equipment record names for its holster, and whether the game has it: 1, 0, or -1 for none */
-static int HolsterUnit(uint64_t res, uint64_t* unit)
+/* A weapon with a scabbard: its Equipment type record names a second unit (+0xC8), made with the weapon (the instance's
+ * +8, 48 bytes per index in the Equipment manager) and linked to her holster node for as long as she carries it. A
+ * "?" sat on her hip while her sword was out: a scabbard whose unit the game does not have. Her sword has none, so
+ * its own is hidden, and her sidearm's before the sidearm goes. */
+static uint32_t ScabbardUnit(uint32_t e)
 {
-    uint32_t stride = 0;
-    HfEquipment* e = res ? (HfEquipment*)hf->component_record("EquipmentComponentData", res, &stride) : NULL;
-    *unit = e ? e->holster_unit : 0;
-    return *unit && s_canGet ? (int)(s_canGet(UNIT_TYPE, *unit) & 1) : -1;
+    uintptr_t m = (uintptr_t)hf_global_EquipmentManager(self), arr;
+    uint32_t i, u = 0;
+    if (!e || !m || !Lookup(m + 0x20, e, 1048576, &i) || i >= 0x10000 || !(arr = Pointer(m + 0x40))) return 0;
+    return ReadAt(arr + 48u * i + 8, &u, 4) ? u : 0;
 }
-/* The Saber's Equipment record names a second unit for its holster: a "?" sat on her hip while her sword was drawn,
- * since that unit is of the Saber's own package, which is not loaded for her copy. Her sword has no scabbard: her
- * copy's record, which is her own, names none. */
-static void SwordScabbard(void)
+/* the scabbard unit a kind's record names, and whether the game has it: 1, 0, or -1 for none or unknown */
+static int ScabbardKind(uint64_t res, uint64_t* unit)
 {
-    static int done;
-    uint32_t stride = 0;
-    uint64_t was = 0;
-    if (done || !g_swordEntity) return;
-    HfEquipment* mine = (HfEquipment*)hf->component_record("EquipmentComponentData", g_swordEntity, &stride);
-    HfEquipment* base = (HfEquipment*)hf->component_record("EquipmentComponentData", HF_ENTITY_CQC2_SABER, &stride);
-    if (!mine) { static int told; if (!told++) Log("her swords: her sword has no Equipment record yet"); return; }
-    done = 1;
-    int loaded = HolsterUnit(g_swordEntity, &was);
-    if (mine != base && was) mine->holster_unit = 0;
-    Log("her swords: the Saber's holster unit is %016llx (%s), at node %08x: %s", (unsigned long long)was,
-        loaded < 0 ? "none" : loaded ? "loaded" : "not loaded: the \"?\" on her hip", mine->holster_node,
-        mine == base ? "her copy shares the Saber's record, left as it is" : was ? "her sword now has none" : "nothing to change");
+    HfFn_EquipmentTypeRecord type = hf_fn_EquipmentTypeRecord(self);
+    uintptr_t r = type && res ? (uintptr_t)type(res) : 0;
+    *unit = 0;
+    if (!r || !ReadAt(r + 0xC8, unit, 8) || !*unit) return -1;
+    return s_canGet ? (int)(s_canGet(UNIT_TYPE, *unit) & 1) : -1;
+}
+static void ScabbardHide(uint32_t e, const char* whose)
+{
+    static uint32_t told[4];
+    uint32_t u = ScabbardUnit(e);
+    if (!u || !s_unitShow) return;
+    s_unitShow(u, 0, 1);
+    for (int i = 0; i < 4; i++)
+    {
+        if (told[i] == u) return;
+        if (!told[i]) { told[i] = u; Log("her swords: %s scabbard is unit %08x: hidden", whose, u); return; }
+    }
 }
 static void ZPress(void)
 {
@@ -822,8 +827,12 @@ static void ZPress(void)
     g_wOld = slots[1];
     g_wOldRes = ResOf(g_wOld);
     g_wPkg = 0;
-    SwordScabbard();
-    { uint64_t u = 0; int l = HolsterUnit(g_wOldRes, &u); Log("her swords: her sidearm's own holster unit is %016llx (%s)", (unsigned long long)u, l < 0 ? "none" : l ? "loaded" : "not loaded"); }
+    {
+        uint64_t a = 0, b = 0;
+        int la = ScabbardKind(HF_ENTITY_CQC2_SABER, &a), lb = ScabbardKind(g_wOldRes, &b);
+        Log("her swords: scabbards: the Saber's kind names unit %016llx (%s); her sidearm's kind names %016llx (%s), its own is unit %08x", (unsigned long long)a,
+            la < 0 ? "none" : la ? "loaded" : "not loaded", (unsigned long long)b, lb < 0 ? "none" : lb ? "loaded" : "not loaded", ScabbardUnit(g_wOld));
+    }
     if (!LoadoutPackage(HF_ENTITY_CQC2_SABER, &g_wPkg)) g_wPkg = 0;   /* the Saber's sounds and swings (her model is in the mod's own package) */
     g_w = W_PACKAGE;
     g_wAt = g_now + 8;
@@ -872,6 +881,7 @@ static void SwordFrame(void)
     case W_SPAWNED:
         if (g_now < g_wAt) break;
         if (ResOf(g_sword) != g_swordEntity) { SwordAbort("the sword does not read as one"); break; }
+        ScabbardHide(g_wOld, "her sidearm's");   /* before it goes: an orphan of it would stay on her hip */
         WieldTake(me, g_sword, KB_SLOT_SECONDARY);   /* drops her sidearm */
         if (g_wOld) SwordRemove(g_wOld, g_wOldRes);
         WieldAsk(KB_SLOT_SECONDARY, "her sword in hand");
@@ -881,14 +891,7 @@ static void SwordFrame(void)
         break;
     case W_HELD:
         if (ResOf(g_sword) != g_swordEntity) SwordAbort("the sword is gone");
-        else if (g_wOld && g_now > g_wSwapAt + 2)
-        {
-            /* (once the sidearm she had is gone: whether its holster unit, if any, is still the game's) */
-            uint64_t u = 0;
-            int l = HolsterUnit(g_wOldRes, &u);
-            Log("her swords: 2 s on, her old sidearm %u %s; its holster unit %s", g_wOld, ResOf(g_wOld) == g_wOldRes ? "is still there" : "is gone", l < 0 ? "none" : l ? "loaded" : "not loaded");
-            g_wOld = 0;
-        }
+        else ScabbardHide(g_sword, "her sword's");   /* each frame, should the game show it again */
         break;
     case W_BACKSPAWNED:
         if (g_now < g_wAt) break;
