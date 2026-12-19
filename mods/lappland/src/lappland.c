@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.3.4"
+#define VERSION "0.3.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -74,9 +74,13 @@ static int s_s2Hits = 17, s_s2Targets = 2;
 static float s_s2Seconds = 20, s_s2Mult = 1.2f, s_s2Ap = 10;
 static float s_s3Speed = 20, s_s3Time = 0.5f, s_s3Damage = 600, s_s3Cooldown = 12, s_s3Width = 2.5f;
 static int s_dashPose = 1;       /* her own pose for Wolf's Path (0: the game's slide) */
-/* Her clip in two parts: its first dash_pose_split s play while she moves, fitted to the move; the rest plays where she
- * stops, dash_pose_after times as fast as made. She is kept in place for dash_pose_hold s of it; then moving on cuts it. */
-static float s_dashPoseSplit = 1.0f, s_dashPoseAfter = 1.0f, s_dashPoseHold = 0.25f;
+/* Her clip (45 frames at 30 a second) in two parts: frames 0 to dash_pose_frame play while she moves, fitted to the
+ * move; the rest plays where she stops, dash_pose_after times as fast as made, and its last frame stays for
+ * dash_pose_linger s. Yui's clip: she starts to stand up at frame 37 and is fully posed at 45. She is kept in place for
+ * dash_pose_hold s from the stop; then moving on cuts it. */
+static int s_dashPoseFrame = 37;
+static float s_dashPoseAfter = 1.0f, s_dashPoseHold = 0.35f, s_dashPoseLinger = 0.3f;
+#define s_dashPoseSplit ((float)s_dashPoseFrame / 30.0f)
 static int s_coop = 1;           /* co-op handling (0: every machine acts as if alone, as 0.2.9 did) */
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -90,7 +94,8 @@ static const KbSetting kSettings[] = {
     KB_I("s2_hits", s_s2Hits, 1, 1000), KB_F("s2_seconds", s_s2Seconds, 1, 600), KB_F("s2_mult", s_s2Mult, 0, 10),
     KB_I("s2_targets", s_s2Targets, 1, 8), KB_F("s2_ap", s_s2Ap, 0, 12),
     KB_F("s3_speed", s_s3Speed, 5, 60), KB_F("s3_time", s_s3Time, 0.1, 2), KB_F("s3_damage", s_s3Damage, 0, 100000), KB_F("s3_cooldown", s_s3Cooldown, 0, 300),
-    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_F("dash_pose_split", s_dashPoseSplit, 0.1, 1.5), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2), KB_I("coop", s_coop, 0, 1),
+    KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
+    KB_F("dash_pose_linger", s_dashPoseLinger, 0, 3), KB_I("coop", s_coop, 0, 1),
     KB_I("options_key", s_optionsKey, 0, 255),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
 };
@@ -129,10 +134,11 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; Wolf's Path (key_s3): she slides s3_speed m/s for s3_time s the way she moves (standing: the way you\n"
                "; look), through enemies, and no hit lands on her meanwhile. Every enemy within s3_width m of her path takes\n"
                "; s3_damage with her bonuses and is silenced. s3_cooldown s between two.\n"
-               "; dash_pose 1: her own pose while she slides (0: the game's slide). Its clip is 1.5 s: the first dash_pose_split s\n"
-               "; play while she moves, fitted to the move; the rest plays where she stops, dash_pose_after times as fast as\n"
-               "; made. She is kept in place for dash_pose_hold s of it; after that, moving on cuts it short.\n"
-               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\ndash_pose = %d\ndash_pose_split = %g\ndash_pose_after = %g\ndash_pose_hold = %g\n"
+               "; dash_pose 1: her own pose while she slides (0: the game's slide). Its clip is 45 frames: frames 0 to\n"
+               "; dash_pose_frame play while she moves, fitted to the move; the rest plays where she stops, dash_pose_after\n"
+               "; times as fast as made, and its last frame stays for dash_pose_linger s. She is kept in place for\n"
+               "; dash_pose_hold s from the stop; after that, moving on cuts it short.\n"
+               "s3_speed = %g\ns3_time = %g\ns3_damage = %g\ns3_cooldown = %g\ns3_width = %g\ndash_pose = %d\ndash_pose_frame = %d\ndash_pose_after = %g\ndash_pose_hold = %g\ndash_pose_linger = %g\n"
                "; Co-op (coop 1): the host deals the hits, silences and slashes of every player who plays her, and every\n"
                "; machine draws her swords. Every player needs the same value. 0: each machine acts as if alone.\n"
                "coop = %d\n"
@@ -145,7 +151,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
-        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, (double)s_dashPoseSplit, (double)s_dashPoseAfter, (double)s_dashPoseHold, s_coop, s_optionsKey);
+        (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger, s_coop, s_optionsKey);
 }
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
@@ -1700,12 +1706,12 @@ static void PathFrame(void)
         float len = DASH_CLIP_LEN, split = fminf(s_dashPoseSplit, len), full = s_s3Speed * s_s3Time;
         float done = full > 0 ? split * fminf(g_path.gone / full, 1) : split, afterTime = (len - split) / fmaxf(s_dashPoseAfter, 0.2f);
         if (g_setVelocity && me) { float v[3] = {0, 0, 0}; g_setVelocity(NULL, me, v); }
-        if (g_poseOn && g_alive && afterTime > 0.05f && PlayerPose(g_path.end, NULL))
+        if (g_poseOn && g_alive && afterTime + s_dashPoseLinger > 0.05f && PlayerPose(g_path.end, NULL))
         {
-            PoseSpeed((len - done) / afterTime);
+            PoseSpeed((len - done) / fmaxf(afterTime, 0.03f));
             g_path.after = 1;
             g_path.afterFrom = g_now;
-            g_path.exitAt = g_now + afterTime;
+            g_path.exitAt = g_now + afterTime + s_dashPoseLinger;   /* (the state holds the clip's last frame meanwhile) */
             atomic_store(&g_afterTook, 0);
             atomic_store(&g_afterOn, 1);
         }
@@ -2219,7 +2225,8 @@ static const KbOption kOptions[] = {
     {"s1_hits", NULL, &s_s1Hits}, {"s1_mult", &s_s1Mult, NULL}, {"s1_resist", &s_s1Resist, NULL},
     {"s2_hits", NULL, &s_s2Hits}, {"s2_seconds", &s_s2Seconds, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_targets", NULL, &s_s2Targets}, {"s2_ap", &s_s2Ap, NULL},
     {"s3_speed", &s_s3Speed, NULL}, {"s3_time", &s_s3Time, NULL}, {"s3_damage", &s_s3Damage, NULL}, {"s3_cooldown", &s_s3Cooldown, NULL}, {"s3_width", &s_s3Width, NULL},
-    {"dash_pose", NULL, &s_dashPose}, {"dash_pose_split", &s_dashPoseSplit, NULL}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
+    {"dash_pose", NULL, &s_dashPose}, {"dash_pose_frame", NULL, &s_dashPoseFrame}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
+    {"dash_pose_linger", &s_dashPoseLinger, NULL},
     {"coop", NULL, &s_coop},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
 };

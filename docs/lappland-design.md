@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.3.4 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.3.5 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path and the co-op
@@ -166,10 +166,11 @@ As built (0.3.0):
   dive, jumps and melee stay. The log lists the animation events her unit is sent during each of the first dashes.
 - Played (0.3.3): the pose holds through the dash. Its ending pose never showed: the whole clip was squeezed into
   the move, and the exit came straight after.
-- Two parts of one clip (0.3.4, not yet seen in play): the first `dash_pose_split` (1.0 s) of the clip plays while
-  she moves, fitted to the move's time; the rest plays where she stops, at `dash_pose_after` times its own speed.
-  She is kept in place for `dash_pose_hold` (0.25 s) of it; after that, moving on cuts it short. The clip's speed
-  is the state's playback speed word, rewritten when the move ends. `dash_pose_speed` is gone.
+- Two parts of one clip (0.3.5, not yet seen in play). Yui's clip is 45 frames at 30 a second: the dash pose to
+  frame 37, then she stands up, fully posed at 45. Frames 0 to `dash_pose_frame` (37) play while she moves, fitted
+  to the move's time; the rest plays where she stops, at `dash_pose_after` times its own speed, and the last frame
+  stays for `dash_pose_linger` (0.3 s). She is kept in place for `dash_pose_hold` (0.35 s); after that, moving on
+  cuts it short. The clip's speed is the state's playback speed word, rewritten when the move ends.
 - Her key should be one the game leaves alone: on Space the game also asks for its own jump or climb.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive
