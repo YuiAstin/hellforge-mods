@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.4.4"
+#define VERSION "0.4.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1634,8 +1634,10 @@ static void PoseSpeed(float speed)
  * 0.3.6, played: her body twisted to the left in the slash, her clip's spine being right. The slide's states, where
  * her pose showed as made, name no constraint; a swing's body states name one (3) and its arm states another (0).
  * Those lists are emptied for her swing (dash_slash_turn 1 keeps them). Played (0.3.7): no word that it helped.
- * 0.3.8: the clip itself. The game's swing clips keep boss_aim, a bone 2 m ahead of her, straight ahead whatever her
- * body root does; her export left it unposed, 41 degrees to her right. data/ holds the clip with it put ahead. */
+ * The clip itself: the game's swing clips keep three aim bones (boss_aim, aim_weapon, weapon_aim) at fixed places 2 m
+ * ahead of her, whatever her body and sword hand do, and the constraints turn her trunk by them. An export leaves
+ * them riding on their parents: weapon_aim, on her sword hand, ended under her feet and her spine bent to an L
+ * (0.4.4, played). data/ holds her clip with the three at the game's places (tools/lappland/slash_aim_bones.py). */
 #define SLASH_CLIP UINT64_C(0x078514B820406C95)
 #define SLASH_END 0.02f
 #define SPEED_ONE 0x3F800000u

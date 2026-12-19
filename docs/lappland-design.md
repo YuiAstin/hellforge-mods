@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.4.4 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.4.5 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -221,7 +221,7 @@ As built (0.3.0):
     `boss` turns from -59 to -41 degrees. HD2SDK exports it unposed, 2.02 m along `boss`'s own y axis: with her
     `boss` at -41 degrees it sits 41 degrees to her right. The game's slide clips leave it unposed too, which fits
     the dash pose showing as made. `data/`'s slash has it keyed to the game's place
-    (`tools/lappland/slash_boss_aim.py`). What reads the bone is not known.
+    (the tool is now `tools/lappland/slash_aim_bones.py`). What reads the bone is not known.
   - All three swings of the sword's set hold her clip (0.3.8): swinging just before the dash made the attack the
     set's second swing, which played the game's clip (0.3.7, played).
   - Played (0.3.8): the same twist. `boss_aim` was not it.
@@ -248,6 +248,23 @@ As built (0.3.0):
     - While her clip is in, layer 9's 12 swing states have no mask. `dash_slash_body` 0 keeps mask 40.
   - `dash_slash_turn` is still 1 in Yui's settings since his 0.3.7 test: each run since kept the constraints.
   - Refused attacks (0.4.0's log: 3 of 9 dashes). 0.4.1 logs her record's three state words on a refusal.
+    All share bit 39 of the second word, and `stagger_loco` or `stagger_end` reach her around them.
+  - Played (0.4.4): her spine makes an L in the slash, "ever since the blender animation fix".
+  - The three aim bones (0.4.5, not yet seen in play). The game's swing clips hold `boss_aim`, `aim_weapon` and
+    `weapon_aim` still in model space, on every frame:
+
+    | Bone | Parent | The game's swing clip | Her third export |
+    |---|---|---|---|
+    | `boss_aim` | `boss` | (0, 2.02, 1.32), facing ahead | (1.31, 1.47, 0.65 to 0.85), 41 degrees to her right |
+    | `aim_weapon` | `attach_weapon`, under the chest | (0, 2.02, 1.32), turned 90 degrees about up | (0, 2.0 to 2.1, 0.45 to 0.95), tilted with her trunk |
+    | `weapon_aim` | `attach_hand_r` | (0, 2.00, 1.33), facing ahead | (-1.61, 0.80, 0.03) at the start, (0.47, 0.01, -0.92) at frame 14 |
+
+    - The export leaves them riding on their parents. `weapon_aim` follows her sword hand and ends under her feet.
+    - The swing's constraints name `aim_weapon` (3) and `weapon_aim` (0, 14). [guess] They bend her trunk to bring
+      the bone back on the aim: the L. Before Yui's Blender fix the bones sat behind her: the twist to the left.
+    - `data/` holds the third export with the three bones at the game's places on all 46 frames, built by
+      `tools/lappland/slash_aim_bones.py`. 0.3.8 moved `boss_aim` alone, which changed nothing.
+    - `head_aim` is not one of them: the game's clips leave it riding on the head.
 - Her key should be one the game leaves alone: on Space the game also asks for its own jump or climb.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive

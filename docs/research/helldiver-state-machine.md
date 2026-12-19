@@ -418,8 +418,13 @@ A swing with the Saber sends five events at once: `aim_hip`, `0xE24C534D`, `0x8D
 - The first swing's clips: layer 1 `0x20730EDC49A22000` (1.33 s), layer 9 `0x0A4F3DFD8A4CBCC5` (1.0 s), layer 0
   `0xB62588A8DDC4B13F` (0.67 s), layer 18 0.17 s clips.
 
-- The swing's body clip keys `boss_aim` (a leaf under `boss`) to one place in model space, (0, 2.02, 1.32) facing
-  ahead, whatever `boss` does. The slide's clips and the arm clip leave it at its rest, 2.02 m along `boss`'s y. [file]
+- The swing's body clip keys three aim bones to fixed places in model space on every frame, whatever their parents
+  do: `boss_aim` at (0, 2.02, 1.32) facing ahead, `aim_weapon` at the same place turned 90 degrees about up, and
+  `weapon_aim` at (0, 2.00, 1.33) facing ahead. The arm clip does the same for `aim_weapon` (0, 2.02, 1.64) and
+  `weapon_aim` (0, 1.83, 1.20). `head_aim` rides on the head, 2.02 m along its -z. [file]
+- A clip that leaves `aim_weapon` or `weapon_aim` riding on the chest or the hand bends her trunk while a swing's
+  constraints are on. [played, Lappland 0.4.4]
+- The slide's clips leave `boss_aim` at its rest, 2.02 m along `boss`'s y. [file]
 
 Swing 1's places in the file:
 
