@@ -214,6 +214,8 @@ As built (0.3.0):
     Those 24 event entries are quieted while her clip is in.
   - Another weapon's swing (0.3.9): told from the swing's events (or the ability, 1 to 3, without the event hook).
     The game's ids go back at once and its swing ends by itself.
+  - A third export (in `data/` since 0.3.9's second install, not yet seen in play): the same 14 moving frames and
+    last pose, from a higher start (the body root at 0.67 m, not the dash pose's 0.29 m).
 - Her key should be one the game leaves alone: on Space the game also asks for its own jump or climb.
 - Not from a dive or the ground (0.3.1): C does nothing for 1.5 s after her dive starts (the game's `DiveStart`,
   hooked as Blaze's dodge hooks it) or while her body's top is under 0.9 m over her feet (prone, thrown). A dive
