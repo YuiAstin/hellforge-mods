@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.4.2"
+#define VERSION "0.4.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -793,7 +793,13 @@ static void SwingFrame(void)
         g_swing.pending = 1;
         g_swing.nhit = 0;
         g_swing.base = 0;
-        if (g_swings++ < 12) Log("Lord: a swing (melee ability %u)", id);
+        if (g_swings++ < 200)
+        {
+            uint32_t sl[8] = {0};
+            uintptr_t inv = InventoryRecord(me);
+            uint32_t sel = inv && ReadAt(inv, sl, sizeof sl) ? sl[7] : 0, held = sel >= 1 && sel <= 3 ? sl[sel - 1] : 0;
+            Log("Lord: a swing (melee ability %u; in hand: slot %u, %016llx)", id, sel, (unsigned long long)ResOf(held));
+        }
     }
     g_swing.active = act;
     g_swing.id = id;
@@ -1870,9 +1876,39 @@ static void SlideStop(uint32_t me)
     }
     SlideUntune();
 }
+/* A spawner structure (Commando Plus's list: HD2Runtime's catalogue, kind "structure") runs abilities, so it is an
+ * enemy to the kit: hurt, silenced, and passed by the dash's rays as any enemy. Played (0.4.2): she dashed through a
+ * fabricator. The dash's rays look for these apart, and one ahead stops her as a wall does. */
+static const uint64_t kSpawner[] = {
+    0x0DF874E208040D2Full, 0x8C31B749759CBD61ull, 0xBC2AF8548C6D5E06ull, 0x9B58C95349D051F9ull, 0x97DD3178E9F0AB70ull, 0x8901F188DB366B4Bull, 0xF78BF0FF5C62140Dull,
+    0x36CC8EAD2BB18D78ull, 0xB6A181ADCF547AEBull, 0x4776A1CF3F19A13Bull, 0x3A2CEF12ED32A088ull, 0x095686275A113614ull, 0xA36F5938D78A0349ull, 0xAFC719AF96F10DC3ull,
+    0xF0B98FB953B13960ull, 0x4FB8EB356AC8553Eull, 0x22CC0ED4CEB9CB68ull, 0x5158E582FBEB26BDull, 0xA1A7B76B29088843ull, 0x4232EE48E2CFD24Eull, 0xA8AE6952B375EF6Cull,
+    0x5336583C1F8BA745ull, 0x7DF314C744F0D935ull, 0xA8B999A49716BF41ull, 0xB3C9CDB79DC17937ull};
+static int Spawner(uint64_t res) { for (size_t i = 0; i < sizeof kSpawner / sizeof kSpawner[0]; i++) if (kSpawner[i] == res) return 1; return 0; }
+/* how far along dir a ray first meets a spawner structure (more than len: none) */
+static float SpawnerAhead(uint32_t unit, const float from[3], const float dir[3], float len)
+{
+    uint32_t id, units[8];
+    uint8_t hits[16 * 44];
+    float best = len + 1;
+    int nu = 0;
+    for (int k = 0; k < FOES && nu < 8; k++) if (g_foe[k] && Spawner(g_foeRes[k]) && (units[nu] = UnitOf(g_foe[k]))) nu++;
+    if (!nu || !g_raycast || !WorldId(&id)) return best;
+    memset(hits, 0, sizeof hits);
+    uint32_t n = g_raycast(id, from, dir, len, 2, 1, 0, 0x80000009u, unit, hits, 16);
+    for (uint32_t i = 0; i < n && n <= 16; i++)
+    {
+        float d;
+        memcpy(&d, hits + 44u * i + 24, 4);
+        uint32_t hu = Word(hits + 44u * i + 28);
+        for (int k = 0; k < nu; k++) if (hu == units[k] && isfinite(d) && d < best) best = d;
+    }
+    return best;
+}
 #define PATH_CUTS 32
-static struct { double until, start, readyAt, exitAt, standAt; float dir[2], gone; uint32_t cut[PATH_CUTS]; int ncut, told, ended, after, slash, slashSeen, slashHers, game; float top, end[3], from[3]; double afterFrom; } g_path;
+static struct { double until, start, readyAt, exitAt, standAt; float dir[2], gone; uint32_t cut[PATH_CUTS]; int ncut, told, ended, after, slash, slashSeen, slashHers, game, spawner; float top, end[3], from[3]; double afterFrom; } g_path;
 static unsigned g_dashSlashes;
+#define PATH_LOGS 200u   /* dashes of a mission the log follows (12 hid what a later one did) */
 static atomic_ullong g_pathSafeMs;   /* no hit lands on her before this (the damage event's thread reads it) */
 /* Not from a dive, and no dive from it: moved while she dives, she is thrown as a ragdoll (0.3.0, played). Her dive is
  * told from the game's DiveStart (game.dll+0xA50890, its first argument's first word her entity: Blaze's dodge hooks
@@ -1917,6 +1953,7 @@ static int PathDir(float out[2])
     out[1] = look[1] / n;
     return 1;
 }
+static int MeleeRes(uint64_t res);
 static void PathPress(void)
 {
     static unsigned told;
@@ -1943,6 +1980,7 @@ static void PathPress(void)
     g_path.gone = 0;
     g_path.ncut = 0;
     g_path.told = 0;
+    g_path.spawner = 0;
     atomic_store(&g_pathSafeMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.15f) * 1000));
     atomic_store(&g_pathEndMs, GetTickCount64() + (unsigned long long)((s_s3Time + 0.1f) * 1000));
     g_path.top = top;
@@ -1955,8 +1993,19 @@ static void PathPress(void)
         atomic_store(&g_evStartMs, GetTickCount64());
         atomic_store(&g_evUntilMs, GetTickCount64() + 1300);
     }
-    PoseSet(1);
-    PoseSpeed(fminf(s_dashPoseSplit, DASH_CLIP_LEN) / fmaxf(s_s3Time, 0.05f));   /* (a pose still in from the dash before) */
+    /* Her pose is one with her swords (its end is their slash): with a gun in hand the game's slide plays (0.4.2,
+     * played: "the game still think that she using a sword"). */
+    if (SwordsHeld() || MeleeRes(g_heldRes))
+    {
+        PoseSet(1);
+        PoseSpeed(fminf(s_dashPoseSplit, DASH_CLIP_LEN) / fmaxf(s_s3Time, 0.05f));   /* (a pose still in from the dash before) */
+    }
+    else
+    {
+        static unsigned told;
+        if (g_poseOn) PoseSet(0);
+        if (s_dashPose && told++ < 3) Log("her dash pose: no blade in her hand (%016llx): the game's slide plays", (unsigned long long)g_heldRes);
+    }
     const char* why = "dash_game_slide 0";
     g_path.game = s_dashGameSlide && s_slideStart && PlayerPose(g_path.from, NULL) && GameSlide(me, g_path.dir, &why);
     if (g_path.game) g_gameSlides++;
@@ -1965,7 +2014,7 @@ static void PathPress(void)
         if (s_dashGameSlide) g_gameRefused++;
         SendAnim(me, EV_SLIDE);
     }
-    if (g_paths < 12) Log("Wolf's Path: %s%s", g_path.game ? "the game's own slide moves her" : "she is moved along her line: ", g_path.game ? "" : s_slideStart ? why : "the game's slide is not the reviewed code");
+    if (g_paths < PATH_LOGS) Log("Wolf's Path: %s%s", g_path.game ? "the game's own slide moves her" : "she is moved along her line: ", g_path.game ? "" : s_slideStart ? why : "the game's slide is not the reviewed code");
     g_paths++;
 }
 /* every enemy within s3_width of her as she passes is cut once: s3_damage with her bonuses, and silenced as any hit of
@@ -1997,7 +2046,7 @@ static void PathCuts(const float at[3])
 static void PathFrame(void)
 {
     uint32_t me = atomic_load(&g_avatar);
-    float at[3];
+    float at[3] = {0, 0, 0};
     if (PlayerPose(at, NULL))
     {
         memmove(&g_was[1], &g_was[0], sizeof g_was[0] * 7);
@@ -2026,13 +2075,30 @@ static void PathFrame(void)
          * way she is moved as before, through enemies and short of a wall */
         if (!sliding || (g_now - g_path.start > 0.12 && speed < 0.3f * s_s3Speed))
         {
-            if (g_paths <= 12)
-                Log("Wolf's Path: the game's slide took her %.1f m in %.2f s (%s at %.1f m/s): moved along her line from here", (double)g_path.gone, g_now - g_path.start,
-                    sliding ? "held by something" : "ended by the game", (double)speed);
-            SlideStop(me);
-            if (!sliding || !g_poseOn) SendAnim(me, EV_SLIDE);   /* (the game's exit reached layer 1: the slide's states again) */
-            g_path.game = 0;
-            g_path.gone = fminf(s_s3Speed * s_s3Time, (float)(g_now - g_path.start) * s_s3Speed);   /* (no catching up) */
+            uint8_t d[24];
+            uint32_t mu = Descriptor(me, d) ? Word(d + 12) : 0;
+            float dir[3] = {g_path.dir[0], g_path.dir[1], 0}, near_ = 9;
+            for (int k = 0; mu && k < 2; k++)
+            {
+                float from[3] = {at[0], at[1], at[2] + (k ? 1.2f : 0.6f)};
+                near_ = fminf(near_, SpawnerAhead(mu, from, dir, 2.0f));
+            }
+            if (near_ <= 2.0f)
+            {
+                g_path.until = g_now;   /* (the move's end takes the slide down) */
+                g_path.spawner = 1;
+                if (g_paths <= PATH_LOGS) Log("Wolf's Path: stopped by a spawner structure %.1f m ahead after %.1f m", (double)near_, (double)g_path.gone);
+            }
+            else
+            {
+                if (g_paths <= PATH_LOGS)
+                    Log("Wolf's Path: the game's slide took her %.1f m in %.2f s (%s at %.1f m/s): moved along her line from here", (double)g_path.gone, g_now - g_path.start,
+                        sliding ? "held by something" : "ended by the game", (double)speed);
+                SlideStop(me);
+                if (!sliding || !g_poseOn) SendAnim(me, EV_SLIDE);   /* (the game's exit reached layer 1: the slide's states again) */
+                g_path.game = 0;
+                g_path.gone = fminf(s_s3Speed * s_s3Time, (float)(g_now - g_path.start) * s_s3Speed);   /* (no catching up) */
+            }
         }
     }
     else if (g_now < g_path.until && me && QueryIdle())
@@ -2048,13 +2114,14 @@ static void PathFrame(void)
             for (int k = 0; k < 2; k++)
             {
                 float from[3] = {at[0], at[1], at[2] + (k ? 1.2f : 0.6f)};
-                float hit = RayWith(mu, from, dir, step + 0.45f, 0, 0x80000009u, NULL);
+                float hit = RayWith(mu, from, dir, step + 0.45f, 0, 0x80000009u, NULL), spawner = SpawnerAhead(mu, from, dir, step + 0.45f);
                 if (hit >= 0 && hit < clear) clear = hit;
+                if (spawner < clear) { clear = spawner; g_path.spawner = 1; }
             }
             if (clear <= step + 0.45f)
             {
                 g_path.until = g_now;
-                if (g_paths <= 12) Log("Wolf's Path: stopped by something %.1f m ahead after %.1f m", (double)clear, (double)g_path.gone);
+                if (g_paths <= PATH_LOGS) Log("Wolf's Path: stopped by %s %.1f m ahead after %.1f m", g_path.spawner ? "a spawner structure" : "something", (double)clear, (double)g_path.gone);
             }
             else
             {
@@ -2079,7 +2146,7 @@ static void PathFrame(void)
         g_path.ended = 1;
         if (g_path.game)
         {
-            if (g_paths <= 12) Log("Wolf's Path: the game's slide took her %.1f m in %.2f s", (double)g_path.gone, g_now - g_path.start);
+            if (g_paths <= PATH_LOGS) Log("Wolf's Path: the game's slide took her %.1f m in %.2f s", (double)g_path.gone, g_now - g_path.start);
             SlideStop(me);   /* (before the attack: the game starts no swing in a slide) */
             g_path.game = 0;
         }
@@ -2109,7 +2176,7 @@ static void PathFrame(void)
                 g_path.afterFrom = g_slashAt = g_now;
                 g_slashOffAt = hers ? g_now + s_slashTime + 0.35 : 0;   /* (once her clip has blended out) */
                 if (g_poseOn) g_poseOffAt = g_now + 0.3;   /* (the swing takes her out of the slide's states) */
-                if (g_dashSlashes++ < 12)
+                if (g_dashSlashes++ < PATH_LOGS)
                     Log("Wolf's Path: she attacks where it ends (%s)%s", hers ? "her own slash on a sword's swing" : "the game's swing: her clip or the swing's states are not to be had",
                         swinging ? "; a swing still on from before the dash was ended for it" : "");
             }
@@ -2118,7 +2185,7 @@ static void PathFrame(void)
                 static unsigned told;
                 atomic_store(&g_afterOn, 0);
                 if (hers) SlashSwap(0);
-                if (told++ < 12)
+                if (told++ < PATH_LOGS)
                     Log("Wolf's Path: no attack where it ends (%s; her state words %016llx %016llx %016llx, a swing %s)", ctx ? "the game does not let her swing now" : "her action record was not found",
                         (unsigned long long)g_meleeWords[0], (unsigned long long)g_meleeWords[1], (unsigned long long)g_meleeWords[2], swinging ? "was on" : "was not on");
             }
@@ -2154,7 +2221,7 @@ static void PathFrame(void)
             g_path.slashSeen = 1;
             atomic_store(&g_afterOn, 0);
             if (!(o_trigger && took)) { SendAnim(me, EV_SLIDE_EXIT); g_path.standAt = g_now + 0.05; }
-            if (g_dashSlashes <= 12)
+            if (g_dashSlashes <= PATH_LOGS)
                 Log("Wolf's Path: her attack is ability %u (%.2f s in, %s), %s; %s", runs ? id : 0, (double)el, runs ? "running" : "not running", sword ? "a sword's swing: her slash" : "not a sword's swing: the game's own",
                     !o_trigger ? "the slide's exit sent as well (the events sent to her cannot be seen)" : took ? "a swing's events reached her" : "no swing event reached her: the slide's exit sent");
         }
