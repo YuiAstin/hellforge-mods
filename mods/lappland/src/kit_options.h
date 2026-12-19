@@ -47,7 +47,7 @@ static const OpRow kOpRows[] = {
     {"s3_width", "Wolf's Path", "Width", OP_SLIDER, 1, 6, 0.5f,
      "Metres to either side of her path an enemy is still cut.", NULL, 1, OP_LIVE},
     {"dash_pose", "Wolf's Path", "Her Own Pose", OP_TOGGLE, 0, 1, 1,
-     "On: her own pose while she slides with a blade in hand. Off, or with a gun in hand: the game's slide.", NULL, 1, OP_LIVE},
+     "On: her own pose while she slides. Off: the game's slide.", NULL, 1, OP_LIVE},
     {"dash_game_slide", "Wolf's Path", "The Game's Slide", OP_TOGGLE, 0, 1, 1,
      "On: the game's own slide moves her, with its collision and slopes; she is carried on past an enemy that holds her. Off: she is moved along a straight line.", NULL, 1, OP_LIVE},
     {"dash_slash", "Wolf's Path", "Attack At The End", OP_TOGGLE, 0, 1, 1,

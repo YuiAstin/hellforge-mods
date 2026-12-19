@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.4.3"
+#define VERSION "0.4.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -928,11 +928,24 @@ static const float* HandPose(uint32_t unit, int right)
     return node[right] >= 0 ? s_worldPose(unit, node[right]) : NULL;
 }
 
-enum { W_IDLE, W_PACKAGE, W_SPAWNED, W_HELD, W_BACKPACKAGE, W_BACKSPAWNED };
+enum { W_IDLE, W_PACKAGE, W_SPAWNED, W_HELD, W_BACKPUT, W_BACKPACKAGE, W_BACKSPAWNED };
 static int g_w;
 static uint32_t g_sword, g_wOld, g_wNew, g_wSel;
 static uint64_t g_wOldRes, g_wPkg;
 static double g_wAt, g_wSwapAt;
+/* A weapon leaves her hand by the game's own switch before it is taken from her slot (as Hoshino and Hina do it).
+ * Played (0.4.2): her sword, taken from her hand as her sidearm came back, left her holding her gun as a sword: its
+ * own putting away never ran. So her primary is asked for first, and the take waits 0.8 s and for her inventory's
+ * held item to be another (3 s at most). */
+static double g_wPutAt;
+static int InHand(uint32_t me, uint32_t item, uint32_t* selection)
+{
+    uint32_t sl[8] = {0};
+    uintptr_t rec = InventoryRecord(me);
+    if (!rec || !ReadAt(rec, sl, sizeof sl)) return 0;
+    if (selection) *selection = sl[7];
+    return item && sl[4] == item;
+}
 /* a weapon the take dropped is removed 0.5 s later (Mostima 0.3.2 removed it in the take's frame and the game crashed
  * a minute after quick toggles) */
 static struct { uint32_t e; uint64_t res; double at; } g_wGone[4];
@@ -1004,11 +1017,12 @@ static void ZPress(void)
     }
     if (g_w == W_HELD)
     {
-        g_wPkg = 0;
-        if (g_wOldRes && !LoadoutPackage(g_wOldRes, &g_wPkg)) g_wPkg = 0;
-        g_w = W_BACKPACKAGE;
-        g_wAt = g_now + 8;
-        Log("her swords: away (her sidearm %016llx back)", (unsigned long long)g_wOldRes);
+        uint32_t sel = 0;
+        int held = InHand(me, g_sword, &sel) || sel == KB_SLOT_SECONDARY;
+        if (held) WieldAsk(KB_SLOT_PRIMARY, "her sword put away before it goes");
+        g_wPutAt = held ? g_now : g_now - 1;
+        g_w = W_BACKPUT;
+        Log("her swords: away (her sidearm %016llx back)%s", (unsigned long long)g_wOldRes, held ? "; put away first, her primary drawn" : "; not in her hand");
         return;
     }
     if (g_w != W_IDLE) return;
@@ -1025,6 +1039,8 @@ static void ZPress(void)
             la < 0 ? "none" : la ? "loaded" : "not loaded", (unsigned long long)b, lb < 0 ? "none" : lb ? "loaded" : "not loaded", ScabbardUnit(g_wOld));
     }
     if (!LoadoutPackage(HF_ENTITY_CQC2_SABER, &g_wPkg)) g_wPkg = 0;   /* the Saber's sounds and swings (her model is in the mod's own package) */
+    g_wPutAt = g_now - 1;
+    if (g_wSel == KB_SLOT_SECONDARY && g_wOld) { WieldAsk(KB_SLOT_PRIMARY, "her sidearm put away before it goes"); g_wPutAt = g_now; }
     g_w = W_PACKAGE;
     g_wAt = g_now + 8;
     Log("her swords: out (her selection %u, her sidearm %u, %016llx; the Saber's package %016llx)", g_wSel, g_wOld, (unsigned long long)g_wOldRes, (unsigned long long)g_wPkg);
@@ -1036,8 +1052,17 @@ static void SwordFrame(void)
         if (g_wGone[i].e && g_now >= g_wGone[i].at) { SwordRemoveNow(g_wGone[i].e, g_wGone[i].res); g_wGone[i].e = 0; }
     if (g_w == W_IDLE) return;
     if (!g_alive || !InventoryRecord(me)) { SwordAbort("she is down or gone"); return; }
+    if (g_w >= W_BACKPUT && ResOf(g_sword) == g_swordEntity) ScabbardHide(g_sword, "her sword's");   /* (on her hip meanwhile) */
     switch (g_w)
     {
+    case W_BACKPUT:
+        if (g_now < g_wPutAt + 0.8 || (InHand(me, g_sword, NULL) && g_now < g_wPutAt + 3)) break;
+        if (InHand(me, g_sword, NULL)) Log("her swords: still in her hand after 3 s (no primary to draw?): taken from it");
+        g_wPkg = 0;
+        if (g_wOldRes && !LoadoutPackage(g_wOldRes, &g_wPkg)) g_wPkg = 0;
+        g_w = W_BACKPACKAGE;
+        g_wAt = g_now + 8;
+        break;
     case W_PACKAGE:
     case W_BACKPACKAGE:
     {
@@ -1070,7 +1095,7 @@ static void SwordFrame(void)
         break;
     }
     case W_SPAWNED:
-        if (g_now < g_wAt) break;
+        if (g_now < g_wAt || g_now < g_wPutAt + 0.8 || (InHand(me, g_wOld, NULL) && g_now < g_wPutAt + 3)) break;
         if (ResOf(g_sword) != g_swordEntity) { SwordAbort("the sword does not read as one"); break; }
         ScabbardHide(g_wOld, "her sidearm's");   /* before it goes: an orphan of it would stay on her hip */
         WieldTake(me, g_sword, KB_SLOT_SECONDARY);   /* drops her sidearm */
@@ -1090,8 +1115,12 @@ static void SwordFrame(void)
         WieldTake(me, g_wNew, KB_SLOT_SECONDARY);   /* drops the sword */
         SwordRemove(g_sword, g_swordEntity);
         FillUp(g_wNew);
-        WieldAsk(g_wSel, "her own weapon back in hand");
-        Log("her swords: away, her sidearm %u back", g_wNew);
+        {
+            uint32_t sel = 0;
+            InHand(me, 0, &sel);
+            if (sel != g_wSel) WieldAsk(g_wSel, "her own weapon back in hand");
+            Log("her swords: away, her sidearm %u back (slot %u in her hand, %u wanted)", g_wNew, sel, g_wSel);
+        }
         g_wSwapAt = g_now;
         g_sword = g_wNew = 0;
         g_w = W_IDLE;
@@ -1953,7 +1982,6 @@ static int PathDir(float out[2])
     out[1] = look[1] / n;
     return 1;
 }
-static int MeleeRes(uint64_t res);
 static void PathPress(void)
 {
     static unsigned told;
@@ -1993,19 +2021,8 @@ static void PathPress(void)
         atomic_store(&g_evStartMs, GetTickCount64());
         atomic_store(&g_evUntilMs, GetTickCount64() + 1300);
     }
-    /* Her pose is one with her swords (its end is their slash): with a gun in hand the game's slide plays (0.4.2,
-     * played: "the game still think that she using a sword"). */
-    if (SwordsHeld() || MeleeRes(g_heldRes))
-    {
-        PoseSet(1);
-        PoseSpeed(fminf(s_dashPoseSplit, DASH_CLIP_LEN) / fmaxf(s_s3Time, 0.05f));   /* (a pose still in from the dash before) */
-    }
-    else
-    {
-        static unsigned told;
-        if (g_poseOn) PoseSet(0);
-        if (s_dashPose && told++ < 3) Log("her dash pose: no blade in her hand (%016llx): the game's slide plays", (unsigned long long)g_heldRes);
-    }
+    PoseSet(1);
+    PoseSpeed(fminf(s_dashPoseSplit, DASH_CLIP_LEN) / fmaxf(s_s3Time, 0.05f));   /* (a pose still in from the dash before) */
     const char* why = "dash_game_slide 0";
     g_path.game = s_dashGameSlide && s_slideStart && PlayerPose(g_path.from, NULL) && GameSlide(me, g_path.dir, &why);
     if (g_path.game) g_gameSlides++;

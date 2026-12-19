@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.4.3 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.4.4 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -119,6 +119,11 @@ cut in a blink.
 
 - **Z gives her swords**, as Mostima's Z gives her wand: Z puts her sword in her hands in place of her sidearm (melee
   weapons are sidearms), Z again puts it away and gives her sidearm back. Only Z gives it: it is kept out of the armory and the loadout.
+  - Played (0.4.2 and 0.4.3): back on her gun after Z, she held it as a sword. Yui: only on that switch.
+  - Put away first (0.4.4, not yet seen in play). The sword was taken from her slot while in her hand, so its own
+    putting away never ran. Now her primary is asked for first, by the game's switch. The take waits 0.8 s and for
+    her held item to be another, as Hoshino's and Hina's swaps wait. The same when Z finds her sidearm in her hand.
+  - Mostima's wand swap takes the wand from her hand the same way. It is a revolver's copy and showed nothing.
 - **Sundial itself** charges by hits, as in Arknights: each of her melee or slash hits adds 1; at `s1_hits` (30) it
   turns on by itself (in Arknights it is automatic too) and stays on until she dies: melee and slash damage `s1_mult`
   (+70%), and `s1_resist` (40%) of the physical hits on her are cancelled (bullets, melee, explosions' blast; not fire,
@@ -162,9 +167,7 @@ As built (0.3.0):
 - Spawner structures stop it (0.4.3, not yet seen in play). A fabricator runs abilities, so the kit holds it as an
   enemy and the dash's rays passed it as one. The rays now look for Commando Plus's spawner kinds apart, in the
   stepped move and where the game's slide is held. Turret towers are still passed.
-- Her pose needs a blade (0.4.3). Yui: back on a gun "the game still think that she using a sword". The dash clip is
-  a sword pose and its end a sword slash, and it played with any weapon. Now only with her swords or a CQC weapon in
-  hand; otherwise the game's slide plays. Whether this is what Yui saw is not confirmed.
+- 0.4.3 let her pose play only with a blade in hand. That misread Yui's report and 0.4.4 took it back.
 - The log follows 200 dashes and swings of a mission (12 hid what later ones did), and a swing's line names the
   weapon in hand.
 - The way she goes is the way she is moving; standing, the way the camera looks along the ground.
