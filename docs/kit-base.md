@@ -241,7 +241,18 @@ Anything else is one when a row below fits.
 | The AI's enemy | the AI's enemy record and a health record | a War Strider |
 
 - Friends come first: `FriendRes` holds sentries, emplacements, exosuits, SEAF and mods' copies of them.
-- A Helldiver-side turret missing from the friend list reads as an enemy. Add it to `kFriends`.
+- A Helldiver-side turret missing from the friend list reads as an enemy. Add it to `kFriends`, as the SAM site and
+  the CCTV camera are.
+- Played on bots: nine turret kinds read as enemies, the War Strider among them (by its turret, not the AI's record).
+
+`FoeEntity` answers per entity. It is `FoeKind`, or one of two more:
+
+| Entity | Test | Examples |
+|---|---|---|
+| What an enemy holds | its holder (`WielderOf`) is an enemy kind; the holder is given back | not yet seen in play |
+| What an enemy wears | its kind is in `kFoeGear` | a jump trooper's pack, the LMG backpack |
+
+A worn pack has health and no behaviour, so `FoeKind` alone lets a hit on it count for nothing.
 - A kit's copy of `kb_friends.h` decides for that kit. Kits with an older copy keep their own tests until their next sync.
 
 ## The shared hit hook
