@@ -19,10 +19,12 @@ Spawns enemies on demand, for testing other mods. Build 25480438 only. Solo or h
 
 ## What to know
 
-- The Automaton tanks and the Vox Engine can be spawned on any bot mission: the mod adds each to the Automaton roster
-  as always loaded, in a group no squad draws. Restart the game after installing.
-- Any other enemy the mission lacks is refused: its unit is not in memory. Rows for many enemies (81 in 0.2.0, 28 in
-  0.2.2) crashed the game loading a bot mission, so the mod adds as few as it needs.
+- Any Automaton can be spawned on any bot mission: before a spawn the mod asks the game's package system for the
+  packages the mission's loader would load for that enemy, and spawns a second later. Each tank has a package of its
+  own for its turrets, beside the hull they share.
+- The tanks and the Vox Engine also have a roster row (always loaded, in a group no squad draws); it brings the Vox
+  Engine in and not the tanks. Rows for many enemies crashed the game loading a mission.
+- A bug or an Illuminate enemy the mission lacks is refused.
 - The log `mod-yui.spawner-probe.log` lists every spawn (what, where, entity) and every refusal with its reason.
 - There is no "idle" option. The only proven way mutes a SEAF trooper's AI; enemies' idle behaviours are untested.
 
@@ -30,7 +32,7 @@ Spawns enemies on demand, for testing other mods. Build 25480438 only. Solo or h
 
 | Part | How |
 |---|---|
-| Spawning | `add_enemy` with `HF_ENEMY_ALWAYS_LOADED` for the tanks and the Vox Engine, so a bot mission loads them; a `CanGetResource` check on its unit, then `RequestEntitySpawn`. |
+| Spawning | The enemy's packages from the loader's own table (`game.dll+0x4F8AF0`'s, read not called) through `RequestPackages`; a `CanGetResource` check on its unit, then `RequestEntitySpawn`. |
 | Placement | The camera's ray to the ground, or a downward ray at a point ahead (`kb_world.h` `View`, `RayWith`). |
 | Pause director | `DirectorSpawnAllowed` (`game.dll+0x952EB0`) answers no while on, as in Boss Probe 0.9.1. |
 | Enemy list | `HF_ENTITY_*` where the SDK names the enemy; the other resource ids come from HellForge's `mappings/entities.json`. |
