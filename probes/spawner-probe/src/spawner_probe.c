@@ -23,8 +23,10 @@
 #include <stdatomic.h>
 #include <windows.h>
 #include "hellforge_mod.h"
+#include "hellforge_functions.h"
+#include "hellforge_globals.h"
 
-#define VERSION "0.2.5"
+#define VERSION "0.2.6"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -404,33 +406,39 @@ static void JobFrame(void)
     uint64_t unit = 0;
     int ready = UnitReady(en->res, &unit);
     /* An Automaton the mission lacks: the packages the mission's loader would ask for it (EnemyPackages), asked of
-     * HellForge here, and the spawn a second after they are resident. 0.2.4's log: the tanks have such packages, and
-     * their roster rows still did not bring their hull in (the Vox Engine's row did bring it in). */
+     * the game's own package system (RequestPackages, once each; this is the game thread), and the spawn a second
+     * after its unit reads as loaded. 0.2.4's log: the tanks have such packages, and their roster rows still did not
+     * bring their hull in. 0.2.5: hf->load_package refuses them, as no catalogue of HellForge's names them. */
     if (ready == 0 && unit && en->faction == AUTOMATONS)
     {
-        static double residentAt = -1;
-        static int residentFor = -1;
+        static uint64_t asked[32];
+        static int nasked, readyFor = -1;
+        static double readyAt;
+        HfFn_RequestPackages request = hf_fn_RequestPackages(self);
+        void* sys = hf_global_PackageSystem(self);
         uint64_t pk[2];
-        int loading = 0, bad = 0;
-        if (!EnemyPackages(en->res, pk) || !(pk[0] | pk[1])) bad = 1;
+        int bad = !request || !sys || !EnemyPackages(en->res, pk) || !(pk[0] | pk[1]);
+        if (bad) Log("refused: %s: %s", en->name, !request || !sys ? "the game's package system is not to be had" : "the loader has no package for it");
         for (int k = 0; k < 2 && !bad; k++)
         {
+            int had = 0;
             if (!pk[k]) continue;
-            int s = hf->load_package(self, pk[k]);
-            if (s == HF_PACKAGE_LOADING) loading = 1;
-            else if (s != HF_PACKAGE_RESIDENT) { bad = 1; Log("refused: %s: load_package refused the game's package %016llX for it (%s)", en->name, (unsigned long long)pk[k], hf->last_log ? hf->last_log(self) : ""); }
+            for (int i = 0; i < nasked; i++) had |= asked[i] == pk[k];
+            if (had) continue;
+            if (nasked >= 32) { bad = 1; Log("refused: %s: 32 packages asked for already this session", en->name); break; }
+            asked[nasked++] = pk[k];
+            request(sys, &pk[k], 1);
+            Log("%s: the game's package %016llX asked of its package system", en->name, (unsigned long long)pk[k]);
         }
-        if (!bad && (loading || residentFor != jb->enemy || g_now - residentAt < 1.0))
+        if (!bad)
         {
-            if (g_jobAsked < 0) { g_jobAsked = g_now; Say("Loading the %s's packages...", en->name); Log("%s: the game's packages %016llX %016llX asked for", en->name, (unsigned long long)pk[0], (unsigned long long)pk[1]); }
-            if (!loading && residentFor != jb->enemy) { residentFor = jb->enemy; residentAt = g_now; }
-            if (g_now - g_jobAsked < 30) return;
-            Log("refused: %s: its packages did not load in 30 s", en->name);
-            bad = 1;
+            if (g_jobAsked < 0) { g_jobAsked = g_now; Say("Loading the %s's packages...", en->name); }
+            int now = UnitReady(en->res, &unit);
+            if (now == 1 && readyFor != jb->enemy) { readyFor = jb->enemy; readyAt = g_now; Log("%s: its unit reads loaded %.1f s after the ask", en->name, g_now - g_jobAsked); }
+            if (now == 1 && g_now - readyAt >= 1.0) { ready = 1; g_jobAsked = -1; readyFor = -1; }
+            else if (g_now - g_jobAsked < 30) return;
+            else { Log("refused: %s: its unit did not load in 30 s", en->name); g_jobAsked = -1; readyFor = -1; }
         }
-        g_jobAsked = -1;
-        residentFor = -1;
-        if (!bad) { ready = UnitReady(en->res, &unit); Log("%s: its packages are resident; its unit reads %s", en->name, ready == 1 ? "loaded" : "not loaded"); }
     }
     if (ready == 0)
         Say("Refused: %s is not in this mission and its packages could not be had.", en->name);
