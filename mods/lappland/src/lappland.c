@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.9"
+#define VERSION "0.7.10"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -60,6 +60,8 @@ KB_OPTIONS_EXPORTS(lappland)
 static float s_slashReach = 15, s_slashAngle = 8, s_slashShare = 0.8f, s_slashDelay = 0.2f, s_slashBase = 110, s_slashAp = 3;
 static float s_slashDamage = 554;   /* her slash's own damage before her bonuses (0: a share of the swing's, as before 0.6.2) */
 static int s_dashSound = 1;         /* Wolf's Path plays sounds/dash.wav (Yui's recording) */
+static int s_parrySound = 1;        /* a parry plays sounds/deflect.wav */
+static float s_parryVolume = 1;
 static float s_dashVolume = 1;      /* x the game's Master and SFX volumes */
 static float s_s3Ap = 10;           /* Wolf's Path's cuts go through armour up to this (Yui: the dash did not damage War Striders) */
 static float s_s3Radius = 10;       /* Wolf's Path (the step) cuts every enemy within this far of her way, in every direction */
@@ -117,7 +119,7 @@ static int s_coop = 1;           /* co-op handling (0: every machine acts as if 
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
-    KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_damage", s_slashDamage, 0, 100000), KB_F("s3_radius", s_s3Radius, 1, 40), KB_F("s3_ap", s_s3Ap, 0, 12), KB_I("dash_sound", s_dashSound, 0, 1), KB_F("dash_volume", s_dashVolume, 0, 2), KB_F("slash_base", s_slashBase, 1, 100000),
+    KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_damage", s_slashDamage, 0, 100000), KB_F("s3_radius", s_s3Radius, 1, 40), KB_F("s3_ap", s_s3Ap, 0, 12), KB_I("dash_sound", s_dashSound, 0, 1), KB_F("dash_volume", s_dashVolume, 0, 2), KB_I("parry_sound", s_parrySound, 0, 1), KB_F("parry_volume", s_parryVolume, 0, 2), KB_F("slash_base", s_slashBase, 1, 100000),
     KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("silence_mark", s_silenceMark, 0, 1), KB_F("mark_size", s_markSize, 0.2, 5), KB_F("spark_size", s_sparkSize, 0, 6), KB_I("slash_crescent", s_slashCrescent, 0, 1), KB_F("crescent_size", s_crescentSize, 0.5, 10), KB_F("crescent_speed", s_crescentSpeed, 5, 200), KB_F("crescent_tilt", s_crescentTilt, 0, 80), KB_F("crescent_lean", s_crescentLean, 0, 85), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
     KB_I("left_sword", s_leftSword, 0, 1), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
     KB_F("left_turn_z", s_leftTurn[2], -180, 180), KB_F("left_x", s_leftMove[0], -1, 1), KB_F("left_y", s_leftMove[1], -1, 1), KB_F("left_z", s_leftMove[2], -1, 1),
@@ -194,6 +196,8 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; dash_sound 1: her step plays sounds\\dash.wav of the mod's folder (put your own there), at dash_volume times the\n"
                "; game's Master and SFX volumes.\n"
                "dash_sound = %d\ndash_volume = %g\n"
+               "; parry_sound 1: a parry plays sounds\\deflect.wav, at parry_volume times the game's volumes.\n"
+               "parry_sound = %d\nparry_volume = %g\n"
                "s3_distance = %g\ndash_before = %g\ndash_after = %g\ngame_fit = %d\n"
                "; dash_hold 0: she is not kept in place while the two clips play.\n"
                "dash_hold = %d\n"
@@ -241,7 +245,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
-        (double)s_s3Radius, (double)s_s3Ap, s_dashSound, (double)s_dashVolume,
+        (double)s_s3Radius, (double)s_s3Ap, s_dashSound, (double)s_dashVolume, s_parrySound, (double)s_parryVolume,
         (double)s_s3Distance, (double)s_dashBefore, (double)s_dashAfter, s_gameFit, s_dashHold, s_dashAim, s_dashTeleport,
         (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashGameSlide, s_dashSlash, s_dashSlashTurn, s_dashSlashBody, s_dashSlashBase, s_dashSlashLegs, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger,
         s_parryClip,
@@ -2846,7 +2850,9 @@ static void PathCuts(const float at[3]);
  * docs/ascalon-design.md). Read into memory once and scaled at each play by the game's Master and SFX volumes
  * (audio_volume, sfx_volume of the profile's user_settings.config) times dash_volume. Her own machine only. */
 static BOOL (WINAPI* g_playSound)(LPCSTR, HMODULE, DWORD);
-static struct { uint8_t* file; uint8_t* play; uint32_t size, data, bytes; } g_dashWav;
+static struct { uint8_t* file; uint8_t* play; uint32_t size, data, bytes; } g_wav[2];   /* 0 her step, 1 her parry */
+#define g_dashWav g_wav[0]
+static const char* const kWavName[2] = {"dash", "deflect"};
 static char g_userSettings[MAX_PATH];
 static float GameVolume(void)
 {
@@ -2873,29 +2879,32 @@ static void DashSoundInit(void)
     char path[MAX_PATH], pattern[MAX_PATH];
     HMODULE winmm = LoadLibraryA("winmm.dll");
     g_playSound = winmm ? (BOOL (WINAPI*)(LPCSTR, HMODULE, DWORD))(void*)GetProcAddress(winmm, "PlaySoundA") : NULL;
-    snprintf(path, sizeof path, "%s\\sounds\\dash.wav", hf->mod_folder(self));
-    FILE* f = fopen(path, "rb");
-    if (f)
+    for (int w = 0; w < 2; w++)
     {
-        fseek(f, 0, SEEK_END);
-        long size = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        uint8_t* buf = size > 44 && size < (16 << 20) ? malloc((size_t)size) : NULL;
-        uint8_t* play = buf ? malloc((size_t)size) : NULL;
-        if (play && fread(buf, 1, (size_t)size, f) == (size_t)size && !memcmp(buf, "RIFF", 4) && !memcmp(buf + 8, "WAVE", 4))
+        snprintf(path, sizeof path, "%s\\sounds\\%s.wav", hf->mod_folder(self), kWavName[w]);
+        FILE* f = fopen(path, "rb");
+        if (f)
         {
-            uint32_t at = 12, data = 0, bytes = 0, pcm16 = 0;
-            while (at + 8 <= (uint32_t)size)
+            fseek(f, 0, SEEK_END);
+            long size = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            uint8_t* buf = size > 44 && size < (16 << 20) ? malloc((size_t)size) : NULL;
+            uint8_t* play = buf ? malloc((size_t)size) : NULL;
+            if (play && fread(buf, 1, (size_t)size, f) == (size_t)size && !memcmp(buf, "RIFF", 4) && !memcmp(buf + 8, "WAVE", 4))
             {
-                uint32_t len = Word(buf + at + 4);
-                if (!memcmp(buf + at, "fmt ", 4) && len >= 16) pcm16 = buf[at + 8] == 1 && buf[at + 9] == 0 && buf[at + 22] == 16;
-                if (!memcmp(buf + at, "data", 4)) { data = at + 8; bytes = len <= (uint32_t)size - data ? len : (uint32_t)size - data; break; }
-                at += 8 + len + (len & 1);
+                uint32_t at = 12, data = 0, bytes = 0, pcm16 = 0;
+                while (at + 8 <= (uint32_t)size)
+                {
+                    uint32_t len = Word(buf + at + 4);
+                    if (!memcmp(buf + at, "fmt ", 4) && len >= 16) pcm16 = buf[at + 8] == 1 && buf[at + 9] == 0 && buf[at + 22] == 16;
+                    if (!memcmp(buf + at, "data", 4)) { data = at + 8; bytes = len <= (uint32_t)size - data ? len : (uint32_t)size - data; break; }
+                    at += 8 + len + (len & 1);
+                }
+                if (pcm16 && bytes) { g_wav[w].file = buf; g_wav[w].play = play; g_wav[w].size = (uint32_t)size; g_wav[w].data = data; g_wav[w].bytes = bytes; buf = play = NULL; }
             }
-            if (pcm16 && bytes) { g_dashWav.file = buf; g_dashWav.play = play; g_dashWav.size = (uint32_t)size; g_dashWav.data = data; g_dashWav.bytes = bytes; buf = play = NULL; }
+            free(buf); free(play);
+            fclose(f);
         }
-        free(buf); free(play);
-        fclose(f);
     }
     /* the newest user_settings.config of HellForge's profiles */
     FILETIME newest = {0, 0};
@@ -2913,27 +2922,29 @@ static void DashSoundInit(void)
         } while (FindNextFileA(h, &fd));
         FindClose(h);
     }
-    Log("her step's sound: %s, %s; the game's volume (Master x SFX) reads %.2f", g_dashWav.file ? "sounds\\dash.wav read" : "no 16-bit sounds\\dash.wav in the mod's folder",
+    Log("her sounds: her step's %s, her parry's %s, %s; the game's volume (Master x SFX) reads %.2f", g_wav[0].file ? "read (sounds\\dash.wav)" : "not there (no 16-bit sounds\\dash.wav)",
+        g_wav[1].file ? "read (sounds\\deflect.wav)" : "not there (no 16-bit sounds\\deflect.wav)",
         g_playSound ? "played through Windows" : "winmm's PlaySound not found: no sound", (double)GameVolume());
 }
-static void DashSound(void)
+static void WavPlay(int w, float volume)
 {
     static unsigned told;
-    if (!s_dashSound || !g_playSound || !g_dashWav.file) return;
-    float game = GameVolume(), vol = game * fminf(fmaxf(s_dashVolume, 0), 2);
+    if (!g_playSound || !g_wav[w].file) return;
+    float game = GameVolume(), vol = game * fminf(fmaxf(volume, 0), 2);
     vol *= vol;   /* (loudness, not amplitude, as Ascalon's) */
-    if (told++ < 4) Log("her step's sound: at amplitude %.2f (the game's %.2f x dash_volume %.2f, squared)", (double)vol, (double)game, (double)s_dashVolume);
+    if (told++ < 8) Log("her %s sound: at amplitude %.2f (the game's %.2f x its volume %.2f, squared)", kWavName[w], (double)vol, (double)game, (double)volume);
     if (vol <= 0.001f) return;
-    memcpy(g_dashWav.play, g_dashWav.file, g_dashWav.size);
-    int16_t* smp = (int16_t*)(void*)(g_dashWav.play + g_dashWav.data);
+    memcpy(g_wav[w].play, g_wav[w].file, g_wav[w].size);
+    int16_t* smp = (int16_t*)(void*)(g_wav[w].play + g_wav[w].data);
     int scale = (int)(vol * 4096.0f + 0.5f);
-    for (uint32_t i = 0, n = g_dashWav.bytes / 2; i < n; i++)
+    for (uint32_t i = 0, n = g_wav[w].bytes / 2; i < n; i++)
     {
         int v = smp[i] * scale / 4096;
         smp[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
     }
-    g_playSound((LPCSTR)g_dashWav.play, NULL, 0x0004 | 0x0001 | 0x0002);   /* SND_MEMORY | SND_ASYNC | SND_NODEFAULT */
+    g_playSound((LPCSTR)g_wav[w].play, NULL, 0x0004 | 0x0001 | 0x0002);   /* SND_MEMORY | SND_ASYNC | SND_NODEFAULT */
 }
+static void DashSound(void) { if (s_dashSound) WavPlay(0, s_dashVolume); }
 static uint64_t TpKindOf(uint32_t hu)
 {
     for (int k = 0; hu && k < FOES; k++) if (g_foe[k] && UnitOf(g_foe[k]) == hu) return g_foeRes[k];
@@ -3795,6 +3806,7 @@ static void ShroudFrame(void)
         uint32_t foe = Attacker(atomic_load(&g_parryDealer), atomic_load(&g_parryOwner));
         g_parries++;
         Charge();   /* the parry counts as a hit of hers */
+        if (s_parrySound) WavPlay(1, s_parryVolume);
         if (s_parryClip == 1) DeflectStart(me, "a parry");
         if (foe && s_parryStun > 0)
         {
@@ -4438,7 +4450,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"slash_reach", &s_slashReach, NULL}, {"slash_angle", &s_slashAngle, NULL}, {"slash_share", &s_slashShare, NULL}, {"slash_targets", NULL, &s_slashTargets},
-    {"slash_delay", &s_slashDelay, NULL}, {"slash_damage", &s_slashDamage, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"s3_ap", &s_s3Ap, NULL}, {"dash_sound", NULL, &s_dashSound}, {"dash_volume", &s_dashVolume, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"silence_mark", NULL, &s_silenceMark}, {"mark_size", &s_markSize, NULL}, {"spark_size", &s_sparkSize, NULL}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
+    {"slash_delay", &s_slashDelay, NULL}, {"slash_damage", &s_slashDamage, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"s3_ap", &s_s3Ap, NULL}, {"dash_sound", NULL, &s_dashSound}, {"dash_volume", &s_dashVolume, NULL}, {"parry_sound", NULL, &s_parrySound}, {"parry_volume", &s_parryVolume, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"silence_mark", NULL, &s_silenceMark}, {"mark_size", &s_markSize, NULL}, {"spark_size", &s_sparkSize, NULL}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
     {"left_sword", NULL, &s_leftSword}, {"left_turn_x", &s_leftTurn[0], NULL}, {"left_turn_y", &s_leftTurn[1], NULL}, {"left_turn_z", &s_leftTurn[2], NULL},
     {"left_x", &s_leftMove[0], NULL}, {"left_y", &s_leftMove[1], NULL}, {"left_z", &s_leftMove[2], NULL},
     {"silence_seconds", &s_silenceSeconds, NULL}, {"silence_calls", NULL, &s_silenceCalls},

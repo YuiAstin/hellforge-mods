@@ -23,4 +23,7 @@ loader itself is included.
 
 Her step's sound (`sounds/dash.wav`) is a recording by Yui.
 
+Her parry's sound (`sounds/deflect.wav`) is "Sword Deflection (The Ballad of the Blades)" by voicebosch, from Pixabay
+(sound effect 255962), under the Pixabay Content License, converted to WAV.
+
 Her dash pose and the slash that ends it (`data/`, `yui/lappland/dash` and `yui/lappland/dash_slash`) are animations by Yui.

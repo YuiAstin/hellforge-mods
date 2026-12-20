@@ -386,6 +386,8 @@ As built (0.4.0, not yet seen in play):
 - In her smoke: within `cloud_radius` (4 m) of a cloud for `cloud_seconds` (8 s) from its start. Her visibility row
   is cut by `smoke_stealth` (85%), and every `forget_every` (1 s) each enemy within `forget_range` (80 m) drops her as
   its target and loses its perception entries of her, whether it senses her or not.
+- Its sound (0.7.10): `sounds/deflect.wav` (voicebosch's sword deflection, Pixabay), played through Windows as her
+  step's is. `parry_sound`, `parry_volume`. Her own machine only.
 - Not built: her parry pose (it needs a sword copy of her own, below), the clash's spark and sound.
 - Co-op: `LP_PARRY` and `LP_PUFF` ask the host for the stun and each cloud, and `LP_STATE` says when she is in her
   smoke: the host cuts her row and makes enemies lose her.
