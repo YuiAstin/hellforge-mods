@@ -1,4 +1,4 @@
-/* lappland: the options screen's rows, hand-written (she has no HUD addon yet, so tools/optgen.py has no OPTIONS table). */
+/* lappland: the options screen's rows, hand-written (her HUD has no OPTIONS table, so tools/optgen.py leaves them alone). */
 static const OpRow kOpRows[] = {
     {"slash_damage", "Lord", "Slash Damage", OP_SLIDER, 0, 3000, 2,
      "Her slash's damage before her bonuses. 0: a share of the swing's own damage.", NULL, 1, OP_LIVE},

@@ -18,7 +18,7 @@ handling (0.3.0) and a silenced caller are not yet seen in play.
 |---|---|
 | Trait (the slash), talent (silence), Sundial's and Wolf Spirit's effects, with any melee weapon | Built |
 | Her page on the options screen and her place in the character picker | Built |
-| Her charges at the bottom of the screen (HellForge's overlay, no HUD addon) | Built |
+| Her HUD: three tiles beside the stratagem list (`hud-src`, 0.7.0); her charges at the bottom of the screen without it | Built, not yet seen in play |
 | Her two swords from Z: a CQC-2 Saber copy with her sword's model, and the same model at her left hand | Built |
 | The slash as a plasma shot along her aim (`slash_shot`): what deals its damage | Built |
 | The slash's look: a black crescent with a white glow (`slash_crescent`, 0.6.0) | Built, not yet seen in play |
@@ -28,9 +28,7 @@ handling (0.3.0) and a silenced caller are not yet seen in play.
 | Wolf's Shroud: her parry and its smoke trail (0.4.0) | Built, not yet seen in play |
 | Her deflect clip on the right-click (`parry_clip`, 0.5.4): her left sword swept up in 0.33 s, on her left arm only | Built, not yet seen in play |
 | The silence mark: a black bolt with an X over a silenced enemy (`silence_mark`, 0.6.4) | Built, not yet seen in play |
-| The blink swing and its two poses, her parry's pose, her HUD | Not built |
-
-A release needs her HUD first (`tools/precheck.py` fails a kit without one).
+| The blink swing and its two poses, her parry's pose | Not built |
 
 ## Her official kit, in short
 
@@ -107,8 +105,8 @@ cut in a blink.
   - It hits as wide as it is drawn (0.6.2): bolts fly side by side along its length, 0.7 m apart at most, and an
     enemy takes one slash once. Its damage is `slash_damage` (554) before her bonuses, at `slash_ap` (3).
   - It leaves `slash_delay` (0.2 s) into the swing. Its white is held back while it starts, and its black is solid.
-  - The bolt under it copies the Liberator round's look and ends in no explosion (0.6.4; the dummy explosion still
-    showed a blue blast). Where the slash lands on an enemy, a white burst `spark_size` (1.6 m) across shows for 0.2 s.
+  - The bolt under it is a copy of the Liberator round with no explosion, gravity, drag or ricochet (0.7.0). A copy of
+    the Scorcher's bolt showed its blue blast whatever its explosion rows said. Where the slash lands on an enemy, a white burst `spark_size` (1.6 m) across shows for 0.2 s.
   - `tools/shader_build.py` compiles the shader (vkd3d-compiler 2.2 or newer). Its source is kept with the private
     brush shaders.
 - An enemy is the kit base's `FoeEntity`: an enemy kind (turrets and the War Strider too), or what one wears or holds.
@@ -390,8 +388,10 @@ smoke she can vanish in.
 
 ### HUD and options
 
-- Her skills beside the stratagem list, as the other kits: Sundial and Wolf Spirit show their charge (hits out of 30 and
-  17) instead of a cooldown.
+- Her skills beside the stratagem list, as the other kits: Sundial and Wolf Spirit show their charge in hits
+  instead of a cooldown, and Wolf's Path its seconds. With the list closed, only what runs or waits on a key shows.
+- Her keys can be set in the game's own bindings; the `.ini`'s keys keep working.
+- The HUD is `data/9ba626afa44a3aa3.patch_0`; her clips are `patch_1`.
 - A silence mark over silenced enemies, as W's frozen mark.
 - Her page on the options screen (F9) with a SKILLS view, and her place in the character picker.
 

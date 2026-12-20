@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.4"
+#define VERSION "0.7.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -250,6 +250,8 @@ static unsigned g_swings, g_meleeHits, g_slashes, g_slashHits, g_ticks, g_tickHi
 static unsigned g_shots, g_shotHits, g_shotPassed, g_shotWhy[3];   /* why a shot's hit did nothing: no enemy, the swing's own, past the reach */
 static atomic_uint g_callsRefused;
 static uint32_t g_role = ~0u, g_players = ~0u;
+static _Atomic unsigned long long g_hudMs;   /* when her HUD addon last read her state: its tiles then stand in for the mod's own bars */
+static atomic_int g_bindPress;               /* her keys pressed through the game's own bindings (her HUD passes them) */
 static int Wolf(void) { return atomic_load(&g_wolfOn); }
 /* her damage bonus: Sundial's and Wolf Spirit's add up, as attack bonuses do in Arknights */
 static double Mult(void) { return 1 + (atomic_load(&g_sundialOn) ? s_s1Mult : 0) + (Wolf() ? s_s2Mult : 0); }
@@ -688,7 +690,14 @@ static void ShotRows(float ap)
     p->lifetime_variance = 0;
     /* under the crescent the bolt ends in nothing (Yui: it still left a blue blast); the mod's own white burst shows
      * where it lands */
-    if (s_slashCrescent) p->impact_explosion = p->expiry_explosion = 0;
+    if (s_slashCrescent)
+    {
+        /* a straight line to the reach, no bounce: the crescent it stands for flies so */
+        p->impact_explosion = p->expiry_explosion = 0;
+        p->gravity = 0;
+        p->drag = 0;
+        p->ricochets = 0;
+    }
 }
 static void ShotReady(HfMod* mod, HfEvent event, void* user)
 {
@@ -3612,6 +3621,7 @@ static int ReadoutDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
 {
     if (in->closing) return 0;
     if (!g_inMission || !kb_kit_on || !g_alive || !game) return 1;
+    if (GetTickCount64() - atomic_load(&g_hudMs) < 1500) return 1;   /* (her HUD addon shows them) */
     static float t;
     t += dt > 0 && dt < 1 ? dt : 0;
     const HfColour steel = HF_RGBA(206, 214, 226, 230), hot = HF_RGBA(240, 110, 70, 240);
@@ -4123,6 +4133,7 @@ static void Tick(HfMod* mod, float dt, void* user)
             press = 1;
             for (int j = 0; j < 3; j++) armed[j] = 0;
         }
+        if (atomic_fetch_and(&g_bindPress, ~(1 << i)) & (1 << i)) press = 1;   /* (the game's own binding, from her HUD) */
         if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
         {
             if (i == 0) ZPress();
@@ -4166,6 +4177,56 @@ static const KbOption kOptions[] = {
     {"coop", NULL, &s_coop},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
 };
+/* ---- for the HUD (read by the Lappland HUD addon through LuaJIT's ffi; layout version 1, the same struct in
+ * lappland_hud.lua) ------------------------------------------------------------------------------------------------- */
+typedef struct LapplandHud
+{
+    uint32_t version, in_mission;
+    float cd[3], cd_max[3];     /* what is left and the whole: Sundial and Wolf Spirit in hits to go, Wolf's Path in seconds */
+    uint32_t on[3];             /* Sundial is on; Wolf Spirit runs; a step of Wolf's Path is under way */
+    float wolf_left, wolf_max;  /* Wolf Spirit: seconds left, its whole time */
+    uint32_t swords;            /* her swords are in hand */
+    uint32_t keys[3];
+    char key_label[3][24];
+} LapplandHud;
+static LapplandHud g_hud = {1};
+HF_MOD_EXPORT LapplandHud* lappland_hud_state(void)
+{
+    atomic_store(&g_hudMs, GetTickCount64());
+    g_hud.in_mission = (uint32_t)(g_inMission && g_alive && kb_kit_on);
+    g_hud.on[0] = (uint32_t)atomic_load(&g_sundialOn);
+    g_hud.cd[0] = g_hud.on[0] ? 0 : (float)(s_s1Hits > g_s1Charge ? s_s1Hits - g_s1Charge : 0);
+    g_hud.cd_max[0] = (float)(s_s1Hits > 0 ? s_s1Hits : 1);
+    g_hud.on[1] = (uint32_t)Wolf();
+    g_hud.cd[1] = g_hud.on[1] ? 0 : (float)(s_s2Hits > g_s2Charge ? s_s2Hits - g_s2Charge : 0);
+    g_hud.cd_max[1] = (float)(s_s2Hits > 0 ? s_s2Hits : 1);
+    g_hud.wolf_left = g_hud.on[1] ? (float)fmax(0, g_wolfUntil - g_now) : 0;
+    g_hud.wolf_max = s_s2Seconds > 0 ? s_s2Seconds : 1;
+    g_hud.on[2] = (uint32_t)(g_tp.phase != 0);
+    g_hud.cd[2] = (float)fmax(0, g_path.readyAt - g_now);
+    g_hud.cd_max[2] = s_s3Cooldown > 0 ? s_s3Cooldown : 1;
+    g_hud.swords = (uint32_t)SwordsHeld();
+    for (int i = 0; i < 3; i++)
+    {
+        g_hud.keys[i] = (uint32_t)s_keys[i].vk;
+        memcpy(g_hud.key_label[i], s_keys[i].label, sizeof g_hud.key_label[i]);
+    }
+    return &g_hud;
+}
+/* in-game key bindings: the HUD registers her three keys with Mod Bindings Menu and passes each press here */
+HF_MOD_EXPORT int lappland_input(unsigned version, int skill)
+{
+    if (version != 1) return 0;
+    if (skill >= 1 && skill <= 3) atomic_fetch_or(&g_bindPress, 1 << (skill - 1));
+    return 1;
+}
+HF_MOD_EXPORT int lappland_key(unsigned version, int skill, int* vk, int* mods)
+{
+    if (version != 1 || skill < 1 || skill > 3 || !vk || !mods) return 0;
+    *vk = s_keys[skill - 1].vk;
+    *mods = s_keys[skill - 1].mods;
+    return 1;
+}
 HF_MOD_EXPORT int lappland_option_get(const char* name, double* out) { return OptionGet(name, out); }
 HF_MOD_EXPORT int lappland_option_set(const char* name, double value) { return OptionSet(name, value); }
 
@@ -4244,11 +4305,12 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     mark.name = "yui/lappland/shot_damage";
     g_shotDamage = api->add_damage ? api->add_damage(mod, &mark) : 0;
     HfProjectile shot = {sizeof shot};
-    shot.base = SCORCHER_BOLT;
+    /* Under the crescent the round is a copy of the Liberator's: a plasma bolt bursts blue where it lands whatever
+     * its explosions are set to (played: still blue with both at none). */
+    shot.base = s_slashCrescent ? 7 : SCORCHER_BOLT;
     shot.name = "yui/lappland/shot";
     shot.damage = g_shotDamage;
     shot.impact_explosion = shot.expiry_explosion = lookBlast;
-    if (s_slashCrescent) shot.visual_from = 7;   /* the Liberator's round in place of the plasma bolt: the crescent is its look */
     g_cardRes = api->resource_hash ? api->resource_hash("yui/lappland/slash_card") : 0;
     g_sparkRes = api->resource_hash ? api->resource_hash("yui/lappland/spark_card") : 0;
     g_markRes = api->resource_hash ? api->resource_hash("yui/lappland/silence_card") : 0;
