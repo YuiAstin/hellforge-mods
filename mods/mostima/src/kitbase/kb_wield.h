@@ -6,12 +6,17 @@
  * Everything is static and marked unused, so a kit only pays for what it calls.
  *
  * From W's King of Hearts (the Wield Probe, played 2026-11-25) and Hina's gun (2026-11-27): an entity spawned at her
- * feet (RequestEntitySpawn, its LoadoutPackage loaded first), 0.75 s for its spawn to finish, the inventory's own take
+ * feet (RequestEntitySpawn, its LoadoutPackage loaded first), two frames for its spawn to finish, the inventory's own take
  * into a slot (game.dll+0x9AE030: inventory, Helldiver, item, slot, 0; it drops what the slot held), and her own switch
  * request (0xA93430, on the Avatar manager's +0x53DCD0 + 0x1238 x her index: her entity at +0, the wanted selection at
  * +4), which stows what she holds and draws the new one. Back: the request for her earlier selection, the inventory's
  * drop (0x9A8840; it leaves the slot's entry: cleared by hand) and RemoveEntity. The skill's own steps and timing
  * (W's launcher, Hina's gun and backpack) stay in the kit.
+ *
+ * The two waits, as Hina 0.1.4 has them (a flat 0.75 s and 0.8 s showed; Loreley, Hoshino and Lappland follow):
+ *   - the spawn: take it two frames after the spawn once ResOf reads its kind, 1.5 s at most. It reads the frame it is
+ *     asked for (Escort Probe 0.9.0); taken in its spawn frame it stays where it was made (Wield Probe 0.5.1).
+ *   - putting away what she holds: go on once her selection (+0x1C) reads the primary, 0.1 s at least, 0.8 s at most.
  *
  * The kit calls:
  *   WieldPins()              once the game is loaded (game set): pins the three functions; 0 when they are not the
@@ -21,7 +26,11 @@
  *   WieldTake(e, item, slot) the inventory's take: KB_SLOT_PRIMARY .. KB_SLOT_BACKPACK
  *   WieldDrop(e, item, off)  the inventory's drop, and the record's entry at +off cleared if it still names the item
  *   WieldAsk(sel, why)       her switch request for a selection (1-3)
- *   SpawnNear(res, what)     an entity spawned at her feet (0: none); SpawnAt(res, at, what) at a point
+ *   SpawnNear(res, what)     an entity spawned at her feet (0: none); SpawnAt(res, at, what) at a point. Both refuse an
+ *                            entity whose unit the game does not have: spawning one crashed the game (Hoshino's P-2)
+ *   EntityReady(res)         its package asked for: HF_PACKAGE_RESIDENT, HF_PACKAGE_LOADING (ask again next frame) or
+ *                            0 (it cannot be had); call it until it is not LOADING before every spawn
+ *   EntityLoaded(res)        1 the game has its unit, 0 not, -1 unknown
  *   LoadoutPackage(res, *p)  an entity's LoadoutPackage (loaded with load_package; 0 none)
  *   MagRounds(w), MagCapacity(w), MagAdd(w, n), FillUp(w)   a weapon's magazine (-1: none); FillUp: magazine and spares
  *   DepositAmount(bp), DepositSet(bp, n)                    a backpack's ammunition now (-1: none) */
@@ -105,6 +114,34 @@ KB_FN void WieldDrop(uint32_t me, uint32_t item, uint32_t entryOffset)
     if (rec && ReadAt(rec + entryOffset, &now, 4) && now == item) g_wieldDrop(im, me, item, 0, 0, 1);
     if (rec && ReadAt(rec + entryOffset, &now, 4) && now == item) { now = 0; hf->write(rec + entryOffset, &now, 4); }
 }
+/* an entity's LoadoutPackage (its record's +8); 1 with *pkg set */
+KB_FN int LoadoutPackage(uint64_t res, uint64_t* pkg)
+{
+    uint32_t stride = 0;
+    uintptr_t r = hf->component_record("LoadoutPackageComponentData", res, &stride);
+    *pkg = 0;
+    return r && ReadAt(r + 8, pkg, 8) && *pkg && *pkg != ~0ull;
+}
+/* 1 when the game has the entity's unit (CanGetResource of its Unit record's resource), 0 when not, -1 unknown */
+KB_FN int EntityLoaded(uint64_t res)
+{
+    HfFn_CanGetResource can = hf_fn_CanGetResource(self);
+    uint32_t stride = 0;
+    uint64_t unit = 0;
+    /* its Unit record's +0x00 (get_live of Unit.unit answered nothing for weapons: Hoshino, played) */
+    uintptr_t r = res ? hf->component_record("UnitComponentData", res, &stride) : 0;
+    if (!can || !r || !ReadAt(r, &unit, 8) || !unit) return -1;
+    return can(UINT64_C(0xE0A48D0BE9A7453F), unit) & 1;   /* the type: "unit" */
+}
+/* its LoadoutPackage asked for. A package HellForge cannot load (not in its references, Hoshino's P-2) is ready only
+ * while the game has the entity's unit anyway (someone carries one) */
+KB_FN int EntityReady(uint64_t res)
+{
+    uint64_t pkg = 0;
+    int st = LoadoutPackage(res, &pkg) ? hf->load_package(self, pkg) : 0;
+    if (st == HF_PACKAGE_RESIDENT || st == HF_PACKAGE_LOADING) return st;
+    return EntityLoaded(res) == 0 ? 0 : HF_PACKAGE_RESIDENT;
+}
 /* an entity spawned at a point (its pose there, upright), 1 m up as SpawnNear's */
 KB_FN uint32_t SpawnAt(uint64_t res, const float at[3], const char* what)
 {
@@ -112,6 +149,7 @@ KB_FN uint32_t SpawnAt(uint64_t res, const float at[3], const char* what)
     float p[3] = {at[0], at[1], at[2]};
     uint32_t out = 0;
     if (!spawn || !res) { Log("%s could not be asked for", what); return 0; }
+    if (EntityLoaded(res) == 0) { Log("%s: not spawned, the game does not have its unit (its package is not loaded: EntityReady first)", what); return 0; }
     struct { uint32_t one, network; float pose[16]; void* context; uint64_t pad; } info;
     _Static_assert(sizeof info == 0x58, "the spawn record is 0x58 bytes");
     memset(&info, 0, sizeof info);
@@ -136,14 +174,6 @@ KB_FN uint32_t SpawnNear(uint64_t res, const char* what)
     float p[3];
     if (!PlayerPose(p, NULL)) { Log("%s could not be asked for", what); return 0; }
     return SpawnAt(res, p, what);
-}
-/* an entity's LoadoutPackage (its record's +8); 1 with *pkg set */
-KB_FN int LoadoutPackage(uint64_t res, uint64_t* pkg)
-{
-    uint32_t stride = 0;
-    uintptr_t r = hf->component_record("LoadoutPackageComponentData", res, &stride);
-    *pkg = 0;
-    return r && ReadAt(r + 8, pkg, 8) && *pkg && *pkg != ~0ull;
 }
 
 /* ---- magazines and backpacks ------------------------------------------------------------------------------------ */
