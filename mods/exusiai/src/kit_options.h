@@ -28,6 +28,8 @@ static const OpRow kOpRows[] = {
      "Her health, times a Helldiver's."},
     {"stamina_mult", "Body", "Stamina", OP_SLIDER, 0.5f, 6, 0.1f,
      "How long she sprints before the bar empties, times a Helldiver's."},
+    {"ch_manual", "Charging Mode", "Fire On Key", OP_TOGGLE, 0, 1, 1,
+     "On: a full charge waits for your Charging Mode key (Z) and goes off when you press it. Off: it goes off with your next burst.", NULL, 1, OP_LIVE},
     {"ch_gap", "Charging Mode", "Burst Pause", OP_SLIDER, 0.05f, 1, 0.01f,
      "Seconds: a pause longer than this ends a burst.", NULL, 1, OP_LIVE},
     {"ch_spread", "Charging Mode", "Free Round Spread", OP_SLIDER, 0, 5, 0.05f,

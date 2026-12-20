@@ -3,7 +3,8 @@
  *
  *   Fast Cartridge (passive): her guns fire fire_rate times faster (set when she equips each one).
  *   Angel's Blessings (passive): hp_mult times a Helldiver's health, and her shots deal bless_mult times their damage.
- *   Charging Mode (passive): every ch_every bursts she fires charge it; the next burst sets off ch_free more bursts of
+ *   Charging Mode (passive; ch_manual 1: on key_charge, default Z, once charged): every ch_every bursts she fires charge it;
+ *     the next burst sets off ch_free more bursts of
  *     her gun's own rounds along her aim, for free (no ammunition). A burst is a group of her rounds with gaps under
  *     ch_gap s, or her gun's burst size (WeaponData burst_rounds; 3 without one) in full-auto fire. Her rounds are
  *     counted from the magazine the HUD reads (hd2.local_player():ammo()) and passes in (exusiai_ammo).
@@ -38,7 +39,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.8"
+#define VERSION "0.3.9"
 
 #include <stdatomic.h>
 /* rounds the mod itself spawned since the shot counter was last read (her guns', her free bursts'): the game counts them
@@ -64,7 +65,7 @@ KB_OPTIONS_EXPORTS(exusiai)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_fireRate = 1.15f, s_blessMult = 1.08f;
-static int s_chEvery = 4, s_chFree = 3;
+static int s_chEvery = 4, s_chFree = 3, s_chManual = 0;
 static float s_chGap = 0.2f, s_chSpread = 0.6f;
 static float s_s2Cd = 40, s_s2Seconds = 15, s_gunEvery = 0.3f;
 static float s_s3Cd = 60, s_s3Seconds = 15, s_s3Every = 0.35f, s_s3Range = 60;
@@ -84,7 +85,7 @@ static float s_maxRounds = 30, s_roundSpeed = 300;
 /* Every setting: its .ini / Mod Options Menu name, variable and range (kitbase/kb_settings.h) */
 static const KbSetting kSettings[] = {
     KB_F("fire_rate", s_fireRate, 1, 3), KB_F("bless_mult", s_blessMult, 1, 3),
-    KB_I("ch_every", s_chEvery, 1, 20), KB_I("ch_free", s_chFree, 0, 10), KB_F("ch_gap", s_chGap, 0.05, 1), KB_F("ch_spread", s_chSpread, 0, 5),
+    KB_I("ch_every", s_chEvery, 1, 20), KB_I("ch_free", s_chFree, 0, 10), KB_I("ch_manual", s_chManual, 0, 1), KB_F("ch_gap", s_chGap, 0.05, 1), KB_F("ch_spread", s_chSpread, 0, 5),
     KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("s2_seconds", s_s2Seconds, 1, 120), KB_F("gun_every", s_gunEvery, 0.05, 5), KB_I("pair_rate", s_pairRate, 0, 1), KB_F("pair_hold", s_pairHold, 0.1, 5),
     KB_F("s3_cooldown", s_s3Cd, 0, 600), KB_F("s3_seconds", s_s3Seconds, 1, 120), KB_F("s3_every", s_s3Every, 0.05, 5), KB_F("s3_range", s_s3Range, 5, 200),
     KB_I("gun_round", s_gunRound, 1, 100000), KB_I("no_friendly_fire", s_noFriendlyFire, 0, 1),
@@ -103,12 +104,13 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
     fprintf(f, "; Exusiai %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
                "; combo (Shift+Q). The game still sees the keys too (Shift sprints, R reloads), so pick ones it leaves alone.\n"
                "key_charge = %s\nkey_guns = %s\nkey_overload = %s\n"
-               "; (key_charge: Charging Mode is passive now; the key only says so.)\n"
+               "; (key_charge: sets off a full charge when ch_manual is 1; otherwise Charging Mode is passive.)\n"
                "; Fast Cartridge: her guns fire this many times faster (from when she next equips each one).\nfire_rate = %g\n"
                "; Angel's Blessings: her shots deal this times their damage (her health: hp_mult, below).\nbless_mult = %g\n"
                "; Charging Mode: every ch_every bursts she fires, the next sets off ch_free more bursts of her gun's rounds for free.\n"
                "; ch_gap: a pause longer than this (s) ends a burst; ch_spread: the free rounds' spread (degrees).\n"
-               "ch_every = %d\nch_free = %d\nch_gap = %g\nch_spread = %g\n"
+               "; ch_manual 1: a full charge waits for key_charge (Z) instead of going off with her next burst.\n"
+               "ch_every = %d\nch_free = %d\nch_manual = %d\nch_gap = %g\nch_spread = %g\n"
                "; Shooting Mode: cooldown; for s2_seconds two guns beside her fire at what she last hit while she keeps hitting it\n"
                "; (her last hit within pair_hold s). pair_rate 1: each at her primary's fire rate (the two alternate); 0: once\n"
                "; every gun_every s.\ns2_cooldown = %g\ns2_seconds = %g\ngun_every = %g\npair_rate = %d\npair_hold = %g\n"
@@ -134,7 +136,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint. hellbomb_on_exhaustion 1 sets off a\n"
                "; Hellbomb on her if she runs her stamina dry (a T-Doll's price; off for her).\n"
                "hp_mult = 1.13\nstamina_mult = 1\nhellbomb_on_exhaustion = 0\n",
-            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_fireRate, (double)s_blessMult, s_chEvery, s_chFree,
+            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_fireRate, (double)s_blessMult, s_chEvery, s_chFree, s_chManual,
             (double)s_chGap, (double)s_chSpread, (double)s_s2Cd, (double)s_s2Seconds, (double)s_gunEvery, s_pairRate, (double)s_pairHold, (double)s_s3Cd,
             (double)s_s3Seconds, (double)s_s3Every, (double)s_s3Range, s_rBase[0], s_rBase[1], s_rBase[2], s_rBase[3], s_rBase[4],
             (double)s_rEvery[0], (double)s_rEvery[1], (double)s_rEvery[2], (double)s_rEvery[3], s_pellets, (double)s_pelletSpread, (double)s_maxRounds, (double)s_roundSpeed, s_pairPrimary, s_gunRound, s_noFriendlyFire);
@@ -888,6 +890,16 @@ static void StartFree(const GunInfo* gi)
     static unsigned told;
     if (told++ < 6) Log("Charging Mode: %d free bursts of %u (projectile %u)", s_chFree, burst, round);
 }
+/* 0.3.9 (ElectroDasher's ask): ch_manual 1, a full charge waits for key_charge and goes off from her when pressed */
+static void ChargeKey(void)
+{
+    if (!s_chManual) { static unsigned told; if (told++ < 3) Log("Charging Mode is passive: every %d bursts the next sets off %d more (ch_manual 1: on key_charge)", s_chEvery, s_chFree); return; }
+    if (g_charge < s_chEvery) { static unsigned told; if (told++ < 6) Log("Charging Mode: not charged yet (%d of %d bursts)", g_charge, s_chEvery); return; }
+    if (g_freeLeft > 0) return;   /* the last one still going */
+    g_charge = 0;
+    StartFree(g_heldEntity ? InfoOf(g_heldRes) : NULL);
+    g_freeNext = g_now;   /* now, not behind a burst of hers */
+}
 static void BurstFrame(void)
 {
     /* her rounds, from the HUD's magazine report: the same gun, fewer rounds */
@@ -921,7 +933,7 @@ static void BurstFrame(void)
         if (g_groupShots > 0 && g_now - g_groupLast > s_chGap) CloseBurst();
         for (int k = 0; k < fired; k++)
         {
-            if (g_groupShots == 0 && g_charge >= s_chEvery) { g_charge = 0; g_groupFree = 1; StartFree(gi); }
+            if (g_groupShots == 0 && g_charge >= s_chEvery && !s_chManual) { g_charge = 0; g_groupFree = 1; StartFree(gi); }
             g_groupShots++;
             if (g_groupShots >= burst) CloseBurst();   /* full auto: every burst-size rounds is one */
         }
@@ -1272,7 +1284,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         int press = (down && !prev[i]) || (presses >> i & 1);
         if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
         {
-            if (i == 0) { static unsigned told; if (told++ < 3) Log("Charging Mode is passive: every %d bursts the next sets off %d more", s_chEvery, s_chFree); }
+            if (i == 0) ChargeKey();
             else if (i == 1) SummonGuns();
             else OverloadingMode();
         }
@@ -1287,7 +1299,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 
 /* ---- Mod Options Menu ------------------------------------------------------------------------------------------- */
 static const KbOption kOptions[] = {
-    {"fire_rate", &s_fireRate, NULL}, {"bless_mult", &s_blessMult, NULL}, {"ch_every", NULL, &s_chEvery}, {"ch_free", NULL, &s_chFree}, {"s2_cooldown", &s_s2Cd, NULL}, {"s2_seconds", &s_s2Seconds, NULL}, {"gun_every", &s_gunEvery, NULL},
+    {"fire_rate", &s_fireRate, NULL}, {"bless_mult", &s_blessMult, NULL}, {"ch_every", NULL, &s_chEvery}, {"ch_free", NULL, &s_chFree}, {"ch_manual", NULL, &s_chManual}, {"s2_cooldown", &s_s2Cd, NULL}, {"s2_seconds", &s_s2Seconds, NULL}, {"gun_every", &s_gunEvery, NULL},
     {"s3_cooldown", &s_s3Cd, NULL}, {"s3_seconds", &s_s3Seconds, NULL}, {"s3_range", &s_s3Range, NULL},
     {"every_nearest", &s_rEvery[0], NULL}, {"every_armoured", &s_rEvery[1], NULL}, {"every_attacker", &s_rEvery[2], NULL}, {"every_weakest", &s_rEvery[3], NULL},
     {"no_friendly_fire", NULL, &s_noFriendlyFire}, {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
