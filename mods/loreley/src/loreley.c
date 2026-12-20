@@ -33,7 +33,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.20"
+#define VERSION "0.1.21"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
