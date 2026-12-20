@@ -6,12 +6,17 @@
  * Everything is static and marked unused, so a kit only pays for what it calls.
  *
  * From W's King of Hearts (the Wield Probe, played 2026-11-25) and Hina's gun (2026-11-27): an entity spawned at her
- * feet (RequestEntitySpawn, its LoadoutPackage loaded first), 0.75 s for its spawn to finish, the inventory's own take
+ * feet (RequestEntitySpawn, its LoadoutPackage loaded first), two frames for its spawn to finish, the inventory's own take
  * into a slot (game.dll+0x9AE030: inventory, Helldiver, item, slot, 0; it drops what the slot held), and her own switch
  * request (0xA93430, on the Avatar manager's +0x53DCD0 + 0x1238 x her index: her entity at +0, the wanted selection at
  * +4), which stows what she holds and draws the new one. Back: the request for her earlier selection, the inventory's
  * drop (0x9A8840; it leaves the slot's entry: cleared by hand) and RemoveEntity. The skill's own steps and timing
  * (W's launcher, Hina's gun and backpack) stay in the kit.
+ *
+ * The two waits, as Hina 0.1.4 has them (a flat 0.75 s and 0.8 s showed; Loreley, Hoshino and Lappland follow):
+ *   - the spawn: take it two frames after the spawn once ResOf reads its kind, 1.5 s at most. It reads the frame it is
+ *     asked for (Escort Probe 0.9.0); taken in its spawn frame it stays where it was made (Wield Probe 0.5.1).
+ *   - putting away what she holds: go on once her selection (+0x1C) reads the primary, 0.1 s at least, 0.8 s at most.
  *
  * The kit calls:
  *   WieldPins()              once the game is loaded (game set): pins the three functions; 0 when they are not the

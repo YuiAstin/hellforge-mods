@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-20: Lappland 0.8.2 (first release, for HellForge 0.5)
+
+- First release: Lappland's kit from Arknights for your Helldiver, a Lord whose swings reach out and whose hits silence. No character model included. It needs HellForge 0.5. Co-op handling is built in and not yet tested with other players.
+- Her swords (Z): her two swords in her hands, in your sidearm's place; Z again puts them away. Her trait, talent and skills also work with any other melee weapon.
+- Lord (passive): each melee swing also sends a black crescent along your aim: 554 damage, medium armour penetration, to every enemy it sweeps within 15 m.
+- Spiritual Destruction (passive): an enemy her swing, slash or dash hits is silenced for 5 s: no call for reinforcements, summon, leap, charge or spit, only its plain attacks. A mark shows over it.
+- Sundial: charged by 30 of her hits, then on until she dies: +70% melee and slash damage, and 40% of the hits on her cancelled.
+- Wolf Spirit (X): charged by 17 of her hits: 20 s of +120% damage, 2 crescents a swing, and her hits through any armour.
+- Wolf's Path (C): a step of 10 m the way you look, through enemies. Everything within 10 m of her way is cut for 600 through any armour and silenced, and no hit lands on her meanwhile. Cooldown 12 s.
+- Wolf's Shroud: with a melee weapon in hand, right-click just before a hit lands to parry it: the hit does nothing, the attacker is stunned, and for 6 s she leaves smoke where she goes. In her smoke enemies see her 85% less far and lose her.
+- HUD: her skills beside the stratagem list, and the silence mark over enemies. Her numbers and keys are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
 ## 2026-12-19: Faelynn 0.4.9
 
 - Fixed: her gas immunity no longer reaches you when another character kit is picked (or when Gas Immunity is off). It used to put Advanced Filtration in the helmet's passive slot at every mission start; now gas statuses (gassed, confused) are refused and gas damage is cancelled on her alone, only while she is the picked kit. Turning Gas Immunity off in F9 takes effect at once. Thanks to ElectroDasher for the report.

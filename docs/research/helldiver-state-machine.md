@@ -124,8 +124,8 @@ run cycle has `beat_r_foot` at 0, `beat_l_foot` at 0.5 and `beat_r_foot` at 1.0.
 
 | Chain | Bones |
 |---|---|
-| 0, 1, 5 | left leg (thigh, knee, foot) |
-| 2, 3, 6 | right leg |
+| 0, 1, 5 | left leg (thigh, knee, foot). 0 and 1 are type 0: a fourth bone and 30 more parameters. 5 is type 1 |
+| 2, 3, 6 | right leg. 3 and 6 are type 0, 2 is type 1 |
 | 4 | **left arm**: shoulder, elbow, hand |
 | 7 | right arm |
 
@@ -325,3 +325,171 @@ The engine's state machine is in helldivers2.exe (Themida), so its event rules c
 | state type 3 and its variable (0x78) | change the variable on `Base/Stand/Idle/Idle` |
 | the 0x70 list, 0x88 list and flags | copy unchanged until a test shows their use |
 | unnamed events with a role in the wiring (an end event of rifle states in layer 2, one sent after `land_dodge`, three in the aim layer) | log 1 |
+
+## 8. The slide (`action_slide`)
+
+The slide is three states of layer 1, twice: one set for a crouching Helldiver and one for a standing one. [file]
+
+| Part | Crouching | Standing | Clip length | What ends it |
+|---|---|---|---|---|
+| Start | S2 | S40 | 0.333 s | its own end event (`0xC3B52186`, 0.1 s before the clip's end) goes to the loop |
+| Loop | S1 | S39 | 0.317 s, looped | `action_slide_exit` |
+| Exit | S3 | S41 | 0.483 s | its own end event (`0x4E14502E`) goes to S5 (crouching) or S43 (standing, the layer's default) |
+
+- `action_slide` (`0x3064EDCC`) goes to S2 from layer 1's states 1 to 32 and to S40 from states 39 to 70.
+- Each state blends 5 clips by `aim_horizontal` (variable 35): tents at 0, 0.25, 0.5, 0.75 and 1. Clip 2 is straight
+  ahead (the variable's default is 0.5). The loop's clips 0 and 4 are the same clip.
+- Layer 0 goes to `Base/Crouch/Idle/Idle` (S16, clip `0xE826FAEACCD8D978`) on the same event: the crouch under it.
+- The states have no mask (full body) and no IK weights.
+
+| Part | Clips 0 to 4 | Clip list at (file offset) |
+|---|---|---|
+| Start | `bc025188d79c20ab` `82c85ff630d9fd77` `ce22cf85eaa34d2f` `cf2d0aba3cb5644c` `990b5eedba847a5e` | 0x257F8, 0x311F0 |
+| Loop | `7380a307a54c695d` `309c1905e90b67e2` `312b718358e16687` `5d06c7e788411215` `7380a307a54c695d` | 0x25298, 0x30C48 |
+| Exit | `0f7ad8f2ffbc465e` `51ba57f7ae216001` `bd66b3cd6651dc80` `7775587c6b3cd964` `be461aa936708655` | 0x25D70, 0x317B0 |
+
+What takes a slide state elsewhere (the standing start, S40; the others alike): [file]
+
+| Event | Goes to |
+|---|---|
+| its own end (`0xC3B52186`) | the loop |
+| `action_slide_exit` | the exit |
+| `sprint`, `jog` | S42 |
+| `fall`, `jump_done`, `sliding_exit`, `land_done`, `land_light`, `land_roll`, `land_medium`, `land_heavy`, `melee_move_done` | S43, the layer's default |
+| `sliding_forward`, `sliding_backwards` | S70, S69: the slide down steep ground |
+| `jump_generic`, `jump_loco` | S49; S50 or S51 |
+| `crouch`, `prone`, `dodge`, `dead`, `brace`, `emote_front_kick` | S2, S36, S34, S0, S46, S48 |
+| six unnamed events, two of them the melee swings' | pairs of states by a selector |
+
+Layer 1's states 0 and 33 to 38 do not handle `action_slide`: the dead state, the dive (S34), prone (S36) and four
+unnamed ones.
+
+The slide's code, in `game.dll` (build 25480438): [dump]
+
+| Function | At | Does |
+|---|---|---|
+| is sliding | 0xA710C0 | bit 17 of her record's flags (+0x53E888) |
+| can slide | 0xA71200 | her state flags allow it |
+| start | 0xA722E0 | direction from her velocity in the movement records; sends `action_slide` |
+| update | 0xA71390 | moves her at her Avatar settings' speed (+0xD4 flat, +0xDC / +0xE4 on slopes); ends it after +0xD0 s (+0xD8 / +0xE0) |
+| end | 0xA72C50 | clears the flag and sends `action_slide_exit` |
+| Avatar settings | 0x508DB0 | the settings record of her action object (`[game.dll+0x3326D20]` +0x110, by her index) |
+
+- The action dispatcher (0x1097EE0) is given her record's base, `[game.dll+0x3326D20]` + 0x53D900 + index * 0x1238.
+- It passes base + 0xD58 to the slide (her entity at its +0xC), + 0xB84 to the dive and + 0x818 to the melee.
+- The slide's context holds its elapsed time at +0, so the real one must be passed.
+- While the slide flag is set, can swing says no.
+
+Lappland's Wolf's Path sends `action_slide`, then `action_slide_exit` 0.6 s later, or starts and ends the game's own slide. A pose of her own goes into these
+lists while she dashes, as Blaze's swing goes into the CQC-9's (`swing_swap.h`).
+
+## 9. A sword's swings, and the melee start
+
+A swing with the Saber sends five events at once: `aim_hip`, `0xE24C534D`, `0x8DEF4609`, `melee_generic` and
+`weapon_end`. [log] The second and third swings of its set have their own pair of events. [file]
+
+| Swing | Body event | Layer 0 | Layer 1 standing (still / moving) | Layer 1 crouching | Arm event | Layer 9 |
+|---|---|---|---|---|---|---|
+| 1 | `0x8DEF4609` | S53 | S60 / S62 | S22 / S24 | `0xE24C534D` | S156, S169, S316, S329 |
+| 2 | `0xEEC0DD8D` | S54 | S61 / S63 | S23 / S25 | `0x63CC541C` | S157, S170, S317, S330 |
+| 3 | `0x27854699` | S55 | S66 / S67 | S28 / S29 | `0xF2CFA3A7` | S158, S171, S318, S331 |
+
+- A layer-1 swing state goes to its twin on `walk` (still to moving) and `idle` (moving to still), and to a third
+  state on `walk_back`. The new state starts its clip from the beginning. [file]
+- Layer 1 picks still or moving by a selector (0 to 0.5, 0.5 to 100). The moving state blends 10 clips. Its states
+  are full body, play at variable 29's speed and end with `melee_move_done`, which goes to S43.
+- Layer 0's S53 is entered only from its states 38 to 57. The slide leaves layer 0 in S16, which `stand` takes out.
+- Layer 9's states use mask 40 (chest, arms, neck, head), play at speed 1 and end with `melee_done`.
+- `melee_generic` goes to six layer-18 states (S4, S20, S32, S42, S46, S62; mask 41, the left arm). Their speed is 0:
+  a held pose. `melee_done` takes them back.
+- Layer 1's swing states name constraint 3 in their 0x70 list and layer 9's name constraint 0 (the count is at the
+  state's +0x70). The slide's states and layer 18's name none.
+- `aim_hip` takes layer 3 from its empty default (S67) to S60, S61 or S64 by a selector. Their masks (4, 18, 44)
+  cover `spine2`, the chest, the right arm and, for 18 and 44, neck and head. Mask 18 and 44 give `spine2` 1.0;
+  mask 4 gives it 0.2. [file]
+- Mask 40 gives `spine1` 0.2 and `spine2` 0.4. So under a layer-9 swing state `spine2` is mostly layer 3's stance.
+  A clip that must show as made needs mask -1 at the layer-9 state's +0x6C. [file]
+- `aim_hip` also moves two additive layers: 23 (breathing, on the spine) and 24 (S1, mask 45: trunk and legs). The
+  four clips of layer 24's S1 hold no rotation but 3 degrees on the neck. [file]
+- Layer 0's standing states (S16, S58, S59 and 17 more) name constraint 3 too. Emptying the layer-1 list alone
+  leaves it named. [file]
+- A state's end event is sent its end time (0.2 s here) before the clip ends. No state handles `0xE62AFEFC`, the
+  layer-18 states' own end.
+- The first swing's clips: layer 1 `0x20730EDC49A22000` (1.33 s), layer 9 `0x0A4F3DFD8A4CBCC5` (1.0 s), layer 0
+  `0xB62588A8DDC4B13F` (0.67 s), layer 18 0.17 s clips.
+
+- The swing's body clip keys three aim bones to fixed places in model space on every frame, whatever their parents
+  do: `boss_aim` at (0, 2.02, 1.32) facing ahead, `aim_weapon` at the same place turned 90 degrees about up, and
+  `weapon_aim` at (0, 2.00, 1.33) facing ahead. The arm clip does the same for `aim_weapon` (0, 2.02, 1.64) and
+  `weapon_aim` (0, 1.83, 1.20). `head_aim` rides on the head, 2.02 m along its -z. [file]
+- A clip that leaves `aim_weapon` or `weapon_aim` riding on the chest or the hand bends her trunk while a swing's
+  constraints are on. [played, Lappland 0.4.4]
+- Layer 9's sword states: S155 holds the sword (mask 73, the right arm), S168, S315 and S328 are stances (mask 40).
+  None takes `action_slide`, so they stay over the slide's states. The sword's arm events take them to the swing's
+  arm states. [file]
+- 35 events take a state that is no melee state into one: seven for layers 0 and 1, 23 arm events and `prone` and
+  `dig` for layer 9, three for layer 18. [file]
+- Mask 51 is everything but the root and the legs. Layer 1's default state has it. [file]
+- The slide's clips leave `boss_aim` at its rest, 2.02 m along `boss`'s y. [file]
+
+Swing 1's places in the file:
+
+| State | Clip list (count) | End time | Speed word |
+|---|---|---|---|
+| L1 S60 | 0x38078 (1) | 0x3801C | 0x384A0 |
+| L1 S62 | 0x38A78 (10) | 0x38A1C | 0x38EE4 |
+| L1 S22 | 0x2C140 (1) | 0x2C0E4 | 0x2C538 |
+| L1 S24 | 0x2CAE0 (10) | 0x2CA84 | 0x2CF1C |
+| L0 S53 | 0x103C0 (5) | 0x10364 | 0x107A8 |
+| L9 S156, S169, S316, S329 | 0x26DFA0, 0x2715D8, 0x295080, 0x2984D8 (1 each) | 0x26DF44, 0x27157C, 0x295024, 0x29847C | |
+| L18 S4, S20, S46, S62 | 0xAA7598, 0xAAA3E8, 0xAAE2B0, 0xAB1118 (5 each) | | 0xAA7788, 0xAAA5D8, 0xAAE4A0, 0xAB1308 |
+| L18 S32, S42 | 0xAAC1D0, 0xAAD858 (1 each) | | 0xAAC374, 0xAAD9FC |
+
+A state's end time is at its +0x4C and its speed expression at the offset its +0x54 holds. The expression's first
+word is a float constant, or `0x7F90` and a variable's index; `0x7FA00000` ends it. [file]
+
+The melee key's code, in `game.dll` (build 25480438): [dump]
+
+| Function | At | Does |
+|---|---|---|
+| is swinging | 0xA69000 | bit 25 of her record's flags (+0x53E888) |
+| can swing | 0xA69140 | her state flags allow it |
+| start | 0xA69670 | picks the ability from her weapon's melee record, spends stamina, `StartAbility` |
+| try | 0xA690D0 | not swinging, can swing, then start: 1 when it started |
+| end | 0xA69A00 | clears the flags; its second argument 1 also interrupts the ability |
+
+- Each takes a pointer to her entity id inside her record of the action manager (`[game.dll+0x3326D20]`, records
+  0x1238 apart; the game passes +0x53E118). They read only the id.
+- Lappland's Wolf's Path calls try where the slide ends, with her slash clip in swing 1's states for that swing.
+
+## 10. A state for a full-body pose (layer 14)
+
+Layer 14 holds what plays over the arms: climbs, stims and some emotes. Its state 10 is a slot for a pose of one's
+own: [file]
+
+| Property | Value |
+|---|---|
+| State | 0xA9CB60: one clip, looping, mask -1 (every bone), no constraints, IK chain 4 at 0 |
+| Clip list | 0xA9CC08, the game's clip `0xB5085AB1F219FFE3` |
+| In | `emote_thumbsup_chainsaw_loop` (`0xAAB42C3A`), from the default state and 24 more |
+| Out | `0xED0F0CCE`, to the default state S0 |
+| Blend in from S0 | 0.2 s, the float at 0xA9A6C4 |
+| Blend out to S0 | 0.2 s, the float at 0xA9CDF0 |
+
+- Only layer 14 listens to the two events, in 25 of its 26 states. No other layer changes state on them.
+- The layer sits over the weapon arm's layer (9), so the clip's arms show too.
+- The standing states of layer 0 still ask for foot placement. With the legs' IK chains off, the legs are the clip's.
+- State 17 is its twin, and state 20 another: [file]
+
+| Property | State 17 |
+|---|---|
+| Clip list | 0xA9E9E8, the game's clip `0x6DE20894049C8D3C` |
+| In | `0xA8AFB7FB`, from the default state, state 10 and 23 more; only layer 14 listens |
+| Out | `0xED0F0CCE`, to S0 |
+| Blend in from state 10 | 0.2 s, the float at 0xA9CD50 |
+
+- State 20: clip list 0xA9F6D8 (`0x7583BBE5C70C42FE`), in on `0xF25A0312`, its mask index at 0xA9F69C, blend in from S0
+  at 0xA9A704. Mask 41 is the left arm alone (22 bones). [file]
+- Lappland's deflect plays in state 20 with mask 41 written over the state's none (0.5.4, not yet seen in play).
+- Lappland's Wolf's Path plays her dash clip in state 10 and her recovery in state 17. A clip in state 10 showed on
+  all of her body in play (0.5.0).

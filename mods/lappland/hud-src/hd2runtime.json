@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "Lappland HUD",
+  "resource": "mods/yui/lappland_hud",
+  "guid": "a8f43015-f153-5ad0-a06b-b4f4d1ef0ab9",
+  "requires": {
+    "bingus": {
+      "min_release": 15,
+      "api": 1
+    },
+    "hd2runtime": {
+      "min_version": "0.30.0",
+      "api": 1,
+      "module": "mods/skyeshade/hd2runtime"
+    }
+  }
+}

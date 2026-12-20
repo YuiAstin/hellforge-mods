@@ -9,6 +9,7 @@
 | [research/game-director.md](research/game-director.md) | The enemy director: spawn reasons and squad families, the difficulty row, patrols, reinforcements and breaches, outposts, the awareness ("heat") counter, spawn gates and despawning, with the functions to hook and mod ideas. |
 | [research/ai-modding.md](research/ai-modding.md) | AI modding in HellForge: friendly AI (sentries, guard dogs), enemy AI and the tools each relies on, tagged proven / static / speculative. |
 | [research/enemies.md](research/enemies.md) | Enemies: every faction's units (resource ids, health, armour, fatal parts), their records, AI (behaviour, perception, navigation, factions), director, statuses, animation, and recipes to find, spawn, damage, stun, slow, freeze, hide from or retarget them. |
+| [research/aiming.md](research/aiming.md) | How the game aims a shot: it leaves the muzzle the way the muzzle points, the animation turns the gun, and what a ray along the crosshair has to pass over. |
 | [research/teleport-blink.md](research/teleport-blink.md) | How to move a Helldiver from a C mod (blink / teleport), from the LIFT-182 Warp Pack's own code. |
 | [research/ias-stutter.md](research/ias-stutter.md) | Why HD2Runtime + IAS stutter together, and the garbage-collector tuning that became Smooth GC. |
 | [research/one-handed.md](research/one-handed.md) | What makes a weapon one-handed (Equipment +0xC4 bit 0, +0xC0 grip), where the records are, and the code that uses it. |
@@ -35,3 +36,4 @@ The research notes were written while working, so their file paths point at a sc
 - [leva-future.md](leva-future.md): ideas parked for later (a Lenna + Leva duo arc, a Wise Support rework).
 - [executor-design.md](executor-design.md): Executor the Ex Foedere's kit (built as `mods/executor`, a test build).
 - [hina-design.md](hina-design.md): Hina's kit from Blue Archive (built as `mods/hina` on branch `hina-kit`, not played yet).
+- [lappland-design.md](lappland-design.md): Lappland's kit from Arknights (her swings reach out and silence; `mods/lappland`, released 2026-12-20).

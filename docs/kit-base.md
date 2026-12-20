@@ -157,6 +157,9 @@ between blocks.
    - `kb_wield.h`: the weapon swap's primitives, as W's King of Hearts and Hina's gun ran them (the inventory's take and
      drop, the switch request, a spawn at her feet, a weapon's magazine, a backpack's ammunition), plus the backpack
      slot (6). The swap's steps and timing stay in each kit (W's launcher; Hina's gun, backpack and Lock & Load swap).
+     - Spawning and picking up, as Hina 0.1.4: a spawned weapon is taken two frames after its spawn once it reads as
+       its kind (1.5 s at most), and a held weapon is put away until her selection reads the primary (0.1 s at least,
+       0.8 s at most). No flat 0.75 s or 0.8 s wait: those showed. `kb_wield.h`'s header has the same.
    - `kb_guard.h`: the lines Faelynn, Lenna, Leva, Destroyer and Voymastina each wrote for a hit on her: keep a share
      of it (rounded; under 1 cancels), a leap's landing hit (impact or flat, dealt by nothing), a hit that would kill.
    Hina uses `kb_wield.h`; Andoris is the first for `kb_guard.h`. The released kits keep their own copies until each
@@ -234,6 +237,74 @@ buttons. At the right, the characters with their mod icons and an Off; a click p
   them. Choices are saved to `%LOCALAPPDATA%\HellForgeMods\<kit>.ini` at the screen's close, the pick to `kits.ini`.
 - A kit on the screen answers 1 from `<kit>_options_screen(1)`, and its HUD then leaves its rows off the Mod Options Menu.
 - On a HellForge without screens nothing changes: the Mod Options Menu, as released.
+
+## What counts as an enemy
+
+`FoeKind` (`kb_friends.h`) answers per kind of unit and keeps the answer. A Helldiver or a friend is never an enemy.
+Anything else is one when a row below fits.
+
+| Kind | Test | Examples |
+|---|---|---|
+| A unit that acts | a behaviour record, no turret record, no seats | troopers, bugs, Hulks |
+| An enemy turret | a turret record and a behaviour record | a base's cannon, a tank's turret |
+| The AI's enemy | the AI's enemy record and a health record | a War Strider |
+
+- Friends come first: `FriendRes` holds sentries, emplacements, exosuits, SEAF and mods' copies of them.
+- A Helldiver-side turret missing from the friend list reads as an enemy. Add it to `kFriends`, as the SAM site and
+  the CCTV camera are.
+- Played on bots: nine turret kinds read as enemies, the War Strider among them (by its turret, not the AI's record).
+
+`FoeEntity` answers per entity. It is `FoeKind`, or one of two more:
+
+| Entity | Test | Examples |
+|---|---|---|
+| What an enemy holds | its holder (`WielderOf`) is an enemy kind; the holder is given back | not yet seen in play |
+| What an enemy wears | its kind is in `kFoeGear` | a jump trooper's pack, the LMG backpack |
+
+A worn pack has health and no behaviour, so `FoeKind` alone lets a hit on it count for nothing.
+- A kit's copy of `kb_friends.h` decides for that kit. Kits with an older copy keep their own tests until their next sync.
+
+## Co-op (kb_coop.h)
+
+The kits had no co-op handling: every machine ran every skill locally. `kb_coop.h` gives them the rules HellForge sets
+(its `docs/modding/concepts.md`, "Co-op"), the way the Acolyte Staff mod applies them (read as data, no code taken).
+
+| Piece | What it does |
+|---|---|
+| `KbRole`, `KbActsForAll`, `KbInCoop` | The role now. Only solo or the host may spawn explosions, projectiles, statuses, entities or change enemies. |
+| `NetOf`, `EntityOfNet` | An entity as a network id and back. Messages carry network ids, never local entity ids. |
+| `KbExplosion` | An explosion every player sees: the host's own, then the game's explosion message to the others. Not yet played in co-op. |
+| `KbMsgOn`, `KbSend` | A kind of message (tag, size range, handler) and sending it to everyone or the host. |
+| `KbMessage` | Drops a message of the wrong size, out of order, from a sender that is not that player's Helldiver, or outside a mission. |
+| `kb_coopOn` | A kit's off switch: 0 acts as if solo everywhere and sends and takes nothing. |
+| `KbCoopInit`, `KbCoopEnd` | The listeners; a per-mission count of messages sent, taken and dropped, for bug reports. |
+
+How a kit uses it:
+
+- **Acting on the shared world:** `if (KbActsForAll())` do it; else send the host a request, and the host checks it
+  (ranges, finite numbers, a rate) and does it.
+- **Effects others should see:** send them to everyone; each machine draws its own copy.
+- **Explosions:** call `KbExplosion`, never `hf->spawn_explosion` alone. An explosion a kit sets off exists in the
+  host's world only, effect and all, so joiners see nothing of it. The game sends its own explosions to the other
+  machines in a separate message; `KbExplosion` sends that message too.
+- **Anything a kit shows through the game** (an explosion's effect, a status, a spawned entity): ask "which machine
+  makes this, and how do the others learn of it?" before building on it. Units, sounds and shader effects a kit draws
+  itself are per machine: send a kit message and draw them on each.
+- **State a player owns** (a shield, a charge): that player's machine sends it; the others keep a copy.
+
+Not covered yet, to find out in a co-op test (the Acolyte Staff does not answer these):
+
+- Whether `KbExplosion`'s message shows the explosion on the joiners' screens. Without it they see nothing (reported
+  by Melee Sword's client: the AOE's charge and blast were missing for the joiner).
+- Whether a hit on a joiner's Helldiver can be applied on two machines (it would then count twice against a copy).
+- Whether animation events sent to another player's Helldiver on this machine stay, or the game's own sync overrides them.
+- Whether the host accepts a joiner moving their own Helldiver by code (teleports, dashes).
+- Kills from the host's strikes for a joiner are credited to the host.
+- Weapons a kit spawns for a joiner: entities are the host's to spawn; not changed yet.
+
+First user: the Melee Sword commission (private repo, 0.8.0). Lappland (0.3.0) is the first kit: its host acts for
+every player who plays her (docs/lappland-design.md, "Co-op"). The released kits are unchanged until they adopt it.
+
 
 ## The shared hit hook
 
