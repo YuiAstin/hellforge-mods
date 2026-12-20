@@ -273,7 +273,8 @@ static void RoundSpeed(int r)
  * lifetime, damage, copied live from its row) that lands with the Orbital Gatling Barrage shell's blast for looks: a
  * copy of that blast whose damage is 0 (a damage row of its own, zeroed at PROJECTILES_READY). Hoshino's Z carries
  * the same blast on a round. */
-static uint32_t g_heLookDamage, g_heLookBlast, g_heFallback, g_heFallbackFor, g_heFallbackBad;
+static uint32_t g_heLookDamage, g_heLookBlast, g_heFallback, g_heFallbackFor, g_heFallbackBad, g_heBeamDamage;
+static float g_heBeamEvery;
 static void HeFallbackAdd(void)
 {
     if (!hf->add_damage || !hf->add_explosion || !hf->add_projectile) return;
@@ -294,6 +295,10 @@ static void HeFallbackAdd(void)
     p.name = "yui/exusiai/round_pair_fallback";
     p.impact_explosion = g_heLookBlast;
     g_heFallback = g_heLookBlast ? hf->add_projectile(self, &p) : 0;
+    HfDamage bd = {sizeof bd};
+    bd.base = HF_DAMAGE_EAGLE_110MM_ROCKET_PODS_AND_1_OTHER_367;
+    bd.name = "yui/exusiai/pair_beam_damage";
+    g_heBeamDamage = g_heFallback ? hf->add_damage(self, &bd) : 0;   /* a beam primary's, per shot (its row is per second) */
     if (!g_heFallback) Log("Shooting Mode's fallback round could not be added: the pair fall back to round_pair and gun_round as before");
 }
 static void HeLookRows(void)
@@ -304,6 +309,36 @@ static void HeLookRows(void)
     int ok = hf->set_live(self, g_heLookDamage, &sd, &z, HF_LIVE_SHARED) && hf->set_live(self, g_heLookDamage, &dd, &z, HF_LIVE_SHARED);
     if (!ok) { g_heFallbackBad = 1; Log("the fallback's look: its blast's damage could not be zeroed: the fallback is off"); }
     else Log("Shooting Mode's fallback: round %u, her primary's stats, the gatling shell's blast for looks (no damage)", g_heFallback);
+}
+/* a beam primary: its damage row per second -> one shot's (each gun fires every `every` s), into a row of hers that the
+ * fallback round deals: damage scaled, armour penetration, demolition, stagger and push copied */
+static int HeFallbackBeam(uint32_t beamDamage, float every)
+{
+    if (!g_heFallback || g_heFallbackBad || !g_heBeamDamage || !beamDamage || !hf->get_live || !hf->set_live) return 0;
+    uint32_t key = 0x80000000u | beamDamage;
+    if (g_heFallbackFor == key && g_heBeamEvery == every) return 1;
+    HfField f[9] = {HF_FIELD(DamageInfo, standard_damage), HF_FIELD(DamageInfo, durable_damage), HF_FIELD_AT(DamageInfo, armor_penetration, 0),
+                    HF_FIELD_AT(DamageInfo, armor_penetration, 1), HF_FIELD_AT(DamageInfo, armor_penetration, 2), HF_FIELD_AT(DamageInfo, armor_penetration, 3),
+                    HF_FIELD(DamageInfo, demolition), HF_FIELD(DamageInfo, stagger), HF_FIELD(DamageInfo, push_force)};
+    int ok = 1;
+    double dmg[2] = {0, 0};
+    for (int k = 0; k < 9; k++)
+    {
+        HfLiveValue lv;
+        memset(&lv, 0, sizeof lv);
+        if (!hf->get_live(self, (HfRef)beamDamage, &f[k], &lv)) { ok = 0; continue; }
+        double n = lv.now.number;
+        if (k < 2) { n = n * every; if (n < 1) n = 1; dmg[k] = n; }
+        HfValue vi = HF_I32((int32_t)(n + 0.5)), vu = HF_U32((uint32_t)(n + 0.5)), v = k < 2 ? vi : vu;
+        if (!hf->set_live(self, (HfRef)g_heBeamDamage, &f[k], &v, HF_LIVE_SHARED)) ok = 0;
+    }
+    HfField pd = HF_FIELD(ProjectileSettings, damage);
+    HfValue v = HF_U32(g_heBeamDamage);
+    if (!hf->set_live(self, (HfRef)g_heFallback, &pd, &v, 0)) ok = 0;
+    g_heFallbackFor = key;
+    g_heBeamEvery = every;
+    Log("the fallback round %u deals her beam's damage %u per %.2f s shot: %.0f / %.0f durable (%s)", g_heFallback, beamDamage, (double)every, dmg[0], dmg[1], ok ? "its armour penetration too" : "some fields left as they were");
+    return 1;
 }
 /* her primary's round's stats onto the fallback round, when her primary's round changes */
 static int HeFallbackFor(uint32_t prim)
@@ -342,7 +377,7 @@ static void RoundsAdd(void)
         if (!g_round[r]) { g_round[r] = p.base; Log("her %s round: no copy of projectile %u (the vanilla round fires)", kRole[r], p.base); }
     }
 }
-typedef struct GunInfo { uint64_t res; uint32_t projectile, burst; float rpm; } GunInfo;
+typedef struct GunInfo { uint64_t res; uint32_t projectile, burst, beamDamage; float rpm; } GunInfo;
 static const GunInfo* InfoOf(uint64_t res);
 static uint32_t InfoProjectile(const GunInfo* g);
 static int NoSpawn(uint32_t type);
@@ -389,8 +424,10 @@ static uint32_t RoundOf(int i)
     if (prim) return prim;
     if (r == 0 && s_pairPrimary && g_primaryRes)
     {
-        uint32_t raw = InfoProjectile(InfoOf(g_primaryRes));   /* her primary's round, which cannot be spawned here */
+        const GunInfo* pg = InfoOf(g_primaryRes);
+        uint32_t raw = InfoProjectile(pg);   /* her primary's round, which cannot be spawned here */
         if (raw && HeFallbackFor(raw)) return g_heFallback;
+        if (!raw && pg && pg->beamDamage && HeFallbackBeam(pg->beamDamage, s_gunEvery)) return g_heFallback;
     }
     return g_roundBad[r] ? (uint32_t)s_gunRound : g_round[r];
 }
@@ -799,7 +836,7 @@ static void GunsFrame(void)
     if (s2 && g_now - g_pairAt <= s_pairHold)
     {
         const GunInfo* gi = s_pairRate && g_primaryRes ? InfoOf(g_primaryRes) : NULL;
-        double every = gi && gi->rpm > 0 ? 60.0 / gi->rpm : s_gunEvery;
+        double every = gi && gi->rpm > 0 && gi->projectile ? 60.0 / gi->rpm : s_gunEvery;   /* 0.3.9: a beam's: gun_every (its shots carry that much of its damage) */
         if (every < 0.05) every = 0.05;
         if (g_pairSince < 0) { g_pairSince = g_now; g_gunNext[0] = g_now; g_gunNext[1] = g_now + every / 2; }   /* they alternate */
         float at[3];
@@ -863,9 +900,30 @@ static const GunInfo* InfoOf(uint64_t res)
             burst = HF_FIELD(WeaponData, burst_rounds), entity = HF_FIELD(ProjectileWeapon, projectile_entity);
     HfLiveValue v;
     memset(&v, 0, sizeof v);
-    if (hf->get_live(self, res, &proj, &v) && v.base.number > 0) g->projectile = (uint32_t)v.base.number;
+    /* 0.3.9 (Yui: the pair did not copy her gun): the round its ammunition names (WeaponRounds) first, as Hoshino reads
+     * hers; then its ProjectileWeapon record's */
+    HfField rounds = HF_FIELD(WeaponRounds, primary_projectile);
+    if (hf->get_live(self, res, &rounds, &v) && v.base.number > 0) g->projectile = (uint32_t)v.base.number;
+    memset(&v, 0, sizeof v);
+    if (!g->projectile && hf->get_live(self, res, &proj, &v) && v.base.number > 0) g->projectile = (uint32_t)v.base.number;
     memset(&v, 0, sizeof v);
     if (hf->get_live(self, res, &entity, &v) && v.base.number != 0) g->projectile = 0;   /* it fires an entity per shot */
+    /* a beam (the LAS-22 Shear): its BeamSettings row's damage id, found among its record's words (a row id that has
+     * a damage) */
+    if (!g->projectile && hf->component_record)
+    {
+        uint32_t size = 0;
+        const uint32_t* w = (const uint32_t*)hf->component_record("BeamWeaponComponentData", res, &size);
+        HfField bd = HF_FIELD(BeamSettings, damage);
+        for (uint32_t k = 0; w && k * 4 + 4 <= size && k < 25 && !g->beamDamage; k++)
+        {
+            if (w[k] == 0 || w[k] > 2000) continue;
+            HfLiveValue b;
+            memset(&b, 0, sizeof b);
+            if (hf->get_live(self, (HfRef)w[k], &bd, &b) && b.base.number > 0 && b.base.number < 2000) g->beamDamage = (uint32_t)b.base.number;
+        }
+        if (g->beamDamage) Log("weapon %016llx is a beam: damage id %u (Shooting Mode's pair fire the fallback round with it)", (unsigned long long)res, g->beamDamage);
+    }
     memset(&v, 0, sizeof v);
     g->rpm = hf->get_live(self, res, &rate, &v) && v.base.number > 0 ? (float)v.base.number : 600;
     memset(&v, 0, sizeof v);
