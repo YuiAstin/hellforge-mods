@@ -39,13 +39,14 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.18"
+#define VERSION "0.2.19"
 #define BUILD "25480438"
 
 #define KB_KEYS 4   /* Annihilation Directive, Doom Barrage, Party Time, Ammo Frenzy */
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -568,7 +569,7 @@ static void BlastFrame(void)
     {
         Queued* q = &g_q[i];
         if (g_now < q->at) continue;
-        int r = hf->spawn_explosion(self, (uint32_t)q->row, q->p);
+        int r = KbBlast((uint32_t)q->row, q->p);
         if (r == HF_ACT_WAITING && g_now < q->until) continue;   /* its packages are loading: again next frame */
         static unsigned noted;
         if (noted++ < 10) Log("blast (row %d, skill %d): answer %d", q->row, g_group[q->group].skill, r);
@@ -700,7 +701,7 @@ static void VolleyFrame(void)
         if (n < 0.5f) { v->left--; continue; }
         for (int j = 0; j < 3; j++) dir[j] /= n;
         float from[3] = {v->from[0] + dir[0] * 0.9f, v->from[1] + dir[1] * 0.9f, v->from[2] + dir[2] * 0.9f};
-        int r2 = hf->spawn_projectile(self, type, from, dir);
+        int r2 = KbShot(type, from, dir);
         static unsigned noted;
         if (noted++ < 6) Log("round (projectile %u): answer %d%s", type, r2, r2 == HF_ACT_WAITING ? " (its packages are loading)" : "");
         if (r2 == HF_ACT_WAITING && g_now < v->until) { v->next = g_now + 0.05; return; }   /* again in a moment */
@@ -1631,7 +1632,7 @@ static void FlakFrame(void)
             unsigned slot = g_ownNext++ % KB_OWN_SLOTS;
             memcpy(g_ownPos[slot], f->p, sizeof g_ownPos[slot]);
             atomic_store(&g_ownMs[slot], GetTickCount64());
-            int r = hf->spawn_explosion(self, row, f->p);
+            int r = KbBlast(row, f->p);
             if (r == HF_ACT_WAITING && g_now - f->at < 2.0) continue;   /* (its packages are coming) */
             g_flakOwn++;
             if (noted++ < 8) Log("flak: the ended missile set off nothing: the kit's blast there (row %u, answer %d)", row, r);
@@ -2165,6 +2166,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("destroyer", "Destroyer");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "destroyer.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";
