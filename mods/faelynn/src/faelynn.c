@@ -41,7 +41,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.4.10"
+#define VERSION "0.4.11"
 #define BUILD "25480438"
 
 #define KB_STEADY 1
@@ -49,6 +49,7 @@
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_net.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -228,7 +229,7 @@ static int InMist(const float at[3])
 /* Corrosion on an enemy: gassed (HellForge's gas status) and Scent Trail */
 static void CorrodeN(uint32_t e, int n)
 {
-    if (Act("gas", hf->apply_status(self, e, HF_STATUS_GAS, 100.0f))) g_acidApplied++;
+    if (Act("gas", KbStatus(e, HF_STATUS_GAS, 100.0f))) g_acidApplied++;
     MarkEnemy(e);
     Mark* m = MarkOf(e);
     if (m) { m->stacks += n; if (m->stacks > s_corrMax) m->stacks = s_corrMax; }
@@ -433,7 +434,7 @@ static int Blast_(uint32_t row, const float at[3], const char* what)
     unsigned slot = g_ownNext++ % 8;
     memcpy(g_ownPos[slot], at, sizeof g_ownPos[slot]);
     atomic_store(&g_ownMs[slot], GetTickCount64());
-    int r = hf->spawn_explosion(self, row, at);
+    int r = KbBlast(row, at);
     if (r == HF_ACT_WAITING && g_retryCount < 6)  /* its packages are loading: again next frames */
     {
         memcpy(g_retry[g_retryCount].p, at, sizeof g_retry[0].p);
@@ -1271,7 +1272,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     for (int i = 0; i < g_retryCount; i++)
     {
-        int r = hf->spawn_explosion(self, g_retry[i].row, g_retry[i].p);
+        int r = KbBlast(g_retry[i].row, g_retry[i].p);
         if (r != HF_ACT_WAITING || g_now > g_retry[i].at)
         {
             Act("a blast (after its packages)", r);
@@ -1381,6 +1382,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("faelynn", "Faelynn");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "faelynn.ini";
     kb_key_names[0] = "key_maul";
     kb_key_names[1] = "key_hunt";
