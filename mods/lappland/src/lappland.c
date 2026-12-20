@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.6"
+#define VERSION "0.7.7"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1573,6 +1573,11 @@ static void LeftFrame(void)
             for (int a = 0; a < 3; a++)
                 for (int k = 0; k < 3; k++) g_hold[3 * a + k] = s[4 * a] * r[4 * k] + s[4 * a + 1] * r[4 * k + 1] + s[4 * a + 2] * r[4 * k + 2];
             for (int k = 0; k < 3; k++) g_hold[9 + k] = (s[12] - r[12]) * r[4 * k] + (s[13] - r[13]) * r[4 * k + 1] + (s[14] - r[14]) * r[4 * k + 2];
+            /* Read once the sword is in her hand: while she draws it, it is still on its way there (0.7.6 read it
+             * 0.4 s after the take, 0.36 m off, and her left sword sat that far from her hand). In her hand it is
+             * within 5 cm of the hand's node; 1.5 s after the swap it is taken as it is. */
+            float off = sqrtf(g_hold[9] * g_hold[9] + g_hold[10] * g_hold[10] + g_hold[11] * g_hold[11]);
+            if (off > 0.05f && g_now < g_wSwapAt + 1.5) { LeftShow(0); return; }
             g_holdKnown = 1;
             Log("her swords: her right hand holds its sword with x (%.2f %.2f %.2f), y (%.2f %.2f %.2f), z (%.2f %.2f %.2f) at (%.3f %.3f %.3f) in the hand's frame",
                 (double)g_hold[0], (double)g_hold[1], (double)g_hold[2], (double)g_hold[3], (double)g_hold[4], (double)g_hold[5], (double)g_hold[6],

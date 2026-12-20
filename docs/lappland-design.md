@@ -146,6 +146,8 @@ cut in a blink.
 - The swap's waits are Hina's (0.7.6; `docs/kit-base.md`): her sword is taken two frames after its spawn once it reads
   as one, and a weapon in hand is put away until her selection reads the primary and it has left her hand.
   - The spawned weapon is hidden until it is taken. Z is taken again 0.9 s after a swap.
+  - Her right hand's hold, which her left sword copies, is read once the sword is within 5 cm of the hand's node
+    (0.7.7). Read 0.4 s after the quicker take it was 0.36 m off, and her left sword sat that far out (0.7.6, played).
 - Her HUD shows Sundial's tile with the list closed once it is on.
 
 - **Z gives her swords**, as Mostima's Z gives her wand: Z puts her sword in her hands in place of her sidearm (melee
