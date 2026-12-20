@@ -122,7 +122,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.14"
+#define VERSION "0.3.15"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -137,6 +137,7 @@
 /* kb_wield.h and kb_world.h both define ResOf (the same read); kb_wield's is renamed while it is included */
 #define ResOf ResOfWield
 #include "kitbase/kb_wield.h"
+#include "kitbase/kb_act.h"
 #undef ResOf
 
 KB_ROSTER_EXPORTS(mostima)
@@ -623,7 +624,7 @@ static void XEffect(void)
     for (int i = g_lookNext; i < 5; i++)
     {
         float p[3] = {g_xAt[0] + g_xFwd[0] * pts[i][0] - g_xFwd[1] * pts[i][1], g_xAt[1] + g_xFwd[1] * pts[i][0] + g_xFwd[0] * pts[i][1], g_xAt[2]};
-        int r = hf->spawn_explosion(self, g_effect[s_xEffect], p);
+        int r = KbBlast(g_effect[s_xEffect], p);
         if (i == 0 && r != HF_ACT_WAITING) Log("Lock of Shattered Time: its look (explosion %u): spawn_explosion answered %d", g_effect[s_xEffect], r);
         if (r == HF_ACT_WAITING) return;   /* (again next frame, its packages loading) */
         KbOwn(p);
@@ -642,7 +643,7 @@ static uint32_t WaveType(void) { return g_waveType && s_cExplosion == 257 && s_c
 static void BlastAt(const float at[3])
 {
     if (s_cExplosion <= 0) return;
-    int r = hf->spawn_explosion(self, WaveType(), at);
+    int r = KbBlast(WaveType(), at);
     if (r == HF_ACT_WAITING) { if (g_retryN < 32) { memcpy(g_retry[g_retryN].p, at, 12); g_retry[g_retryN++].until = g_now + 2; } return; }
     if (r != HF_ACT_DONE && r != HF_ACT_REQUESTED && r != HF_ACT_QUEUED) return;
     Blast_* o = &g_own[g_ownN++ % OWNB];
@@ -655,7 +656,7 @@ static void RetryFrame(void)
 {
     for (int i = 0; i < g_retryN; i++)
     {
-        int r = hf->spawn_explosion(self, WaveType(), g_retry[i].p);
+        int r = KbBlast(WaveType(), g_retry[i].p);
         if (r != HF_ACT_WAITING || g_now > g_retry[i].until)
         {
             if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) { Blast_* o = &g_own[g_ownN++ % OWNB]; memcpy(o->p, g_retry[i].p, 12); o->at = g_now; g_blasts++; KbOwn(g_retry[i].p); }
@@ -752,7 +753,7 @@ static void TickFrame(void)
         if (g_tick[slot].e != s->entity) { g_tick[slot].e = s->entity; g_tick[slot].left = 0; }
         g_tick[slot].left++;
         g_tick[slot].until = g_now + 2;
-        int r = hf->spawn_projectile(self, g_tickType, from, dir);
+        int r = KbShot(g_tickType, from, dir);
         if (r == HF_ACT_WAITING || (r != HF_ACT_DONE && r != HF_ACT_REQUESTED && r != HF_ACT_QUEUED)) { g_tick[slot].left--; continue; }
         g_ticks++;
     }
@@ -1365,6 +1366,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     RosterJoin("mostima", "Mostima");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "mostima.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";
