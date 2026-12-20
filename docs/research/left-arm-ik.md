@@ -181,6 +181,26 @@ The exe RVAs of UnitFromHandle, UnitLocalPose, UnitSetLocalRotation, UnitWorldPo
 HellForge's mapping byte for byte, so HDR targets this build. The slot +0x268 and +0x270 functions are not known
 statically. Read them from the table and log their RVAs.
 
+## How Dual Pistols poses the arms (read from its source)
+
+Dual Pistols 1.0.1 (endeavourxj, Nexus 19716) ships its source. It was read as data: no code of it is used. Tags:
+[file] its source says so, not checked in the game here.
+
+| Question | Its answer | Tag |
+|---|---|---|
+| Which unit shows in first person? | A first-person arms unit of the Helldiver's rig, not her body. The held weapon hangs on it (the weapon object's +0x1D0). | [file] |
+| How is that unit found? | The unit the weapon hangs on, when it is not her body. Its bones are looked up by the body's bone names. | [file] |
+| When are bones written? | In a hook on the animation step (helldivers2.exe+0x556350), after the original, for the main world's animation system (world +0x230050). | [file] |
+| How? | `UnitSetLocalPose` on each bone, and the world poses written into the scene graph, since nothing recomputes them before the linked units step. | [file] |
+| Is the IK chain used? | No. Each arm reaches its pistol with a two-bone solve of its own. | [file] |
+| Clips? | Third person: none swapped any more; the arms are posed each frame. Its holster, draw and reload motions are baked from the game's clips into tables. | [file] |
+
+What this means for the first-person failure above:
+
+- The bone writes went to her body. If the visible arms are another unit, they could not show. [guess]
+- Hoshino 0.5.40 logs what her pistol hangs on (her body or another unit) each time it changes. One mission with a
+  switch to first person settles it.
+
 ## Unknown
 
 - Whether `enable(…, 0)` survives state changes and the game's own arm on/off calls. Log +0x34 per frame.
