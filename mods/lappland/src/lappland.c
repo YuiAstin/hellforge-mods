@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.0"
+#define VERSION "0.7.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2421,7 +2421,7 @@ static int PathDir(float out[2])
  * structure is one, though the kit counts it among her enemies. */
 #define TP_CLIMB 12.0f
 #define TP_DROP 13.0f
-static uint32_t g_tpSpawner[8];
+static uint32_t g_tpSpawner[64];
 static int g_tpSpawners, g_tpPhantoms, g_tpUnder;
 static float g_tpPhantom[8];
 static unsigned g_tpBuried;
@@ -2439,6 +2439,29 @@ static int TpPartAt(const float at[3])
         if (!g_foe[k] || Spawner(g_foeRes[k]) || !Pos(g_foe[k], p)) continue;
         float dx = p[0] - at[0], dy = p[1] - at[1], dz = p[2] - at[2];
         if (dx * dx + dy * dy <= 3.5f * 3.5f && dz > -6 && dz < 6) return 1;
+    }
+    return 0;
+}
+/* A spawner structure's unit also has faces that are no walls: looks met one as a flat sheet 5 m long across open
+ * ground, and her step stopped short at it three times. Whether a face is solid is asked of the game: her shape set
+ * around the point a look met. Where it fits, that kind of face of that unit is open for the rest of this step. */
+static struct { uint32_t unit, filt; } g_tpFace[12];
+static int g_tpFaces;
+static uint32_t g_tpEnt, g_tpUnit;
+static unsigned g_tpOpenTold;
+static int TpSpawnerOpen(uint32_t hu, uint32_t filt, const float met[3])
+{
+    for (int i = 0; i < g_tpFaces; i++) if (g_tpFace[i].unit == hu && g_tpFace[i].filt == filt) return 1;
+    for (int k = 0; k < 3; k++)
+    {
+        float at[3] = {met[0], met[1], met[2] - 0.5f - 0.4f * (float)k};
+        int fit = KbGameFits(g_tpEnt, g_tpUnit, at);
+        if (fit < 0) return 0;
+        if (!fit) continue;
+        if (g_tpFaces < 12) { g_tpFace[g_tpFaces].unit = hu; g_tpFace[g_tpFaces].filt = filt; g_tpFaces++; }
+        if (g_tpOpenTold++ < 24)
+            Log("Wolf's Path: a face of spawner structure %u (filter %08x) at %.1f %.1f %.2f is no wall: she fits there by the game's test", hu, filt, (double)met[0], (double)met[1], (double)met[2]);
+        return 1;
     }
     return 0;
 }
@@ -2468,6 +2491,7 @@ static int TpSurfaces(uint32_t unit, float x, float y, float ref, float* z, int 
         /* (a big enemy's hull over a spot is no roof and no floor) */
         float met[3] = {x, y, top[2] - d};
         if (hu && !TpSpawnerUnit(hu) && TpPartAt(met)) { g_tpUnder = 1; continue; }
+        if (hu && TpSpawnerUnit(hu) && TpSpawnerOpen(hu, filt, met)) continue;
         for (int q = 0; q < g_tpPhantoms; q++) phantom |= fabsf(top[2] - d - g_tpPhantom[q]) < 0.35f;
         if (!phantom) z[k++] = top[2] - d;
     }
@@ -2476,7 +2500,9 @@ static int TpSurfaces(uint32_t unit, float x, float y, float ref, float* z, int 
     if (!n) g_tpNoHit++;
     return k;
 }
-/* an enemy's body over a spot (a Bile Titan, a Charger, a hulk): the spot is taken */
+/* An enemy's body right over a spot: the spot is taken. Only her own height is looked at: under a tall enemy's belly
+ * she has room (the game's test says where she fits), and 12 m of look refused every spot of a nest. */
+static uint32_t g_tpAboveUnit;
 static int TpFoeAbove(uint32_t unit, const float from[3], float len)
 {
     uint32_t id;
@@ -2485,7 +2511,7 @@ static int TpFoeAbove(uint32_t unit, const float from[3], float len)
     if (!WorldId(&id)) return 0;
     memset(hits, 0, sizeof hits);
     uint32_t n = g_raycast(id, from, up, len, 2, 1, 0, 0x80000009u, unit, hits, 16);
-    for (uint32_t i = 0; i < n && i < 16; i++) if (TpBody(Word(hits + 44u * i + 28))) return 1;
+    for (uint32_t i = 0; i < n && i < 16; i++) if (TpBody(Word(hits + 44u * i + 28))) { g_tpAboveUnit = Word(hits + 44u * i + 28); return 1; }
     return 0;
 }
 /* her room by the mod's own looks (where the game's test cannot be asked): nothing within 1.8 m over her feet,
@@ -2555,7 +2581,7 @@ static int TpSpotAt(uint32_t unit, const float pos[3], const float dir[2], float
             }
             if (!open) { g_tpBuried++; continue; }
         }
-        if (TpFoeAbove(unit, foot, 12.0f)) { g_tpAbove++; continue; }
+        if (TpFoeAbove(unit, foot, 2.2f)) { g_tpAbove++; continue; }
         out[0] = x; out[1] = y; out[2] = z[i];
         return 1;
     }
@@ -2592,7 +2618,8 @@ static int TpClear(uint32_t unit, const float a[3], const float b[3], float skip
             if (g_tpParts++ < 24) Log("Wolf's Path: unit %u (filter %08x) %.2f m along a look is beside an enemy: a part of it, no wall", hu, filt, (double)d);
             continue;
         }
-        if (told++ < 24)
+        if (hu && TpSpawnerUnit(hu) && TpSpawnerOpen(hu, filt, met)) continue;
+        if (told++ < 48)
             Log("Wolf's Path: in the way %.2f m along a %.1f m look: unit %u, filter %08x%s", (double)d, (double)len, hu, filt, TpSpawnerUnit(hu) ? " (a spawner structure)" : "");
         return 0;
     }
@@ -2705,10 +2732,27 @@ static void PoseMessage(uint64_t peer, uint32_t caster, const void* payload, uin
     SendAnim(caster, EV_SLOT_IN);
     if (told++ < 6) Log("co-op: player %016llx's Wolf's Path: her dash clip for %.2f s, her recovery for %.2f s", (unsigned long long)peer, (double)m.before, (double)m.after);
 }
-static struct { int phase, measured; double wantUntil, at, moveAt, outAt, watchUntil; uint32_t me; float dir[2], from[3], to[3], dist, top, last[3]; } g_tp;
+static struct { int phase, measured, fixes; double wantUntil, at, moveAt, outAt, watchUntil, fixWant; uint32_t me; float dir[2], from[3], to[3], dist, top, last[3]; } g_tp;
 static unsigned g_tpBacks;
 static unsigned g_tpNone;
 static void PathCuts(const float at[3]);
+static uint64_t TpKindOf(uint32_t hu)
+{
+    for (int k = 0; hu && k < FOES; k++) if (g_foe[k] && UnitOf(g_foe[k]) == hu) return g_foeRes[k];
+    return 0;
+}
+/* her two state words (the watch for a set-back tells them, and each step, to compare) */
+static void TpStateWords(uint32_t me, uint64_t flags[2])
+{
+    uintptr_t rec = Pointer(game + 0x3326D20);
+    flags[0] = flags[1] = 0;
+    for (int i = 0; rec && i < 4; i++)
+    {
+        uint32_t named = 0;
+        uintptr_t r = rec + 0x1238u * (unsigned)i;
+        if (ReadAt(r + 0x53E170, &named, 4) && named == me) { ReadAt(r + 0x53E888, flags, 16); break; }
+    }
+}
 static void TpEnd(uint32_t me)
 {
     if (g_tp.phase && g_slotOn)
@@ -2728,9 +2772,13 @@ static void TpBegin(uint32_t me)
     g_tp.wantUntil = 0;
     if (!unit || !PlayerPose(pos, NULL)) return;
     g_tpSpawners = 0;
-    for (int k = 0; k < FOES && g_tpSpawners < 8; k++)
+    for (int k = 0; k < FOES && g_tpSpawners < 64; k++)
         if (g_foe[k] && Spawner(g_foeRes[k]) && (g_tpSpawner[g_tpSpawners] = UnitOf(g_foe[k]))) g_tpSpawners++;
     g_tpBuried = 0;
+    g_tpFaces = 0;
+    g_tpEnt = me;
+    g_tpUnit = unit;
+    g_tpAboveUnit = 0;
     g_tpUnder = 0;
     g_tpFull = g_tpNoHit = g_tpAbove = 0;
     kb_gameFit = s_gameFit;
@@ -2744,8 +2792,9 @@ static void TpBegin(uint32_t me)
     {
         if (g_tpNone++ < 60)
             Log("Wolf's Path: nowhere to set her down ahead from %.1f %.1f %.1f, heading %.2f %.2f (spots refused: %d no surface, %d too high or too low, %d something in the way, %d not the "
-                "ground she would stand on, %d she does not fit by the game's test, %d by the mod's looks; %u underground, %d spawner structures near, %u looks down met more than they could hold, %u met nothing, %u spots under an enemy)",
-                (double)pos[0], (double)pos[1], (double)pos[2], (double)g_tp.dir[0], (double)g_tp.dir[1], whys[1], whys[2], whys[3], whys[4], whys[5], whys[6], g_tpBuried, g_tpSpawners, g_tpFull, g_tpNoHit, g_tpAbove);
+                "ground she would stand on, %d she does not fit by the game's test, %d by the mod's looks; %u underground, %d spawner structures near, %u looks down met more than they could hold, %u met nothing, %u spots under an enemy, the last unit %u of kind %016llx)",
+                (double)pos[0], (double)pos[1], (double)pos[2], (double)g_tp.dir[0], (double)g_tp.dir[1], whys[1], whys[2], whys[3], whys[4], whys[5], whys[6], g_tpBuried, g_tpSpawners, g_tpFull, g_tpNoHit, g_tpAbove,
+                g_tpAboveUnit, (unsigned long long)TpKindOf(g_tpAboveUnit));
         return;
     }
     float before = fminf(fmaxf(s_dashBefore, 0), 1.2f), after = fminf(fmaxf(s_dashAfter, 0), 1.2f);   /* (each clip is 1.5 s and loops) */
@@ -2777,10 +2826,17 @@ static void TpBegin(uint32_t me)
         SendAnim(me, EV_SLOT_IN);
         KbSend(HF_TO_ALL, LP_POSE, &m, sizeof m);
     }
+    g_tp.fixes = 0;
     if (g_paths++ < PATH_LOGS)
-        Log("Wolf's Path: a step of %.1f m, from %.1f %.1f %.2f to %.1f %.1f %.2f (%s; %u of %u asks of the game's fit test said no so far, %u not asked); her clips %s, her legs' IK %s",
+    {
+        uint64_t flags[2];
+        TpStateWords(me, flags);
+        Log("Wolf's Path: a step of %.1f m, from %.1f %.1f %.2f to %.1f %.1f %.2f (%s: %d no surface, %d too high or too low, %d something in the way, %d not the ground she would stand on, %d no "
+            "room by the game's test, %d by the mod's looks; %u underground, %u under an enemy, %d spawner structures near); her clips %s, her legs' IK %s; her state words %016llx %016llx",
             (double)dist, (double)pos[0], (double)pos[1], (double)pos[2], (double)dest[0], (double)dest[1], (double)dest[2],
-            dist + 0.01f < s_s3Distance ? "the spots further on were refused" : "the full distance", g_fitNo, g_fitAsked, g_fitSkipped, g_slotOn ? "are in" : "are not to be had", g_legsUnit ? "off" : "on");
+            dist + 0.01f < s_s3Distance ? "the spots further on were refused" : "the full distance", whys[1], whys[2], whys[3], whys[4], whys[5], whys[6], g_tpBuried, g_tpAbove, g_tpSpawners,
+            g_slotOn ? "are in" : "are not to be had", g_legsUnit ? "off" : "on", (unsigned long long)flags[0], (unsigned long long)flags[1]);
+    }
 }
 static void TpFrame(uint32_t me)
 {
@@ -2811,19 +2867,28 @@ static void TpFrame(uint32_t me)
         if (jump > 3)
         {
             float bx = at[0] - g_tp.from[0], by = at[1] - g_tp.from[1];
-            uint64_t flags[2] = {0, 0};
-            uintptr_t rec = Pointer(game + 0x3326D20);
-            for (int i = 0; rec && i < 4; i++)
-            {
-                uint32_t named = 0;
-                uintptr_t r = rec + 0x1238u * (unsigned)i;
-                if (ReadAt(r + 0x53E170, &named, 4) && named == me) { ReadAt(r + 0x53E888, flags, 16); break; }
-            }
+            uint64_t flags[2];
+            TpStateWords(me, flags);
             g_tpBacks++;
             Log("Wolf's Path: %.2f s after the step something moved her %.1f m in one frame, from %.1f %.1f %.2f to %.1f %.1f %.2f (%.1f m from where she pressed; her landing was %.1f %.1f %.2f; kept in "
                 "place just then: %s; her state words %016llx %016llx)", g_now - g_tp.moveAt, (double)jump, (double)g_tp.last[0], (double)g_tp.last[1], (double)g_tp.last[2], (double)at[0], (double)at[1],
                 (double)at[2], (double)sqrtf(bx * bx + by * by), (double)g_tp.to[0], (double)g_tp.to[1], (double)g_tp.to[2], g_tp.phase == 2 && s_dashHold ? "yes" : "no",
                 (unsigned long long)flags[0], (unsigned long long)flags[1]);
+            /* Back by where she pressed within 2 s of the step: a move of the game's that began before it (the one seen
+             * started 1.2 m before her press, where the ground rose) ended and put her at its own start. She is set
+             * down where she landed again. */
+            if (g_tp.fixes < 3 && g_now - g_tp.moveAt < 2.0 && bx * bx + by * by < 3.0f * 3.0f) g_tp.fixWant = g_now + 0.3;
+        }
+        if (g_tp.fixWant && g_now > g_tp.fixWant) g_tp.fixWant = 0;
+        if (g_tp.fixWant && QueryIdle())
+        {
+            float to[3] = {g_tp.to[0], g_tp.to[1], g_tp.to[2] + 0.05f};
+            g_setPosition(NULL, me, to);
+            if (g_setVelocity) g_setVelocity(NULL, me, zero);
+            memcpy(at, to, sizeof at);
+            g_tp.fixWant = 0;
+            g_tp.fixes++;
+            Log("Wolf's Path: set down at her landing again (%d of 3 for this step)", g_tp.fixes);
         }
         memcpy(g_tp.last, at, sizeof at);
         if (g_now > g_tp.watchUntil) g_tp.watchUntil = 0;
