@@ -52,7 +52,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.1.6"
+#define VERSION "0.1.7"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -65,6 +65,7 @@
 #include "kitbase/kb_settings.h"
 #include "kitbase/kb_options.h"
 #include "kitbase/kb_roster.h"
+#include "kitbase/kb_act.h"
 
 KB_ROSTER_EXPORTS(hina)
 KB_OPTIONS_EXPORTS(hina)
@@ -1205,7 +1206,7 @@ static int Shoot(uint32_t round, const float from0[3], const float dir0[3])
     float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     if (!(n > 0.01f)) return 0;
     for (int k = 0; k < 3; k++) { dir[k] /= n; from[k] = from0[k] + dir[k] * 1.2f; }   /* clear of her own body */
-    return hf->spawn_projectile(self, round, from, dir) == HF_ACT_REQUESTED;
+    return KbShot(round, from, dir) == HF_ACT_REQUESTED;
 }
 /* the chosen optic's model: the package of a weapon that carries it, asked for from the mission's start */
 static int OpticPackage(void)
@@ -1798,6 +1799,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     RosterJoin("hina", "Hina");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "hina.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";
