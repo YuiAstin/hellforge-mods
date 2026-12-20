@@ -488,5 +488,8 @@ own: [file]
 | Out | `0xED0F0CCE`, to S0 |
 | Blend in from state 10 | 0.2 s, the float at 0xA9CD50 |
 
+- State 20: clip list 0xA9F6D8 (`0x7583BBE5C70C42FE`), in on `0xF25A0312`, its mask index at 0xA9F69C, blend in from S0
+  at 0xA9A704. Mask 41 is the left arm alone (22 bones). [file]
+- Lappland's deflect plays in state 20 with mask 41 written over the state's none (0.5.4, not yet seen in play).
 - Lappland's Wolf's Path plays her dash clip in state 10 and her recovery in state 17. A clip in state 10 showed on
   all of her body in play (0.5.0).

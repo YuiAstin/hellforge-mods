@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.5.3"
+#define VERSION "0.5.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -76,6 +76,7 @@ static float s_s2Seconds = 20, s_s2Mult = 1.2f, s_s2Ap = 10;
 static float s_s3Speed = 20, s_s3Time = 0.5f, s_s3Damage = 600, s_s3Cooldown = 12, s_s3Width = 2.5f;
 static int s_dashTeleport = 1;   /* Wolf's Path sets her down s3_distance m on at once, as Ascalon's dash (0: she slides) */
 static float s_s3Distance = 10, s_dashBefore = 0.33f, s_dashAfter = 0.4f;
+static int s_parryClip = 2;      /* her deflect clip: 2 on the right-click, 1 on a parry that lands, 0 never */
 static int s_dashHold = 1;       /* she is kept in place while her dash clip and her recovery play */
 static int s_gameFit = 1;        /* where she lands, the game itself is asked whether she fits (0: the mod's own looks) */
 static int s_dashPose = 1;       /* her own pose for Wolf's Path (0: none with the step, the game's slide with the slide) */
@@ -114,7 +115,7 @@ static const KbSetting kSettings[] = {
     KB_I("s2_targets", s_s2Targets, 1, 8), KB_F("s2_ap", s_s2Ap, 0, 12),
     KB_F("s3_speed", s_s3Speed, 5, 60), KB_F("s3_time", s_s3Time, 0.1, 2), KB_F("s3_damage", s_s3Damage, 0, 100000), KB_F("s3_cooldown", s_s3Cooldown, 0, 300),
     KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_teleport", s_dashTeleport, 0, 1), KB_F("s3_distance", s_s3Distance, 2, 30), KB_F("dash_before", s_dashBefore, 0, 1.2),
-    KB_F("dash_after", s_dashAfter, 0, 1.2), KB_I("game_fit", s_gameFit, 0, 1), KB_I("dash_hold", s_dashHold, 0, 1), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_game_slide", s_dashGameSlide, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_slash_turn", s_dashSlashTurn, 0, 1), KB_I("dash_slash_body", s_dashSlashBody, 0, 1), KB_I("dash_slash_base", s_dashSlashBase, 0, 1), KB_I("dash_slash_legs", s_dashSlashLegs, 0, 1), KB_I("dash_slash_frames", s_dashSlashFrames, 1, 45), KB_F("dash_slash_linger", s_dashSlashLinger, 0, 3), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
+    KB_F("dash_after", s_dashAfter, 0, 1.2), KB_I("game_fit", s_gameFit, 0, 1), KB_I("dash_hold", s_dashHold, 0, 1), KB_I("parry_clip", s_parryClip, 0, 2), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_game_slide", s_dashGameSlide, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_slash_turn", s_dashSlashTurn, 0, 1), KB_I("dash_slash_body", s_dashSlashBody, 0, 1), KB_I("dash_slash_base", s_dashSlashBase, 0, 1), KB_I("dash_slash_legs", s_dashSlashLegs, 0, 1), KB_I("dash_slash_frames", s_dashSlashFrames, 1, 45), KB_F("dash_slash_linger", s_dashSlashLinger, 0, 3), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
     KB_F("dash_pose_linger", s_dashPoseLinger, 0, 3), KB_I("shroud", s_shroud, 0, 1), KB_F("parry_window", s_parryWindow, 0.05, 2), KB_F("parry_invuln", s_parryInvuln, 0, 5), KB_F("parry_stun", s_parryStun, 0, 1000),
     KB_F("trail_seconds", s_trailSeconds, 0, 60), KB_F("trail_every", s_trailEvery, 0.2, 10), KB_F("cloud_seconds", s_cloudSeconds, 1, 60), KB_F("cloud_radius", s_cloudRadius, 1, 20),
     KB_F("smoke_stealth", s_smokeStealth, 0, 99), KB_F("forget_every", s_forgetEvery, 0.2, 10), KB_F("forget_range", s_forgetRange, 10, 300), KB_I("coop", s_coop, 0, 1),
@@ -185,7 +186,9 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; the hit does nothing, nothing hits her for parry_invuln s and the attacker is stunned (parry_stun). For\n"
                "; trail_seconds s after it she leaves a smoke cloud at her feet every trail_every s. Within cloud_radius m of\n"
                "; one, for cloud_seconds s from its start, enemies see her smoke_stealth percent less far, and every\n"
-               "; forget_every s the enemies within forget_range m that are after her lose her.\n"
+               "; forget_every s the enemies within forget_range m that are after her lose her. parry_clip: her left sword's\n"
+               "; deflect plays on the right-click (2), only on a parry that lands (1), or never (0).\n"
+               "parry_clip = %d\n"
                "shroud = %d\nparry_window = %g\nparry_invuln = %g\nparry_stun = %g\ntrail_seconds = %g\ntrail_every = %g\ncloud_seconds = %g\ncloud_radius = %g\n"
                "smoke_stealth = %g\nforget_every = %g\nforget_range = %g\n"
                "; Co-op (coop 1): the host deals the hits, silences and slashes of every player who plays her, and every\n"
@@ -202,6 +205,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
         (double)s_s3Distance, (double)s_dashBefore, (double)s_dashAfter, s_gameFit, s_dashHold, s_dashTeleport,
         (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashGameSlide, s_dashSlash, s_dashSlashTurn, s_dashSlashBody, s_dashSlashBase, s_dashSlashLegs, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger,
+        s_parryClip,
         s_shroud, (double)s_parryWindow, (double)s_parryInvuln, (double)s_parryStun, (double)s_trailSeconds, (double)s_trailEvery, (double)s_cloudSeconds, (double)s_cloudRadius,
         (double)s_smokeStealth, (double)s_forgetEvery, (double)s_forgetRange, s_coop, s_optionsKey);
 }
@@ -245,6 +249,7 @@ static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e
 #define LP_PUFF 0x4C505046u
 #define LP_PARRY 0x4C505052u
 #define LP_POSE 0x4C50504Fu
+#define LP_DEFLECT 0x4C504446u
 #define CUT_MAX 16
 typedef struct LpState { uint32_t flags; float mult, ap, turn[3], move[3]; } LpState;
 typedef struct LpSlash { float from[3], dir[3]; uint32_t count; int32_t amount; float ap; } LpSlash;
@@ -252,6 +257,7 @@ typedef struct LpCut { uint32_t count; int32_t amount; uint32_t net[CUT_MAX]; } 
 typedef struct LpHit { uint32_t target; int32_t base; uint32_t slash; } LpHit;
 typedef struct LpPuff { float at[3]; } LpPuff;          /* a joiner, to the host: a smoke cloud here */
 typedef struct LpParry { uint32_t attacker; } LpParry;   /* a joiner, to the host: stun what she parried (its network id) */
+typedef struct LpDeflect { uint32_t one; } LpDeflect;   /* her machine, to all: her deflect clip plays now */
 typedef struct LpPose { float before, after; } LpPose;  /* her machine, to all: her dash clip for `before` s from now, then her recovery for `after` s */
 /* a Helldiver's visibility row while it is cut (Wolf's Shroud): what was there and what was written */
 typedef struct Vis { uint32_t entity; int cut; float oldBase, wroteBase, oldFloor, wroteFloor; } Vis;
@@ -266,7 +272,7 @@ typedef struct Other
     struct { double until; int32_t amount; float from[3], dir[3]; } shot;   /* the bolts last fired here for her */
     Drawn drawn;
     Vis vis;
-    double forgetAt, puffAt, parryAt, poseSwapAt, poseOutAt;
+    double forgetAt, puffAt, parryAt, poseSwapAt, poseOutAt, deflectOutAt;
     uint32_t poseUnit;   /* her unit here whose legs' IK is off for her dash pose */
 } Other;
 static Other g_others[KB_PEERS];
@@ -1471,6 +1477,7 @@ static void SendAnim(uint32_t entity, uint32_t event)
 #define SM_NAME UINT64_C(0x4D1C334D294DFA97)
 #define ANIM_TYPE UINT64_C(0x931E336D7646CC26)
 #define DASH_CLIP UINT64_C(0xE78558878EEB5D1F)
+#define DEFLECT_CLIP UINT64_C(0xE78558878EEB5D21)   /* her left sword's deflect, 0.33 s (Wolf's Shroud) */
 #define REC_CLIP UINT64_C(0xE78558878EEB5D20)    /* her recovery where Wolf's Path lands (the step only) */
 #define DASH_CLIP_LEN 1.5f   /* her clip's length (its header) */
 #define SLIDE_START {UINT64_C(0xBC025188D79C20AB), UINT64_C(0x82C85FF630D9FD77), UINT64_C(0xCE22CF85EAA34D2F), UINT64_C(0xCF2D0ABA3CB5644C), UINT64_C(0x990B5EEDBA847A5E)}
@@ -3090,6 +3097,90 @@ static void Puff(const float feet[3])
     if (Asks()) KbSend(HF_TO_HOST, LP_PUFF, &m, sizeof m);
     else KbExplosion(HF_EXPLOSION_G3_SMOKE_DETONATION, m.at, atomic_load(&g_avatar));
 }
+/* Her deflect (Yui's clip: her left sword swept up in 0.33 s, nothing else of her moves). It plays in the third of
+ * layer 14's one-clip states (state 20, its own event in), with the left arm's mask (41) in place of the state's
+ * none, so she walks, aims and swings under it. As her dash clips: the game's clip and mask go back after. */
+#define SLOT3_CLIP 0xA9F6D8u
+#define SLOT3_GAME UINT64_C(0x7583BBE5C70C42FE)
+#define SLOT3_MASK 0xA9F69Cu       /* the state's mask index: -1 as shipped */
+#define SLOT3_BLEND 0xA9A704u      /* the blend time of the default state's link to it */
+#define EV_SLOT3_IN 0xF25A0312u
+#define MASK_LEFT_ARM 41
+#define DEFLECT_LEN 0.30           /* (out before the clip's 0.33 s loop around) */
+static int g_defState, g_defOn;
+static double g_defOutAt, g_defOffAt;
+static unsigned g_deflects;
+static void DeflectSet(int on)
+{
+    if (on && !g_defState)
+    {
+        uint64_t clip = 0;
+        int32_t mask = 0;
+        float blend = 0;
+        if (!PoseFind()) return;
+        g_defState = -1;
+        if (hf->read(g_sm + SLOT3_CLIP, &clip, 8) || hf->read(g_sm + SLOT3_MASK, &mask, 4) || hf->read(g_sm + SLOT3_BLEND, &blend, 4) || (clip != SLOT3_GAME && clip != DEFLECT_CLIP) ||
+            (mask != -1 && mask != MASK_LEFT_ARM) || !(blend > 0.01f && blend < 1))
+        {
+            Log("her deflect: off (its state of the Helldiver's machine is not as the game ships it)");
+            return;
+        }
+        g_defState = 1;
+    }
+    if (on && (g_defState <= 0 || !(s_canGet(ANIM_TYPE, DEFLECT_CLIP) & 1)))
+    {
+        static unsigned told;
+        if (g_defState > 0 && told++ < 3) Log("her deflect: her clip is not loaded (the mod's data/ patch)");
+        return;
+    }
+    if (on) g_defOffAt = 0;
+    if (on == g_defOn || !g_sm || g_defState <= 0) return;
+    uint64_t clip = on ? DEFLECT_CLIP : SLOT3_GAME;
+    int32_t mask = on ? MASK_LEFT_ARM : -1;
+    float blend = on ? 0.05f : SLOT_BLEND_GAME;
+    int bad = !PoseWrite(g_sm + SLOT3_CLIP, &clip, 8) + !PoseWrite(g_sm + SLOT3_MASK, &mask, 4) + !PoseWrite(g_sm + SLOT3_BLEND, &blend, 4);
+    g_defOn = on;
+    if (g_deflects < 3 || bad) Log("her deflect: %s%s", on ? "her clip and the left arm's mask are in its state" : "the game's clip and mask are back", bad ? " (a write failed)" : "");
+}
+static void DeflectStart(uint32_t me, const char* why)
+{
+    LpDeflect m = {1};
+    if (!s_dashPose || !me || g_tp.phase || g_now < g_defOutAt) return;   /* (not over her dash clips, which have the layer) */
+    DeflectSet(1);
+    if (!g_defOn) return;
+    SendAnim(me, EV_SLOT3_IN);
+    g_defOutAt = g_now + DEFLECT_LEN;
+    KbSend(HF_TO_ALL, LP_DEFLECT, &m, sizeof m);
+    if (g_deflects++ < 12) Log("her deflect: plays (%s)", why);
+}
+static void DeflectMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    Other* o = OtherOfPeer(peer, 0);
+    if (!o || !Plays(o) || !caster || caster != o->avatar || g_now < o->deflectOutAt) return;
+    DeflectSet(1);
+    if (!g_defOn) return;
+    SendAnim(caster, EV_SLOT3_IN);
+    o->deflectOutAt = g_now + DEFLECT_LEN;
+}
+static void DeflectFrame(uint32_t me)
+{
+    int playing = 0;
+    if (g_defOutAt)
+    {
+        if (g_now < g_defOutAt) playing = 1;
+        else { g_defOutAt = 0; if (me && !g_tp.phase) SendAnim(me, EV_SLOT_OUT); g_defOffAt = g_now + 0.3; }
+    }
+    for (int i = 0; i < KB_PEERS; i++)
+    {
+        Other* o = &g_others[i];
+        if (!o->deflectOutAt) continue;
+        if (g_now < o->deflectOutAt && o->peer) { playing = 1; continue; }
+        o->deflectOutAt = 0;
+        if (o->avatar && !o->poseOutAt) SendAnim(o->avatar, EV_SLOT_OUT);
+        g_defOffAt = g_now + 0.3;
+    }
+    if (g_defOffAt && g_now >= g_defOffAt && !playing) { g_defOffAt = 0; DeflectSet(0); }
+}
 /* the enemy behind a hit: its owner if that is an enemy, else what dealt it */
 static uint32_t Attacker(uint32_t dealerNet, uint32_t ownerNet)
 {
@@ -3104,8 +3195,13 @@ static void ShroudFrame(void)
     uint32_t me = atomic_load(&g_avatar);
     float at[3];
     int rdown = Focused() && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
-    if (rdown && !prevR) atomic_store(&g_pressMs, GetTickCount64());
+    if (rdown && !prevR)
+    {
+        atomic_store(&g_pressMs, GetTickCount64());
+        if (s_parryClip == 2 && s_shroud && g_alive && (SwordsHeld() || MeleeRes(g_heldRes))) DeflectStart(me, "the right-click");
+    }
     prevR = rdown;
+    DeflectFrame(me);
     atomic_store(&g_meleeHeld, s_shroud && g_alive && (SwordsHeld() || MeleeRes(g_heldRes)));
     if (s_shroud) SmokePackage();
     unsigned seq = atomic_load(&g_parrySeq);
@@ -3115,6 +3211,7 @@ static void ShroudFrame(void)
         uint32_t foe = Attacker(atomic_load(&g_parryDealer), atomic_load(&g_parryOwner));
         g_parries++;
         Charge();   /* the parry counts as a hit of hers */
+        if (s_parryClip == 1) DeflectStart(me, "a parry");
         if (foe && s_parryStun > 0)
         {
             LpParry m = {NetOf(foe)};
@@ -3557,6 +3654,9 @@ static void Reset(const char* why)
     for (int i = 0; i < KB_PEERS; i++) { g_others[i].poseOutAt = g_others[i].poseSwapAt = 0; g_others[i].poseUnit = 0; }
     g_slotOffAt = 0;
     if (g_slotOn) SlotSet(0);   /* (and the emote her dash pose borrows) */
+    g_defOutAt = g_defOffAt = 0;
+    for (int i = 0; i < KB_PEERS; i++) g_others[i].deflectOutAt = 0;
+    if (g_defOn) DeflectSet(0);
     if (g_fitAsked || g_tpNone)
         Log("%s: the game's fit test was asked %u times and said no %u times (%u not asked); no spot for Wolf's Path %u times; %u units taken for parts of enemies; she was moved after a step %u times", why,
             g_fitAsked, g_fitNo, g_fitSkipped, g_tpNone, g_tpParts, g_tpBacks);
@@ -3732,7 +3832,7 @@ static const KbOption kOptions[] = {
     {"s1_hits", NULL, &s_s1Hits}, {"s1_mult", &s_s1Mult, NULL}, {"s1_resist", &s_s1Resist, NULL},
     {"s2_hits", NULL, &s_s2Hits}, {"s2_seconds", &s_s2Seconds, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_targets", NULL, &s_s2Targets}, {"s2_ap", &s_s2Ap, NULL},
     {"s3_speed", &s_s3Speed, NULL}, {"s3_time", &s_s3Time, NULL}, {"s3_damage", &s_s3Damage, NULL}, {"s3_cooldown", &s_s3Cooldown, NULL}, {"s3_width", &s_s3Width, NULL},
-    {"dash_teleport", NULL, &s_dashTeleport}, {"s3_distance", &s_s3Distance, NULL}, {"dash_before", &s_dashBefore, NULL}, {"dash_after", &s_dashAfter, NULL}, {"game_fit", NULL, &s_gameFit}, {"dash_hold", NULL, &s_dashHold},
+    {"dash_teleport", NULL, &s_dashTeleport}, {"s3_distance", &s_s3Distance, NULL}, {"dash_before", &s_dashBefore, NULL}, {"dash_after", &s_dashAfter, NULL}, {"game_fit", NULL, &s_gameFit}, {"dash_hold", NULL, &s_dashHold}, {"parry_clip", NULL, &s_parryClip},
     {"dash_pose", NULL, &s_dashPose}, {"dash_game_slide", NULL, &s_dashGameSlide}, {"dash_slash", NULL, &s_dashSlash}, {"dash_slash_turn", NULL, &s_dashSlashTurn}, {"dash_slash_body", NULL, &s_dashSlashBody}, {"dash_slash_base", NULL, &s_dashSlashBase}, {"dash_slash_legs", NULL, &s_dashSlashLegs}, {"dash_slash_frames", NULL, &s_dashSlashFrames}, {"dash_slash_linger", &s_dashSlashLinger, NULL}, {"dash_pose_frame", NULL, &s_dashPoseFrame}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
     {"dash_pose_linger", &s_dashPoseLinger, NULL},
     {"shroud", NULL, &s_shroud}, {"parry_window", &s_parryWindow, NULL}, {"parry_invuln", &s_parryInvuln, NULL}, {"parry_stun", &s_parryStun, NULL},
@@ -3841,7 +3941,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_coopOn = s_coop != 0;
     if (!KbMsgOn(LP_STATE, "state", sizeof(LpState), sizeof(LpState), StateMessage) || !KbMsgOn(LP_SLASH, "slash", sizeof(LpSlash), sizeof(LpSlash), SlashMessage) ||
         !KbMsgOn(LP_CUT, "cut", 12, sizeof(LpCut), CutMessage) || !KbMsgOn(LP_HIT, "hit", sizeof(LpHit), sizeof(LpHit), HitMessage) ||
-        !KbMsgOn(LP_PUFF, "smoke cloud", sizeof(LpPuff), sizeof(LpPuff), PuffMessage) || !KbMsgOn(LP_PARRY, "parry", sizeof(LpParry), sizeof(LpParry), ParryMessage) || !KbMsgOn(LP_POSE, "dash pose", sizeof(LpPose), sizeof(LpPose), PoseMessage) || !KbCoopInit())
+        !KbMsgOn(LP_PUFF, "smoke cloud", sizeof(LpPuff), sizeof(LpPuff), PuffMessage) || !KbMsgOn(LP_PARRY, "parry", sizeof(LpParry), sizeof(LpParry), ParryMessage) || !KbMsgOn(LP_POSE, "dash pose", sizeof(LpPose), sizeof(LpPose), PoseMessage) || !KbMsgOn(LP_DEFLECT, "deflect", sizeof(LpDeflect), sizeof(LpDeflect), DeflectMessage) || !KbCoopInit())
         api->log(mod, "co-op: the message or player events are unavailable: other players will not see or share her kit");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamage, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&

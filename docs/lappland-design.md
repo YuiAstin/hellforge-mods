@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.5.3 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.5.4 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -24,6 +24,7 @@ handling (0.3.0) and a silenced caller are not yet seen in play.
 | Wolf's Path (C) | Built |
 | Co-op: the host acts for every player who plays her; her swords drawn on every machine | Built, not played by two players |
 | Wolf's Shroud: her parry and its smoke trail (0.4.0) | Built, not yet seen in play |
+| Her deflect clip on the right-click (`parry_clip`, 0.5.4): her left sword swept up in 0.33 s, on her left arm only | Built, not yet seen in play |
 | The blink swing and its two poses, her parry's pose, her HUD and the silence mark | Not built |
 
 A release needs her HUD first (`tools/precheck.py` fails a kit without one).
@@ -407,6 +408,7 @@ enemies. The host's copy of the mod therefore acts for every player who plays he
 | `LP_CUT` | a joiner, to the host | Wolf's Path: the enemies she passed; the host cuts them. |
 | `LP_PARRY` | a joiner, to the host | Wolf's Shroud: the enemy she parried; the host stuns it. |
 | `LP_PUFF` | a joiner, to the host | Wolf's Shroud: a smoke cloud where she stands; the host makes it for everyone. |
+| `LP_DEFLECT` | her machine, to all | Wolf's Shroud: her deflect clip plays now. Each machine plays it on her Helldiver there. |
 | `LP_POSE` | her machine, to all | Wolf's Path: how long her dash clip and her recovery play. Each machine puts her clips in the states. |
 
 - **Her melee:** the host sees a hit dealt by her Helldiver, gives it her bonus and silences its target.

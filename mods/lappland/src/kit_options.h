@@ -86,6 +86,8 @@ static const OpRow kOpRows[] = {
      "Without the attack: how fast the rest of the clip plays (1: as made).", NULL, 1, OP_LIVE},
     {"shroud", "Wolf's Shroud", "Parry And Smoke", OP_TOGGLE, 0, 1, 1,
      "On: right-click just before a hit, a melee weapon in hand, cancels it, stuns the attacker and starts her smoke trail.", NULL, 1, OP_LIVE},
+    {"parry_clip", "Wolf's Shroud", "Deflect Animation", OP_SLIDER, 0, 2, 1,
+     "2: her left sword's deflect plays on every right-click. 1: only on a parry that lands. 0: never.", NULL, 1, OP_LIVE},
     {"parry_window", "Wolf's Shroud", "Parry Window", OP_SLIDER, 0.1f, 1, 0.05f,
      "Seconds before a hit lands in which a right-click parries it.", NULL, 1, OP_LIVE},
     {"trail_seconds", "Wolf's Shroud", "Trail Time", OP_SLIDER, 0, 20, 1,
