@@ -14,6 +14,8 @@
  *     target within s3_range m by its own priority (the nearest, the most heavily armoured, whoever last hit her, the
  *     weakest) and firing every s3_every s.
  *
+ * Shooting Mode's fallback (0.3.9): when her primary's round cannot be spawned, a round of hers with its stats and the
+ * Orbital Gatling Barrage shell's blast for looks (no damage).
  * Each gun fires rounds of her own for what it hunts (copies of vanilla rounds, add_projectile, spawned from its muzzle
  * and credited to her): the pair the R-63CS Diligence Counter Sniper's (medium penetration, for whatever she hits); the
  * (pair_primary 1: her primary's own round instead, while it fires one that can be spawned); the nearest-target gun a shotgun's pellets (the SG-225 Breaker's); the armour hunter heavy penetration (the APW-1
@@ -266,6 +268,65 @@ static void RoundSpeed(int r)
     int ok = hf->set_live(self, (HfRef)g_round[r], &f, &v, 0);
     Log("her round %u (projectile %u): %.0f m/s -> %.0f (%s)", r, g_round[r], was.base.number, (double)s_roundSpeed, ok ? "set" : "refused");
 }
+/* 0.3.9 (Yui): Shooting Mode's fallback (her primary's round cannot be spawned, so the pair used to fire round_pair
+ * or the Guard Dog's Liberator rounds) fires a round of hers carrying her primary's stats (speed, mass, drag, gravity,
+ * lifetime, damage, copied live from its row) that lands with the Orbital Gatling Barrage shell's blast for looks: a
+ * copy of that blast whose damage is 0 (a damage row of its own, zeroed at PROJECTILES_READY). Hoshino's Z carries
+ * the same blast on a round. */
+static uint32_t g_heLookDamage, g_heLookBlast, g_heFallback, g_heFallbackFor, g_heFallbackBad;
+static void HeFallbackAdd(void)
+{
+    if (!hf->add_damage || !hf->add_explosion || !hf->add_projectile) return;
+    HfDamage dm = {sizeof dm};
+    dm.base = HF_DAMAGE_EAGLE_110MM_ROCKET_PODS_AND_1_OTHER_367;
+    dm.name = "yui/exusiai/he_look_damage";
+    g_heLookDamage = hf->add_damage(self, &dm);
+    HfExplosion he = {sizeof he};
+    he.base = HF_EXPLOSION_ORBITAL_GATLING_BARRAGE_SHELL_IMPACT;
+    he.name = "yui/exusiai/he_look";
+    he.damage = g_heLookDamage;
+    he.inner_radius = 0.1f;
+    he.outer_radius = 0.2f;
+    he.shockwave_radius = 0.2f;
+    g_heLookBlast = g_heLookDamage ? hf->add_explosion(self, &he) : 0;
+    HfProjectile p = {sizeof p};
+    p.base = (uint32_t)s_gunRound;
+    p.name = "yui/exusiai/round_pair_fallback";
+    p.impact_explosion = g_heLookBlast;
+    g_heFallback = g_heLookBlast ? hf->add_projectile(self, &p) : 0;
+    if (!g_heFallback) Log("Shooting Mode's fallback round could not be added: the pair fall back to round_pair and gun_round as before");
+}
+static void HeLookRows(void)
+{
+    if (!g_heLookDamage || !hf->damage_row(g_heLookDamage)) { if (g_heFallback) { g_heFallbackBad = 1; Log("the fallback's look: its damage row is not there: the fallback is off (it would deal the gatling shell's damage)"); } return; }
+    HfField sd = HF_FIELD(DamageInfo, standard_damage), dd = HF_FIELD(DamageInfo, durable_damage);
+    HfValue z = HF_I32(0);
+    int ok = hf->set_live(self, g_heLookDamage, &sd, &z, HF_LIVE_SHARED) && hf->set_live(self, g_heLookDamage, &dd, &z, HF_LIVE_SHARED);
+    if (!ok) { g_heFallbackBad = 1; Log("the fallback's look: its blast's damage could not be zeroed: the fallback is off"); }
+    else Log("Shooting Mode's fallback: round %u, her primary's stats, the gatling shell's blast for looks (no damage)", g_heFallback);
+}
+/* her primary's round's stats onto the fallback round, when her primary's round changes */
+static int HeFallbackFor(uint32_t prim)
+{
+    if (!g_heFallback || g_heFallbackBad || !prim || !hf->get_live || !hf->set_live) return 0;
+    if (g_heFallbackFor == prim) return 1;
+    static const char* const names[] = {"velocity", "mass", "drag", "gravity", "lifetime", "lifetime_variance", "damage", "penetration_slowdown"};
+    HfField f[8] = {HF_FIELD(ProjectileSettings, velocity), HF_FIELD(ProjectileSettings, mass), HF_FIELD(ProjectileSettings, drag),
+                    HF_FIELD(ProjectileSettings, gravity), HF_FIELD(ProjectileSettings, lifetime), HF_FIELD(ProjectileSettings, lifetime_variance),
+                    HF_FIELD(ProjectileSettings, damage), HF_FIELD(ProjectileSettings, penetration_slowdown)};
+    int ok = 1;
+    for (int k = 0; k < 8; k++)
+    {
+        HfLiveValue lv;
+        memset(&lv, 0, sizeof lv);
+        if (!hf->get_live(self, (HfRef)prim, &f[k], &lv)) { ok = 0; Log("the fallback: her primary's round %u has no %s to copy", prim, names[k]); continue; }
+        HfValue vu = HF_U32((uint32_t)lv.now.number), vf = HF_F32((float)lv.now.number), v = k == 6 ? vu : vf;
+        if (!hf->set_live(self, (HfRef)g_heFallback, &f[k], &v, 0)) { ok = 0; Log("the fallback: its %s could not be set", names[k]); }
+    }
+    g_heFallbackFor = prim;
+    Log("the fallback round %u carries her primary's round %u (%s)", g_heFallback, prim, ok ? "all its stats" : "some stats left as the Liberator's");
+    return 1;
+}
 static void RoundsAdd(void)
 {
     static char names[5][48];
@@ -315,6 +376,7 @@ static uint32_t PelletsOf(uint32_t type)
 }
 static void ProjectilesReady(HfMod* mod, HfEvent event, void* user)
 {
+    HeLookRows();
     for (int r = 0; r < 5 && !g_rowAnchor; r++)
         if (g_round[r] != (uint32_t)s_rBase[r] && hf->projectile_row && (g_rowAnchor = hf->projectile_row(g_round[r]))) g_rowAnchorType = g_round[r];
     if (!g_rowAnchor) { Log("pellets: no row of hers to read the list by (a shotgun primary's pair fire one pellet a shot)"); return; }
@@ -325,6 +387,11 @@ static uint32_t RoundOf(int i)
     int r = i < 2 ? 0 : i - 1;
     uint32_t prim = r == 0 ? PrimaryRound() : 0;
     if (prim) return prim;
+    if (r == 0 && s_pairPrimary && g_primaryRes)
+    {
+        uint32_t raw = InfoProjectile(InfoOf(g_primaryRes));   /* her primary's round, which cannot be spawned here */
+        if (raw && HeFallbackFor(raw)) return g_heFallback;
+    }
     return g_roundBad[r] ? (uint32_t)s_gunRound : g_round[r];
 }
 static float g_gunLook[6][3];      /* where each gun aims (its model turns there) */
@@ -375,6 +442,12 @@ static int Fire(int i, const float at[3])
         {
             NoSpawnAdd(round);
             Log("her primary's round (projectile %u) cannot be spawned here: the pair fire projectile %u (round_pair) instead", round, g_round[0]);
+            return 0;
+        }
+        if (!r && round == g_heFallback && g_heFallback)
+        {
+            g_heFallbackBad = 1;
+            Log("the fallback round (projectile %u) cannot be spawned here: the pair fall back to round_pair and gun_round", round);
             return 0;
         }
         if (!r && round != (uint32_t)s_gunRound)
@@ -989,6 +1062,7 @@ static void OverloadingMode(void)
     g_s3Until = g_now + s_s3Seconds;
     for (int i = 2; i < 6; i++) { g_gunNext[i] = g_now + 0.1 * (i - 2); g_gunTarget[i] = 0; }
     memset(g_roundBad, 0, sizeof g_roundBad);
+    g_heFallbackFor = 0;
     g_casts[2]++;
     Log("Overloading Mode: four more guns for %.0f s", (double)s_s3Seconds);
 }
@@ -1147,6 +1221,7 @@ static void Reset(const char* why)
     memset(g_gunAimAt, 0, sizeof g_gunAimAt);
     memset(g_gunShotAt, 0, sizeof g_gunShotAt);
     memset(g_roundBad, 0, sizeof g_roundBad);
+    g_heFallbackFor = 0;
     g_spared = 0;
     g_charge = g_groupShots = g_groupFree = 0;
     g_freeLeft = 0;
@@ -1360,6 +1435,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "exusiai", "Exusiai", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     RoundsAdd();
+    HeFallbackAdd();
     api->log(mod, "Exusiai %s: keys %s / %s / %s (Charging Mode, Shooting Mode, Overloading Mode)", VERSION, s_keys[0].label,
              s_keys[1].label, s_keys[2].label);
     if (s_badKey) api->log(mod, "exusiai.ini: a key could not be read (bits %d: charge, guns, overload); its default stays", s_badKey);
