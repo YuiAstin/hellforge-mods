@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.38"
+#define VERSION "0.5.39"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2648,6 +2648,17 @@ static void TwoGunsFrame(void)
     uintptr_t rec = InventoryRecord(me);
     int on = s_twoGuns && kb_offCopyReady && g_alive && unit && rec && ReadAt(rec, sl, sizeof sl) && sl[0] && sl[4] && sl[4] != sl[0] &&
              IsPistol(g_heldRes) && !Defense();
+    /* (why not, said when it changes while her pistol is out: 0.5.38 showed nothing for a minute of Assault) */
+    static int said = -1;
+    int pistolOut = g_alive && rec && sl[4] && IsPistol(g_heldRes);
+    int why = !pistolOut ? 0 : 1 | (s_twoGuns ? 2 : 0) | (kb_offCopyReady ? 4 : 0) | (unit ? 8 : 0) | (sl[0] ? 16 : 0) | (sl[4] != sl[0] ? 32 : 0) | (!Defense() ? 64 : 0);
+    if (why != said)
+    {
+        said = why;
+        if (pistolOut)
+            Log("two guns: her pistol is out: setting %d, engine calls %d, her unit %08x, primary %u, held %u, Defense %d (the Iron Horus on her back %u, held one-handed %d, pistol one-handed %d): %s",
+                s_twoGuns, kb_offCopyReady, unit, sl[0], sl[4], Defense(), HorusOnBack(), OneHanded(g_heldRes), g_pistolOne, on ? "her primary goes in her left hand" : "nothing shown");
+    }
     if (!on) { KbOffCopyLoose(&g_two); g_twoKnown = 0; g_twoSince = 0; return; }
     if (g_twoSince == 0) g_twoSince = g_now;
     uint32_t primary = UnitOf(sl[0]), pistol = UnitOf(sl[4]);

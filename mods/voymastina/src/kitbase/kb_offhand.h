@@ -51,6 +51,7 @@ KB_VAR KbOffMovingFn kb_offMoving;
 KB_VAR KbOffPoseFn kb_offLocalPose;
 KB_VAR KbOffShowFn kb_offShow;
 KB_VAR KbOffResFn kb_offRes;
+KB_VAR int kb_offTell;   /* lines of detail still to log (a copy's first build sets it) */
 KB_VAR int kb_offReady, kb_offCopyReady;   /* (the copy: a unit of the game's with what hangs on it, see KbOffCopy) */
 
 /* an engine function: HellForge's by name, else the reviewed code at its place in this build */
@@ -198,7 +199,7 @@ typedef struct KbOffCopy
     uint32_t src;   /* the unit copied */
     struct { uint32_t src, unit; int parent; } part[KB_OFF_PARTS];   /* (parent: -1 the copy's root, else a part) */
     int parts, built, shown;
-    ULONGLONG hidAt;
+    ULONGLONG hidAt, toldAt;   /* (toldAt: when the copy's place is logged, a moment after it is made) */
     unsigned builds;
 } KbOffCopy;
 
@@ -221,8 +222,14 @@ KB_FN int KbOffKids(uint32_t unit, uint32_t out[], int joint[], int max)
     for (uintptr_t c = Pointer((uintptr_t)obj + 0x1D8), guard = 0; c && guard < 32 && n < max; c = Pointer(c + 0x1E0), guard++)
     {
         uint32_t h = 0;
-        if (!ReadAt(c + 8, &h, 4) || !KbOffLive(h) || kb_offObj(h) != (void*)c) continue;
-        int j = KbOffHangsOn((void*)c);
+        int read = ReadAt(c + 8, &h, 4), live = read && KbOffLive(h), same = live && kb_offObj(h) == (void*)c;
+        int j = same ? KbOffHangsOn((void*)c) : -1;
+        if (kb_offTell > 0)
+        {
+            kb_offTell--;
+            Log("other hand: on unit %08x hangs %08x (resource %016llx): %s, joint %d", unit, h, live ? (unsigned long long)kb_offRes(h) : 0ull,
+                !read ? "unreadable" : !live ? "not alive" : !same ? "another object" : j < 0 ? "its scene graph names no owner" : "taken", j);
+        }
         if (j < 0) continue;
         out[n] = h;
         joint[n++] = j;
@@ -293,6 +300,16 @@ KB_FN int KbOffCopyPut(KbOffCopy* c, uint32_t src, uint32_t owner, const char* j
     if (!c->built && world)
     {
         uint32_t kid[KB_OFF_PARTS];
+        void* so = kb_offObj(src);
+        const float* sw = kb_offWorldPose(src, 0);
+        const float* ow = kb_offWorldPose(owner, 0);
+        if (c->builds < 3)
+        {
+            kb_offTell = 24;
+            Log("other hand: copying unit %08x (resource %016llx): it hangs on %s; the first unit on it %s; it is %.2f m from its owner's root",
+                src, (unsigned long long)res, so && Pointer((uintptr_t)so + 0x1D0) ? "a unit" : "nothing", so && Pointer((uintptr_t)so + 0x1D8) ? "is there" : "none",
+                sw && ow ? (double)sqrtf((sw[12] - ow[12]) * (sw[12] - ow[12]) + (sw[13] - ow[13]) * (sw[13] - ow[13]) + (sw[14] - ow[14]) * (sw[14] - ow[14])) : -1.0);
+        }
         int at[KB_OFF_PARTS], n = KbOffKids(src, kid, at, KB_OFF_PARTS);
         for (int i = 0; i < n; i++) KbOffCopyPart(c, world, kid[i], at[i], c->root.unit, -1);
         for (int i = 0, first = c->parts; i < first; i++)
@@ -300,8 +317,10 @@ KB_FN int KbOffCopyPut(KbOffCopy* c, uint32_t src, uint32_t owner, const char* j
             n = KbOffKids(c->part[i].src, kid, at, KB_OFF_PARTS);
             for (int k = 0; k < n; k++) KbOffCopyPart(c, world, kid[k], at[k], c->part[i].unit, i);
         }
+        kb_offTell = 0;
         c->built = 1;
         c->builds++;
+        c->toldAt = GetTickCount64() + 300;
         Log("other hand: unit %08x copied as %08x with %d of the units hanging on it", src, c->root.unit, c->parts);
     }
     ULONGLONG now = GetTickCount64();
@@ -311,6 +330,16 @@ KB_FN int KbOffCopyPut(KbOffCopy* c, uint32_t src, uint32_t owner, const char* j
         c->hidAt = 0;
         kb_offShow(c->root.unit, 1, 1);
         for (int i = 0; i < c->parts; i++) if (KbOffLive(c->part[i].unit)) kb_offShow(c->part[i].unit, 1, 1);
+    }
+    if (c->toldAt && now >= c->toldAt)
+    {
+        const float* cw = kb_offWorldPose(c->root.unit, 0);
+        const float* jw = kb_offWorldPose(owner, c->root.node);
+        void* co = kb_offObj(c->root.unit);
+        c->toldAt = 0;
+        if (cw && jw)
+            Log("other hand: the copy %08x is at (%.2f %.2f %.2f), her joint %d at (%.2f %.2f %.2f); the copy hangs on %s", c->root.unit, (double)cw[12],
+                (double)cw[13], (double)cw[14], c->root.node, (double)jw[12], (double)jw[13], (double)jw[14], co && Pointer((uintptr_t)co + 0x1D0) ? "a unit" : "nothing");
     }
     /* the game shows a weapon again when it changes its state: hidden again twice a second */
     if (now - c->hidAt > 500) { c->hidAt = now; KbOffSee(src, 0); }
