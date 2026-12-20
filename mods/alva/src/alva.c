@@ -37,7 +37,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.13"
+#define VERSION "0.2.14"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her chill bursts come often */
@@ -45,6 +45,7 @@
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_allies.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -435,9 +436,9 @@ static int EmsBurst(uint32_t row, const float at[3])
     if (s_emsShell > 0 && row == 150u)
     {
         float from[3] = {at[0], at[1], at[2] + s_emsShellHeight}, down[3] = {0, 0, -1};
-        return hf->spawn_projectile(self, (uint32_t)s_emsShell, from, down);
+        return KbShot((uint32_t)s_emsShell, from, down);
     }
-    return hf->spawn_explosion(self, row, at);
+    return KbBlast(row, at);
 }
 static unsigned g_fx, g_fxSkipped;
 static double g_fxTokens;
@@ -462,7 +463,7 @@ static __attribute__((unused)) int Frozen(uint32_t e) { Cold* c = ColdOf(e, 0); 
 static void Status(uint32_t e, uint32_t status, float buildup, const char* what)
 {
     if (buildup <= 0 || !hf->apply_status) return;
-    Act(what, hf->apply_status(self, e, status, buildup > 1000 ? 1000 : buildup));
+    Act(what, KbStatus(e, status, buildup > 1000 ? 1000 : buildup));
 }
 static void Freeze(uint32_t e, const char* why)
 {
@@ -561,7 +562,7 @@ static int Shoot(uint32_t round, const float to[3], const char* what)
     float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     if (!(n > 0.5f)) return 0;
     for (int k = 0; k < 3; k++) { dir[k] /= n; from[k] += dir[k] * 1.2f; }   /* clear of her own body */
-    int r = hf->spawn_projectile(self, round, from, dir);
+    int r = KbShot(round, from, dir);
     if (r == HF_ACT_WAITING) return -1;
     return Act(what, r);
 }
@@ -1323,6 +1324,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("alva", "Alva");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "alva.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";
