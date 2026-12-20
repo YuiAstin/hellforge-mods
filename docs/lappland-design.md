@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.5.1 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.5.2 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -92,6 +92,9 @@ cut in a blink.
   Strider 12 m away (0.2.8, played). The ending bolt flies `shot_speed` (80 m/s) and lives one frame longer than the
   reach takes, so it ends at the reach or a little past it, and whatever it lands on counts.
 - An enemy is the kit base's `FoeEntity`: an enemy kind (turrets and the War Strider too), or what one wears or holds.
+- A turret that is a part of an enemy counts too (`HitFoe`, 0.5.2, not yet seen in play): health and a turret record, no
+  seats, no holder, no friend. Yui: her strikes on a War Strider's turrets did not count.
+- The log names every target of hers that is turned down, with its records.
   A hit on a jump trooper's pack charges her and silences its wearer when the holder is known
   (see [kit-base.md](kit-base.md), "What counts as an enemy").
 - The damage event does not name the projectile, so the bolt has a damage row of its own of 4: a projectile hit of

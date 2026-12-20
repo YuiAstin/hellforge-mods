@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.5.1"
+#define VERSION "0.5.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -3282,6 +3282,23 @@ static int ShotOwner(const float at[3], int32_t* amount, float from[3])
     }
     return best;
 }
+/* An enemy to her hits: the kit base's, or a turret that is a part of one. A War Strider's turrets are entities of
+ * their own with health and a turret record, no behaviour and no holder, so the kit base's test passes them over.
+ * Sentries and emplacements are friends, and what a Helldiver rides has seats: neither is asked here. */
+static int HitFoe(uint32_t e, uint64_t res, uint32_t* of)
+{
+    static unsigned told, part;
+    uint32_t stride, by = 0;
+    if (FoeEntity(e, res, of)) return 1;
+    int turret = hf->component_record("TurretComponentData", res, &stride) != 0, health = hf->component_record("HealthComponentData", res, &stride) != 0;
+    int seats = hf->component_record("SeatCollectionComponentData", res, &stride) != 0, behaviour = hf->component_record("BehaviorComponentData", res, &stride) != 0;
+    int held = WielderOf(e, &by) && by && by != e;
+    int foe = turret && health && !seats && !held && !FriendRes(res) && res != AVATAR;
+    if (foe ? part++ < 12 : told++ < 40)
+        Log("her hit met entity %u, kind %016llx: %s (turret record %d, health %d, behaviour %d, seats %d, held by entity %u)", e, (unsigned long long)res,
+            foe ? "a turret that is a part of an enemy: it counts" : "not an enemy: nothing charged", turret, health, behaviour, seats, held ? by : 0);
+    return foe;
+}
 /* A hit on anything but her. With the kit picked: her own. On a host: also the hits of the other players who play her,
  * and of the rounds fired here for them (docs/lappland-design.md, "Co-op"). */
 static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
@@ -3307,7 +3324,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     {
         uint8_t id[24];
         uint32_t of = d->target;   /* the enemy itself, when the bolt met something it wears */
-        int swung = 0, foe = Descriptor(d->target, id) && FoeEntity(d->target, Quad(id), &of);
+        int swung = 0, foe = Descriptor(d->target, id) && HitFoe(d->target, Quad(id), &of);
         for (int j = 0; j < g_swing.nhit && !owner; j++) swung |= g_swing.hit[j] == d->target || g_swing.hit[j] == of;
         /* (an ending bolt's own life is the reach: whatever it lands on counts) */
         float reach = s_shotEnds && g_shotSpeed > 0 ? 1000 : s_slashReach + 1.5f;
@@ -3339,7 +3356,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     {
         float at[3];
         uint32_t of = d->target;
-        if (!EntityPos(o->avatar, at) || Dist2(d->position, at) >= 7.0f * 7.0f || !Descriptor(d->target, tid) || !FoeEntity(d->target, Quad(tid), &of)) return;
+        if (!EntityPos(o->avatar, at) || Dist2(d->position, at) >= 7.0f * 7.0f || !Descriptor(d->target, tid) || !HitFoe(d->target, Quad(tid), &of)) return;
         int32_t base = d->amount;
         if (o->st.mult > 1) ScaleDamage(d, o->st.mult);
         if (FoeKind(Quad(tid))) AddFoe(d->target, Quad(tid));
@@ -3365,7 +3382,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     if (mult != 1) ScaleDamage(d, mult);
     /* only an enemy charges her skills, is silenced and is passed over by the swing's slash (not a crate or a fence) */
     uint32_t of = d->target;
-    if (!FoeEntity(d->target, Quad(tid), &of)) return;
+    if (!HitFoe(d->target, Quad(tid), &of)) return;
     if (FoeKind(Quad(tid))) AddFoe(d->target, Quad(tid));
     QueueHit(of, base, 0, 0);
 }
