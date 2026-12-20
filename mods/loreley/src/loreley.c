@@ -33,12 +33,13 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.21"
+#define VERSION "0.1.22"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire blasts come in groups */
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
@@ -218,7 +219,7 @@ static void Noted(const float at[3])
 static void BlastAt(uint32_t type, const float at[3])
 {
     if (!type) return;
-    int r = hf->spawn_explosion(self, type, at);
+    int r = KbBlast(type, at);
     if (r == HF_ACT_WAITING) { if (g_retryN < 32) { g_retry[g_retryN].type = type; memcpy(g_retry[g_retryN].p, at, 12); g_retry[g_retryN++].until = g_now + 2; } return; }
     if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) Noted(at);
 }
@@ -226,7 +227,7 @@ static void RetryFrame(void)
 {
     for (int i = 0; i < g_retryN; i++)
     {
-        int r = hf->spawn_explosion(self, g_retry[i].type, g_retry[i].p);
+        int r = KbBlast(g_retry[i].type, g_retry[i].p);
         if (r != HF_ACT_WAITING || g_now > g_retry[i].until)
         {
             if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) Noted(g_retry[i].p);
@@ -272,7 +273,7 @@ static void Ignite(uint32_t e)
     if (!e || s_fireBuildup <= 0 || !hf->apply_status) return;
     Heat* h = HeatOf(e, 1);
     if (h) h->litAt = g_now;
-    Act("her fire", hf->apply_status(self, e, (uint32_t)s_fireStatus, s_fireBuildup > 1000 ? 1000 : s_fireBuildup));
+    Act("her fire", KbStatus(e, (uint32_t)s_fireStatus, s_fireBuildup > 1000 ? 1000 : s_fireBuildup));
     g_ignites++;
 }
 static int IsFire(const HfDamageEvent* d)
@@ -299,7 +300,7 @@ static void Hurt(uint32_t e, double amount)
     for (int j = 0; j < TICKS && slot < 0; j++) if (!g_tick[j].e || g_tick[j].until < g_now) slot = j;
     if (slot < 0) return;
     if (g_tick[slot].e != e) { g_tick[slot].e = e; g_tick[slot].left = 0; }
-    int r = hf->spawn_projectile(self, g_tickType, from, dir);
+    int r = KbShot(g_tickType, from, dir);
     if (r != HF_ACT_DONE && r != HF_ACT_REQUESTED && r != HF_ACT_QUEUED) return;
     g_tick[slot].left++;
     g_tick[slot].until = g_now + 2;
@@ -921,7 +922,7 @@ static void Dome(void)
             float m = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
             for (int k = 0; k < 3; k++) dir[k] /= m;
             float from[3] = {c[0] + dir[0] * 0.8f, c[1] + dir[1] * 0.8f, c[2] + dir[2] * 0.8f};
-            int st = hf->spawn_projectile(self, g_domeType, from, dir);
+            int st = KbShot(g_domeType, from, dir);
             if (st == HF_ACT_DONE || st == HF_ACT_REQUESTED || st == HF_ACT_QUEUED) aimed++;
         }
     }
@@ -932,7 +933,7 @@ static void Dome(void)
         float el = (-20 + 100 * u * u) * 0.0174533f;
         float dir[3] = {cosf(el) * cosf(az), cosf(el) * sinf(az), sinf(el)};
         float from[3] = {c[0] + dir[0] * 0.8f, c[1] + dir[1] * 0.8f, c[2] + dir[2] * 0.8f};
-        int st = hf->spawn_projectile(self, g_domeType, from, dir);
+        int st = KbShot(g_domeType, from, dir);
         if (st == HF_ACT_DONE || st == HF_ACT_REQUESTED || st == HF_ACT_QUEUED) fired++;
     }
     g_domeAt = g_now;
@@ -1592,6 +1593,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     RosterJoin("loreley", "Loreley");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "loreley.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";
