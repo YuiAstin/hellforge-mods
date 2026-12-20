@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.1"
+#define VERSION "0.7.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -84,6 +84,7 @@ static float s_s3Speed = 20, s_s3Time = 0.5f, s_s3Damage = 600, s_s3Cooldown = 1
 static int s_dashTeleport = 1;   /* Wolf's Path sets her down s3_distance m on at once, as Ascalon's dash (0: she slides) */
 static float s_s3Distance = 10, s_dashBefore = 0.33f, s_dashAfter = 0.4f;
 static int s_parryClip = 2;      /* her deflect clip: 2 on the right-click, 1 on a parry that lands, 0 never */
+static int s_dashAim = 1;        /* Wolf's Path goes the way the camera looks (0: the way she is moving) */
 static int s_dashHold = 1;       /* she is kept in place while her dash clip and her recovery play */
 static int s_gameFit = 1;        /* where she lands, the game itself is asked whether she fits (0: the mod's own looks) */
 static int s_dashPose = 1;       /* her own pose for Wolf's Path (0: none with the step, the game's slide with the slide) */
@@ -122,7 +123,7 @@ static const KbSetting kSettings[] = {
     KB_I("s2_targets", s_s2Targets, 1, 8), KB_F("s2_ap", s_s2Ap, 0, 12),
     KB_F("s3_speed", s_s3Speed, 5, 60), KB_F("s3_time", s_s3Time, 0.1, 2), KB_F("s3_damage", s_s3Damage, 0, 100000), KB_F("s3_cooldown", s_s3Cooldown, 0, 300),
     KB_F("s3_width", s_s3Width, 0.5, 8), KB_I("dash_teleport", s_dashTeleport, 0, 1), KB_F("s3_distance", s_s3Distance, 2, 30), KB_F("dash_before", s_dashBefore, 0, 1.2),
-    KB_F("dash_after", s_dashAfter, 0, 1.2), KB_I("game_fit", s_gameFit, 0, 1), KB_I("dash_hold", s_dashHold, 0, 1), KB_I("parry_clip", s_parryClip, 0, 2), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_game_slide", s_dashGameSlide, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_slash_turn", s_dashSlashTurn, 0, 1), KB_I("dash_slash_body", s_dashSlashBody, 0, 1), KB_I("dash_slash_base", s_dashSlashBase, 0, 1), KB_I("dash_slash_legs", s_dashSlashLegs, 0, 1), KB_I("dash_slash_frames", s_dashSlashFrames, 1, 45), KB_F("dash_slash_linger", s_dashSlashLinger, 0, 3), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
+    KB_F("dash_after", s_dashAfter, 0, 1.2), KB_I("game_fit", s_gameFit, 0, 1), KB_I("dash_hold", s_dashHold, 0, 1), KB_I("dash_aim", s_dashAim, 0, 1), KB_I("parry_clip", s_parryClip, 0, 2), KB_I("dash_pose", s_dashPose, 0, 1), KB_I("dash_game_slide", s_dashGameSlide, 0, 1), KB_I("dash_slash", s_dashSlash, 0, 1), KB_I("dash_slash_turn", s_dashSlashTurn, 0, 1), KB_I("dash_slash_body", s_dashSlashBody, 0, 1), KB_I("dash_slash_base", s_dashSlashBase, 0, 1), KB_I("dash_slash_legs", s_dashSlashLegs, 0, 1), KB_I("dash_slash_frames", s_dashSlashFrames, 1, 45), KB_F("dash_slash_linger", s_dashSlashLinger, 0, 3), KB_I("dash_pose_frame", s_dashPoseFrame, 1, 45), KB_F("dash_pose_after", s_dashPoseAfter, 0.2, 5), KB_F("dash_pose_hold", s_dashPoseHold, 0, 2),
     KB_F("dash_pose_linger", s_dashPoseLinger, 0, 3), KB_I("shroud", s_shroud, 0, 1), KB_F("parry_window", s_parryWindow, 0.05, 2), KB_F("parry_invuln", s_parryInvuln, 0, 5), KB_F("parry_stun", s_parryStun, 0, 1000),
     KB_F("trail_seconds", s_trailSeconds, 0, 60), KB_F("trail_every", s_trailEvery, 0.2, 10), KB_F("cloud_seconds", s_cloudSeconds, 1, 60), KB_F("cloud_radius", s_cloudRadius, 1, 20),
     KB_F("smoke_stealth", s_smokeStealth, 0, 99), KB_F("forget_every", s_forgetEvery, 0.2, 10), KB_F("forget_range", s_forgetRange, 10, 300), KB_I("coop", s_coop, 0, 1),
@@ -187,6 +188,8 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "s3_distance = %g\ndash_before = %g\ndash_after = %g\ngame_fit = %d\n"
                "; dash_hold 0: she is not kept in place while the two clips play.\n"
                "dash_hold = %d\n"
+               "; dash_aim 1: she goes the way the camera looks. 0: the way she is moving, and the camera's way standing still.\n"
+               "dash_aim = %d\n"
                "; dash_teleport 0: she slides s3_speed m/s for s3_time s instead, and the rest of this block applies.\n"
                "dash_teleport = %d\n"
                "; dash_game_slide 1: the game's own slide moves her, at s3_speed, with its collision and slopes; where an\n"
@@ -230,7 +233,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
         (double)s_s3Radius,
-        (double)s_s3Distance, (double)s_dashBefore, (double)s_dashAfter, s_gameFit, s_dashHold, s_dashTeleport,
+        (double)s_s3Distance, (double)s_dashBefore, (double)s_dashAfter, s_gameFit, s_dashHold, s_dashAim, s_dashTeleport,
         (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashGameSlide, s_dashSlash, s_dashSlashTurn, s_dashSlashBody, s_dashSlashBase, s_dashSlashLegs, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger,
         s_parryClip,
         s_shroud, (double)s_parryWindow, (double)s_parryInvuln, (double)s_parryStun, (double)s_trailSeconds, (double)s_trailEvery, (double)s_cloudSeconds, (double)s_cloudRadius,
@@ -2393,12 +2396,13 @@ static atomic_uint g_pathSaved;
 static float g_was[8][3];
 static double g_wasAt[8];
 static int g_wasN;
-/* the way she goes: the way she is moving, else the way the camera looks along the ground, else the way she faces */
+/* The way she goes: the way the camera looks along the ground, else the way she faces. Her own movement decided it
+ * before (dash_aim 0 still does): backing off or pushed by a hit, she went backward (Yui). */
 static int PathDir(float out[2])
 {
     float me[3], aim[3], cam[3], look[3];
     if (!PlayerPose(me, aim)) return 0;
-    for (int i = 0; i < g_wasN; i++)
+    for (int i = 0; !s_dashAim && i < g_wasN; i++)
     {
         double age = g_now - g_wasAt[i];
         if (age < 0.1 || age > 0.5) continue;
@@ -2431,38 +2435,63 @@ static int TpBody(uint32_t hu) { return hu && FoeUnit(hu) && !TpSpawnerUnit(hu);
  * kit's list. So a unit met within 3.5 m of a known enemy that is no spawner is taken for a part of it. Yui: the
  * skill did not trigger "because it think the enemy is a wall". */
 static unsigned g_tpParts, g_tpFull, g_tpAbove, g_tpNoHit;
-static int TpPartAt(const float at[3])
+static struct { float at[3], reach; } g_tpNear[96];
+static int g_tpNears;
+/* (a War Strider or a Factory Strider is far wider than 3.5 m: an enemy's reach is 1.3 times its height, 14 m at most) */
+static void TpNearFoes(const float pos[3])
 {
     float p[3];
-    for (int k = 0; k < FOES; k++)
+    g_tpNears = 0;
+    for (int k = 0; k < FOES && g_tpNears < 96; k++)
     {
         if (!g_foe[k] || Spawner(g_foeRes[k]) || !Pos(g_foe[k], p)) continue;
-        float dx = p[0] - at[0], dy = p[1] - at[1], dz = p[2] - at[2];
-        if (dx * dx + dy * dy <= 3.5f * 3.5f && dz > -6 && dz < 6) return 1;
+        float dx = p[0] - pos[0], dy = p[1] - pos[1];
+        if (dx * dx + dy * dy > 40.0f * 40.0f) continue;
+        uint32_t fu = UnitOf(g_foe[k]);
+        float top = fu ? UnitTop(fu, p) : 0;
+        memcpy(g_tpNear[g_tpNears].at, p, sizeof p);
+        g_tpNear[g_tpNears].reach = fminf(fmaxf(isfinite(top) ? top * 1.3f : 0, 3.5f), 14.0f);
+        g_tpNears++;
+    }
+}
+static int TpPartAt(const float at[3])
+{
+    for (int k = 0; k < g_tpNears; k++)
+    {
+        float dx = g_tpNear[k].at[0] - at[0], dy = g_tpNear[k].at[1] - at[1], dz = at[2] - g_tpNear[k].at[2], r = g_tpNear[k].reach;
+        if (dx * dx + dy * dy <= r * r && dz > -6 && dz < r + 4) return 1;
     }
     return 0;
 }
-/* A spawner structure's unit also has faces that are no walls: looks met one as a flat sheet 5 m long across open
- * ground, and her step stopped short at it three times. Whether a face is solid is asked of the game: her shape set
- * around the point a look met. Where it fits, that kind of face of that unit is open for the rest of this step. */
-static struct { uint32_t unit, filt; } g_tpFace[12];
-static int g_tpFaces;
+/* What a look meets is not always a wall. A spawner structure has a flat sheet 5 m long across open ground, a big
+ * enemy has parts and wide zones the kit does not know, and her step stopped short at them or found no spot at all
+ * (Yui: before War Striders, Hulks and Factory Striders, and under them). So a unit's face is a wall only where the
+ * game says so: her shape set around the point a look met does not fit there. Where it fits, that kind of face of
+ * that unit is open for the rest of this step. Ground and level geometry (no unit) are not asked. */
+static struct { uint32_t unit, filt; } g_tpFace[16];
+static struct { uint32_t unit, filt; float at[3]; } g_tpSolid[12];
+static int g_tpFaces, g_tpSolids;
 static uint32_t g_tpEnt, g_tpUnit;
 static unsigned g_tpOpenTold;
-static int TpSpawnerOpen(uint32_t hu, uint32_t filt, const float met[3])
+static int TpOpenFace(uint32_t hu, uint32_t filt, const float met[3])
 {
     for (int i = 0; i < g_tpFaces; i++) if (g_tpFace[i].unit == hu && g_tpFace[i].filt == filt) return 1;
+    for (int i = 0; i < g_tpSolids; i++)
+        if (g_tpSolid[i].unit == hu && g_tpSolid[i].filt == filt && fabsf(g_tpSolid[i].at[0] - met[0]) + fabsf(g_tpSolid[i].at[1] - met[1]) + fabsf(g_tpSolid[i].at[2] - met[2]) < 0.4f) return 0;
     for (int k = 0; k < 3; k++)
     {
         float at[3] = {met[0], met[1], met[2] - 0.5f - 0.4f * (float)k};
         int fit = KbGameFits(g_tpEnt, g_tpUnit, at);
         if (fit < 0) return 0;
         if (!fit) continue;
-        if (g_tpFaces < 12) { g_tpFace[g_tpFaces].unit = hu; g_tpFace[g_tpFaces].filt = filt; g_tpFaces++; }
-        if (g_tpOpenTold++ < 24)
-            Log("Wolf's Path: a face of spawner structure %u (filter %08x) at %.1f %.1f %.2f is no wall: she fits there by the game's test", hu, filt, (double)met[0], (double)met[1], (double)met[2]);
+        if (g_tpFaces < 16) { g_tpFace[g_tpFaces].unit = hu; g_tpFace[g_tpFaces].filt = filt; g_tpFaces++; }
+        if (g_tpOpenTold++ < 40)
+            Log("Wolf's Path: a face of unit %u (filter %08x%s) at %.1f %.1f %.2f is no wall: she fits there by the game's test", hu, filt, TpSpawnerUnit(hu) ? ", a spawner structure" : "",
+                (double)met[0], (double)met[1], (double)met[2]);
         return 1;
     }
+    int s = g_tpSolids < 12 ? g_tpSolids++ : 11;
+    g_tpSolid[s].unit = hu; g_tpSolid[s].filt = filt; memcpy(g_tpSolid[s].at, met, sizeof g_tpSolid[s].at);
     return 0;
 }
 /* every surface under (x, y) from TP_CLIMB m over `ref` to TP_DROP m under it, highest first; how many */
@@ -2491,7 +2520,7 @@ static int TpSurfaces(uint32_t unit, float x, float y, float ref, float* z, int 
         /* (a big enemy's hull over a spot is no roof and no floor) */
         float met[3] = {x, y, top[2] - d};
         if (hu && !TpSpawnerUnit(hu) && TpPartAt(met)) { g_tpUnder = 1; continue; }
-        if (hu && TpSpawnerUnit(hu) && TpSpawnerOpen(hu, filt, met)) continue;
+        if (hu && TpOpenFace(hu, filt, met)) continue;
         for (int q = 0; q < g_tpPhantoms; q++) phantom |= fabsf(top[2] - d - g_tpPhantom[q]) < 0.35f;
         if (!phantom) z[k++] = top[2] - d;
     }
@@ -2500,20 +2529,7 @@ static int TpSurfaces(uint32_t unit, float x, float y, float ref, float* z, int 
     if (!n) g_tpNoHit++;
     return k;
 }
-/* An enemy's body right over a spot: the spot is taken. Only her own height is looked at: under a tall enemy's belly
- * she has room (the game's test says where she fits), and 12 m of look refused every spot of a nest. */
 static uint32_t g_tpAboveUnit;
-static int TpFoeAbove(uint32_t unit, const float from[3], float len)
-{
-    uint32_t id;
-    uint8_t hits[16 * 44];
-    float up[3] = {0, 0, 1};
-    if (!WorldId(&id)) return 0;
-    memset(hits, 0, sizeof hits);
-    uint32_t n = g_raycast(id, from, up, len, 2, 1, 0, 0x80000009u, unit, hits, 16);
-    for (uint32_t i = 0; i < n && i < 16; i++) if (TpBody(Word(hits + 44u * i + 28))) { g_tpAboveUnit = Word(hits + 44u * i + 28); return 1; }
-    return 0;
-}
 /* her room by the mod's own looks (where the game's test cannot be asked): nothing within 1.8 m over her feet,
  * nothing within 0.4 m around her at knee and chest height, no enemy standing within 1.5 m */
 static int TpFitsLooks(uint32_t unit, const float at[3])
@@ -2558,7 +2574,7 @@ static int TpSpotAt(uint32_t unit, const float pos[3], const float dir[2], float
         for (int j = i; j > 0 && fabsf(z[j] - pos[2]) < fabsf(z[j - 1] - pos[2]); j--) { float t = z[j]; z[j] = z[j - 1]; z[j - 1] = t; }
     for (int i = 0; i < n; i++)
     {
-        float above = 1e9f, foot[3] = {x, y, z[i] + 0.1f};
+        float above = 1e9f;
         for (int j = 0; j < n; j++) if (high[j] > z[i] + 0.3f && high[j] < above) above = high[j];
         if (above < 1e8f && !TpRoofed(unit, x, y, z[i], above - z[i]))
         {
@@ -2581,7 +2597,6 @@ static int TpSpotAt(uint32_t unit, const float pos[3], const float dir[2], float
             }
             if (!open) { g_tpBuried++; continue; }
         }
-        if (TpFoeAbove(unit, foot, 2.2f)) { g_tpAbove++; continue; }
         out[0] = x; out[1] = y; out[2] = z[i];
         return 1;
     }
@@ -2618,7 +2633,7 @@ static int TpClear(uint32_t unit, const float a[3], const float b[3], float skip
             if (g_tpParts++ < 24) Log("Wolf's Path: unit %u (filter %08x) %.2f m along a look is beside an enemy: a part of it, no wall", hu, filt, (double)d);
             continue;
         }
-        if (hu && TpSpawnerUnit(hu) && TpSpawnerOpen(hu, filt, met)) continue;
+        if (hu && TpOpenFace(hu, filt, met)) continue;
         if (told++ < 48)
             Log("Wolf's Path: in the way %.2f m along a %.1f m look: unit %u, filter %08x%s", (double)d, (double)len, hu, filt, TpSpawnerUnit(hu) ? " (a spawner structure)" : "");
         return 0;
@@ -2775,7 +2790,8 @@ static void TpBegin(uint32_t me)
     for (int k = 0; k < FOES && g_tpSpawners < 64; k++)
         if (g_foe[k] && Spawner(g_foeRes[k]) && (g_tpSpawner[g_tpSpawners] = UnitOf(g_foe[k]))) g_tpSpawners++;
     g_tpBuried = 0;
-    g_tpFaces = 0;
+    g_tpFaces = g_tpSolids = 0;
+    TpNearFoes(pos);
     g_tpEnt = me;
     g_tpUnit = unit;
     g_tpAboveUnit = 0;
@@ -4233,7 +4249,7 @@ static const KbOption kOptions[] = {
     {"s1_hits", NULL, &s_s1Hits}, {"s1_mult", &s_s1Mult, NULL}, {"s1_resist", &s_s1Resist, NULL},
     {"s2_hits", NULL, &s_s2Hits}, {"s2_seconds", &s_s2Seconds, NULL}, {"s2_mult", &s_s2Mult, NULL}, {"s2_targets", NULL, &s_s2Targets}, {"s2_ap", &s_s2Ap, NULL},
     {"s3_speed", &s_s3Speed, NULL}, {"s3_time", &s_s3Time, NULL}, {"s3_damage", &s_s3Damage, NULL}, {"s3_cooldown", &s_s3Cooldown, NULL}, {"s3_width", &s_s3Width, NULL},
-    {"dash_teleport", NULL, &s_dashTeleport}, {"s3_distance", &s_s3Distance, NULL}, {"dash_before", &s_dashBefore, NULL}, {"dash_after", &s_dashAfter, NULL}, {"game_fit", NULL, &s_gameFit}, {"dash_hold", NULL, &s_dashHold}, {"parry_clip", NULL, &s_parryClip},
+    {"dash_teleport", NULL, &s_dashTeleport}, {"s3_distance", &s_s3Distance, NULL}, {"dash_before", &s_dashBefore, NULL}, {"dash_after", &s_dashAfter, NULL}, {"game_fit", NULL, &s_gameFit}, {"dash_hold", NULL, &s_dashHold}, {"dash_aim", NULL, &s_dashAim}, {"parry_clip", NULL, &s_parryClip},
     {"dash_pose", NULL, &s_dashPose}, {"dash_game_slide", NULL, &s_dashGameSlide}, {"dash_slash", NULL, &s_dashSlash}, {"dash_slash_turn", NULL, &s_dashSlashTurn}, {"dash_slash_body", NULL, &s_dashSlashBody}, {"dash_slash_base", NULL, &s_dashSlashBase}, {"dash_slash_legs", NULL, &s_dashSlashLegs}, {"dash_slash_frames", NULL, &s_dashSlashFrames}, {"dash_slash_linger", &s_dashSlashLinger, NULL}, {"dash_pose_frame", NULL, &s_dashPoseFrame}, {"dash_pose_after", &s_dashPoseAfter, NULL}, {"dash_pose_hold", &s_dashPoseHold, NULL},
     {"dash_pose_linger", &s_dashPoseLinger, NULL},
     {"shroud", NULL, &s_shroud}, {"parry_window", &s_parryWindow, NULL}, {"parry_invuln", &s_parryInvuln, NULL}, {"parry_stun", &s_parryStun, NULL},

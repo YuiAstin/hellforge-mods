@@ -181,11 +181,14 @@ Where she lands (`TpSafeSpot`, Ascalon's checks on the kit base):
 | Her room | `game_fit` 1: the game's own fit test (`kitbase/kb_fit.h`), as the Melee Sword commission. Not asked: the mod's looks |
 
 - Spots are tried from `s3_distance` down to 2 m, 0.5 m apart. The first safe one is taken.
-- A spot with an enemy's body within 2.2 m over it is refused. One among enemies or under a tall one is not: the
-  game's test decides her room. A 12 m look up refused every spot of a nest (0.7.0, played).
-- A spawner structure's unit has faces that are no walls: one read as a flat sheet 5 m long across open ground and
-  stopped her short three times (0.7.0, played). A face is a wall only where her shape does not fit around the point
-  a look met, by the game's test (0.7.1, not yet seen in play).
+- She goes the way the camera looks (`dash_aim` 1, 0.7.2). Her own movement decided it before: backing off or pushed
+  by a hit, she went backward (0.7.1, played). `dash_aim` 0 keeps that.
+- No look for an enemy over a spot (0.7.2): big enemies carry wide zones a look meets, and every spot near a War
+  Strider, a Hulk or a Factory Strider was refused (0.7.1, played). The game's test decides her room.
+- A unit's face is a wall only where her shape does not fit around the point a look met, by the game's test (0.7.2,
+  not yet seen in play). Spawner structures and big enemies have faces that are no walls, and she stopped short at
+  them (0.7.0 and 0.7.1, played). Ground and level geometry are always walls.
+- An enemy's parts are looked for within 1.3 times its height of it, 3.5 to 14 m.
 - Set back after a step (0.7.0, played once): 0.43 s after it she stood 1.2 m before where she pressed, on rising
   ground. Probably a move of the game's own that began before the press. Within 2 s of a step she is set down at her
   landing again, three times at most (0.7.1). Each step logs her state words to tell that move by.
