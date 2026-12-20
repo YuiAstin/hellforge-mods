@@ -354,8 +354,9 @@ A second sword or gun that is only a model: a unit with no physics and no entity
 - **A copy of a game unit.** `KbOffCopyPut(&copy, sourceUnit, herUnit, joint, hold)` hangs a copy of one of the
   game's units with what hangs on it (a weapon and its attachments, two levels). The original is hidden meanwhile.
   `KbOffCopyLoose` puts it away and shows the original. Hoshino 0.5.38's two guns use it: her primary in her left
-  hand in Assault with her pistol out. A look only: the copy does not fire. Played by Yui (0.5.41): the gun is in
-  her hand, 7 cm from the joint, and physics does not pull it away.
+  hand in Assault with her pistol out. A look only: the copy does not fire. Played by Yui (0.5.41, 0.5.42): the gun is in
+  her hand and physics does not pull it away; an AR-59 Suppressor's 3 attachments were copied with it; in first
+  person it hangs on the first-person arms.
 
 ## The shared hit hook
 

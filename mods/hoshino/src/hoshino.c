@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.42"
+#define VERSION "0.5.43"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2631,7 +2631,7 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 /* ---- Assault with her pistol in hand: her primary in her left hand ------------------------------------------------
  * A look only: a copy of her primary's unit with what hangs on it (kitbase kb_offhand.h), on her left hand's joint,
  * while the one on her back is hidden. Held as her right hand holds her pistol: the pistol's place against
- * attach_hand_r, read once it is in her hand (within 8 cm of the joint, or 1.5 s after it shows), then two_guns_turn_
+ * attach_hand_r, read once it has settled at the joint (or 1.5 s after it shows), then two_guns_turn_
  * and two_guns_ on top. Her left arm is the game's: its pose is Yui's to make. */
 static KbOffCopy g_two;
 static float g_twoHold[12];
@@ -2697,7 +2697,10 @@ static void TwoGunsFrame(void)
             for (int k = 0; k < 3; k++) g_twoHold[3 * a + k] = p[4 * a] * r[4 * k] + p[4 * a + 1] * r[4 * k + 1] + p[4 * a + 2] * r[4 * k + 2];
         for (int k = 0; k < 3; k++) g_twoHold[9 + k] = (p[12] - r[12]) * r[4 * k] + (p[13] - r[13]) * r[4 * k + 1] + (p[14] - r[14]) * r[4 * k + 2];
         float off = sqrtf(g_twoHold[9] * g_twoHold[9] + g_twoHold[10] * g_twoHold[10] + g_twoHold[11] * g_twoHold[11]);
-        if (off > 0.08f && g_now < g_twoSince + 1.5) return;
+        /* settled, her pistol is at the joint itself (0.000 m, played); read while she draws it, it was 4 to 8 cm off
+         * and her left gun sat differently from one draw to the next: wait for it, then take the place as the joint's */
+        if (off > 0.005f && g_now < g_twoSince + 1.5) return;
+        g_twoHold[9] = g_twoHold[10] = g_twoHold[11] = 0;
         g_twoKnown = 1;
         Log("two guns: her right hand holds her pistol at (%.3f %.3f %.3f) in the hand's frame, %.3f m from its joint", (double)g_twoHold[9],
             (double)g_twoHold[10], (double)g_twoHold[11], (double)off);
