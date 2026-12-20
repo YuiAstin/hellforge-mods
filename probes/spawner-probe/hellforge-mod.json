@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.spawner-probe",
   "name": "Spawner (test tool)",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Test tool, no gameplay purpose: spawns enemies on demand for testing other mods. In a mission, fire a shot first, then End opens the Spawner screen (Esc or End closes it): pick a faction and an enemy (type to filter), a count (1, 3, 5, 10), where (on the crosshair, or 10 / 20 / 40 m ahead) and one group or spread out, then Spawn. Presets: War Strider + 2 Factory Striders, Bile Titan, a mixed bug group, a mixed bot group. Clear spawned takes away everything it spawned; Pause director holds the game's own spawns. The Vox Engine can be spawned on any bot mission, because the mod adds it to each bot mission's list (the tanks too, but they do not load yet) (restart the game after installing); any other enemy the mission lacks is refused. Every spawn and refusal goes to the log. Solo or host only. Turn off when done.",
   "gameplay": false,
   "code": {

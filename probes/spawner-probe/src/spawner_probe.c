@@ -24,7 +24,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.2.4"
+#define VERSION "0.2.5"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -403,8 +403,37 @@ static void JobFrame(void)
     }
     uint64_t unit = 0;
     int ready = UnitReady(en->res, &unit);
+    /* An Automaton the mission lacks: the packages the mission's loader would ask for it (EnemyPackages), asked of
+     * HellForge here, and the spawn a second after they are resident. 0.2.4's log: the tanks have such packages, and
+     * their roster rows still did not bring their hull in (the Vox Engine's row did bring it in). */
+    if (ready == 0 && unit && en->faction == AUTOMATONS)
+    {
+        static double residentAt = -1;
+        static int residentFor = -1;
+        uint64_t pk[2];
+        int loading = 0, bad = 0;
+        if (!EnemyPackages(en->res, pk) || !(pk[0] | pk[1])) bad = 1;
+        for (int k = 0; k < 2 && !bad; k++)
+        {
+            if (!pk[k]) continue;
+            int s = hf->load_package(self, pk[k]);
+            if (s == HF_PACKAGE_LOADING) loading = 1;
+            else if (s != HF_PACKAGE_RESIDENT) { bad = 1; Log("refused: %s: load_package refused the game's package %016llX for it (%s)", en->name, (unsigned long long)pk[k], hf->last_log ? hf->last_log(self) : ""); }
+        }
+        if (!bad && (loading || residentFor != jb->enemy || g_now - residentAt < 1.0))
+        {
+            if (g_jobAsked < 0) { g_jobAsked = g_now; Say("Loading the %s's packages...", en->name); Log("%s: the game's packages %016llX %016llX asked for", en->name, (unsigned long long)pk[0], (unsigned long long)pk[1]); }
+            if (!loading && residentFor != jb->enemy) { residentFor = jb->enemy; residentAt = g_now; }
+            if (g_now - g_jobAsked < 30) return;
+            Log("refused: %s: its packages did not load in 30 s", en->name);
+            bad = 1;
+        }
+        g_jobAsked = -1;
+        residentFor = -1;
+        if (!bad) { ready = UnitReady(en->res, &unit); Log("%s: its packages are resident; its unit reads %s", en->name, ready == 1 ? "loaded" : "not loaded"); }
+    }
     if (ready == 0)
-        Say("Refused: %s is not in this mission (only the tanks and the Vox Engine are added to a bot mission's list).", en->name);
+        Say("Refused: %s is not in this mission and its packages could not be had.", en->name);
     if (ready != 1)
     {
         Log("refused: %s (%016llX): %s (package %s)", en->name, (unsigned long long)en->res,
