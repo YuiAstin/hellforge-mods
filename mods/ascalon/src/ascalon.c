@@ -152,7 +152,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.7.9"
+#define VERSION "0.7.10"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
