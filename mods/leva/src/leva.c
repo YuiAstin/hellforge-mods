@@ -42,13 +42,14 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.6.8"
+#define VERSION "0.6.9"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 64
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -357,13 +358,13 @@ static int Fire(int mode, const float at[3], uint32_t tag)
         }
         static int toldWhy;
         if (s_burstRequest && !toldWhy++) Log("lockdown burst: the game's explosion request is unavailable (%s): her bullet instead", g_xqWhy);
-        return hf->spawn_projectile(self, g_fieldBolt, from, down);
+        return KbShot(g_fieldBolt, from, down);
     }
-    if (s_arcGrenade && s_arcRow && mode != 2) return hf->spawn_explosion(self, (uint32_t)s_arcRow, at);   /* the G-31's own blast */
-    if (mode == 1 && g_bolt && g_glBurst) return hf->spawn_projectile(self, g_bolt, from, down);
-    if (mode == 1 || mode == 3) { if (g_glBurst) return hf->spawn_explosion(self, g_glBurst, at); mode = 2; }
-    if (mode == 2 && s_arcShell) return hf->spawn_projectile(self, (uint32_t)s_arcShell, from, down);
-    return s_arcRow ? hf->spawn_explosion(self, (uint32_t)s_arcRow, at) : 0;
+    if (s_arcGrenade && s_arcRow && mode != 2) return KbBlast((uint32_t)s_arcRow, at);   /* the G-31's own blast */
+    if (mode == 1 && g_bolt && g_glBurst) return KbShot(g_bolt, from, down);
+    if (mode == 1 || mode == 3) { if (g_glBurst) return KbBlast(g_glBurst, at); mode = 2; }
+    if (mode == 2 && s_arcShell) return KbShot((uint32_t)s_arcShell, from, down);
+    return s_arcRow ? KbBlast((uint32_t)s_arcRow, at) : 0;
 }
 /* One of her arcs: it never touches or throws her */
 static int Zap(const float at[3], const char* what, uint32_t tag)
@@ -990,7 +991,7 @@ static void HoldFrame(void)
         Held* h = &g_held[i];
         if (!h->entity || g_now >= h->until || g_now < h->next) continue;
         h->next = g_now + 1.5;
-        int r = hf->apply_status(self, h->entity, HF_STATUS_STUN_LARGE, 100.0f);
+        int r = KbStatus(h->entity, HF_STATUS_STUN_LARGE, 100.0f);
         if (r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED) g_stuns++;
     }
 }
@@ -2013,6 +2014,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("leva", "Leva");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "leva.ini";
     kb_key_names[0] = "key_suppress";
     kb_key_names[1] = "key_disrupt";
