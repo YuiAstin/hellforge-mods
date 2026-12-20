@@ -197,9 +197,11 @@ Dual Pistols 1.0.1 (endeavourxj, Nexus 19716) ships its source. It was read as d
 
 What this means for the first-person failure above:
 
-- The bone writes went to her body. If the visible arms are another unit, they could not show. [guess]
-- Hoshino 0.5.40 logs what her pistol hangs on (her body or another unit) each time it changes. One mission with a
-  switch to first person settles it.
+- Played (Hoshino 0.5.41): aiming down the sight in first person, her pistol hangs on another unit (resource
+  `d0cf4d493ca08bed`) that has `l_hand` and `attach_hand_l`; out of it, on her body (`4d1c334d294dfa97`). It changed
+  20 times in 100 s as Yui aimed. So the first-person arms are a unit of their own. [played]
+- The earlier bone writes went to her body, so they could not show in first person. [guess, strong]
+- A model for her left hand in first person hangs on that unit's `attach_hand_l` (Hoshino 0.5.42, not yet played).
 
 ## Unknown
 

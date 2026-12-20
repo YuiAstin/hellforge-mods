@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.41"
+#define VERSION "0.5.42"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2662,20 +2662,24 @@ static void TwoGunsFrame(void)
             Log("two guns: her pistol is out: setting %d, engine calls %d, her unit %08x, primary %u, held %u, Defense %d (the Iron Horus on her back %u, held one-handed %d, pistol one-handed %d): %s",
                 s_twoGuns, kb_offCopyReady, unit, sl[0], sl[4], Defense(), HorusOnBack(), OneHanded(g_heldRes), g_pistolOne, on ? "her primary goes in her left hand" : "nothing shown");
     }
-    /* What her pistol hangs on (research: Dual Pistols' source has the weapon on a first-person arms unit of the
-     * Helldiver's rig while the camera is in first person; bone writes on her body did not show there). Said when it
-     * changes. */
+    /* What her pistol hangs on: her body, or in first person the arms the game shows instead (a unit of the
+     * Helldiver's rig; played 0.5.41: it changes each time she aims down the sight). Her left gun hangs on the same
+     * one, so that it shows in both views. */
+    uint32_t arms = unit;
     if (pistolOut && kb_offCopyReady)
     {
         static uint32_t saidOn;
         void* po = kb_offObj(UnitOf(sl[4]));
         uintptr_t parent = po ? Pointer((uintptr_t)po + 0x1D0) : 0;
         uint32_t ph = 0;
-        if (parent && ReadAt(parent + 8, &ph, 4) && ph != saidOn && KbOffLive(ph))
+        if (parent && ReadAt(parent + 8, &ph, 4) && KbOffLive(ph) && (kb_offHas(ph, KbOffName("attach_hand_l")) & 1))
         {
-            saidOn = ph;
-            Log("two guns: her pistol hangs on unit %08x (%s; resource %016llx; left hand bone %d, attach_hand_l %d)", ph, ph == unit ? "her body" : "another unit",
-                (unsigned long long)kb_offRes(ph), kb_offHas(ph, KbOffName("l_hand")) & 1, kb_offHas(ph, KbOffName("attach_hand_l")) & 1);
+            arms = ph;
+            if (ph != saidOn)
+            {
+                saidOn = ph;
+                Log("two guns: her pistol hangs on unit %08x (%s; resource %016llx)", ph, ph == unit ? "her body" : "the first-person arms", (unsigned long long)kb_offRes(ph));
+            }
         }
     }
     if (!on) { KbOffCopyLoose(&g_two); g_twoKnown = 0; g_twoSince = 0; return; }
@@ -2707,7 +2711,7 @@ static void TwoGunsFrame(void)
         for (int k = 0; k < 3; k++) h[3 * a + k] = t[3 * a] * g_twoHold[k] + t[3 * a + 1] * g_twoHold[3 + k] + t[3 * a + 2] * g_twoHold[6 + k];
     for (int k = 0; k < 3; k++) h[9 + k] = g_twoHold[9 + k] + s_twoMove[0] * g_twoHold[k] + s_twoMove[1] * g_twoHold[3 + k] + s_twoMove[2] * g_twoHold[6 + k];
     static int was;
-    int in = KbOffCopyPut(&g_two, primary, unit, "attach_hand_l", h);
+    int in = KbOffCopyPut(&g_two, primary, arms, "attach_hand_l", h);
     if (in != was) Log("two guns: her primary's copy %s", in ? "is in her left hand" : "could not be put in her left hand");
     was = in;
 }
