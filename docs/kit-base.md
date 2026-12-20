@@ -350,7 +350,11 @@ A second sword or gun that is only a model: a unit with no physics and no entity
 - **Co-op.** Per machine: each machine hangs its own copy on the Helldiver it draws.
 - **Source of the way.** Dual Pistols by endeavourxj (Nexus 19716) hangs its left pistol's attachments this way. It
   was read as method; none of its code or assets is used. The engine calls are HellForge's named functions.
-- **First user.** Lappland 0.8.3's left sword (`left_sword` 2 keeps the per-frame way). Not yet played.
+- **First user.** Lappland 0.8.3's left sword (`left_sword` 2 keeps the per-frame way). Played by Yui: it works.
+- **A copy of a game unit.** `KbOffCopyPut(&copy, sourceUnit, herUnit, joint, hold)` hangs a copy of one of the
+  game's units with what hangs on it (a weapon and its attachments, two levels). The original is hidden meanwhile.
+  `KbOffCopyLoose` puts it away and shows the original. Hoshino 0.5.38's two guns use it: her primary in her left
+  hand in Assault with her pistol out. A look only: the copy does not fire. Not yet played.
 
 ## The shared hit hook
 
