@@ -24,7 +24,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.2.3"
+#define VERSION "0.2.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -341,6 +341,29 @@ static void Finish(void)
     g_jobHead = g_jobTail = 0;
     atomic_store(&g_busy, 0);
 }
+/* The two packages the mission's loader asks for an enemy (game.dll+0x4F8AF0's lookup, read here and not called: a
+ * table of 316 slots {entity, index} at [[game+0x346BF98]+0xF126E0], its records 0x20 bytes from slot 0x9E on, the
+ * packages at +8 and +0x10). 1 when the enemy has a record. 0.2.3: a row brought the Vox Engine in and not the tanks. */
+static int EnemyPackages(uint64_t res, uint64_t pk[2])
+{
+    uintptr_t em = Pointer(game + 0x346BF98), tab = em ? Pointer(em + 0xF126E0) : 0;
+    pk[0] = pk[1] = 0;
+    if (!tab || !res) return 0;
+    for (uint32_t k = 0, b = (uint32_t)(res % 316); k < 316; k++, b = (b + 1) % 316)
+    {
+        uint8_t slot[16];
+        uint64_t key;
+        if (!ReadAt(tab + 16ull * b, slot, 16)) return 0;
+        memcpy(&key, slot, 8);
+        if (!key) return 0;
+        if (key != res) continue;
+        uint32_t idx;
+        memcpy(&idx, slot + 8, 4);
+        if (idx > 4096) return 0;
+        return ReadAt(tab + ((uintptr_t)idx + 0x9E) * 0x20 + 8, pk, 16) ? 1 : 0;
+    }
+    return 0;
+}
 /* every listed enemy's unit, once per mission, for the table above */
 static void LogUnits(void)
 {
@@ -348,8 +371,10 @@ static void LogUnits(void)
     {
         uint64_t unit = 0;
         int ready = UnitReady(kEnemies[i].res, &unit);
-        Log("unit of %s (%016llX): %016llX%s", kEnemies[i].name, (unsigned long long)kEnemies[i].res, (unsigned long long)unit,
-            ready == 1 ? " (loaded)" : ready == 0 ? " (not loaded)" : " (unknown)");
+        uint64_t pk[2];
+        int rec = EnemyPackages(kEnemies[i].res, pk);
+        Log("unit of %s (%016llX): %016llX%s; the loader's packages for it: %016llX %016llX%s", kEnemies[i].name, (unsigned long long)kEnemies[i].res, (unsigned long long)unit,
+            ready == 1 ? " (loaded)" : ready == 0 ? " (not loaded)" : " (unknown)", (unsigned long long)pk[0], (unsigned long long)pk[1], rec ? "" : " (no record)");
     }
 }
 /* One spawn a frame at most: a package that is still loading holds the queue */
