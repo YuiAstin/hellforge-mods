@@ -145,7 +145,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.9.2"
+#define VERSION "0.9.3"
 #define BUILD "25480438"
 
 #define MARKS_MAX 12
