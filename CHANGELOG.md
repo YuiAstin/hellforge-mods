@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20: every character kit but Lappland (Alva 0.2.14, Ascalon 0.7.11, Destroyer 0.2.19, Executor 0.3.10, Exusiai 0.3.11, Faelynn 0.4.11, Hina 0.1.7, Hoshino 0.5.37, Koleda 0.5.24, Lemuen 0.1.20, Lenna 0.3.10, Leva 0.6.9, Loreley 0.1.22, Mostima 0.3.15, Vector 0.2.12, Voymastina 0.4.12, W 0.9.4)
+
+- Co-op: a joining player's kit now gets its explosions, projectiles and stuns (the host makes them for that player), and every player sees a kit's explosions. Not yet tested with other players: please report what you see. Kills made this way count for the host.
+- What an enemy wears or holds (a jump pack, a backpack) and enemy turrets count as enemies for her skills. SAM sites and CCTV cameras are left alone.
+- With many kits installed together, every kit's hit effects (damage bonuses, guards, her hits counted) switch on. Past 16 kits some did not.
+- Alva, Destroyer, Executor, Hina, Lemuen, Lenna, Leva, Vector, Voymastina and W: a SKILLS button on her page of the options screen (F9): her portrait and a short line on each skill and passive, with your own numbers and keys.
+
 ## 2026-12-20: Exusiai 0.3.9
 
 - New: Fire On Key (options screen, F9 > Exusiai > Advanced > Charging Mode). A full charge waits for her Charging Mode key (Z) instead of going off with your next burst. Off by default. Thanks to ElectroDasher for the idea.
@@ -100,11 +107,6 @@
 - Key of Chronology (C): for 27 s, a wave of blasts ripples out from her every 1.5 s in a half circle in front of her, 30 m out, slowing each enemy it reaches by 70%. Her blasts never hurt or knock down Helldivers. Cooldown 120 s.
 - Subjective Time Dilation (passive): enemies within 15 m of her slowed by 15%. Skill Aura (passive): her cooldowns run 50% faster.
 - HUD: her skills beside the stratagem list with icons, keys and cooldowns. Her numbers, her keys, a SKILLS view and the character picker are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
-
-## 2026-12-02: Alva 0.2.12, Ascalon 0.7.7, Destroyer 0.2.17, Executor 0.3.8, Exusiai 0.3.8, Hina 0.1.5, Koleda 0.4.24, Lemuen 0.1.18, Lenna 0.3.8, Leva 0.6.7, Vector 0.2.10, Voymastina 0.4.10, W 0.9.2
-
-- New: a SKILLS button on each kit's page of the options screen (F9), as on Faelynn. It shows her portrait and a short line on each skill and passive, with your own numbers filled in, and her keys as you set them.
-- The view can play a demo clip under each skill; these kits have none yet.
 
 ## 2026-12-02: Veterancy System 0.22.3
 

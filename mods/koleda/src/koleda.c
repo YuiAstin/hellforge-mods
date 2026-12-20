@@ -51,13 +51,14 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.5.22"
+#define VERSION "0.5.24"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 48   /* 0.3.0: Kinetic Release's rings and the Drift's rockets */
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -1257,7 +1258,7 @@ static void SelfDestructFrame(void)
         else if (g_doomTries >= 3) { Log("Sinveiler Self-Destruct: entity %u still stands after three blasts (health %d): left as it is", g_doomed, hp); g_doomed = 0; }
         else if (UnitNode(g_doomedUnit, 0, p))
         {
-            int r = hf->spawn_explosion(self, (uint32_t)s_hellbombRow, p);
+            int r = KbBlast((uint32_t)s_hellbombRow, p);
             g_doomTries++;
             g_doomCheck = g_now + 1.5;
             Log("Sinveiler Self-Destruct: a Hellbomb's blast (explosion %d) on entity %u at %.0f %.0f %.0f (health %d): %s", s_hellbombRow, g_doomed, (double)p[0],
@@ -2177,7 +2178,7 @@ static int SinnerShoot(int arm, uint32_t target, const float at0[3])
     if (g_shootHe) round = (uint32_t)s_heRound;
     if (ProjBudget() < 1) return 0;
     g_projTokens -= 1;
-    int res = hf->spawn_projectile(self, round, from, d);
+    int res = KbShot(round, from, d);
     if (res == HF_ACT_WAITING) return 0;
     /* 0.1.2: a shotgun's other pellets, 5 degrees wide */
     if (!res && g_shootHe)
@@ -2201,7 +2202,7 @@ static int SinnerShoot(int arm, uint32_t target, const float at0[3])
         for (int j = 0; j < 3; j++) dir[j] = d[j] + 0.0873f * ((float)rand() / RAND_MAX - 0.5f);
         float m = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
         for (int j = 0; j < 3; j++) dir[j] /= m;
-        hf->spawn_projectile(self, round, from, dir);
+        KbShot(round, from, dir);
     }
     if (!res && g_shootRifle)
     {
@@ -2333,7 +2334,7 @@ static void PullFrame(void)
                 memcpy(g_ownPos[slot], p, 12);
                 atomic_store(&g_ownEmp[slot], 0);
                 atomic_store(&g_ownMs[slot], GetTickCount64());
-                Act("the pull's blast", hf->spawn_explosion(self, (uint32_t)s_pullExplosion, p));
+                Act("the pull's blast", KbBlast((uint32_t)s_pullExplosion, p));
             }
             Log("the pull: %d enemies dragged to the Sinveiler", n);
             SinnerAction("the pull");
@@ -2643,10 +2644,10 @@ static void WaveFrame(void)
         if (s_releaseShell > 0)
         {
             float from[3] = {g[0], g[1], g[2] + 12}, down[3] = {0, 0, -1};
-            res = hf->spawn_projectile(self, (uint32_t)s_releaseShell, from, down);
+            res = KbShot((uint32_t)s_releaseShell, from, down);
             if (res == HF_ACT_REQUESTED) g_projTokens -= 1;
         }
-        if (res != HF_ACT_REQUESTED && s_releaseRow > 0) res = hf->spawn_explosion(self, (uint32_t)s_releaseRow, g);
+        if (res != HF_ACT_REQUESTED && s_releaseRow > 0) res = KbBlast((uint32_t)s_releaseRow, g);
         if (res == HF_ACT_REQUESTED) done++;
     }
     static unsigned told;
@@ -2709,7 +2710,7 @@ static void HeFrame(double step)
         memcpy(g_ownPos[slot], q, 12);
         atomic_store(&g_ownEmp[slot], 0);
         atomic_store(&g_ownMs[slot], GetTickCount64());
-        if (hf->spawn_explosion(self, (uint32_t)s_heRow, q) == HF_ACT_REQUESTED)
+        if (KbBlast((uint32_t)s_heRow, q) == HF_ACT_REQUESTED)
         {
             g_heTokens -= 1;
             if (g_heBlasts++ < 3) Log("HE round: the Orbital Gatling Barrage's blast (row %d) at %.1f %.1f %.1f (%s)", s_heRow, (double)q[0], (double)q[1], (double)q[2], struck ? "where its round hit" : "short of its aim");
@@ -2814,7 +2815,7 @@ static void FullFrame(void)
         float from[3] = {g_sinPos[0] + g_way[0] * 2.8f + rt[0] * off, g_sinPos[1] + g_way[1] * 2.8f + rt[1] * off, g_sinPos[2] + 1.1f};
         float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
         for (int k = 0; k < 3; k++) dir[k] /= n;
-        if (hf->spawn_projectile(self, g_tracer, from, dir) == HF_ACT_REQUESTED) { g_tracers++; g_tracerAt = g_now; }
+        if (KbShot(g_tracer, from, dir) == HF_ACT_REQUESTED) { g_tracers++; g_tracerAt = g_now; }
     }
     if (g_now < g_fullNext || ProjBudget() < 1) return;
     /* the enemies in its cone ahead (the nearest few) */
@@ -3134,7 +3135,7 @@ static int Shoot(uint32_t round, const float to[3], const char* what)
     float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     if (!(n > 0.5f)) return 0;
     for (int k = 0; k < 3; k++) { dir[k] /= n; from[k] += dir[k] * 1.2f; }
-    int r = hf->spawn_projectile(self, round, from, dir);
+    int r = KbShot(round, from, dir);
     if (r == HF_ACT_WAITING) return -1;
     return Act(what, r);
 }
@@ -3978,6 +3979,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("koleda", "Koleda");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "koleda.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";

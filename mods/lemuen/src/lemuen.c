@@ -37,12 +37,13 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.18"
+#define VERSION "0.1.20"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -916,7 +917,7 @@ static void ShellFrame(void)
         if (!m || !TargetPos(e, m->res, q)) { g_nshell--; continue; }
         float from[3] = {q[0] + ((float)rand() / RAND_MAX - 0.5f) * 2, q[1] + ((float)rand() / RAND_MAX - 0.5f) * 2, q[2] + s_s3Height};
         float down[3] = {0, 0, -1};
-        int r = hf->spawn_projectile(self, (uint32_t)s_s3Shell, from, down);
+        int r = KbShot((uint32_t)s_s3Shell, from, down);
         if (r == HF_ACT_WAITING) { g_shellNext = g_now + 0.1; return; }
         if (Act("a Memento Mori shell", r))
         {
@@ -1314,6 +1315,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("lemuen", "Lemuen");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "lemuen.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";

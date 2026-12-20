@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.35"
+#define VERSION "0.5.37"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -35,6 +35,7 @@
 /* kb_wield.h and kb_world.h both define ResOf (the same read); kb_wield's is renamed while it is included */
 #define ResOf ResOfWield
 #include "kitbase/kb_wield.h"
+#include "kitbase/kb_act.h"
 #undef ResOf
 
 KB_ROSTER_EXPORTS(hoshino)
@@ -895,7 +896,7 @@ static void ZFrame(void)
         g_zHits++;
         if (!g_heBlast) continue;
         KbOwn(at);   /* her own blasts do nothing to her (the kit base) */
-        if (Act("her high-explosive blast", hf->spawn_explosion(self, g_heBlast, at))) g_zBlasts++;
+        if (Act("her high-explosive blast", KbBlast(g_heBlast, at))) g_zBlasts++;
     }
     if (g_zPool > 0 && g_now > g_zShieldUntil) { g_zPool = 0; Log("Z: her barrier ran out"); }
     if (!w) return;
@@ -1480,7 +1481,7 @@ static void Boom(Charge* ch, const char* why)
     if (g_chargeBlast)
     {
         KbOwn(ch->at);
-        if (Act("her grenade", hf->spawn_explosion(self, g_chargeBlast, ch->at))) g_cBlasts++;
+        if (Act("her grenade", KbBlast(g_chargeBlast, ch->at))) g_cBlasts++;
     }
     static unsigned told;
     if (told++ < 20) Log("C: a grenade goes off (%s)", why);
@@ -1608,7 +1609,7 @@ static void ChargesFrame(void)
     {
         uint32_t t = g_hitT[g_hitOut % HITQ];
         float* at = g_hitP[g_hitOut % HITQ];
-        if (g_firstShotBlast && g_heBlast) { g_firstShotBlast = 0; KbOwn(at); Act("Suppression Attacks' blast", hf->spawn_explosion(self, g_heBlast, at)); }
+        if (g_firstShotBlast && g_heBlast) { g_firstShotBlast = 0; KbOwn(at); Act("Suppression Attacks' blast", KbBlast(g_heBlast, at)); }
         /* one hit sets off one: the one nearest it, on the enemy she hit or within 2 m (all three at once on one hit,
          * played) */
         int best = -1;
@@ -2144,7 +2145,7 @@ static void Throw(int k)
     if (!(n > 0.5f)) return;
     for (int j = 0; j < 3; j++) dir[j] /= n;
     dir[2] += 0.04f * n / 20;   /* a little over, for its drop */
-    if (Owns(OWN_ONETWO)) Act("her grenade", hf->spawn_projectile(self, g_grenType, at, dir));   /* its look; the charge is set here */
+    if (Owns(OWN_ONETWO)) Act("her grenade", KbShot(g_grenType, at, dir));   /* its look; the charge is set here */
     PlantOn(g_cFoe, t);
 }
 static void CFrame(void)
@@ -2324,7 +2325,7 @@ static void RapidFireFrame(void)
             if (!TargetPos(g_lastTarget, 0, p)) memcpy(p, g_lastPos, 12);
             else p[2] += 1.0f;
             KbOwn(p);
-            Act("Handgun Rapid Fire", hf->spawn_explosion(self, g_hrfBlast, p));
+            Act("Handgun Rapid Fire", KbBlast(g_hrfBlast, p));
             if (told++ < 20) Log("Handgun Rapid Fire: her magazine is empty: a blast on enemy %u", g_lastTarget);
         }
     }
@@ -2941,6 +2942,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     RosterJoin("hoshino", "Hoshino");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "hoshino.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";

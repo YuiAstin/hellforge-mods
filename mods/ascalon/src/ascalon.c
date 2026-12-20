@@ -152,12 +152,13 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.7.9"
+#define VERSION "0.7.11"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -1047,7 +1048,7 @@ static int TickRound(int i, int try, const float pos[3], int have)
     float dir[3] = {-u[0], -u[1], -u[2]}, dn = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     if (!(dn > 0.05f)) return 0;
     for (int k = 0; k < 3; k++) dir[k] /= dn;
-    int rr = hf->spawn_projectile(self, (uint32_t)s_areaRound, from, dir);
+    int rr = KbShot((uint32_t)s_areaRound, from, dir);
     if (rr == HF_ACT_WAITING || !Act("Mortal Interrogation's tick", rr)) return 0;
     g_mark[i].pending = 1; g_mark[i].sent = g_now; g_mark[i].tries = try + 1;
     g_tickSent++;
@@ -1137,7 +1138,7 @@ static void MarkFrame(void)
                 if (g_now >= g_mark[i].next)
                 {
                     g_mark[i].next = g_now + 1;
-                    if (s_miSlow > 0 && hf->apply_status) hf->apply_status(self, en, HF_STATUS_FLAMER_SLOWED, s_miSlow * g_mark[i].stacks);
+                    if (s_miSlow > 0 && hf->apply_status) KbStatus(en, HF_STATUS_FLAMER_SLOWED, s_miSlow * g_mark[i].stacks);
                 }
                 continue;
             }
@@ -1156,7 +1157,7 @@ static void MarkFrame(void)
         if (g_mark[i].pending) g_tickLate++;           /* none of its rounds landed */
         g_mark[i].pending = 0;                         /* a tick that never landed is not owed */
         g_mark[i].tries = 0;
-        if (s_miSlow > 0 && hf->apply_status) hf->apply_status(self, en, HF_STATUS_FLAMER_SLOWED, s_miSlow * g_mark[i].stacks);
+        if (s_miSlow > 0 && hf->apply_status) KbStatus(en, HF_STATUS_FLAMER_SLOWED, s_miSlow * g_mark[i].stacks);
         if (s_miDamage <= 0) continue;
         int tr = TickRound(i, 0, pos, have);
         if (tr < 0) { g_mark[i].e = 0; continue; }
@@ -1179,7 +1180,7 @@ static void MarkFrame(void)
 /* the GAME THREAD: the volleys owed (one a frame), the slows owed, Pursuit's charges */
 static void AreaFrame(void)
 {
-    for (int i = 0; i < g_nslow; i++) if (hf->apply_status) Act("Pursuit's slow", hf->apply_status(self, g_slowQ[i], HF_STATUS_FLAMER_SLOWED, s_pursuitSlow));
+    for (int i = 0; i < g_nslow; i++) if (hf->apply_status) Act("Pursuit's slow", KbStatus(g_slowQ[i], HF_STATUS_FLAMER_SLOWED, s_pursuitSlow));
     g_nslow = 0;
     if (g_charges < s_pursuitCharges && g_now - g_chargeAt >= s_pursuitEvery) { g_charges++; g_chargeAt = g_now; }
     if (g_volOwed <= 0) return;
@@ -1223,7 +1224,7 @@ static void AreaFrame(void)
         while (i < g_vol.n && g_vol.tgt[i] != c[j].e) i++;
         if (i == g_vol.n) { if (g_vol.n == VOL) continue; g_vol.tgt[g_vol.n++] = c[j].e; }
         g_vol.left[i]++;                       /* before the spawn: the round may land at once */
-        int r = hf->spawn_projectile(self, (uint32_t)s_areaRound, from, v);
+        int r = KbShot((uint32_t)s_areaRound, from, v);
         if (r == HF_ACT_WAITING || !Act("an area strike", r)) { g_vol.left[i]--; if (r == HF_ACT_WAITING) g_volOwed++; break; }
         fired++;
         /* the strike's mark, laid here and not when its round lands (0.6.5: of two enemies struck only the one she
@@ -1296,7 +1297,7 @@ static int StrikeBeside(uint32_t en, const float toward[3])
     if (!(vn > 0.1f)) { v[0] = 0; v[1] = 0; v[2] = 1; vn = 1; }
     float back = vn < 2.5f ? vn : 2.5f, from[3], dir[3];
     for (int k = 0; k < 3; k++) { from[k] = r[k] + v[k] / vn * back; dir[k] = -v[k] / vn; }
-    int rr = hf->spawn_projectile(self, (uint32_t)s_areaRound, from, dir);
+    int rr = KbShot((uint32_t)s_areaRound, from, dir);
     return rr != HF_ACT_WAITING && Act("a strike", rr);
 }
 static int UnitMatrix(uint32_t unit, uint32_t node, float m[16])
@@ -1539,7 +1540,7 @@ static void CounterFrame(void)
     g_counters++;
     uint32_t unit = UnitOf(foe);
     if (!foe || !unit || !UnitMatrix(unit, 0, m)) { Log("PARRY: the attacker is not known (dealer %u, owner %u): no step behind it", c.dealer, c.owner); return; }
-    if (hf->apply_status && s_parryStun > 0) Act("the parry's stun", hf->apply_status(self, foe, HF_STATUS_STUN_MEDIUM, s_parryStun));
+    if (hf->apply_status && s_parryStun > 0) Act("the parry's stun", KbStatus(foe, HF_STATUS_STUN_MEDIUM, s_parryStun));
     float at[3] = {m[12], m[13], m[14]}, fwd[2] = {m[4], m[5]}, h = sqrtf(fwd[0] * fwd[0] + fwd[1] * fwd[1]);
     if (h < 0.1f) { fwd[0] = at[0] - mine[0]; fwd[1] = at[1] - mine[1]; h = sqrtf(fwd[0] * fwd[0] + fwd[1] * fwd[1]); }
     float dist = sqrtf(Dist2(at, mine));
@@ -1710,7 +1711,7 @@ static void SkillFrame(void)
             {
                 uint32_t id = g_foe[j];
                 if (!id || !FoeRoot(id, g_foeRes[j], p) || Dist2(p, me) > s_eRadius * s_eRadius) continue;
-                hf->apply_status(self, id, HF_STATUS_FLAMER_SLOWED, s_eSlow);
+                KbStatus(id, HF_STATUS_FLAMER_SLOWED, s_eSlow);
             }
     }
     static int prev[3], prevR, prevM;
@@ -2064,6 +2065,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("ascalon", "Ascalon");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "ascalon.ini";
     kb_key_names[0] = "key_dash";
     kb_key_names[1] = "key_endowment";

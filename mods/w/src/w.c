@@ -145,7 +145,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.9.2"
+#define VERSION "0.9.4"
 #define BUILD "25480438"
 
 #define MARKS_MAX 12
@@ -153,6 +153,7 @@
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_settings.h"
 #include "kitbase/kb_options.h"
@@ -380,7 +381,7 @@ static void FreezeFrame(void)
         }
         if (g_now >= f->until || !Descriptor(f->entity, d) || Word(d + 12) != f->unit || !Alive(f->entity) || !UnitNode(f->unit, 0, p)) { f->entity = 0; changed = 1; continue; }
         any = 1;
-        if (stun && hf->apply_status) hf->apply_status(self, f->entity, HF_STATUS_STUN_LARGE, 100.0f);
+        if (stun && hf->apply_status) KbStatus(f->entity, HF_STATUS_STUN_LARGE, 100.0f);
         /* held where it stood: only this machine's, and only one with a navigation record (the warp setter crashed on
          * a rider and on a dead enemy) */
         if (!idle || !(Word(d + 20) & 1)) continue;
@@ -917,7 +918,7 @@ static void MarkFrame(void)
         int ok = 0, kind = g_d12UseFallback ? s_d12Fallback : primary, r = -1;
         if (!g_d12UseFallback && hf->spawn_explosion)
         {
-            r = hf->spawn_explosion(self, (uint32_t)primary, at);
+            r = KbBlast((uint32_t)primary, at);
             ok = r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
             if (r == HF_ACT_WAITING && g_now < m->boomAt + 3) continue;
             if (!ok)
@@ -929,7 +930,7 @@ static void MarkFrame(void)
         }
         if (!ok && hf->spawn_explosion)
         {
-            r = hf->spawn_explosion(self, (uint32_t)s_d12Fallback, at);
+            r = KbBlast((uint32_t)s_d12Fallback, at);
             if (r == HF_ACT_WAITING && g_now < m->boomAt + 5) continue;
         }
         if (g_marksBlown < 30)
@@ -1311,7 +1312,7 @@ static void MineFrame(void)
         }
         if (g_now < m->boomAt) continue;
         float at[3] = {m->pos[0], m->pos[1], m->pos[2] + 0.3f};
-        int r = hf->spawn_explosion ? hf->spawn_explosion(self, (uint32_t)s_jibExplosion, at) : -1;
+        int r = hf->spawn_explosion ? KbBlast((uint32_t)s_jibExplosion, at) : -1;
         if (r == HF_ACT_WAITING && g_now < m->boomAt + 5) continue;
         MineBlast(at, 1);
         if (g_minesBlown <= 30) Log("Jack in the Box: a mine went off at %.1f %.1f %.1f (explosion %d: %s)", (double)at[0], (double)at[1], (double)at[2], s_jibExplosion,
@@ -1457,7 +1458,7 @@ static void PassiveFrame(void)
     for (int i = 0; i < n && hf->spawn_explosion && PlayerPose(mp, NULL); i++)
     {
         if (Dist2(g_splashAt[i], mp) < s_splashSafe * s_splashSafe) continue;
-        int r = hf->spawn_explosion(self, (uint32_t)s_splashExplosion, g_splashAt[i]);
+        int r = KbBlast((uint32_t)s_splashExplosion, g_splashAt[i]);
         g_splashes++;
         if (g_splashes <= 6) Log("Artilleryman: a burst (explosion %d) where her shot landed, %.0f m from her: %s", s_splashExplosion, (double)sqrtf(Dist2(g_splashAt[i], mp)),
             r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED ? "asked" : r == HF_ACT_WAITING ? "waiting for its package" : "refused");
@@ -1850,6 +1851,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     KB_SETTINGS(kSettings);
     KB_OPTIONS(kOptions);
     RosterJoin("w", "W");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     LoadSettings();
     /* D12's blast with its own reach: a copy of the dynamite's (settings are read now: d12_radius and d12_explosion take
      * effect at start-up) */

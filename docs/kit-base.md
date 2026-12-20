@@ -49,6 +49,8 @@ kitbase/                 source of truth (header-only)
   kb_settings.h          layer 1: the settings table, .ini loader, skill keys and Mod Options Menu calls
   kb_roster.h            several kits installed together: the shared roster and the active kit
   kb_options.h           the kits' options screen over the game (HellForge's screens, SDK 17): rows, picker, Off
+  kb_coop.h              layer 1: co-op: who acts for everyone, the mod channel and its checks
+  kb_act.h               layer 1: co-op: a joiner's explosions, projectiles and statuses, asked of the host
   kb_allies.h            layer 2: shield pools on her allies or herself, taking hits first (Alva; Hina's shield)
   kb_wield.h             layer 2: a weapon or backpack of the kit's own into her hands or onto her back, hers given
                          back; magazines and backpack ammunition (W's King of Hearts, Hina's gun)
@@ -291,6 +293,33 @@ How a kit uses it:
   makes this, and how do the others learn of it?" before building on it. Units, sounds and shader effects a kit draws
   itself are per machine: send a kit message and draw them on each.
 - **State a player owns** (a shield, a charge): that player's machine sends it; the others keep a copy.
+
+### The host's three actions (kb_act.h)
+
+HellForge lets the host alone spawn an explosion or a projectile, or apply a status. A joiner's kit got nothing from
+those calls. `kb_act.h` stands in for them in every kit:
+
+| Call | Solo or host | Joiner |
+|---|---|---|
+| `KbBlast(type, at)` | `hf->spawn_explosion`; the host also sends the game's explosion message | asks the host |
+| `KbShot(type, at, dir)` | `hf->spawn_projectile` | asks the host |
+| `KbStatus(entity, status, buildup)` | `hf->apply_status` | asks the host, the entity as its network id |
+
+- A kit calls `KbActInit()` once in `hellforge_mod_init`, after `RosterJoin`. It adds the listeners, the update and
+  the mission-end summary itself.
+- The host's copy of the same kit takes a request whichever kit the host picked. It refuses one whose sender's
+  Helldiver is unknown, one over 400 m from that Helldiver (`KB_ACT_REACH`) and more than 60 a second from one
+  player (`KB_ACT_RATE`).
+- A call from another thread (the hit hooks) is kept and sent at the next update.
+- The T-Doll body's Hellbomb (`kb_body.h`) goes through `KbBlast` when the kit includes `kb_act.h` first.
+- Every kit but Lappland uses it. Lappland has her own messages.
+
+What it does not do:
+
+- A projectile or explosion the host makes for a joiner is the host's: its kills and hits are credited to the host.
+- A kit's counters fed by her own hits (charges, stacks) and its damage bonuses read hits on the machine that applies
+  them. For a joiner that is the host, so they may not move. Each kit needs its own messages for that, as Lappland has.
+- Direct changes to enemies (holds, pulls, teleports) are still made by the joiner's machine alone.
 
 Not covered yet, to find out in a co-op test (the Acolyte Staff does not answer these):
 

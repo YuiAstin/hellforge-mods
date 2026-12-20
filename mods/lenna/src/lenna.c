@@ -37,12 +37,13 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.8"
+#define VERSION "0.3.10"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -188,7 +189,7 @@ static int MarkEnemy(uint32_t entity)
 }
 static void Stun(uint32_t entity, uint32_t status)
 {
-    if (Act("stun", hf->apply_status(self, entity, status, 100.0f))) g_stuns++;
+    if (Act("stun", KbStatus(entity, status, 100.0f))) g_stuns++;
 }
 static int SpendCi(void)
 {
@@ -817,13 +818,13 @@ static void Blast_(uint32_t row, const float at[3], const char* what)
     if (row == (uint32_t)s_arcRow && g_ntState == 1 && g_blastBolt)
     {
         float from[3] = {at[0], at[1], at[2] + 3.0f}, down[3] = {0, 0, -1};
-        int b = hf->spawn_projectile(self, g_blastBolt, from, down);
+        int b = KbShot(g_blastBolt, from, down);
         static unsigned told;
         if (told++ < 3) Log("%s with the blast: answer %d", what, b);
         Act(what, b);
         return;
     }
-    int r = hf->spawn_explosion(self, row, at);
+    int r = KbBlast(row, at);
     if (r == HF_ACT_WAITING && g_retryCount < 6)  /* its packages are loading: again next frames */
     {
         memcpy(g_retry[g_retryCount].p, at, sizeof g_retry[0].p);
@@ -861,7 +862,7 @@ static void HoldFrame(void)
         Held* h = &g_held[i];
         if (!h->entity || g_now >= h->until || g_now < h->next) continue;
         h->next = g_now + s_hsStunEvery;
-        if (hf->apply_status(self, h->entity, HF_STATUS_STUN_LARGE, 100.0f) == HF_ACT_DONE) g_stuns++;
+        if (KbStatus(h->entity, HF_STATUS_STUN_LARGE, 100.0f) == HF_ACT_DONE) g_stuns++;
     }
 }
 /* One zap: an arc on every enemy within hs_radius m of her, stunned and marked */
@@ -1229,7 +1230,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     /* pulses that waited for their packages */
     for (int i = 0; i < g_retryCount; i++)
     {
-        int r = hf->spawn_explosion(self, g_retry[i].row, g_retry[i].p);
+        int r = KbBlast(g_retry[i].row, g_retry[i].p);
         if (r != HF_ACT_WAITING || g_now > g_retry[i].at)
         {
             Act("a blast (after its packages)", r);
@@ -1315,6 +1316,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("lenna", "Lenna");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "lenna.ini";
     kb_key_names[0] = "key_wild";
     kb_key_names[1] = "key_leap";

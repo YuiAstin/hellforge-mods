@@ -40,7 +40,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.4.10"
+#define VERSION "0.4.12"
 static int HerRide(uint32_t target);
 /* her two kits (p8): the Sinbreaker's GFL2 kit, the AK-15 kit on foot */
 static void AkHit(HfDamageEvent* d);
@@ -58,6 +58,7 @@ static double HowlImmuneUntil(void);
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -521,7 +522,7 @@ static int Blast_(uint32_t row, uint32_t fallback, const float at[3], int tag, i
     if (fallback && Refused(row)) { row = fallback; fallback = 0; }
     if (!row) return 0;
     Own(at, row, tag, emp);
-    int r = hf->spawn_explosion(self, row, at);
+    int r = KbBlast(row, at);
     if (!r && fallback)
     {
         if (g_nrefused < 8) g_refused[g_nrefused++] = row;
@@ -558,7 +559,7 @@ static void RetryFrame(void)
     for (int i = 0; i < g_retryCount; i++)
     {
         Retry q = g_retry[i];
-        int r = hf->spawn_explosion(self, q.row, q.p);
+        int r = KbBlast(q.row, q.p);
         if (r == HF_ACT_WAITING && g_now <= q.until) continue;
         g_retry[i] = g_retry[--g_retryCount];
         i--;
@@ -1256,7 +1257,7 @@ static void FistBlast(const float at[3])
             float back = n > 0.8f ? 0.8f : n * 0.5f;
             float start[3] = {at[0] - dir[0] * back, at[1] - dir[1] * back, at[2] - dir[2] * back};
             Own(at, (uint32_t)s_bareBlast, TAG_FIST, 0);
-            int r = hf->spawn_projectile(self, g_fistBolt, start, dir);
+            int r = KbShot(g_fistBolt, start, dir);
             static unsigned told;
             int fired = r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
             if (told++ < 3) Log("her hand: her bullet %u fired along the punch (%s)", g_fistBolt, fired ? "ok" : r == HF_ACT_WAITING ? "its packages loading: the blast instead" : "refused: the blast instead");
@@ -3380,6 +3381,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("voymastina", "Voymastina");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "voymastina.ini";
     kb_key_names[0] = "key_sirius";
     kb_key_names[1] = "key_eye";

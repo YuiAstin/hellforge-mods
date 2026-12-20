@@ -41,7 +41,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.9"
+#define VERSION "0.3.11"
 
 #include <stdatomic.h>
 /* rounds the mod itself spawned since the shot counter was last read (her guns', her free bursts'): the game counts them
@@ -53,6 +53,7 @@ static double g_ownAt = -100;
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -472,7 +473,7 @@ static int Fire(int i, const float at[3])
             float m = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
             for (int k = 0; k < 3; k++) dir[k] /= m;
         }
-        r = hf->spawn_projectile(self, round, from, dir);
+        r = KbShot(round, from, dir);
         atomic_fetch_add(&g_ownRounds, 1);
         if (r == HF_ACT_WAITING) return 0;
         if (!r && role == 0 && round == PrimaryRound())
@@ -1088,7 +1089,7 @@ static void BurstFrame(void)
         for (int k = 0; k < 3; k++) dir[k] = aim[k] + sp * ((float)rand() / RAND_MAX - 0.5f);
         float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
         for (int k = 0; k < 3; k++) dir[k] /= n;
-        int r = hf->spawn_projectile(self, g_freeProjectile, from, dir);
+        int r = KbShot(g_freeProjectile, from, dir);
         atomic_fetch_add(&g_ownRounds, 1); g_ownAt = g_now;
         if (r == HF_ACT_WAITING) { g_freeNext = g_now + 0.05; break; }
         if (!r && g_freeProjectile != (uint32_t)s_gunRound)
@@ -1470,6 +1471,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("exusiai", "Exusiai");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "exusiai.ini";
     kb_key_names[0] = "key_charge";
     kb_key_names[1] = "key_guns";

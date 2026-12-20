@@ -29,12 +29,17 @@
  * Skills (2026-11-30, ElectroDasher's idea, first on Mostima): a kit that sets kb_op_skills (and kb_op_nskills) gets a
  * SKILLS button in its title bar. It swaps her rows for her portrait (kb_op_portrait, kb_op_portrait_size squared RGBA8;
  * NULL: her icon) and a short line on each skill, her numbers filled in: {setting} is a setting's value, {setting%} its
- * value as a percentage. A kit without them shows no button. */
+ * value as a percentage. A kit without them shows no button.
+ *
+ * Skill demos (2026-12-01, first on Faelynn): a skill's demo is a GIF in the kit's folder (KbOpSkill.demo, "demos/x.gif"),
+ * played under its text while it is on screen (kb_gif.h decodes one frame at a time; a demo scrolled out of view, or the
+ * view closed, is freed). A missing file shows nothing. */
 #ifndef KB_OPTIONS_H
 #define KB_OPTIONS_H
 
 #include "kb_roster.h"
 #include "kb_settings.h"
+#include "kb_gif.h"
 
 /* a row's control: a slider (few steps), a switch (0 or 1), a field to type in with - and + (a wide range: its limits
  * are the setting's own in the .ini, not the slider's), or one button a choice (choices: "A|B|C" for 0, 1, 2) */
@@ -94,16 +99,24 @@ KB_FN KbOpHub* OpHub(void)
 KB_FN int KbOptionsOn(void) { return g_opOn && kb_ophub && kb_ophub->screen; }
 
 /* her skills, for the SKILLS view: key 0..2 (her skill keys), -1 a passive */
-typedef struct KbOpSkill { int key; const char* name; const char* text; } KbOpSkill;
+typedef struct KbOpSkill { int key; const char* name; const char* text; const char* demo; } KbOpSkill;
 KB_VAR const KbOpSkill* kb_op_skills;
 KB_VAR int kb_op_nskills;
 KB_VAR const char* kb_op_role;         /* one line under her name, or NULL */
 KB_VAR const unsigned char* kb_op_portrait;
 KB_VAR int kb_op_portrait_size;
 KB_VAR int g_opInfo;                   /* the SKILLS view is shown */
+/* A kit's choices it does not offer this player (a row's name and a choice's index: 1 leaves its button out), such as
+ * premium content the profile does not own. NULL: every choice is offered. */
+KB_VAR int (*kb_op_choice_off)(const char* row, int choice);
+KB_FN int OpChoiceOn(const OpRow* r, int c) { return !kb_op_choice_off || !kb_op_choice_off(r->name, c); }
 KB_VAR float g_opInfoScroll;
 KB_VAR HfImage* g_opPortraitImg;
 KB_VAR const unsigned char* g_opPortraitOf;
+/* the skill demos' players (one per skill, while on screen) */
+#define KB_OP_DEMOS 12
+typedef struct OpDemo { KbGif* gif; HfImage* img; uint8_t* rgba; float wait; int failed; } OpDemo;
+KB_VAR OpDemo g_opDemo[KB_OP_DEMOS];
 
 KB_VAR const OpRow* kb_op_rows;
 KB_VAR int kb_op_n;
@@ -219,6 +232,7 @@ KB_FN void OpKitsSave(const char* id)
  * from the .ini's is saved like the other choices, as the .ini writes it (key_s1 = Shift+Q). A key another of her skills
  * has is swapped with it. F5 and F8 (HellForge's) and this screen's own key are refused. */
 KB_VAR float g_opScroll, g_opT;
+KB_VAR float g_opKitScroll;            /* the character column's scroll, in px */
 KB_VAR Key g_opKeyIni[KB_KEYS], g_opKeyWant[KB_KEYS];
 KB_VAR atomic_uint g_opKeyDirty[KB_KEYS];
 KB_VAR int g_opKeyEdit = -1, g_opKeyHeld, g_opKeyX1, g_opKeyX2;
@@ -483,14 +497,63 @@ KB_FN float OpWrap(const HfDraw* d, float x, float y, float width, const char* t
     }
     return h;
 }
-/* the SKILLS view: her portrait, her name and role, each skill with its key */
-KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float top, float bottom)
+/* a demo off screen: its decoder, pixels and picture freed (failed stays, so a missing file is not looked for again) */
+KB_FN void OpDemoFree(const HfDraw* d, int i)
+{
+    OpDemo* m = &g_opDemo[i];
+    if (m->gif) KbGifClose(m->gif);
+    free(m->rgba);
+    if (m->img && d && d->image_free) d->image_free(m->img);
+    m->gif = NULL; m->rgba = NULL; m->img = NULL; m->wait = 0;
+}
+KB_FN void OpDemosFree(const HfDraw* d) { for (int i = 0; i < KB_OP_DEMOS; i++) OpDemoFree(d, i); }
+/* a demo on screen: opened if need be, moved on by dt, drawn in r (fitted, its sides kept) */
+KB_FN void OpDemoDraw(const HfDraw* d, int i, const char* file, HfRect r, float dt, uint32_t A)
+{
+    OpDemo* m = &g_opDemo[i];
+    const int canUpdate = d->size >= offsetof(HfDraw, image_free) + sizeof d->image_free && d->image_update && d->image_free;
+    if (!m->gif && !m->failed && canUpdate)
+    {
+        char path[MAX_PATH * 2];
+        snprintf(path, sizeof path, "%s\\%s", hf->mod_folder(self), file);
+        for (char* c = path; *c; c++) if (*c == '/') *c = '\\';
+        m->gif = KbGifOpen(OpenUtf8(path, L"rb"));
+        if (m->gif) m->rgba = (uint8_t*)malloc((size_t)m->gif->width * m->gif->height * 4);
+        if (!m->gif || !m->rgba)
+        {
+            m->failed = 1;
+            OpDemoFree(d, i);
+            hf->log(self, "options: no skill demo at %s", path);
+            return;
+        }
+        int ms = KbGifNext(m->gif, m->rgba);
+        m->img = ms ? d->image_create(m->gif->width, m->gif->height, m->rgba) : NULL;
+        if (!m->img) { m->failed = 1; OpDemoFree(d, i); return; }
+        m->wait = ms / 1000.0f;
+    }
+    if (!m->img) return;
+    m->wait -= dt;
+    if (m->wait < -0.5f) m->wait = 0;   /* after a stall: on from here, not a burst of frames */
+    if (m->wait <= 0)
+    {
+        int steps = 0, ms = 0;
+        while (m->wait <= 0 && steps++ < 4) { ms = KbGifNext(m->gif, m->rgba); if (!ms) break; m->wait += ms / 1000.0f; }
+        if (ms) d->image_update(m->img, m->rgba);
+    }
+    float w = r.x1 - r.x0, h = r.y1 - r.y0, gw = (float)m->gif->width, gh = (float)m->gif->height;
+    float s = w / gw < h / gh ? w / gw : h / gh, cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
+    HfRect fit = {cx - gw * s / 2, cy - gh * s / 2, cx + gw * s / 2, cy + gh * s / 2};
+    d->image(m->img, &fit, NULL, HF_RGBA(255, 255, 255, A));
+}
+/* the SKILLS view: her portrait, her name and role, each skill with its key (and its demo) */
+KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float top, float bottom, float dt)
 {
     const float x0 = box->x0, x1 = box->x1, a = box->alpha;
     const uint32_t A = (uint32_t)(a * 255);
     const HfColour yellow = HF_RGBA(255, 232, 0, A), white = HF_RGBA(240, 240, 240, A), grey = HF_RGBA(150, 154, 158, A),
                    accent = HF_RGBA((kb_op_accent >> 16) & 255, (kb_op_accent >> 8) & 255, kb_op_accent & 255, A);
     const float lx = x0 + 44, width = x1 - 44 - lx, pic = 200;
+    const float demoW = width < 540 ? width : 540, demoH = demoW * 9 / 16;
     if (in->x < x1) g_opInfoScroll -= in->wheel * 46 * 2;
     /* the content's height first, for the scroll */
     float content = pic + 36;
@@ -499,6 +562,7 @@ KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float 
     {
         OpFill(kb_op_skills[i].text, text, sizeof text);
         content += 40 + OpWrap(d, lx, 0, width, text, 20, white, 0, 0, 0) + 18;
+        if (kb_op_skills[i].demo && !(i < KB_OP_DEMOS && g_opDemo[i].failed)) content += demoH + 22;
     }
     float maxScroll = content - (bottom - top);
     if (maxScroll < 0) maxScroll = 0;
@@ -532,6 +596,16 @@ KB_FN void OpInfo(const HfDraw* d, const HfInput* in, const KbOpBox* box, float 
         y += 40;
         OpFill(k->text, text, sizeof text);
         y += OpWrap(d, lx, y, width, text, 20, white, 1, top, bottom) + 18;
+        if (k->demo && i < KB_OP_DEMOS && !g_opDemo[i].failed)
+        {
+            if (y + demoH > top && y < bottom)
+            {
+                d->rect(lx, y, lx + demoW, y + demoH, HF_RGBA(8, 9, 10, (uint32_t)(200 * a)), accent, 1);
+                OpDemoDraw(d, i, k->demo, (HfRect){lx + 1, y + 1, lx + demoW - 1, y + demoH - 1}, dt, A);
+            }
+            else OpDemoFree(d, i);
+            y += demoH + 22;
+        }
     }
     d->clip_pop();
     if (maxScroll > 0)
@@ -550,7 +624,7 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
     const int firstAdv = OpFirstAdv(), hasAdv = firstAdv < kb_op_n;
     const int N = g_opAdvOpen ? kb_op_n : firstAdv;   /* the rows shown */
     KbOpHub* hub = kb_ophub;
-    if (hub && hub->opens != g_opOpens) { g_opOpens = hub->opens; g_opDrag = -1; g_opEdit = -1; g_opKeyEdit = -1; g_opT = 0; g_opKeyMsgUntil = 0; }
+    if (hub && hub->opens != g_opOpens) { OpDemosFree(d); g_opOpens = hub->opens; g_opDrag = -1; g_opEdit = -1; g_opKeyEdit = -1; g_opT = 0; g_opKeyMsgUntil = 0; }
     g_opT += dt;
     float a = box->alpha;
     uint32_t A = (uint32_t)(a * 255);
@@ -571,8 +645,8 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
         int over = OpIn(in, bx0, by0, bx1, by1);
         d->rect(bx0, by0, bx1, by1, ink, over ? white : ink, 2);
         d->text((bx0 + bx1) / 2, (by0 + by1) / 2, g_opInfo ? "SETTINGS" : "SKILLS", 22, HF_FACE_TITLE, HF_ALIGN_CENTRE, yellow);
-        if (over && click) { g_opInfo = !g_opInfo; g_opInfoScroll = 0; click = 0; g_opEdit = -1; g_opKeyEdit = -1; }
-        if (g_opInfo) { OpInfo(d, in, box, y0 + 74, y1 - 96); return; }
+        if (over && click) { g_opInfo = !g_opInfo; g_opInfoScroll = 0; click = 0; g_opEdit = -1; g_opKeyEdit = -1; if (!g_opInfo) OpDemosFree(d); }
+        if (g_opInfo) { OpInfo(d, in, box, y0 + 74, y1 - 96, dt); return; }
     }
 
     /* the list: a group's heading, then its rows */
@@ -615,7 +689,16 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
         if ((key == VK_RETURN || key == VK_SPACE) && g_opSel >= 0)
         {
             if (rows[g_opSel].kind == OP_TOGGLE) OpAsk(g_opSel, OpShown(g_opSel) == 0);
-            else if (rows[g_opSel].kind == OP_CHOICE) OpAsk(g_opSel, OpShown(g_opSel) >= rows[g_opSel].hi ? 0 : OpShown(g_opSel) + 1);
+            else if (rows[g_opSel].kind == OP_CHOICE)
+            {
+                int c = (int)OpShown(g_opSel);
+                for (int k = 0; k <= (int)rows[g_opSel].hi; k++)
+                {
+                    c = c >= rows[g_opSel].hi ? 0 : c + 1;
+                    if (OpChoiceOn(&rows[g_opSel], c)) break;
+                }
+                OpAsk(g_opSel, c);
+            }
             else if (rows[g_opSel].kind == OP_FIELD) { g_opEdit = g_opSel; g_opText[0] = 0; }
         }
         if ((key == VK_BACK || key == VK_DELETE) && g_opSel >= 0) OpAsk(g_opSel, g_opIni[g_opSel]);
@@ -738,6 +821,7 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
                 float bx1 = vx;
                 for (int c = (int)r->hi; c >= 0; c--)
                 {
+                    if (!OpChoiceOn(r, c)) continue;
                     char name[48];
                     OpChoice(r->choices, c, name, sizeof name);
                     float w = d->text_width(name, 19, HF_FACE_TITLE) + 28, bx0 = bx1 - w;
@@ -878,12 +962,26 @@ KB_FN int OpScreenDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         d->rect(cx0, y0, cx1, y0 + 64, yellow, 0, 0);
         d->text(cx0 + 22, y0 + 32, "CHARACTER", 28, HF_FACE_TITLE, HF_ALIGN_LEFT, ink);
         const float top = y0 + 74, bottom = y1 - 44;
+        /* tiles of 64 to 78 px: more characters than fit scroll with the mouse wheel over the column (they shrank to
+         * fit before, tiny with many kits: Yui) */
         float th = (bottom - top) / g_opKits.n;
         if (th > 78) th = 78;
+        if (th < 64) th = 64;
+        float maxKitScroll = th * g_opKits.n - (bottom - top);
+        if (maxKitScroll < 0) maxKitScroll = 0;
+        if (in->x >= cx0 && in->x < cx1) g_opKitScroll -= in->wheel * th;
+        if (g_opKitScroll > maxKitScroll) g_opKitScroll = maxKitScroll;
+        if (g_opKitScroll < 0) g_opKitScroll = 0;
+        if (maxKitScroll > 0)
+        {
+            float h = bottom - top, bar = h * h / (th * g_opKits.n), by = top + (h - bar) * (g_opKitScroll / maxKitScroll);
+            d->rect(cx1 - 7, by, cx1 - 3, by + bar, HF_RGBA(255, 255, 255, (uint32_t)(70 * a)), 0, 0);
+        }
         const int images = d->size >= offsetof(HfDraw, image) + sizeof d->image;
         for (int i = 0; i < g_opKits.n; i++)
         {
-            float ty = top + th * i, isz = th - 12, ix = cx0 + 14, iy = ty + 6;
+            float ty = top + th * i - g_opKitScroll, isz = th - 12, ix = cx0 + 14, iy = ty + 6;
+            if (ty < top - 0.5f || ty + th > bottom + 0.5f) continue;   /* only whole tiles: the column has no clip */
             int k = g_opKits.hub[i], off = !strcmp(g_opKits.id[i], KB_OP_OFF_ID), on = i == picked, shown = k >= 0 && k == view;
             int over = OpIn(in, cx0 + 2, ty, cx1 - 2, ty + th);
             if (over) overTile = i;
