@@ -1,10 +1,12 @@
 /* Spawner (yui.spawner-probe): a test tool, no gameplay purpose. Spawns enemies on demand from a screen over the game
  * (End), so other mods can be tested against them without waiting for the director.
  *
- * Spawning goes the way Boss Probe and the W kit spawn entities: the entity's LoadoutPackage (+8) is loaded through
- * load_package, then RequestEntitySpawn makes it. An enemy of another faction than the mission's is only safe once its
- * unit resource is in memory, so every spawn first asks the engine (CanGetResource) whether its unit can be had, and
- * refuses when not: a missing unit is the purple question mark at best and a crash at worst.
+ * An enemy is safe to spawn when the mission itself loaded it. A mission loads the packages of its faction's roster
+ * rows that fit it, so the mod adds a row for every listed enemy (add_enemy, HF_ENEMY_ALWAYS_LOADED, in a group no
+ * squad draws): each mission of a faction then has all of that faction's listed enemies, and none spawns by itself.
+ * Every spawn first asks the engine (CanGetResource) whether the unit can be had, and refuses when not. A package of
+ * the mod's own brought tanks and the Vox Engine in until 0.1.12; spawning from it came to crash in the renderer
+ * (helldivers2.exe+0x6E2267) one frame later, with the unit reported as loaded.
  *
  * "Pause director" is Boss Probe 0.9.1's hold: DirectorSpawnAllowed (game.dll+0x952EB0) is the gate every director
  * spawn asks, and it answers no while the pause is on. Enemies already out stay.
@@ -22,7 +24,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.12"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -339,86 +341,6 @@ static void Finish(void)
     g_jobHead = g_jobTail = 0;
     atomic_store(&g_busy, 0);
 }
-/* Enemies have no loadout package, and load_package takes only HellForge's catalogue's packages and a mod's own. A
- * unit the mission lacks therefore comes from a package of this mod's own (hellforge-data.json: everything in the
- * smallest game package that lists it, found offline, less what the game data lacks), asked for here. */
-typedef struct UnitPkg { uint64_t unit; const char* package; } UnitPkg;
-static const UnitPkg kUnitPkgs[] = {
-    {0x00BCF8247A544CDCull, "yui/spawner_probe/automatons"},   /* the Automaton tanks' hull: Annihilator, Shredder, Barrager */
-    {0xBC242702FB46B7E7ull, "yui/spawner_probe/automatons"},     /* the Vox Engine */
-    {0xC14E0E887E7D2106ull, "yui/spawner_probe/terminids"},    /* Scavenger */
-    {0xAAB438596F5E8FD9ull, "yui/spawner_probe/terminids"},    /* Pouncer */
-    {0x72A83E49CED6DB3Dull, "yui/spawner_probe/terminids"},    /* Bile Spitter */
-    {0xDB964631BE1CF501ull, "yui/spawner_probe/terminids"},    /* Spore Burst Scavenger */
-    {0xA478D36A62A861F4ull, "yui/spawner_probe/terminids"},    /* Hunter, Hunter (tier 2) */
-    {0xD7E2C78B1EF4A8E1ull, "yui/spawner_probe/terminids"},    /* Predator Hunter */
-    {0xC28B3482E73D1EA9ull, "yui/spawner_probe/terminids"},    /* Spore Burst Hunter */
-    {0x64090088502435DDull, "yui/spawner_probe/terminids"},    /* Shrieker */
-    {0x09872E66D1276E1Full, "yui/spawner_probe/terminids"},    /* Warrior, Warrior (tier 2) */
-    {0x10081ACEF6163EF6ull, "yui/spawner_probe/terminids"},    /* Bile Warrior */
-    {0x1BAEEF36A88AE579ull, "yui/spawner_probe/terminids"},    /* Spore Burst Warrior */
-    {0xA35207C6F2150806ull, "yui/spawner_probe/terminids"},    /* Rupture Warrior */
-    {0xA1F37BF2A40FBDE4ull, "yui/spawner_probe/terminids"},    /* Hive Guard */
-    {0xD522FD4748D443A5ull, "yui/spawner_probe/terminids"},    /* Brood Commander */
-    {0xF79CD8BB654397DFull, "yui/spawner_probe/terminids"},    /* Alpha Commander */
-    {0xF540CA9D9D4A422Eull, "yui/spawner_probe/terminids"},    /* Stalker, Predator Stalker */
-    {0x36AA99CCE5E60146ull, "yui/spawner_probe/terminids"},    /* Bile Spewer */
-    {0xCC7022FDD172089Bull, "yui/spawner_probe/terminids"},    /* Nursing Spewer */
-    {0xA381A11C07D3EB94ull, "yui/spawner_probe/terminids"},    /* Rupture Spewer */
-    {0x1A7FCDFF98C664B0ull, "yui/spawner_probe/terminids"},    /* Charger */
-    {0x6B202392F4AB605Eull, "yui/spawner_probe/terminids"},    /* Spore Charger */
-    {0x0AB7B92B131C228Cull, "yui/spawner_probe/terminids"},    /* Rupture Charger */
-    {0x3AFF5FD7D5450B99ull, "yui/spawner_probe/terminids"},    /* Charger Behemoth */
-    {0xDCF8E74212FBEE3Bull, "yui/spawner_probe/terminids"},    /* Impaler */
-    {0x9E2E17F2CCCCAFDDull, "yui/spawner_probe/terminids"},    /* Bile Titan */
-    {0xEF04CB84D097A497ull, "yui/spawner_probe/terminids"},    /* Spore Burst Bile Titan */
-    {0x960B48A421A3FAAAull, "yui/spawner_probe/terminids"},    /* Dragonroach */
-    {0xD465D9C7F77A07CBull, "yui/spawner_probe/terminids"},    /* Hive Lord */
-    {0xB2B3056BDF28E57Bull, "yui/spawner_probe/automatons"},    /* Trooper, Raider, Scout Raider, Rocket Raider, Brawler */
-    {0x64BA5F030B114EC1ull, "yui/spawner_probe/automatons"},    /* Trooper (shotgun), Marauder */
-    {0x9821303BD499CD62ull, "yui/spawner_probe/automatons"},    /* Trooper (jump pack), Assault Raider */
-    {0x9F57782F00E6ED20ull, "yui/spawner_probe/automatons"},    /* Pyro Trooper */
-    {0xA71AAFD82C6EBC92ull, "yui/spawner_probe/automatons"},    /* Commissar */
-    {0xA6A68D8AF177F3A1ull, "yui/spawner_probe/automatons"},    /* Berserker, Berserker (jump pack) */
-    {0xAE63E525853D7044ull, "yui/spawner_probe/automatons"},    /* Devastator, Conflagration Devastator */
-    {0x3D9C95BD03C0C7CFull, "yui/spawner_probe/automatons"},    /* Heavy Devastator, Incendiary MG Devastator */
-    {0xDB7139323C40AE6Full, "yui/spawner_probe/automatons"},    /* Rocket Devastator */
-    {0x746A7F3BEDA32699ull, "yui/spawner_probe/automatons"},    /* Agitator, Radical */
-    {0xF8131632AA867107ull, "yui/spawner_probe/automatons"},    /* Scout Strider, Reinforced Scout Strider */
-    {0x846BC06C6B213A06ull, "yui/spawner_probe/automatons"},    /* Hulk Bruiser, Hulk Obliterator, Hulk Firebomber */
-    {0xB16493B009EEC762ull, "yui/spawner_probe/automatons"},    /* Hulk Scorcher */
-    {0x282EB766C1FFA6A1ull, "yui/spawner_probe/automatons"},    /* Gunship */
-    {0xEF570293245A17C2ull, "yui/spawner_probe/automatons"},    /* War Strider */
-    {0xD37E8D120D2836E3ull, "yui/spawner_probe/automatons"},    /* Factory Strider */
-    {0x78E1497571012C47ull, "yui/spawner_probe/illuminate"},    /* Voteless */
-    {0x0ADC9F9173AD8E1Dull, "yui/spawner_probe/illuminate"},    /* Voteless (v2) */
-    {0x44458A2C52B002FBull, "yui/spawner_probe/illuminate"},    /* Voteless (v3) */
-    {0xDA40BB347C7447F2ull, "yui/spawner_probe/illuminate"},    /* Overseer, Xenobite Ardent */
-    {0x604A794EC45BB820ull, "yui/spawner_probe/illuminate"},    /* Elevated Overseer */
-    {0xE8F19A0AA958E46Dull, "yui/spawner_probe/illuminate"},    /* Crescent Overseer */
-    {0xAC60E78435098C9Dull, "yui/spawner_probe/illuminate"},    /* Watcher */
-    {0xCC188F0C80505C6Cull, "yui/spawner_probe/illuminate"},    /* Wretch */
-    {0x67DC32DCA4F02D33ull, "yui/spawner_probe/illuminate"},    /* Fleshmob */
-    {0x905809A4C28D8A45ull, "yui/spawner_probe/illuminate"},    /* Crusher */
-    {0x453FE22C634EB30Full, "yui/spawner_probe/illuminate"},    /* Gatekeeper */
-    {0x20B9C7734DAEAD65ull, "yui/spawner_probe/illuminate"},    /* Veracitor */
-    {0x19E18B46EC55D94Aull, "yui/spawner_probe/illuminate"},    /* Stingray */
-    {0x965EAE5A51ACDD4Aull, "yui/spawner_probe/illuminate"},    /* Harvester, Harvester (tier 2) */
-    {0xF22D027B37BEF107ull, "yui/spawner_probe/illuminate"},    /* Leviathan */
-};
-/* 1 resident, 0 loading, -1 refused or none known */
-static int LoadUnitPackages(uint64_t unit)
-{
-    for (unsigned i = 0; i < sizeof kUnitPkgs / sizeof *kUnitPkgs; i++)
-    {
-        if (kUnitPkgs[i].unit != unit) continue;
-        uint64_t pkg = hf->resource_hash(kUnitPkgs[i].package);
-        int r = hf->load_package(self, pkg);
-        if (!r) { Log("load_package refused %s (%s)", kUnitPkgs[i].package, hf->last_log ? hf->last_log(self) : ""); return -1; }
-        return r == HF_PACKAGE_RESIDENT ? 1 : 0;
-    }
-    return -1;
-}
 /* every listed enemy's unit, once per mission, for the table above */
 static void LogUnits(void)
 {
@@ -429,18 +351,6 @@ static void LogUnits(void)
         Log("unit of %s (%016llX): %016llX%s", kEnemies[i].name, (unsigned long long)kEnemies[i].res, (unsigned long long)unit,
             ready == 1 ? " (loaded)" : ready == 0 ? " (not loaded)" : " (unknown)");
     }
-}
-/* Whether the mission has the faction: any of its listed enemies' units loaded. Another faction's unit, loaded from
- * this mod's package, crashed the game in its physics setup (helldivers2.exe+0x7FE9C5, a Havok properties lookup that
- * came back empty), so only a faction the mission has gets its missing enemies from the package. */
-static int FactionPresent(int faction)
-{
-    for (int i = 0; i < NENEMIES; i++)
-    {
-        uint64_t u = 0;
-        if (kEnemies[i].faction == faction && UnitReady(kEnemies[i].res, &u) == 1) return 1;
-    }
-    return 0;
 }
 /* One spawn a frame at most: a package that is still loading holds the queue */
 static void JobFrame(void)
@@ -468,35 +378,8 @@ static void JobFrame(void)
     }
     uint64_t unit = 0;
     int ready = UnitReady(en->res, &unit);
-    /* played: every Terminid and Illuminate enemy spawned from the packages crashed the game (Dragonroach, Hive Lord, Spore
-     * Burst Bile Titan, Crusher); the Automatons' (tanks, Vox Engine) spawn fine */
-    if (ready == 0 && unit && en->faction != AUTOMATONS)
-    {
-        Say("Refused: %s is not in this mission, and a Terminid or Illuminate enemy brought in by this mod crashes the game.", en->name);
-        DropJobsOf(jb->enemy);
-        return;
-    }
-    if (ready == 0 && unit && !FactionPresent(en->faction))
-    {
-        Say("Refused: %s is of a faction this mission does not have; that crashes the game for now (played: a Bile Titan on a bot mission).", en->name);
-        DropJobsOf(jb->enemy);
-        return;
-    }
-    if (ready == 0 && unit)
-    {
-        int u = LoadUnitPackages(unit);
-        if (u == 0)
-        {
-            if (g_jobAsked < 0) { g_jobAsked = g_now; Say("Loading the %s's packages...", en->name); }
-            if (g_now - g_jobAsked < 30) return;
-            Log("refused: %s: its unit's packages did not load in 30 s", en->name);
-            DropJobsOf(jb->enemy);
-            g_jobAsked = -1;
-            return;
-        }
-        g_jobAsked = -1;
-        if (u == 1) ready = UnitReady(en->res, &unit);
-    }
+    if (ready == 0)
+        Say("Refused: %s is not in this mission. It is of another faction, or the game was not restarted since this version was installed.", en->name);
     if (ready != 1)
     {
         Log("refused: %s (%016llX): %s (package %s)", en->name, (unsigned long long)en->res,
@@ -707,7 +590,7 @@ static int Draw(void* user, const HfDraw* d, const HfInput* in, float dt)
         if (sel || over) d->rect(lx0 + 2, ry0 + 2, lx1 - 16, ry1 - 2, sel ? HF_RGBA(255, 220, 0, 60) : HF_RGBA(255, 255, 255, 18), sel ? kAccent : 0, sel ? 1.5f : 0);
         d->text(lx0 + 14, (ry0 + ry1) / 2, kEnemies[i].name, 20, HF_FACE_BODY, HF_ALIGN_LEFT, sel ? kAccent : kText);
         const char* tag = ui.filter[0] ? kFaction[kEnemies[i].faction] : "";
-        if (mission >= 0 && kEnemies[i].faction != mission) tag = "loads first";
+        if (mission >= 0 && kEnemies[i].faction != mission) tag = "other faction";
         if (*tag) d->text(lx1 - 24, (ry0 + ry1) / 2, tag, 16, HF_FACE_BODY, HF_ALIGN_RIGHT, kDim);
         if (over && (in->pressed & HF_MOUSE_LEFT)) ui.selected = i;
     }
@@ -796,7 +679,7 @@ static int Draw(void* user, const HfDraw* d, const HfInput* in, float dt)
     LeaveCriticalSection(&g_lock);
     d->rect(x0 + 24, y0 + H - 92, x1 - 24, y0 + H - 50, HF_RGBA(28, 31, 37, 255), 0, 0);
     d->text(x0 + 36, y0 + H - 71, msg, 19, HF_FACE_BODY, HF_ALIGN_LEFT, !strncmp(msg, "Refused", 7) ? kWarn : kText);
-    d->text(x0 + 24, y0 + H - 24, "End or Esc closes.  Host or solo only.  Another faction's enemy waits for its package on the first spawn.", 17,
+    d->text(x0 + 24, y0 + H - 24, "End or Esc closes.  Host or solo only.  Only the mission's own faction can be spawned.", 17,
         HF_FACE_BODY, HF_ALIGN_LEFT, kDim);
     return 1;
 }
@@ -832,6 +715,28 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log("Spawner " VERSION ": enemies on demand (End)");
     static HfScreen screen = {sizeof(HfScreen), "Spawner", VK_END, HF_SCREEN_MODAL, NULL, Draw, NULL, NULL};
     if (!api->add_screen(mod, &screen)) Log("the screen was refused (modloader.log says why): End does nothing");
+    /* every listed enemy in its faction's roster, so a mission of that faction loads it (the comment at the top) */
+    if (api->size >= offsetof(HfApi, add_enemy) + sizeof api->add_enemy && api->add_enemy)
+    {
+        static char names[NENEMIES][40];
+        static const uint32_t kRoster[FACTIONS] = {HF_ENEMY_TERMINIDS, HF_ENEMY_AUTOMATONS, HF_ENEMY_ILLUMINATE};
+        int refused = 0;
+        for (int i = 0; i < NENEMIES; i++)
+        {
+            HfEnemy row = {sizeof row};
+            snprintf(names[i], sizeof names[i], "yui/spawner/%d", i);
+            row.name = names[i];
+            row.unit = kEnemies[i].res;
+            row.factions = kRoster[kEnemies[i].faction];
+            row.group = "yui/spawner/held";   /* (no squad draws it: nothing spawns by itself) */
+            for (int l = 0; l < HF_ENEMY_LEVELS; l++) row.weights[l] = 1.0f;
+            row.cost = 100.0f;
+            row.flags = HF_ENEMY_ALWAYS_LOADED;
+            if (api->add_enemy(mod, &row)) { refused++; Log("roster row refused for %s (%s)", kEnemies[i].name, api->last_log ? api->last_log(mod) : ""); }
+        }
+        Log("roster rows asked for %d enemies (%d refused): a mission loads its faction's listed enemies", NENEMIES, refused);
+    }
+    else Log("this HellForge has no add_enemy: only enemies the mission has can be spawned");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     if (!(api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
           api->on_game_thread(mod, Tick, NULL)))

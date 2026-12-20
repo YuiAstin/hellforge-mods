@@ -19,8 +19,10 @@ Spawns enemies on demand, for testing other mods. Build 25480438 only. Solo or h
 
 ## What to know
 
-- An enemy of another faction than the mission's loads its package first, so its first spawn can take a few seconds.
-  When its unit still is not in memory, the spawn is refused instead of risking a crash.
+- Every listed enemy of the mission's faction can be spawned, whatever the mission's own enemy mix: the mod adds each
+  to its faction's roster as always loaded, in a group no squad draws. Restart the game after installing or updating.
+- Another faction's enemy is refused: its unit is not in memory.
+- Missions load more with the mod on (every listed enemy of the faction), so turn it off when done.
 - The log `mod-yui.spawner-probe.log` lists every spawn (what, where, entity) and every refusal with its reason.
 - There is no "idle" option. The only proven way mutes a SEAF trooper's AI; enemies' idle behaviours are untested.
 
@@ -28,7 +30,7 @@ Spawns enemies on demand, for testing other mods. Build 25480438 only. Solo or h
 
 | Part | How |
 |---|---|
-| Spawning | The entity's `LoadoutPackageComponentData` +8 through `load_package`, a `CanGetResource` check on its unit, then `RequestEntitySpawn` (as Boss Probe and the W kit do). |
+| Spawning | `add_enemy` with `HF_ENEMY_ALWAYS_LOADED` for every listed enemy, so the mission loads it; a `CanGetResource` check on its unit, then `RequestEntitySpawn`. |
 | Placement | The camera's ray to the ground, or a downward ray at a point ahead (`kb_world.h` `View`, `RayWith`). |
 | Pause director | `DirectorSpawnAllowed` (`game.dll+0x952EB0`) answers no while on, as in Boss Probe 0.9.1. |
 | Enemy list | `HF_ENTITY_*` where the SDK names the enemy; the other resource ids come from HellForge's `mappings/entities.json`. |
