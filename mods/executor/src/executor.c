@@ -55,7 +55,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.9"
+#define VERSION "0.3.10"
 #define BUILD "25480438"
 
 /* S3 sets off a blast on every enemy it hit, 0.1 s apart: room for 12 of his own blasts within the guard's 1.2 s */
@@ -64,6 +64,7 @@
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -496,7 +497,7 @@ static void BlastFrame(void)
         memcpy(g_ownPos[slot], q, 12);
         atomic_store(&g_ownEmp[slot], 0);
         atomic_store(&g_ownMs[slot], GetTickCount64());
-        int r = hf->spawn_explosion(self, (uint32_t)s_s3Row, q);
+        int r = KbBlast((uint32_t)s_s3Row, q);
         if (r == HF_ACT_WAITING) { atomic_store(&g_ownMs[slot], 0); g_blastNext = g_now + 0.1; return; }
         if (Act("Damnatus Ex Foedere's blast", r))
         {
@@ -614,7 +615,7 @@ static void FreeFrame(void)
         for (int k = 0; k < 3; k++) dir[k] = aim[k] + sp * (Roll() / 100.0f - 0.5f);
         float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
         for (int k = 0; k < 3; k++) dir[k] /= n;
-        int r = hf->spawn_projectile(self, round, from, dir);
+        int r = KbShot(round, from, dir);
         if (r == HF_ACT_WAITING) { g_freeAt = g_now + 0.05; return; }
         if (!r && round != (uint32_t)s_freeFallback)
         {
@@ -766,7 +767,7 @@ static void AreaFrame(void)
             for (int k = 0; k < 3; k++) dir[k] = v[k] + sp * (Roll() / 100.0f - 0.5f);
             float dn = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
             for (int k = 0; k < 3; k++) dir[k] /= dn;
-            int r = hf->spawn_projectile(self, round, from, dir);
+            int r = KbShot(round, from, dir);
             if (r == HF_ACT_WAITING) { stop = 1; break; }
             if (!r && round != (uint32_t)s_freeFallback)
             {
@@ -1380,6 +1381,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("executor", "Executor");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "executor.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";
