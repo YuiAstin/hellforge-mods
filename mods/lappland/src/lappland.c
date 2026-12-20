@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.2"
+#define VERSION "0.6.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1215,7 +1215,8 @@ static void SwordFrame(void)
 
 /* ---- her slash's look: a crescent on a card ------------------------------------------------------------------------
  * Yui: "a black crescent with bottom side longer than the top and a white glow", drawn "the brush drawing method we
- * use on the client's mod", and "the curve should face the enemies". A 2 x 1 card whose shader paints an arc as brush
+ * use on the client's mod", and "the curve should face the enemies". A card cut to the arc from a 2 x 1 rectangle
+ * (tools/lappland/slash_card.py: a whole rectangle showed over an explosion), whose shader paints the arc as brush
  * strokes (shaders/, HellForge's "refract" host: black over the finished scene). The arc bulges the way the slash
  * flies. The card lies along that way, slanted to a side as a swing is and leant back so it is seen from behind her.
  * It flies the slash's line to slash_reach and thins at the end, which the shader reads as its fade. */
