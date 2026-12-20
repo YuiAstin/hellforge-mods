@@ -198,6 +198,8 @@ Where she lands (`TpSafeSpot`, Ascalon's checks on the kit base):
 - Its cuts go through armour up to `s3_ap` (10, 0.7.4). They had the slash's `slash_ap` (3), and five steps cut a
   War Strider (armour 4 to 5) for nothing (0.7.3, played). A damage round falls from over the enemy's top, and one
   that armour turned is logged.
+- Its sound (0.7.9): `sounds/dash.wav`, Yui's recording, played through Windows as Ascalon's parry clash is, when she
+  presses and a spot is found. `dash_sound`, `dash_volume` (times the game's Master and SFX). Her own machine only.
 - She goes the way the camera looks (`dash_aim` 1, 0.7.2). Her own movement decided it before: backing off or pushed
   by a hit, she went backward (0.7.1, played). `dash_aim` 0 keeps that.
 - No look for an enemy over a spot (0.7.2): big enemies carry wide zones a look meets, and every spot near a War

@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.8"
+#define VERSION "0.7.9"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -59,6 +59,8 @@ KB_OPTIONS_EXPORTS(lappland)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_slashReach = 15, s_slashAngle = 8, s_slashShare = 0.8f, s_slashDelay = 0.2f, s_slashBase = 110, s_slashAp = 3;
 static float s_slashDamage = 554;   /* her slash's own damage before her bonuses (0: a share of the swing's, as before 0.6.2) */
+static int s_dashSound = 1;         /* Wolf's Path plays sounds/dash.wav (Yui's recording) */
+static float s_dashVolume = 1;      /* x the game's Master and SFX volumes */
 static float s_s3Ap = 10;           /* Wolf's Path's cuts go through armour up to this (Yui: the dash did not damage War Striders) */
 static float s_s3Radius = 10;       /* Wolf's Path (the step) cuts every enemy within this far of her way, in every direction */
 static int s_slashTargets = 1;
@@ -115,7 +117,7 @@ static int s_coop = 1;           /* co-op handling (0: every machine acts as if 
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
-    KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_damage", s_slashDamage, 0, 100000), KB_F("s3_radius", s_s3Radius, 1, 40), KB_F("s3_ap", s_s3Ap, 0, 12), KB_F("slash_base", s_slashBase, 1, 100000),
+    KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_damage", s_slashDamage, 0, 100000), KB_F("s3_radius", s_s3Radius, 1, 40), KB_F("s3_ap", s_s3Ap, 0, 12), KB_I("dash_sound", s_dashSound, 0, 1), KB_F("dash_volume", s_dashVolume, 0, 2), KB_F("slash_base", s_slashBase, 1, 100000),
     KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("silence_mark", s_silenceMark, 0, 1), KB_F("mark_size", s_markSize, 0.2, 5), KB_F("spark_size", s_sparkSize, 0, 6), KB_I("slash_crescent", s_slashCrescent, 0, 1), KB_F("crescent_size", s_crescentSize, 0.5, 10), KB_F("crescent_speed", s_crescentSpeed, 5, 200), KB_F("crescent_tilt", s_crescentTilt, 0, 80), KB_F("crescent_lean", s_crescentLean, 0, 85), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
     KB_I("left_sword", s_leftSword, 0, 1), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
     KB_F("left_turn_z", s_leftTurn[2], -180, 180), KB_F("left_x", s_leftMove[0], -1, 1), KB_F("left_y", s_leftMove[1], -1, 1), KB_F("left_z", s_leftMove[2], -1, 1),
@@ -189,6 +191,9 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "s3_radius = %g\n"
                "; s3_ap: the armour its cuts go through (0 to 12; a War Strider's is 4 to 5). The slash keeps slash_ap.\n"
                "s3_ap = %g\n"
+               "; dash_sound 1: her step plays sounds\\dash.wav of the mod's folder (put your own there), at dash_volume times the\n"
+               "; game's Master and SFX volumes.\n"
+               "dash_sound = %d\ndash_volume = %g\n"
                "s3_distance = %g\ndash_before = %g\ndash_after = %g\ngame_fit = %d\n"
                "; dash_hold 0: she is not kept in place while the two clips play.\n"
                "dash_hold = %d\n"
@@ -236,7 +241,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
-        (double)s_s3Radius, (double)s_s3Ap,
+        (double)s_s3Radius, (double)s_s3Ap, s_dashSound, (double)s_dashVolume,
         (double)s_s3Distance, (double)s_dashBefore, (double)s_dashAfter, s_gameFit, s_dashHold, s_dashAim, s_dashTeleport,
         (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashGameSlide, s_dashSlash, s_dashSlashTurn, s_dashSlashBody, s_dashSlashBase, s_dashSlashLegs, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger,
         s_parryClip,
@@ -2836,6 +2841,99 @@ static struct { int phase, measured, fixes; double wantUntil, at, moveAt, outAt,
 static unsigned g_tpBacks;
 static unsigned g_tpNone;
 static void PathCuts(const float at[3]);
+/* Her step's sound: sounds/dash.wav of the mod's folder (Yui's recording), played through Windows as Ascalon's parry
+ * clash is (winmm's PlaySound, found at run time; a sound bank of a mod's own does not reach the game's sound engine:
+ * docs/ascalon-design.md). Read into memory once and scaled at each play by the game's Master and SFX volumes
+ * (audio_volume, sfx_volume of the profile's user_settings.config) times dash_volume. Her own machine only. */
+static BOOL (WINAPI* g_playSound)(LPCSTR, HMODULE, DWORD);
+static struct { uint8_t* file; uint8_t* play; uint32_t size, data, bytes; } g_dashWav;
+static char g_userSettings[MAX_PATH];
+static float GameVolume(void)
+{
+    static char text[16384];
+    float master = 1, sfx = 1;
+    FILE* f = g_userSettings[0] ? fopen(g_userSettings, "rb") : NULL;
+    if (!f) return 1;
+    size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[n] = 0;
+    for (char* line = text; line && *line; line = strchr(line, '\n'), line = line ? line + 1 : NULL)
+    {
+        float v;
+        if (sscanf(line, "audio_volume = %f", &v) == 1) master = v;
+        else if (sscanf(line, "sfx_volume = %f", &v) == 1) sfx = v;
+    }
+    if (master > 1.5f) master /= 100;
+    if (sfx > 1.5f) sfx /= 100;
+    float v = master * sfx;
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+static void DashSoundInit(void)
+{
+    char path[MAX_PATH], pattern[MAX_PATH];
+    HMODULE winmm = LoadLibraryA("winmm.dll");
+    g_playSound = winmm ? (BOOL (WINAPI*)(LPCSTR, HMODULE, DWORD))(void*)GetProcAddress(winmm, "PlaySoundA") : NULL;
+    snprintf(path, sizeof path, "%s\\sounds\\dash.wav", hf->mod_folder(self));
+    FILE* f = fopen(path, "rb");
+    if (f)
+    {
+        fseek(f, 0, SEEK_END);
+        long size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        uint8_t* buf = size > 44 && size < (16 << 20) ? malloc((size_t)size) : NULL;
+        uint8_t* play = buf ? malloc((size_t)size) : NULL;
+        if (play && fread(buf, 1, (size_t)size, f) == (size_t)size && !memcmp(buf, "RIFF", 4) && !memcmp(buf + 8, "WAVE", 4))
+        {
+            uint32_t at = 12, data = 0, bytes = 0, pcm16 = 0;
+            while (at + 8 <= (uint32_t)size)
+            {
+                uint32_t len = Word(buf + at + 4);
+                if (!memcmp(buf + at, "fmt ", 4) && len >= 16) pcm16 = buf[at + 8] == 1 && buf[at + 9] == 0 && buf[at + 22] == 16;
+                if (!memcmp(buf + at, "data", 4)) { data = at + 8; bytes = len <= (uint32_t)size - data ? len : (uint32_t)size - data; break; }
+                at += 8 + len + (len & 1);
+            }
+            if (pcm16 && bytes) { g_dashWav.file = buf; g_dashWav.play = play; g_dashWav.size = (uint32_t)size; g_dashWav.data = data; g_dashWav.bytes = bytes; buf = play = NULL; }
+        }
+        free(buf); free(play);
+        fclose(f);
+    }
+    /* the newest user_settings.config of HellForge's profiles */
+    FILETIME newest = {0, 0};
+    WIN32_FIND_DATAA fd;
+    snprintf(pattern, sizeof pattern, "%s\\..\\..\\userdata\\profiles\\*", hf->mod_folder(self));
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == '.') continue;
+            WIN32_FILE_ATTRIBUTE_DATA a;
+            snprintf(path, sizeof path, "%s\\..\\..\\userdata\\profiles\\%s\\user_settings.config", hf->mod_folder(self), fd.cFileName);
+            if (GetFileAttributesExA(path, GetFileExInfoStandard, &a) && CompareFileTime(&a.ftLastWriteTime, &newest) > 0) { newest = a.ftLastWriteTime; memcpy(g_userSettings, path, sizeof path); }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    Log("her step's sound: %s, %s; the game's volume (Master x SFX) reads %.2f", g_dashWav.file ? "sounds\\dash.wav read" : "no 16-bit sounds\\dash.wav in the mod's folder",
+        g_playSound ? "played through Windows" : "winmm's PlaySound not found: no sound", (double)GameVolume());
+}
+static void DashSound(void)
+{
+    static unsigned told;
+    if (!s_dashSound || !g_playSound || !g_dashWav.file) return;
+    float game = GameVolume(), vol = game * fminf(fmaxf(s_dashVolume, 0), 2);
+    vol *= vol;   /* (loudness, not amplitude, as Ascalon's) */
+    if (told++ < 4) Log("her step's sound: at amplitude %.2f (the game's %.2f x dash_volume %.2f, squared)", (double)vol, (double)game, (double)s_dashVolume);
+    if (vol <= 0.001f) return;
+    memcpy(g_dashWav.play, g_dashWav.file, g_dashWav.size);
+    int16_t* smp = (int16_t*)(void*)(g_dashWav.play + g_dashWav.data);
+    int scale = (int)(vol * 4096.0f + 0.5f);
+    for (uint32_t i = 0, n = g_dashWav.bytes / 2; i < n; i++)
+    {
+        int v = smp[i] * scale / 4096;
+        smp[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+    g_playSound((LPCSTR)g_dashWav.play, NULL, 0x0004 | 0x0001 | 0x0002);   /* SND_MEMORY | SND_ASYNC | SND_NODEFAULT */
+}
 static uint64_t TpKindOf(uint32_t hu)
 {
     for (int k = 0; hu && k < FOES; k++) if (g_foe[k] && UnitOf(g_foe[k]) == hu) return g_foeRes[k];
@@ -2919,6 +3017,7 @@ static void TpBegin(uint32_t me)
     g_tp.dist = dist;
     memcpy(g_tp.from, pos, sizeof pos);
     memcpy(g_tp.to, dest, sizeof dest);
+    DashSound();
     SlotSet(1);
     if (g_slotOn)
     {
@@ -4339,7 +4438,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"slash_reach", &s_slashReach, NULL}, {"slash_angle", &s_slashAngle, NULL}, {"slash_share", &s_slashShare, NULL}, {"slash_targets", NULL, &s_slashTargets},
-    {"slash_delay", &s_slashDelay, NULL}, {"slash_damage", &s_slashDamage, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"s3_ap", &s_s3Ap, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"silence_mark", NULL, &s_silenceMark}, {"mark_size", &s_markSize, NULL}, {"spark_size", &s_sparkSize, NULL}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
+    {"slash_delay", &s_slashDelay, NULL}, {"slash_damage", &s_slashDamage, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"s3_ap", &s_s3Ap, NULL}, {"dash_sound", NULL, &s_dashSound}, {"dash_volume", &s_dashVolume, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"silence_mark", NULL, &s_silenceMark}, {"mark_size", &s_markSize, NULL}, {"spark_size", &s_sparkSize, NULL}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
     {"left_sword", NULL, &s_leftSword}, {"left_turn_x", &s_leftTurn[0], NULL}, {"left_turn_y", &s_leftTurn[1], NULL}, {"left_turn_z", &s_leftTurn[2], NULL},
     {"left_x", &s_leftMove[0], NULL}, {"left_y", &s_leftMove[1], NULL}, {"left_z", &s_leftMove[2], NULL},
     {"silence_seconds", &s_silenceSeconds, NULL}, {"silence_calls", NULL, &s_silenceCalls},
@@ -4485,6 +4584,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     api->log(mod, "Lappland %s: her swings send slashes and silence; her swords on %s, Wolf Spirit on %s, Wolf's Path on %s; co-op handling %s", VERSION, s_keys[0].label,
              s_keys[1].label, s_keys[2].label, s_coop ? "on" : "off (coop 0)");
     if (s_badKey) api->log(mod, "lappland.ini: a key could not be read (bits %d: s1, s2, s3); its default stays", s_badKey);
+    DashSoundInit();
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     /* her damage round: a copy of the Liberator's */
     HfProjectile tick = {sizeof tick};

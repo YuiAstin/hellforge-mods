@@ -21,4 +21,6 @@ loader itself is included.
 
 ## Animations
 
+Her step's sound (`sounds/dash.wav`) is a recording by Yui.
+
 Her dash pose and the slash that ends it (`data/`, `yui/lappland/dash` and `yui/lappland/dash_slash`) are animations by Yui.
