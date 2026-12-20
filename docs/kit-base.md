@@ -157,6 +157,9 @@ between blocks.
    - `kb_wield.h`: the weapon swap's primitives, as W's King of Hearts and Hina's gun ran them (the inventory's take and
      drop, the switch request, a spawn at her feet, a weapon's magazine, a backpack's ammunition), plus the backpack
      slot (6). The swap's steps and timing stay in each kit (W's launcher; Hina's gun, backpack and Lock & Load swap).
+     - Spawning and picking up, as Hina 0.1.4: a spawned weapon is taken two frames after its spawn once it reads as
+       its kind (1.5 s at most), and a held weapon is put away until her selection reads the primary (0.1 s at least,
+       0.8 s at most). No flat 0.75 s or 0.8 s wait: those showed. `kb_wield.h`'s header has the same.
    - `kb_guard.h`: the lines Faelynn, Lenna, Leva, Destroyer and Voymastina each wrote for a hit on her: keep a share
      of it (rounded; under 1 cancels), a leap's landing hit (impact or flat, dealt by nothing), a hit that would kill.
    Hina uses `kb_wield.h`; Andoris is the first for `kb_guard.h`. The released kits keep their own copies until each

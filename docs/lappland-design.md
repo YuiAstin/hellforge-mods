@@ -143,8 +143,9 @@ cut in a blink.
 
 ### Sundial (key_s1, Z): her swords
 
-- Timings (0.7.5; Yui: tighten the spawn and pickup): her sword is taken 0.35 s after its spawn and hidden until
-  then, a weapon in hand is put away for 0.5 s first, and Z is taken again 0.9 s after a swap.
+- The swap's waits are Hina's (0.7.6; `docs/kit-base.md`): her sword is taken two frames after its spawn once it reads
+  as one, and a weapon in hand is put away until her selection reads the primary and it has left her hand.
+  - The spawned weapon is hidden until it is taken. Z is taken again 0.9 s after a swap.
 - Her HUD shows Sundial's tile with the list closed once it is on.
 
 - **Z gives her swords**, as Mostima's Z gives her wand: Z puts her sword in her hands in place of her sidearm (melee

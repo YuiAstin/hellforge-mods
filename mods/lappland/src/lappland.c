@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.5"
+#define VERSION "0.7.6"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -70,6 +70,7 @@ static float s_markSize = 0.9f, s_sparkSize = 1.6f;   /* metres across: the mark
 static int s_slashShot = 1;      /* her slash as a plasma shot along her aim (a stand-in for its look); 0: unseen */
 static int s_shotEnds = 1;       /* the bolt ends at her reach; 0: it flies on, and past the reach it does nothing */
 static float s_shotSpeed = 80;   /* the bolt's speed while it ends at her reach (m/s): slow enough for a frame's step to be short */
+static unsigned g_frames;        /* frames so far: a spawn's wait is counted in frames */
 static float g_frame = 0.017f;   /* a frame's length, the longest of the last moments */
 /* her left sword against her left hand: degrees about the sword's own axes and metres along them, on top of how her
  * right hand holds its sword */
@@ -1168,6 +1169,22 @@ static void ScabbardHide(uint32_t e, const char* whose)
         if (!told[i]) { told[i] = u; Log("her swords: %s scabbard is unit %08x: hidden", whose, u); return; }
     }
 }
+/* Her swap's two waits, as Hina's gun (Yui: "see how hina does it"; a flat 0.75 s and 0.8 s showed):
+ * - a spawned weapon is taken two frames after its spawn once it reads as its kind, 1.5 s at most. Taken in its spawn
+ *   frame it stays where it was made; it reads the frame it is asked for.
+ * - a weapon in her hand is put away until her selection reads the primary and it has left her hand, 0.1 s at least;
+ *   else 0.8 s and out of her hand, 3 s at most. */
+static unsigned g_wFrame;
+static int SpawnTaken(uint32_t e, uint64_t res) { return g_frames >= g_wFrame + 2 && (ResOf(e) == res || g_now >= g_wAt); }
+static int PutDone(uint32_t me, uint32_t item)
+{
+    uint32_t sel = 0;
+    double t = g_now - g_wPutAt;
+    int held = InHand(me, item, &sel);
+    if (t < 0.1) return 0;
+    if (sel == KB_SLOT_PRIMARY && !held) return 1;
+    return t >= 0.8 && (!held || t >= 3);
+}
 static void ZPress(void)
 {
     uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
@@ -1223,7 +1240,7 @@ static void SwordFrame(void)
     switch (g_w)
     {
     case W_BACKPUT:
-        if (g_now < g_wPutAt + 0.5 || (InHand(me, g_sword, NULL) && g_now < g_wPutAt + 3)) break;
+        if (!PutDone(me, g_sword)) break;
         if (InHand(me, g_sword, NULL)) Log("her swords: still in her hand after 3 s (no primary to draw?): taken from it");
         g_wPkg = 0;
         if (g_wOldRes && !LoadoutPackage(g_wOldRes, &g_wPkg)) g_wPkg = 0;
@@ -1258,13 +1275,14 @@ static void SwordFrame(void)
             Log("her swords: away (she had no sidearm)");
             break;
         }
-        g_wAt = g_now + 0.35;   /* its spawn has to finish before it is taken (0.75 s until 0.7.5; Yui: tighten it) */
+        g_wAt = g_now + 1.5;   /* the latest (SpawnTaken) */
+        g_wFrame = g_frames;
         break;
     }
     case W_SPAWNED:
         /* (not seen at her feet while it waits to be taken) */
         if (s_unitShow && UnitOf(g_sword)) s_unitShow(UnitOf(g_sword), 0, 1);
-        if (g_now < g_wAt || !UnitOf(g_sword) || g_now < g_wPutAt + 0.5 || (InHand(me, g_wOld, NULL) && g_now < g_wPutAt + 3)) break;
+        if (!SpawnTaken(g_sword, g_swordEntity) || !PutDone(me, g_wOld)) break;
         if (ResOf(g_sword) != g_swordEntity) { SwordAbort("the sword does not read as one"); break; }
         ScabbardHide(g_wOld, "her sidearm's");   /* before it goes: an orphan of it would stay on her hip */
         WieldTake(me, g_sword, KB_SLOT_SECONDARY);   /* drops her sidearm */
@@ -1281,7 +1299,7 @@ static void SwordFrame(void)
         break;
     case W_BACKSPAWNED:
         if (s_unitShow && UnitOf(g_wNew)) s_unitShow(UnitOf(g_wNew), 0, 1);
-        if (g_now < g_wAt || !UnitOf(g_wNew)) break;
+        if (!SpawnTaken(g_wNew, g_wOldRes)) break;
         if (ResOf(g_wNew) != g_wOldRes) { Log("her swords: her new sidearm does not read as one: the sword stays"); g_w = W_HELD; break; }
         WieldTake(me, g_wNew, KB_SLOT_SECONDARY);   /* drops the sword */
         if (s_unitShow && UnitOf(g_wNew)) s_unitShow(UnitOf(g_wNew), 1, 1);
@@ -4244,6 +4262,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     KbOptionsTick();   /* the options screen's changes, in a mission or not */
     if (!(dt > 0 && dt < 1)) dt = 0;
     g_now += dt;
+    g_frames++;
     g_frame = dt > g_frame ? fminf(dt, 0.1f) : g_frame + (dt - g_frame) * 0.02f;   /* up at once, down slowly */
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
