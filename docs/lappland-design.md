@@ -84,8 +84,8 @@ cut in a blink.
   `slash_share` (0.8) of the swing's damage to the first `slash_targets` (1) enemy there that the swing itself did not hit.
 - The heading is the camera's direction along the ground. A cone about the camera's own line passes over enemies
   further out: the camera of a Helldiver who is not aiming looks down at the ground a few metres ahead.
-- The crescent flies on a hidden shot of its own whatever `slash_shot` says (0.8.0). `slash_shot` is 0 by default
-  and matters only with `slash_crescent` 0.
+- The crescent flies on a hidden shot of its own whatever `slash_shot` says (0.8.0); `slash_shot` matters only with
+  `slash_crescent` 0. `shot_ends` is 0 by default (0.8.1): the shot flies on past her reach and does nothing there.
 - `slash_shot` 1 makes the slash a plasma shot: the PLAS-1 Scorcher's bolt along the camera's own line, starting
   beside her where that line passes her, its blast only a look ([research/aiming.md](research/aiming.md)). It deals
   the slash's damage to the first enemy it meets within `slash_reach`. Wolf

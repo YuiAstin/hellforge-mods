@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.0"
+#define VERSION "0.8.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -71,8 +71,8 @@ static float s_crescentSize = 3.5f, s_crescentSpeed = 45;   /* the card's width 
 static float s_crescentTilt = 25, s_crescentLean = 40;      /* degrees: its slant to a side; how far it leans back toward the camera */
 static int s_silenceMark = 1;    /* a black bolt with an X over a silenced enemy */
 static float s_markSize = 0.9f, s_sparkSize = 1.6f;   /* metres across: the mark; the white burst where her slash lands (0: none) */
-static int s_slashShot = 0;      /* with the crescent off: her slash as a plasma shot along her aim (a stand-in for its look); 0: unseen. Off by default (Yui) */
-static int s_shotEnds = 1;       /* the bolt ends at her reach; 0: it flies on, and past the reach it does nothing */
+static int s_slashShot = 1;      /* with the crescent off: her slash as a plasma shot along her aim (a stand-in for its look); 0: unseen */
+static int s_shotEnds = 0;       /* 1: the bolt ends at her reach; 0: it flies on, and past the reach it does nothing (the default: Yui plays it off) */
 static float s_shotSpeed = 80;   /* the bolt's speed while it ends at her reach (m/s): slow enough for a frame's step to be short */
 static unsigned g_frames;        /* frames so far: a spawn's wait is counted in frames */
 static float g_frame = 0.017f;   /* a frame's length, the longest of the last moments */
@@ -4550,8 +4550,8 @@ HF_MOD_EXPORT int lappland_option_set(const char* name, double value) { return O
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 /* the options screen's SKILLS view: {setting} her value, {setting%} as a percentage */
 static const KbOpSkill kSkills[] = {
-    {-1, "LORD", "Each melee swing also sends a slash along her aim: {slash_share%} of the swing's damage to the first enemy it "
-        "meets within {slash_reach} m that the swing itself did not hit. It is a plasma shot for now. Any melee weapon will do.", NULL},
+    {-1, "LORD", "Each melee swing also sends a black crescent along her aim: {slash_damage} damage to each enemy it sweeps "
+        "within {slash_reach} m that the swing itself did not hit. Any melee weapon will do.", NULL},
     {-1, "SPIRITUAL DESTRUCTION", "An enemy her swing or slash hits is silenced for {silence_seconds} s: no call for reinforcements, "
         "summon, leap, charge or spit. Its plain attacks stay.", NULL},
     {-1, "WOLF'S SHROUD", "With a melee weapon in hand, right-click within {parry_window} s before a hit lands: the hit does nothing and the "
