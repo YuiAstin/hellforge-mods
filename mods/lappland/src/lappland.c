@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.3"
+#define VERSION "0.7.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -59,6 +59,7 @@ KB_OPTIONS_EXPORTS(lappland)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_slashReach = 15, s_slashAngle = 8, s_slashShare = 0.8f, s_slashDelay = 0.2f, s_slashBase = 110, s_slashAp = 3;
 static float s_slashDamage = 554;   /* her slash's own damage before her bonuses (0: a share of the swing's, as before 0.6.2) */
+static float s_s3Ap = 10;           /* Wolf's Path's cuts go through armour up to this (Yui: the dash did not damage War Striders) */
 static float s_s3Radius = 10;       /* Wolf's Path (the step) cuts every enemy within this far of her way, in every direction */
 static int s_slashTargets = 1;
 static int s_slashCrescent = 1;  /* her slash is drawn as a black crescent with a white glow, and the bolt's own look is hidden (read at start-up) */
@@ -113,7 +114,7 @@ static int s_coop = 1;           /* co-op handling (0: every machine acts as if 
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
-    KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_damage", s_slashDamage, 0, 100000), KB_F("s3_radius", s_s3Radius, 1, 40), KB_F("slash_base", s_slashBase, 1, 100000),
+    KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_damage", s_slashDamage, 0, 100000), KB_F("s3_radius", s_s3Radius, 1, 40), KB_F("s3_ap", s_s3Ap, 0, 12), KB_F("slash_base", s_slashBase, 1, 100000),
     KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("silence_mark", s_silenceMark, 0, 1), KB_F("mark_size", s_markSize, 0.2, 5), KB_F("spark_size", s_sparkSize, 0, 6), KB_I("slash_crescent", s_slashCrescent, 0, 1), KB_F("crescent_size", s_crescentSize, 0.5, 10), KB_F("crescent_speed", s_crescentSpeed, 5, 200), KB_F("crescent_tilt", s_crescentTilt, 0, 80), KB_F("crescent_lean", s_crescentLean, 0, 85), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
     KB_I("left_sword", s_leftSword, 0, 1), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
     KB_F("left_turn_z", s_leftTurn[2], -180, 180), KB_F("left_x", s_leftMove[0], -1, 1), KB_F("left_y", s_leftMove[1], -1, 1), KB_F("left_z", s_leftMove[2], -1, 1),
@@ -185,6 +186,8 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; s3_radius: with the step, every enemy within this many metres of her way is cut, above and below too (the\n"
                "; slide keeps s3_width).\n"
                "s3_radius = %g\n"
+               "; s3_ap: the armour its cuts go through (0 to 12; a War Strider's is 4 to 5). The slash keeps slash_ap.\n"
+               "s3_ap = %g\n"
                "s3_distance = %g\ndash_before = %g\ndash_after = %g\ngame_fit = %d\n"
                "; dash_hold 0: she is not kept in place while the two clips play.\n"
                "dash_hold = %d\n"
@@ -232,7 +235,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
-        (double)s_s3Radius,
+        (double)s_s3Radius, (double)s_s3Ap,
         (double)s_s3Distance, (double)s_dashBefore, (double)s_dashAfter, s_gameFit, s_dashHold, s_dashAim, s_dashTeleport,
         (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashGameSlide, s_dashSlash, s_dashSlashTurn, s_dashSlashBody, s_dashSlashBase, s_dashSlashLegs, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger,
         s_parryClip,
@@ -351,13 +354,22 @@ static Other* OtherOfHit(const HfDamageEvent* d)
  * damage: Mostima's, Ascalon's and Loreley's way) ------------------------------------------------------------------- */
 #define TICKS 64
 /* (owner: 0 hers; else the player it was fired for, g_others[owner - 1]) */
-static struct { uint32_t e; int left; double until; int32_t amount; int owner; } g_tick[TICKS];
+static struct { uint32_t e; int left; double until; int32_t amount; int owner; float ap; } g_tick[TICKS];
+static float g_hurtAp;   /* the armour the next rounds go through (0: the slash's) */
+static unsigned g_tickTurned;
 static int Hurt(uint32_t e, double amount, int owner)
 {
     float q[3];
     if (!g_tickType || amount < 1 || !TargetPos(e, 0, q)) return 0;
-    float from[3] = {q[0], q[1], q[2] + 1.5f}, dir[3] = {0, 0, -1};
+    float from[3] = {q[0], q[1], q[2] + 1.5f}, dir[3] = {0, 0, -1}, root[3];
+    uint8_t dsc[24];
     int slot = -1;
+    /* (a tall enemy: from over its top, or the round starts inside its hull and meets nothing) */
+    if (Descriptor(e, dsc) && UnitNode(Word(dsc + 12), 0, root))
+    {
+        float top = UnitTop(Word(dsc + 12), root);
+        if (isfinite(top) && top > 0.3f && top < 40 && root[2] + top + 0.5f > from[2]) from[2] = root[2] + top + 0.5f;
+    }
     for (int j = 0; j < TICKS; j++) if (g_tick[j].e == e) { slot = j; break; }
     for (int j = 0; j < TICKS && slot < 0; j++) if (!g_tick[j].e || g_tick[j].until < g_now) slot = j;
     if (slot < 0) return 0;
@@ -368,6 +380,7 @@ static int Hurt(uint32_t e, double amount, int owner)
     g_tick[slot].until = g_now + 2;
     g_tick[slot].amount = (int32_t)fmin(amount, 2e9);
     g_tick[slot].owner = owner;
+    g_tick[slot].ap = g_hurtAp;
     g_ticks++;
     return 1;
 }
@@ -1709,7 +1722,9 @@ static void CutMessage(uint64_t peer, uint32_t caster, const void* payload, uint
         float p[3];
         if (!e || !FoeKind(res) || !Alive(e) || !TargetPos(e, res, p) || Dist2(p, at) > (52.0f + s_s3Distance) * (52.0f + s_s3Distance)) continue;
         AddFoe(e, res);
+        g_hurtAp = s_s3Ap;
         cut += Hurt(e, c.amount, (int)(o - g_others) + 1);
+        g_hurtAp = 0;
     }
     if (g_served[2] < 20) Log("co-op: %d of %u enemies cut for player %016llx's Wolf's Path, %d each", cut, c.count, (unsigned long long)peer, c.amount);
     g_served[2] += (unsigned)cut;
@@ -2946,8 +2961,8 @@ static void TpFrame(uint32_t me)
         g_tp.outAt = g_now + fminf(fmaxf(s_dashAfter, 0), 1.2f);
         g_tp.moveAt = g_now;
         if (g_paths <= PATH_LOGS)
-            Log("Wolf's Path: %.1f m, %d enem%s cut for %.0f each%s; %u hits on her came to nothing and %u dives were held so far", (double)g_tp.dist, g_path.ncut, g_path.ncut == 1 ? "y" : "ies",
-                s_s3Damage * Mult(), Asks() ? " (asked of the host)" : "", atomic_load(&g_pathSaved), atomic_load(&g_divesHeld));
+            Log("Wolf's Path: %.1f m, %d enem%s cut for %.0f each%s; %u hits on her came to nothing and %u dives were held so far; her damage rounds so far: %u sent, %u landed, %u turned by armour", (double)g_tp.dist, g_path.ncut, g_path.ncut == 1 ? "y" : "ies",
+                s_s3Damage * Mult(), Asks() ? " (asked of the host)" : "", atomic_load(&g_pathSaved), atomic_load(&g_divesHeld), g_ticks, g_tickHits, g_tickTurned);
         return;
     }
     if (g_now < g_tp.outAt)
@@ -3046,7 +3061,7 @@ static void PathCuts(const float at[3])
         if (had) continue;
         g_path.cut[g_path.ncut++] = e;
         if (Asks()) { uint32_t net = NetOf(e); if (net && ask.count < CUT_MAX) ask.net[ask.count++] = net; }
-        else if (Hurt(e, amount, 0)) g_pathCuts++;
+        else { g_hurtAp = s_s3Ap; if (Hurt(e, amount, 0)) g_pathCuts++; g_hurtAp = 0; }
     }
     if (!ask.count) return;
     ask.amount = (int32_t)fmin(amount, 1e7);
@@ -3751,7 +3766,7 @@ static void ReadoutInstall(void)
 static void HitBefore(KbHitCall* c)
 {
     int wolf = Wolf();
-    if (c->kind != KB_HIT_CALC || (s_slashAp <= 0 && !(wolf && s_s2Ap > 0))) return;
+    if (c->kind != KB_HIT_CALC || (s_slashAp <= 0 && s_s3Ap <= 0 && !(wolf && s_s2Ap > 0))) return;
     uint32_t me = atomic_load(&g_avatar);
     uint8_t h[HIT_SIZE];
     if (!me || !ReadAt((uintptr_t)c->hit, h, sizeof h)) return;
@@ -3761,9 +3776,11 @@ static void HitBefore(KbHitCall* c)
     if (kind == 0)
     {
         int owed = 0;
-        for (int i = 0; i < TICKS && !owed; i++) owed = g_tick[i].e == target && g_tick[i].left > 0;
+        float own = 0;
+        for (int i = 0; i < TICKS && !owed; i++) if (g_tick[i].e == target && g_tick[i].left > 0) { owed = 1; own = g_tick[i].ap; }
         if (!owed) return;
         ap = wolf && s_s2Ap > s_slashAp ? s_s2Ap : s_slashAp;
+        if (own > ap) ap = own;
     }
     else if ((kind == 5 || kind == 6 || kind == 7) && wolf) ap = s_s2Ap;
     if (ap <= 0) return;
@@ -3854,6 +3871,15 @@ static int HitFoe(uint32_t e, uint64_t res, uint32_t* of)
  * and of the rounds fired here for them (docs/lappland-design.md, "Co-op"). */
 static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
+    /* (a damage round that armour turned is told: Yui, "it didnt damage the warstriders") */
+    if (!e->cancel && d->amount <= 0 && d->target != me && d->kind == 0 && MineHit(d))
+        for (int j = 0; j < TICKS; j++)
+            if (g_tick[j].e == d->target && g_tick[j].left > 0 && g_tick[j].until >= g_now)
+            {
+                g_tick[j].left--;
+                if (g_tickTurned++ < 16) Log("her damage round on entity %u dealt nothing (the game's amount %d; its armour penetration %.0f): armour turned it", d->target, d->amount, (double)g_tick[j].ap);
+                break;
+            }
     if (e->cancel || d->amount <= 0 || d->target == me) return;
     /* a damage round landing on an enemy it was spawned over: her slash or Wolf's Path, or another player's */
     if (d->kind == 0 && MineHit(d))
@@ -4244,7 +4270,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"slash_reach", &s_slashReach, NULL}, {"slash_angle", &s_slashAngle, NULL}, {"slash_share", &s_slashShare, NULL}, {"slash_targets", NULL, &s_slashTargets},
-    {"slash_delay", &s_slashDelay, NULL}, {"slash_damage", &s_slashDamage, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"silence_mark", NULL, &s_silenceMark}, {"mark_size", &s_markSize, NULL}, {"spark_size", &s_sparkSize, NULL}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
+    {"slash_delay", &s_slashDelay, NULL}, {"slash_damage", &s_slashDamage, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"s3_ap", &s_s3Ap, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"silence_mark", NULL, &s_silenceMark}, {"mark_size", &s_markSize, NULL}, {"spark_size", &s_sparkSize, NULL}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
     {"left_sword", NULL, &s_leftSword}, {"left_turn_x", &s_leftTurn[0], NULL}, {"left_turn_y", &s_leftTurn[1], NULL}, {"left_turn_z", &s_leftTurn[2], NULL},
     {"left_x", &s_leftMove[0], NULL}, {"left_y", &s_leftMove[1], NULL}, {"left_z", &s_leftMove[2], NULL},
     {"silence_seconds", &s_silenceSeconds, NULL}, {"silence_calls", NULL, &s_silenceCalls},

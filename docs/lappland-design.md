@@ -181,6 +181,9 @@ Where she lands (`TpSafeSpot`, Ascalon's checks on the kit base):
 | Her room | `game_fit` 1: the game's own fit test (`kitbase/kb_fit.h`), as the Melee Sword commission. Not asked: the mod's looks |
 
 - Spots are tried from `s3_distance` down to 2 m, 0.5 m apart. The first safe one is taken.
+- Its cuts go through armour up to `s3_ap` (10, 0.7.4). They had the slash's `slash_ap` (3), and five steps cut a
+  War Strider (armour 4 to 5) for nothing (0.7.3, played). A damage round falls from over the enemy's top, and one
+  that armour turned is logged.
 - She goes the way the camera looks (`dash_aim` 1, 0.7.2). Her own movement decided it before: backing off or pushed
   by a hit, she went backward (0.7.1, played). `dash_aim` 0 keeps that.
 - No look for an enemy over a spot (0.7.2): big enemies carry wide zones a look meets, and every spot near a War

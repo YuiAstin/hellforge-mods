@@ -60,6 +60,8 @@ static const OpRow kOpRows[] = {
      "Metres on she is set down. A nearer spot is taken when the far one is not safe. No hit lands on her meanwhile.", NULL, 1, OP_LIVE},
     {"s3_radius", "Wolf's Path", "Radius", OP_SLIDER, 1, 20, 0.5f,
      "Metres from her path, in every direction, an enemy is still cut. Tall enemies count by their own height.", NULL, 1, OP_LIVE},
+    {"s3_ap", "Wolf's Path", "Armour Penetration", OP_SLIDER, 0, 12, 1,
+     "The armour her cuts go through. A War Strider's is 4 to 5.", NULL, 1, OP_LIVE},
     {"dash_before", "Wolf's Path", "Dash Clip Before", OP_SLIDER, 0, 1, 0.05f,
      "Seconds her dash clip plays where she starts, before she goes. Its move takes 0.33 s.", NULL, 1, OP_LIVE},
     {"dash_after", "Wolf's Path", "Recovery After", OP_SLIDER, 0, 1, 0.05f,
