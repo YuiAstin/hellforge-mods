@@ -24,7 +24,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -379,7 +379,7 @@ static void JobFrame(void)
     uint64_t unit = 0;
     int ready = UnitReady(en->res, &unit);
     if (ready == 0)
-        Say("Refused: %s is not in this mission (only the tanks and the Vox Engine are added to a bot mission's list).", en->name);
+        Say("Refused: %s is not in this mission (only the Automatons of the game's own roster are added to a bot mission's list).", en->name);
     if (ready != 1)
     {
         Log("refused: %s (%016llX): %s (package %s)", en->name, (unsigned long long)en->res,
@@ -715,11 +715,15 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log("Spawner " VERSION ": enemies on demand (End)");
     static HfScreen screen = {sizeof(HfScreen), "Spawner", VK_END, HF_SCREEN_MODAL, NULL, Draw, NULL, NULL};
     if (!api->add_screen(mod, &screen)) Log("the screen was refused (modloader.log says why): End does nothing");
-    /* The Automaton tanks and the Vox Engine in their faction's roster, so a bot mission loads them (the comment at
-     * the top). 0.2.0 gave every listed enemy a row and the game crashed loading a bot mission
-     * (helldivers2.exe+0x99D7CD, reading 0x58, 7 s after the mission's packages were asked for): which enemy's
-     * packages did it is not known, so only these four, which ordinary missions load, have one. */
-    static const char* const kHeld[] = {"Annihilator Tank", "Shredder Tank", "Barrager Tank", "Vox Engine"};
+    /* The Automatons the game's own roster has, each in a row of this mod's, so a bot mission loads them all (the
+     * comment at the top). 0.2.0 gave every listed enemy a row and the game crashed loading a bot mission
+     * (helldivers2.exe+0x99D7CD, reading 0x58, 7 s after the mission's packages were asked for). Five listed bots have
+     * no row in the game's roster (Yui: unreleased units, the Ivory Legion's): the mission's loader has nothing to
+     * load for one, so those get no row. The bugs and the Illuminate get none yet. */
+    static const char* const kHeld[] = {"Trooper", "Raider", "Marauder", "Scout Raider", "Assault Raider", "Rocket Raider", "Brawler", "Pyro Trooper", "Commissar",
+        "Berserker", "Devastator", "Heavy Devastator", "Rocket Devastator", "Conflagration Devastator", "Agitator", "Radical", "Scout Strider",
+        "Reinforced Scout Strider", "Hulk Bruiser", "Hulk Scorcher", "Hulk Obliterator", "Gunship", "Annihilator Tank", "Shredder Tank", "Barrager Tank",
+        "War Strider", "Factory Strider", "Vox Engine"};
     if (api->size >= offsetof(HfApi, add_enemy) + sizeof api->add_enemy && api->add_enemy)
     {
         static char names[NENEMIES][40];
@@ -729,7 +733,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         for (int i = 0; i < NENEMIES; i++)
         {
             int held = 0;
-            for (unsigned k = 0; k < sizeof kHeld / sizeof *kHeld; k++) held |= !strcmp(kEnemies[i].name, kHeld[k]);
+            for (unsigned k = 0; k < sizeof kHeld / sizeof *kHeld; k++) held |= kEnemies[i].faction == AUTOMATONS && !strcmp(kEnemies[i].name, kHeld[k]);
             if (!held) continue;
             asked++;
             HfEnemy row = {sizeof row};
@@ -743,7 +747,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
             row.flags = HF_ENEMY_ALWAYS_LOADED;
             if (api->add_enemy(mod, &row)) { refused++; Log("roster row refused for %s (%s)", kEnemies[i].name, api->last_log ? api->last_log(mod) : ""); }
         }
-        Log("roster rows asked for %d enemies (%d refused): a bot mission loads the tanks and the Vox Engine", asked, refused);
+        Log("roster rows asked for %d enemies (%d refused): a bot mission loads every Automaton the game has a roster row for", asked, refused);
     }
     else Log("this HellForge has no add_enemy: only enemies the mission has can be spawned");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
