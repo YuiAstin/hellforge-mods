@@ -52,6 +52,8 @@ static const OpRow kOpRows[] = {
      "On: her own dash clip before and her recovery after. Off: neither.", NULL, 1, OP_LIVE},
     {"dash_slash_legs", "Wolf's Path", "Free Her Legs", OP_TOGGLE, 0, 1, 1,
      "On: the game's foot placement is off for her while her pose shows, so her legs are the pose's. Off: it stays on.", NULL, 1, OP_LIVE},
+    {"dash_hold", "Wolf's Path", "Keep Her In Place", OP_TOGGLE, 0, 1, 1,
+     "On: she stays where she is while her dash clip and her recovery play. Off: she can move through them.", NULL, 1, OP_LIVE},
     {"game_fit", "Wolf's Path", "Ask The Game Where She Fits", OP_TOGGLE, 0, 1, 1,
      "On: she lands only where the game itself says she has room. Off: the mod's own looks decide.", NULL, 1, OP_LIVE},
     {"dash_teleport", "Wolf's Path", "Step Instead Of Slide", OP_TOGGLE, 0, 1, 1,

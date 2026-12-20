@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.5.2 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.5.3 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -156,13 +156,18 @@ Where she lands (`TpSafeSpot`, Ascalon's checks on the kit base):
 | Check | Refuses |
 |---|---|
 | A surface at the spot | Bodies, leaves, enemies' backs, zone faces and ground that is underground |
-| Height | A rise over 0.6 of the distance (1 m at least) or a drop over 3 m |
+| Height | A rise over 0.6 of the distance (1 m at least) or a drop over 12 m |
 | The way | Anything solid at waist or head height, looked for both ways. An enemy is no wall; a spawner structure is |
 | The ground under her head there | A spot whose surface a look down from her head does not meet |
 | Her room | `game_fit` 1: the game's own fit test (`kitbase/kb_fit.h`), as the Melee Sword commission. Not asked: the mod's looks |
 
 - Spots are tried from `s3_distance` down to 2 m, 0.5 m apart. The first safe one is taken.
 - A spot under a huge enemy is refused. One among enemies is not: the game's test decides her room.
+- A unit met within 3.5 m of a known enemy is a part of it and no wall (0.5.3, not yet seen in play). A big enemy is
+  many units and the kit knows one. Played (0.5.2): an enemy 0.4 to 2.4 m ahead refused every spot.
+- Open: at one place she was back where she pressed within 2.4 s of the step, three times. The fit test had said she
+  fits. For 4 s after a step the log tells a move of over 3 m between two frames. `dash_hold` 0 lets her move
+  through the two clips.
 
 Her two clips (0.5.1, not yet seen in play). Yui: a still pose was "a little stiff because of no leading and
 recovery".
