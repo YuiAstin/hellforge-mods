@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.lappland",
   "name": "Lappland",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "icon": "icon.png",
   "description": "Lappland's kit from Arknights for your Helldiver: a Lord whose swings reach out and whose hits silence. Her swords (Z): her two swords in her hands, in your sidearm's place; Z again puts them away. Her trait, talent and skills also work with any other melee weapon. Lord: each melee swing also sends a black crescent along your aim: 554 damage, medium armour penetration, to every enemy it sweeps within 15 m. Spiritual Destruction: an enemy her swing, slash or dash hits is silenced for 5 s: no call for reinforcements, summon, leap, charge or spit, only its plain attacks; a mark shows over it. Sundial: charged by 30 of her hits, then on until she dies: +70% melee and slash damage, 40% of the hits on her cancelled. Wolf Spirit (X): charged by 17 of her hits: 20 s of +120% damage, 2 crescents a swing, and her hits through any armour. Wolf's Path (C): a step of 10 m the way you look, through enemies: everything within 10 m of her way is cut for 600 through any armour and silenced, and no hit lands on her meanwhile; cooldown 12 s. Wolf's Shroud: with a melee weapon in hand, right-click just before a hit lands to parry it: the hit does nothing, the attacker is stunned, and for 6 s she leaves smoke where she goes; in her smoke enemies see her 85% less far and lose her. Co-op handling is built in and not yet tested with other players. Pick Lappland in the character picker on the options screen (F9). Her HUD needs Bingus Shared Loader and HD2Runtime. No character model included.",
   "gameplay": true,

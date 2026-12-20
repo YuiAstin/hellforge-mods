@@ -54,6 +54,7 @@ kitbase/                 source of truth (header-only)
   kb_allies.h            layer 2: shield pools on her allies or herself, taking hits first (Alva; Hina's shield)
   kb_wield.h             layer 2: a weapon or backpack of the kit's own into her hands or onto her back, hers given
                          back; magazines and backpack ammunition (W's King of Hearts, Hina's gun)
+  kb_offhand.h           layer 2: a model in her other hand, hung on one of her joints by the engine's unit link
   kb_guard.h             layer 2: a hit on her before it lands: a share of it, a leap's landing, a fatal hit
   hud/bindings.lua       HUD: key bindings (Mod Bindings Menu) the always-show-cooldowns option and the roster picker
                          (both left off the Mod Options Menu when the options screen is there: its HUD row and character column)
@@ -334,6 +335,22 @@ Not covered yet, to find out in a co-op test (the Acolyte Staff does not answer 
 First user: the Melee Sword commission (private repo, 0.8.0). Lappland (0.3.0) is the first kit: its host acts for
 every player who plays her (docs/lappland-design.md, "Co-op"). The released kits are unchanged until they adopt it.
 
+
+## A model in her other hand (kb_offhand.h)
+
+A second sword or gun that is only a model: a unit with no physics and no entity, hung on one of her joints.
+
+- **Why a link.** A unit set at a hand's joint from the kit's update reads last frame's joint, so it trails the hand
+  by a frame. A linked unit is placed by the engine after the animation, as a weapon's attachments are.
+- **Use.** `KbOffInstall()` once, after `exe` is known. Each frame while it shows:
+  `KbOffPut(&off, resource, herUnit, "attach_hand_l", hold)`. `KbOffLoose(&off)` when it does not show or she dies.
+  `KbOffForget(&off, "name")` at a mission's end.
+- **`hold`.** 12 floats in the joint's frame: the model's x, y and z axes, then its place in metres.
+- **The kit's part.** Loading the unit's package, showing and hiding it, and a fallback when `kb_offReady` is 0.
+- **Co-op.** Per machine: each machine hangs its own copy on the Helldiver it draws.
+- **Source of the way.** Dual Pistols by endeavourxj (Nexus 19716) hangs its left pistol's attachments this way. It
+  was read as method; none of its code or assets is used. The engine calls are HellForge's named functions.
+- **First user.** Lappland 0.8.3's left sword (`left_sword` 2 keeps the per-frame way). Not yet played.
 
 ## The shared hit hook
 

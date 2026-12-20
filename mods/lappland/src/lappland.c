@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.2"
+#define VERSION "0.8.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -51,6 +51,7 @@
 /* kb_wield.h and kb_world.h both define ResOf (the same read); kb_wield's is renamed while it is included */
 #define ResOf ResOfWield
 #include "kitbase/kb_wield.h"
+#include "kitbase/kb_offhand.h"
 #undef ResOf
 
 KB_ROSTER_EXPORTS(lappland)
@@ -121,7 +122,7 @@ static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
     KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_damage", s_slashDamage, 0, 100000), KB_F("s3_radius", s_s3Radius, 1, 40), KB_F("s3_ap", s_s3Ap, 0, 12), KB_I("dash_sound", s_dashSound, 0, 1), KB_F("dash_volume", s_dashVolume, 0, 2), KB_I("parry_sound", s_parrySound, 0, 1), KB_F("parry_volume", s_parryVolume, 0, 2), KB_F("slash_base", s_slashBase, 1, 100000),
     KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("silence_mark", s_silenceMark, 0, 1), KB_F("mark_size", s_markSize, 0.2, 5), KB_F("spark_size", s_sparkSize, 0, 6), KB_I("slash_crescent", s_slashCrescent, 0, 1), KB_F("crescent_size", s_crescentSize, 0.5, 10), KB_F("crescent_speed", s_crescentSpeed, 5, 200), KB_F("crescent_tilt", s_crescentTilt, 0, 80), KB_F("crescent_lean", s_crescentLean, 0, 85), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
-    KB_I("left_sword", s_leftSword, 0, 1), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
+    KB_I("left_sword", s_leftSword, 0, 2), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
     KB_F("left_turn_z", s_leftTurn[2], -180, 180), KB_F("left_x", s_leftMove[0], -1, 1), KB_F("left_y", s_leftMove[1], -1, 1), KB_F("left_z", s_leftMove[2], -1, 1),
     KB_F("silence_seconds", s_silenceSeconds, 0, 60), KB_I("silence_calls", s_silenceCalls, 0, 1),
     KB_I("s1_hits", s_s1Hits, 1, 1000), KB_F("s1_mult", s_s1Mult, 0, 10), KB_F("s1_resist", s_s1Resist, 0, 1),
@@ -166,8 +167,9 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; across, over every silenced enemy.\n"
                "spark_size = %g\nsilence_mark = %d\nmark_size = %g\n"
                "slash_shot = %d\nshot_ends = %d\nshot_speed = %g\nslash_reach = %g\nslash_angle = %g\nslash_share = %g\nslash_targets = %d\nslash_delay = %g\nslash_base = %g\nslash_ap = %g\n"
-               "; Her swords (key_s1): left_sword 1 shows the second one at her left hand. It is held as her right hand holds\n"
-               "; its own; left_turn_x, _y, _z turn it about its own axes (degrees) and left_x, _y, _z move it along them (m).\n"
+               "; Her swords (key_s1): left_sword 1 shows the second one at her left hand (2: set there each frame, as before\n"
+               "; 0.8.3, a frame behind the hand). It is held as her right hand holds its own; left_turn_x, _y, _z turn it\n"
+               "; about its own axes (degrees) and left_x, _y, _z move it along them (m).\n"
                "left_sword = %d\nleft_turn_x = %g\nleft_turn_y = %g\nleft_turn_z = %g\nleft_x = %g\nleft_y = %g\nleft_z = %g\n"
                "; Spiritual Destruction: an enemy her swing or slash hits is silenced for silence_seconds s: its special\n"
                "; abilities cannot be used, its plain attacks stay. silence_calls (1): a silenced enemy's call brings no\n"
@@ -1558,7 +1560,9 @@ static void FxFrame(void)
         }
     }
 }
-/* her left hand's sword (g_left: its unit) */
+/* her left hand's sword (g_left: its unit). g_off: it hung on her left hand's joint (kitbase), so that it moves with
+ * the hand; set each frame instead where the engine's link is not there, or with left_sword 2. */
+static KbOff g_off;
 static int g_leftShown;
 static float g_hold[12];         /* how her right hand holds its sword: the sword's axes (9) and place (3) in the hand's frame */
 static int g_holdKnown;
@@ -1574,7 +1578,7 @@ static void LeftFrame(void)
     /* shown while the right one is the weapon in her hand */
     int held = s_leftSword && g_unitsReady && g_w == W_HELD && g_alive && g_now > g_wSwapAt + 0.3 && rec && ReadAt(rec, slots, sizeof slots) &&
                slots[1] == g_sword && slots[7] == 2 && Descriptor(me, d) && Quad(d) == AVATAR;
-    if (!held) { LeftShow(0); return; }
+    if (!held) { KbOffLoose(&g_off); LeftShow(0); return; }
     uint32_t unit = Word(d + 12), swordUnit = UnitOf(g_sword);
     const float* hr = HandPose(unit, 1);
     float r[16], l[16];
@@ -1604,7 +1608,8 @@ static void LeftFrame(void)
         }
     }
     if (!g_holdKnown) { LeftShow(0); return; }
-    if (!g_left)
+    int hang = kb_offReady && s_leftSword == 1;
+    if (!g_left && !hang)
     {
         void* world = s_mainWorld();
         if (!world || !g_leftUnit || !(s_canGet(UNIT_TYPE, g_leftUnit) & 1)) return;
@@ -1624,6 +1629,14 @@ static void LeftFrame(void)
     for (int a = 0; a < 3; a++)
         for (int k = 0; k < 3; k++) h[3 * a + k] = t[3 * a] * g_hold[k] + t[3 * a + 1] * g_hold[3 + k] + t[3 * a + 2] * g_hold[6 + k];
     for (int k = 0; k < 3; k++) h[9 + k] = g_hold[9 + k] + s_leftMove[0] * g_hold[k] + s_leftMove[1] * g_hold[3 + k] + s_leftMove[2] * g_hold[6 + k];
+    if (hang)
+    {
+        if (!g_leftUnit || !KbOffPut(&g_off, g_leftUnit, unit, "attach_hand_l", h)) { LeftShow(0); return; }
+        if (g_left != g_off.unit) { if (g_left) s_unitShow(g_left, 0, 1); g_left = g_off.unit; g_leftShown = 1; Log("her swords: her left sword is unit %08x, hung on her left hand", g_left); }
+        LeftShow(1);
+        return;
+    }
+    KbOffLoose(&g_off);
     float pose[16];
     for (int a = 0; a < 3; a++)
         for (int j = 0; j < 3; j++) pose[3 * a + j] = h[3 * a] * l[j] + h[3 * a + 1] * l[4 + j] + h[3 * a + 2] * l[8 + j];
@@ -4306,6 +4319,7 @@ static void Reset(const char* why)
     /* her swords go with the mission's world: the weapon's entity, and the left one's unit */
     g_w = W_IDLE;
     g_sword = g_wNew = g_left = 0;
+    KbOffForget(&g_off, "her left sword");
     memset(g_card, 0, sizeof g_card);   /* (the old world took the cards) */
     memset(g_spark, 0, sizeof g_spark);
     memset(g_mark, 0, sizeof g_mark);
@@ -4338,6 +4352,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     KbFitInit();
     WieldPins();
     UnitsInstall();
+    KbOffInstall();
     g_staminaOk = hf->code_matches(game + 0xA50E2D, "f3 42 0f 11 8c 11 54 78 54 00");
     /* the interrupt and its one caller, as reviewed (Silence Probe) */
     if (hf->code_matches(game + 0x7CB610, "44 89 4c 24 20 44 89 44 24 18 53 55 56 57 41 55 41 56 41 57 48 81 ec a0 00 00 00 33 f6 8b da 3b 15") &&
