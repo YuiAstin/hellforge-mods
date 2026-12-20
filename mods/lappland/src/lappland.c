@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.2"
+#define VERSION "0.7.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1445,6 +1445,8 @@ static void FxFrame(void)
         uint32_t e = g_mark[i].ent;
         if (!e) continue;
         int on = s_silenceMark && g_unitsReady && g_now < g_mark[i].until && Alive(e) && Descriptor(e, d) && UnitNode(Word(d + 12), 0, root);
+        /* (her HUD draws the mark on the screen where it runs: Yui, "do it on the hud". The card is for a player without it.) */
+        if (on && GetTickCount64() - atomic_load(&g_hudMs) < 1500) on = 0;
         if (!on)
         {
             if (g_mark[i].unit && g_mark[i].shown) { s_unitShow(g_mark[i].unit, 0, 1); g_mark[i].shown = 0; }
@@ -4295,6 +4297,33 @@ HF_MOD_EXPORT LapplandHud* lappland_hud_state(void)
     return &g_hud;
 }
 /* in-game key bindings: the HUD registers her three keys with Mod Bindings Menu and passes each press here */
+/* her silence marks for the HUD: 5 floats each (the point over the enemy, the mark's age in seconds, its size in
+ * metres); how many */
+HF_MOD_EXPORT int lappland_marks(unsigned version, float* out, int max)
+{
+    int n = 0;
+    if (version != 1 || !out || !g_inMission || !s_silenceMark) return 0;
+    for (int i = 0; i < MARKS && n < max; i++)
+    {
+        uint8_t d[24];
+        float root[3];
+        uint32_t e = g_mark[i].ent;
+        if (!e || !(g_now < g_mark[i].until) || !Alive(e) || !Descriptor(e, d) || !UnitNode(Word(d + 12), 0, root)) continue;
+        if (!(g_mark[i].top > 0)) { g_mark[i].top = UnitTop(Word(d + 12), root); if (!(g_mark[i].top > 0.3f)) g_mark[i].top = 2.0f; }
+        float size = fminf(fmaxf(s_markSize, 0.2f), 5);
+        out[n * 5] = root[0]; out[n * 5 + 1] = root[1]; out[n * 5 + 2] = root[2] + g_mark[i].top + 0.35f + size * 0.5f;
+        out[n * 5 + 3] = (float)(g_now - g_mark[i].since); out[n * 5 + 4] = size;
+        n++;
+    }
+    return n;
+}
+/* where her head is, about: the HUD takes the camera nearest it for hers */
+HF_MOD_EXPORT int lappland_view(unsigned version, float* out)
+{
+    if (version != 1 || !out || !g_inMission || !PlayerPose(out, NULL)) return 0;
+    out[2] += 1.6f;
+    return 1;
+}
 HF_MOD_EXPORT int lappland_input(unsigned version, int skill)
 {
     if (version != 1) return 0;

@@ -27,7 +27,7 @@ handling (0.3.0) and a silenced caller are not yet seen in play.
 | Co-op: the host acts for every player who plays her; her swords drawn on every machine | Built, not played by two players |
 | Wolf's Shroud: her parry and its smoke trail (0.4.0) | Built, not yet seen in play |
 | Her deflect clip on the right-click (`parry_clip`, 0.5.4): her left sword swept up in 0.33 s, on her left arm only | Built, not yet seen in play |
-| The silence mark: a black bolt with an X over a silenced enemy (`silence_mark`, 0.6.4) | Built, not yet seen in play |
+| The silence mark: a black bolt with an X over a silenced enemy (`silence_mark`), drawn by her HUD as a masked picture (0.7.3); the shader card of 0.6.4 without the HUD | Built, not yet seen in play |
 | The blink swing and its two poses, her parry's pose | Not built |
 
 ## Her official kit, in short
@@ -402,7 +402,10 @@ smoke she can vanish in.
   instead of a cooldown, and Wolf's Path its seconds. With the list closed, only what runs or waits on a key shows.
 - Her keys can be set in the game's own bindings; the `.ini`'s keys keep working.
 - The HUD is `data/9ba626afa44a3aa3.patch_0`; her clips are `patch_1`.
-- A silence mark over silenced enemies, as W's frozen mark.
+- A silence mark over silenced enemies, as W's stunned sign: `lappland_marks` gives the HUD each mark's point, age and
+  size, and the HUD draws `lappland_silence.png` there (red channel: the black, green: the white outline).
+  - The card in the world showed as a patch against explosions, which the scene copy behind it lacks (0.6.4, played).
+  - While the HUD reads her state the card is not shown.
 - Her page on the options screen (F9) with a SKILLS view, and her place in the character picker.
 
 ## Co-op: which machine does what

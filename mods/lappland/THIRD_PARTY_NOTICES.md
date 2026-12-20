@@ -7,7 +7,11 @@ licensed: its licence is kept in LICENSE-Helldiver-Survival-Rework.txt. Their re
 SkyeShade** (https://github.com/SkyeShade/HD2Runtime).
 
 Lappland is a character of Arknights (Hypergryph / Yostar). This is an unofficial fan mod; no character model is
-included. The mod icon is the author's own placeholder.
+included.
+
+**Chef Shared Loader by Th3chef** (https://github.com/Th3chef/Chef-Shared-Loader): finding the view camera, projecting
+a world point to the screen and the behind-the-camera check in her HUD, used with Th3chef's permission. None of the
+loader itself is included.
 
 ## Models
 

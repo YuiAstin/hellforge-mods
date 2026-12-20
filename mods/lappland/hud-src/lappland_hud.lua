@@ -28,6 +28,8 @@ end
 local ffi = require('ffi')
 pcall(ffi.cdef, [[
 typedef struct lpdhud1_state { uint32_t version, in_mission; float cd[3], cd_max[3]; uint32_t on[3]; float wolf_left, wolf_max; uint32_t swords; uint32_t keys[3]; char key_label[3][24]; } lpdhud1_state;
+typedef int (*lpdhud1_marks)(unsigned int version, float *out, int max);
+typedef int (*lpdhud1_view)(unsigned int version, float *out);
 void *lpdhud1_GetModuleHandleA(const char *name) __asm__("GetModuleHandleA");
 void *lpdhud1_GetProcAddress(void *module, const char *name) __asm__("GetProcAddress");
 ]])
@@ -240,6 +242,7 @@ end
 local SHORT = {'S1', 'S2', 'S3'}
 
 local state, refresh, find_wait = nil, nil, 0
+local marksfn, viewfn = nil, nil
 local function find(dt)
     if state ~= nil then refresh() return state end
     find_wait = find_wait - dt
@@ -253,6 +256,9 @@ local function find(dt)
     local s = fn()
     if s == nil or s.version < 1 then return nil end
     refresh = function() fn() end
+    local p3, p4 = k32.lpdhud1_GetProcAddress(module, 'lappland_marks'), k32.lpdhud1_GetProcAddress(module, 'lappland_view')
+    if p3 ~= nil then marksfn = ffi.cast('lpdhud1_marks', p3) end
+    if p4 ~= nil then viewfn = ffi.cast('lpdhud1_view', p4) end
     state = s
     log('[Lappland HUD] connected to Lappland')
     return state
@@ -434,12 +440,130 @@ local function abilities(d, box, only)
     for k, i in ipairs(shown) do ability(d, i, x, y + (k - 1) * step, size, a) end
 end
 
+------------------------------------------------------------------------------------------- her silence marks --
+-- A black bolt with an X over each silenced enemy, outlined in white, drawn on the screen as the game draws its own
+-- marks: a picture whose channels are masks (red: the black, green: the white). Parts adapted from Chef Shared Loader
+-- by Th3chef (github.com/Th3chef/Chef-Shared-Loader, src/loader.lua), as the other kits' markers are, with Th3chef's
+-- permission: the view camera (a living unit with Unit.num_cameras > 0, searched a few hundred units a frame; the one
+-- nearest her head, which lappland.dll's lappland_view gives), a world point projected with Camera.world_to_screen
+-- (bottom-left origin) and the behind-the-camera check.
+local function S_() return rawget(_G, 'stingray') end
+local CAM = {unit = nil, list = nil, i = 0, retry = 0, checked = 0, told = 0}
+local vbuf, mbuf, mk_t = ffi.new('float[3]'), ffi.new('float[320]'), 0
+local function cam_gap(s, u, hx, hy, hz)
+    local okc, c = pcall(s.Unit.camera, u, 1)
+    if not (okc and c) then return nil end
+    local okp, p = pcall(s.Camera.world_position, c)
+    if not (okp and p) then return nil end
+    local x, y, z = s.Vector3.to_elements(p)
+    if type(x) ~= 'number' then return nil end
+    return math.sqrt((x - hx) ^ 2 + (y - hy) ^ 2 + (z - hz) ^ 2)
+end
+local function cam_unit(s, t)
+    if not viewfn or viewfn(1, vbuf) ~= 1 then return nil end
+    local hx, hy, hz = vbuf[0], vbuf[1], vbuf[2]
+    if CAM.unit then
+        local ok, alive = pcall(s.Unit.alive, CAM.unit)
+        if ok and alive == true then
+            if t < CAM.checked then return CAM.unit end
+            CAM.checked = t + 1
+            local gap = cam_gap(s, CAM.unit, hx, hy, hz)
+            if gap and gap < 8 then return CAM.unit end
+        end
+        CAM.unit = nil
+    end
+    if not CAM.list then
+        if t < CAM.retry then return nil end
+        local okw, w = pcall(s.Application.main_world)
+        if not (okw and w) then CAM.retry = t + 2; return nil end
+        local oku, units = pcall(s.World.units, w)
+        if not (oku and type(units) == 'table') then CAM.retry = t + 2; return nil end
+        CAM.list, CAM.i, CAM.best, CAM.gap, CAM.seen = units, 0, nil, nil, 0
+    end
+    local last = math.min(#CAM.list, CAM.i + 500)
+    for i = CAM.i + 1, last do
+        local u = CAM.list[i]
+        local oka, alive = pcall(s.Unit.alive, u)
+        if oka and alive == true then
+            local okn, n = pcall(s.Unit.num_cameras, u)
+            if okn and type(n) == 'number' and n > 0 then
+                CAM.seen = CAM.seen + 1
+                local gap = cam_gap(s, u, hx, hy, hz)
+                if gap and (not CAM.gap or gap < CAM.gap) then CAM.best, CAM.gap = u, gap end
+            end
+        end
+    end
+    CAM.i = last
+    if last >= #CAM.list then
+        local found = CAM.best and CAM.gap and CAM.gap < 8
+        if CAM.told < 4 then
+            CAM.told = CAM.told + 1
+            log(('[Lappland HUD] camera: %d cameras in the world, nearest to her head %s'):format(CAM.seen, CAM.gap and ('%.1f m away%s'):format(CAM.gap, found and ' (taken)' or ' (too far: none taken)') or 'none'))
+        end
+        CAM.list = nil
+        if found then CAM.unit = CAM.best; CAM.checked = t + 1; return CAM.unit end
+        CAM.retry = t + 2
+    end
+    return nil
+end
+local MARK_ICON
+do
+    local okI, handle = pcall(hd2.resources.image, 'lappland_silence')
+    if okI and handle then MARK_ICON = handle end
+end
+local marks_told = 0
+local function marks_draw(d)
+    local s = S_()
+    if not marksfn or not MARK_ICON or type(s) ~= 'table' or not (s.Unit and s.Camera and s.Vector3 and s.Quaternion and s.World and s.Application) then return end
+    local n = marksfn(1, mbuf, 64)
+    if n <= 0 then return end
+    local u = cam_unit(s, mk_t)
+    if not u then return end
+    local c = s.Unit.camera(u, 1)
+    if not c then return end
+    local cx, cy, cz = s.Vector3.to_elements(s.Camera.world_position(c))
+    local fx, fy, fz = s.Vector3.to_elements(s.Quaternion.forward(s.Camera.world_rotation(c)))
+    local W, H = d.width, d.height or (d.width * 9 / 16)
+    local bw, bh = W, H
+    if s.Application.back_buffer_size then
+        local okb, a, b = pcall(s.Application.back_buffer_size)
+        if okb and type(a) == 'number' and a > 0 then bw, bh = a, b end
+    end
+    local sc = d.scale or 1
+    local drawn = 0
+    for i = 0, n - 1 do
+        local x, y, z, age, size = mbuf[i * 5], mbuf[i * 5 + 1], mbuf[i * 5 + 2], mbuf[i * 5 + 3], mbuf[i * 5 + 4]
+        local ax, ay, az = x - cx, y - cy, z - cz
+        local ahead = ax * fx + ay * fy + az * fz
+        if ahead > 0.5 then
+            local sx, sy = s.Vector3.to_elements(s.Camera.world_to_screen(c, s.Vector3(x, y, z)))
+            if type(sx) == 'number' then
+                sx, sy = sx * W / bw, H - sy * H / bh
+                if sx > 0 and sx < W and sy > 0 and sy < H then
+                    -- as big as a card of `size` metres there would look, within bounds; it pops in over 0.15 s
+                    local r = math.max(11 * sc, math.min(52 * sc, 0.43 * size * H / math.max(ahead, 1)))
+                    r = r * (0.4 + 0.6 * math.min(1, math.max(0, age) / 0.15))
+                    d:image(MARK_ICON, sx - r, sy - r, 2 * r, 2 * r, {z = 6, colours = {r = {0, 0, 0, 255}, g = {255, 255, 255, 255}}, colour = {255, 255, 255, 255}})
+                    drawn = drawn + 1
+                end
+            end
+        end
+    end
+    if drawn > 0 and marks_told < 3 then marks_told = marks_told + 1; log(('[Lappland HUD] silence marks: %d of %d on the screen'):format(drawn, n)) end
+end
+local marks_failed = false
+
 local overlay = hd2.ui.overlay({id = 'kit', owner = OWNER})
 overlay:draw(function(d, dt)
     dt = tonumber(dt) or 0
     gfl2_step(dt)
     if not find(dt) then return end
     if state.in_mission == 0 then return end
+    mk_t = mk_t + dt
+    if not marks_failed then
+        local okM, errM = pcall(marks_draw, d)
+        if not okM then marks_failed = true; log('[Lappland HUD] the silence marks failed, off for this session: ' .. tostring(errM)) end
+    end
     local okL, box = pcall(list_box, d, dt)
     if not okL then L.on = false; log('[Lappland HUD] following the list failed, abilities always shown: ' .. tostring(box)); box = nil end
     if box == false then                 -- the list is closed: only what matters now, under where the open list ends
