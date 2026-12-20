@@ -2,6 +2,12 @@
  "_": "The options screen's Advanced section and what it leaves out (tools/optgen.py; docs/kit-base.md). advanced: [setting, group, label, tip, {step}]. hidden: in the .ini only.",
  "advanced": [
   [
+   "ch_manual",
+   "Charging Mode",
+   "Fire On Key",
+   "On: a full charge waits for your Charging Mode key (Z) and goes off when you press it. Off: it goes off with your next burst."
+  ],
+  [
    "ch_gap",
    "Charging Mode",
    "Burst Pause",

@@ -3,7 +3,8 @@
  *
  *   Fast Cartridge (passive): her guns fire fire_rate times faster (set when she equips each one).
  *   Angel's Blessings (passive): hp_mult times a Helldiver's health, and her shots deal bless_mult times their damage.
- *   Charging Mode (passive): every ch_every bursts she fires charge it; the next burst sets off ch_free more bursts of
+ *   Charging Mode (passive; ch_manual 1: on key_charge, default Z, once charged): every ch_every bursts she fires charge it;
+ *     the next burst sets off ch_free more bursts of
  *     her gun's own rounds along her aim, for free (no ammunition). A burst is a group of her rounds with gaps under
  *     ch_gap s, or her gun's burst size (WeaponData burst_rounds; 3 without one) in full-auto fire. Her rounds are
  *     counted from the magazine the HUD reads (hd2.local_player():ammo()) and passes in (exusiai_ammo).
@@ -13,6 +14,8 @@
  *     target within s3_range m by its own priority (the nearest, the most heavily armoured, whoever last hit her, the
  *     weakest) and firing every s3_every s.
  *
+ * Shooting Mode's fallback (0.3.9): when her primary's round cannot be spawned, a round of hers with its stats and the
+ * Orbital Gatling Barrage shell's blast for looks (no damage).
  * Each gun fires rounds of her own for what it hunts (copies of vanilla rounds, add_projectile, spawned from its muzzle
  * and credited to her): the pair the R-63CS Diligence Counter Sniper's (medium penetration, for whatever she hits); the
  * (pair_primary 1: her primary's own round instead, while it fires one that can be spawned); the nearest-target gun a shotgun's pellets (the SG-225 Breaker's); the armour hunter heavy penetration (the APW-1
@@ -38,7 +41,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.3.8"
+#define VERSION "0.3.9"
 
 #include <stdatomic.h>
 /* rounds the mod itself spawned since the shot counter was last read (her guns', her free bursts'): the game counts them
@@ -64,7 +67,7 @@ KB_OPTIONS_EXPORTS(exusiai)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_fireRate = 1.15f, s_blessMult = 1.08f;
-static int s_chEvery = 4, s_chFree = 3;
+static int s_chEvery = 4, s_chFree = 3, s_chManual = 0;
 static float s_chGap = 0.2f, s_chSpread = 0.6f;
 static float s_s2Cd = 40, s_s2Seconds = 15, s_gunEvery = 0.3f;
 static float s_s3Cd = 60, s_s3Seconds = 15, s_s3Every = 0.35f, s_s3Range = 60;
@@ -84,7 +87,7 @@ static float s_maxRounds = 30, s_roundSpeed = 300;
 /* Every setting: its .ini / Mod Options Menu name, variable and range (kitbase/kb_settings.h) */
 static const KbSetting kSettings[] = {
     KB_F("fire_rate", s_fireRate, 1, 3), KB_F("bless_mult", s_blessMult, 1, 3),
-    KB_I("ch_every", s_chEvery, 1, 20), KB_I("ch_free", s_chFree, 0, 10), KB_F("ch_gap", s_chGap, 0.05, 1), KB_F("ch_spread", s_chSpread, 0, 5),
+    KB_I("ch_every", s_chEvery, 1, 20), KB_I("ch_free", s_chFree, 0, 10), KB_I("ch_manual", s_chManual, 0, 1), KB_F("ch_gap", s_chGap, 0.05, 1), KB_F("ch_spread", s_chSpread, 0, 5),
     KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("s2_seconds", s_s2Seconds, 1, 120), KB_F("gun_every", s_gunEvery, 0.05, 5), KB_I("pair_rate", s_pairRate, 0, 1), KB_F("pair_hold", s_pairHold, 0.1, 5),
     KB_F("s3_cooldown", s_s3Cd, 0, 600), KB_F("s3_seconds", s_s3Seconds, 1, 120), KB_F("s3_every", s_s3Every, 0.05, 5), KB_F("s3_range", s_s3Range, 5, 200),
     KB_I("gun_round", s_gunRound, 1, 100000), KB_I("no_friendly_fire", s_noFriendlyFire, 0, 1),
@@ -103,12 +106,13 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
     fprintf(f, "; Exusiai %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
                "; combo (Shift+Q). The game still sees the keys too (Shift sprints, R reloads), so pick ones it leaves alone.\n"
                "key_charge = %s\nkey_guns = %s\nkey_overload = %s\n"
-               "; (key_charge: Charging Mode is passive now; the key only says so.)\n"
+               "; (key_charge: sets off a full charge when ch_manual is 1; otherwise Charging Mode is passive.)\n"
                "; Fast Cartridge: her guns fire this many times faster (from when she next equips each one).\nfire_rate = %g\n"
                "; Angel's Blessings: her shots deal this times their damage (her health: hp_mult, below).\nbless_mult = %g\n"
                "; Charging Mode: every ch_every bursts she fires, the next sets off ch_free more bursts of her gun's rounds for free.\n"
                "; ch_gap: a pause longer than this (s) ends a burst; ch_spread: the free rounds' spread (degrees).\n"
-               "ch_every = %d\nch_free = %d\nch_gap = %g\nch_spread = %g\n"
+               "; ch_manual 1: a full charge waits for key_charge (Z) instead of going off with her next burst.\n"
+               "ch_every = %d\nch_free = %d\nch_manual = %d\nch_gap = %g\nch_spread = %g\n"
                "; Shooting Mode: cooldown; for s2_seconds two guns beside her fire at what she last hit while she keeps hitting it\n"
                "; (her last hit within pair_hold s). pair_rate 1: each at her primary's fire rate (the two alternate); 0: once\n"
                "; every gun_every s.\ns2_cooldown = %g\ns2_seconds = %g\ngun_every = %g\npair_rate = %d\npair_hold = %g\n"
@@ -134,7 +138,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint. hellbomb_on_exhaustion 1 sets off a\n"
                "; Hellbomb on her if she runs her stamina dry (a T-Doll's price; off for her).\n"
                "hp_mult = 1.13\nstamina_mult = 1\nhellbomb_on_exhaustion = 0\n",
-            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_fireRate, (double)s_blessMult, s_chEvery, s_chFree,
+            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_fireRate, (double)s_blessMult, s_chEvery, s_chFree, s_chManual,
             (double)s_chGap, (double)s_chSpread, (double)s_s2Cd, (double)s_s2Seconds, (double)s_gunEvery, s_pairRate, (double)s_pairHold, (double)s_s3Cd,
             (double)s_s3Seconds, (double)s_s3Every, (double)s_s3Range, s_rBase[0], s_rBase[1], s_rBase[2], s_rBase[3], s_rBase[4],
             (double)s_rEvery[0], (double)s_rEvery[1], (double)s_rEvery[2], (double)s_rEvery[3], s_pellets, (double)s_pelletSpread, (double)s_maxRounds, (double)s_roundSpeed, s_pairPrimary, s_gunRound, s_noFriendlyFire);
@@ -264,6 +268,100 @@ static void RoundSpeed(int r)
     int ok = hf->set_live(self, (HfRef)g_round[r], &f, &v, 0);
     Log("her round %u (projectile %u): %.0f m/s -> %.0f (%s)", r, g_round[r], was.base.number, (double)s_roundSpeed, ok ? "set" : "refused");
 }
+/* 0.3.9 (Yui): Shooting Mode's fallback (her primary's round cannot be spawned, so the pair used to fire round_pair
+ * or the Guard Dog's Liberator rounds) fires a round of hers carrying her primary's stats (speed, mass, drag, gravity,
+ * lifetime, damage, copied live from its row) that lands with the Orbital Gatling Barrage shell's blast for looks: a
+ * copy of that blast whose damage is 0 (a damage row of its own, zeroed at PROJECTILES_READY). Hoshino's Z carries
+ * the same blast on a round. */
+static uint32_t g_heLookDamage, g_heLookBlast, g_heFallback, g_heFallbackFor, g_heFallbackBad, g_heBeamDamage;
+static float g_heBeamEvery;
+static void HeFallbackAdd(void)
+{
+    if (!hf->add_damage || !hf->add_explosion || !hf->add_projectile) return;
+    HfDamage dm = {sizeof dm};
+    dm.base = HF_DAMAGE_EAGLE_110MM_ROCKET_PODS_AND_1_OTHER_367;
+    dm.name = "yui/exusiai/he_look_damage";
+    g_heLookDamage = hf->add_damage(self, &dm);
+    HfExplosion he = {sizeof he};
+    he.base = HF_EXPLOSION_ORBITAL_GATLING_BARRAGE_SHELL_IMPACT;
+    he.name = "yui/exusiai/he_look";
+    he.damage = g_heLookDamage;
+    he.inner_radius = 0.1f;
+    he.outer_radius = 0.2f;
+    he.shockwave_radius = 0.2f;
+    g_heLookBlast = g_heLookDamage ? hf->add_explosion(self, &he) : 0;
+    HfProjectile p = {sizeof p};
+    p.base = (uint32_t)s_gunRound;
+    p.name = "yui/exusiai/round_pair_fallback";
+    p.impact_explosion = g_heLookBlast;
+    g_heFallback = g_heLookBlast ? hf->add_projectile(self, &p) : 0;
+    HfDamage bd = {sizeof bd};
+    bd.base = HF_DAMAGE_EAGLE_110MM_ROCKET_PODS_AND_1_OTHER_367;
+    bd.name = "yui/exusiai/pair_beam_damage";
+    g_heBeamDamage = g_heFallback ? hf->add_damage(self, &bd) : 0;   /* a beam primary's, per shot (its row is per second) */
+    if (!g_heFallback) Log("Shooting Mode's fallback round could not be added: the pair fall back to round_pair and gun_round as before");
+}
+static void HeLookRows(void)
+{
+    if (!g_heLookDamage || !hf->damage_row(g_heLookDamage)) { if (g_heFallback) { g_heFallbackBad = 1; Log("the fallback's look: its damage row is not there: the fallback is off (it would deal the gatling shell's damage)"); } return; }
+    HfField sd = HF_FIELD(DamageInfo, standard_damage), dd = HF_FIELD(DamageInfo, durable_damage);
+    HfValue z = HF_I32(0);
+    int ok = hf->set_live(self, g_heLookDamage, &sd, &z, HF_LIVE_SHARED) && hf->set_live(self, g_heLookDamage, &dd, &z, HF_LIVE_SHARED);
+    if (!ok) { g_heFallbackBad = 1; Log("the fallback's look: its blast's damage could not be zeroed: the fallback is off"); }
+    else Log("Shooting Mode's fallback: round %u, her primary's stats, the gatling shell's blast for looks (no damage)", g_heFallback);
+}
+/* a beam primary: its damage row per second -> one shot's (each gun fires every `every` s), into a row of hers that the
+ * fallback round deals: damage scaled, armour penetration, demolition, stagger and push copied */
+static int HeFallbackBeam(uint32_t beamDamage, float every)
+{
+    if (!g_heFallback || g_heFallbackBad || !g_heBeamDamage || !beamDamage || !hf->get_live || !hf->set_live) return 0;
+    uint32_t key = 0x80000000u | beamDamage;
+    if (g_heFallbackFor == key && g_heBeamEvery == every) return 1;
+    HfField f[9] = {HF_FIELD(DamageInfo, standard_damage), HF_FIELD(DamageInfo, durable_damage), HF_FIELD_AT(DamageInfo, armor_penetration, 0),
+                    HF_FIELD_AT(DamageInfo, armor_penetration, 1), HF_FIELD_AT(DamageInfo, armor_penetration, 2), HF_FIELD_AT(DamageInfo, armor_penetration, 3),
+                    HF_FIELD(DamageInfo, demolition), HF_FIELD(DamageInfo, stagger), HF_FIELD(DamageInfo, push_force)};
+    int ok = 1;
+    double dmg[2] = {0, 0};
+    for (int k = 0; k < 9; k++)
+    {
+        HfLiveValue lv;
+        memset(&lv, 0, sizeof lv);
+        if (!hf->get_live(self, (HfRef)beamDamage, &f[k], &lv)) { ok = 0; continue; }
+        double n = lv.now.number;
+        if (k < 2) { n = n * every; if (n < 1) n = 1; dmg[k] = n; }
+        HfValue vi = HF_I32((int32_t)(n + 0.5)), vu = HF_U32((uint32_t)(n + 0.5)), v = k < 2 ? vi : vu;
+        if (!hf->set_live(self, (HfRef)g_heBeamDamage, &f[k], &v, HF_LIVE_SHARED)) ok = 0;
+    }
+    HfField pd = HF_FIELD(ProjectileSettings, damage);
+    HfValue v = HF_U32(g_heBeamDamage);
+    if (!hf->set_live(self, (HfRef)g_heFallback, &pd, &v, 0)) ok = 0;
+    g_heFallbackFor = key;
+    g_heBeamEvery = every;
+    Log("the fallback round %u deals her beam's damage %u per %.2f s shot: %.0f / %.0f durable (%s)", g_heFallback, beamDamage, (double)every, dmg[0], dmg[1], ok ? "its armour penetration too" : "some fields left as they were");
+    return 1;
+}
+/* her primary's round's stats onto the fallback round, when her primary's round changes */
+static int HeFallbackFor(uint32_t prim)
+{
+    if (!g_heFallback || g_heFallbackBad || !prim || !hf->get_live || !hf->set_live) return 0;
+    if (g_heFallbackFor == prim) return 1;
+    static const char* const names[] = {"velocity", "mass", "drag", "gravity", "lifetime", "lifetime_variance", "damage", "penetration_slowdown"};
+    HfField f[8] = {HF_FIELD(ProjectileSettings, velocity), HF_FIELD(ProjectileSettings, mass), HF_FIELD(ProjectileSettings, drag),
+                    HF_FIELD(ProjectileSettings, gravity), HF_FIELD(ProjectileSettings, lifetime), HF_FIELD(ProjectileSettings, lifetime_variance),
+                    HF_FIELD(ProjectileSettings, damage), HF_FIELD(ProjectileSettings, penetration_slowdown)};
+    int ok = 1;
+    for (int k = 0; k < 8; k++)
+    {
+        HfLiveValue lv;
+        memset(&lv, 0, sizeof lv);
+        if (!hf->get_live(self, (HfRef)prim, &f[k], &lv)) { ok = 0; Log("the fallback: her primary's round %u has no %s to copy", prim, names[k]); continue; }
+        HfValue vu = HF_U32((uint32_t)lv.now.number), vf = HF_F32((float)lv.now.number), v = k == 6 ? vu : vf;
+        if (!hf->set_live(self, (HfRef)g_heFallback, &f[k], &v, 0)) { ok = 0; Log("the fallback: its %s could not be set", names[k]); }
+    }
+    g_heFallbackFor = prim;
+    Log("the fallback round %u carries her primary's round %u (%s)", g_heFallback, prim, ok ? "all its stats" : "some stats left as the Liberator's");
+    return 1;
+}
 static void RoundsAdd(void)
 {
     static char names[5][48];
@@ -279,7 +377,7 @@ static void RoundsAdd(void)
         if (!g_round[r]) { g_round[r] = p.base; Log("her %s round: no copy of projectile %u (the vanilla round fires)", kRole[r], p.base); }
     }
 }
-typedef struct GunInfo { uint64_t res; uint32_t projectile, burst; float rpm; } GunInfo;
+typedef struct GunInfo { uint64_t res; uint32_t projectile, burst, beamDamage; float rpm; } GunInfo;
 static const GunInfo* InfoOf(uint64_t res);
 static uint32_t InfoProjectile(const GunInfo* g);
 static int NoSpawn(uint32_t type);
@@ -313,6 +411,7 @@ static uint32_t PelletsOf(uint32_t type)
 }
 static void ProjectilesReady(HfMod* mod, HfEvent event, void* user)
 {
+    HeLookRows();
     for (int r = 0; r < 5 && !g_rowAnchor; r++)
         if (g_round[r] != (uint32_t)s_rBase[r] && hf->projectile_row && (g_rowAnchor = hf->projectile_row(g_round[r]))) g_rowAnchorType = g_round[r];
     if (!g_rowAnchor) { Log("pellets: no row of hers to read the list by (a shotgun primary's pair fire one pellet a shot)"); return; }
@@ -323,6 +422,13 @@ static uint32_t RoundOf(int i)
     int r = i < 2 ? 0 : i - 1;
     uint32_t prim = r == 0 ? PrimaryRound() : 0;
     if (prim) return prim;
+    if (r == 0 && s_pairPrimary && g_primaryRes)
+    {
+        const GunInfo* pg = InfoOf(g_primaryRes);
+        uint32_t raw = InfoProjectile(pg);   /* her primary's round, which cannot be spawned here */
+        if (raw && HeFallbackFor(raw)) return g_heFallback;
+        if (!raw && pg && pg->beamDamage && HeFallbackBeam(pg->beamDamage, s_gunEvery)) return g_heFallback;
+    }
     return g_roundBad[r] ? (uint32_t)s_gunRound : g_round[r];
 }
 static float g_gunLook[6][3];      /* where each gun aims (its model turns there) */
@@ -373,6 +479,12 @@ static int Fire(int i, const float at[3])
         {
             NoSpawnAdd(round);
             Log("her primary's round (projectile %u) cannot be spawned here: the pair fire projectile %u (round_pair) instead", round, g_round[0]);
+            return 0;
+        }
+        if (!r && round == g_heFallback && g_heFallback)
+        {
+            g_heFallbackBad = 1;
+            Log("the fallback round (projectile %u) cannot be spawned here: the pair fall back to round_pair and gun_round", round);
             return 0;
         }
         if (!r && round != (uint32_t)s_gunRound)
@@ -724,7 +836,7 @@ static void GunsFrame(void)
     if (s2 && g_now - g_pairAt <= s_pairHold)
     {
         const GunInfo* gi = s_pairRate && g_primaryRes ? InfoOf(g_primaryRes) : NULL;
-        double every = gi && gi->rpm > 0 ? 60.0 / gi->rpm : s_gunEvery;
+        double every = gi && gi->rpm > 0 && gi->projectile ? 60.0 / gi->rpm : s_gunEvery;   /* 0.3.9: a beam's: gun_every (its shots carry that much of its damage) */
         if (every < 0.05) every = 0.05;
         if (g_pairSince < 0) { g_pairSince = g_now; g_gunNext[0] = g_now; g_gunNext[1] = g_now + every / 2; }   /* they alternate */
         float at[3];
@@ -788,9 +900,30 @@ static const GunInfo* InfoOf(uint64_t res)
             burst = HF_FIELD(WeaponData, burst_rounds), entity = HF_FIELD(ProjectileWeapon, projectile_entity);
     HfLiveValue v;
     memset(&v, 0, sizeof v);
-    if (hf->get_live(self, res, &proj, &v) && v.base.number > 0) g->projectile = (uint32_t)v.base.number;
+    /* 0.3.9 (Yui: the pair did not copy her gun): the round its ammunition names (WeaponRounds) first, as Hoshino reads
+     * hers; then its ProjectileWeapon record's */
+    HfField rounds = HF_FIELD(WeaponRounds, primary_projectile);
+    if (hf->get_live(self, res, &rounds, &v) && v.base.number > 0) g->projectile = (uint32_t)v.base.number;
+    memset(&v, 0, sizeof v);
+    if (!g->projectile && hf->get_live(self, res, &proj, &v) && v.base.number > 0) g->projectile = (uint32_t)v.base.number;
     memset(&v, 0, sizeof v);
     if (hf->get_live(self, res, &entity, &v) && v.base.number != 0) g->projectile = 0;   /* it fires an entity per shot */
+    /* a beam (the LAS-22 Shear): its BeamSettings row's damage id, found among its record's words (a row id that has
+     * a damage) */
+    if (!g->projectile && hf->component_record)
+    {
+        uint32_t size = 0;
+        const uint32_t* w = (const uint32_t*)hf->component_record("BeamWeaponComponentData", res, &size);
+        HfField bd = HF_FIELD(BeamSettings, damage);
+        for (uint32_t k = 0; w && k * 4 + 4 <= size && k < 25 && !g->beamDamage; k++)
+        {
+            if (w[k] == 0 || w[k] > 2000) continue;
+            HfLiveValue b;
+            memset(&b, 0, sizeof b);
+            if (hf->get_live(self, (HfRef)w[k], &bd, &b) && b.base.number > 0 && b.base.number < 2000) g->beamDamage = (uint32_t)b.base.number;
+        }
+        if (g->beamDamage) Log("weapon %016llx is a beam: damage id %u (Shooting Mode's pair fire the fallback round with it)", (unsigned long long)res, g->beamDamage);
+    }
     memset(&v, 0, sizeof v);
     g->rpm = hf->get_live(self, res, &rate, &v) && v.base.number > 0 ? (float)v.base.number : 600;
     memset(&v, 0, sizeof v);
@@ -888,6 +1021,16 @@ static void StartFree(const GunInfo* gi)
     static unsigned told;
     if (told++ < 6) Log("Charging Mode: %d free bursts of %u (projectile %u)", s_chFree, burst, round);
 }
+/* 0.3.9 (ElectroDasher's ask): ch_manual 1, a full charge waits for key_charge and goes off from her when pressed */
+static void ChargeKey(void)
+{
+    if (!s_chManual) { static unsigned told; if (told++ < 3) Log("Charging Mode is passive: every %d bursts the next sets off %d more (ch_manual 1: on key_charge)", s_chEvery, s_chFree); return; }
+    if (g_charge < s_chEvery) { static unsigned told; if (told++ < 6) Log("Charging Mode: not charged yet (%d of %d bursts)", g_charge, s_chEvery); return; }
+    if (g_freeLeft > 0) return;   /* the last one still going */
+    g_charge = 0;
+    StartFree(g_heldEntity ? InfoOf(g_heldRes) : NULL);
+    g_freeNext = g_now;   /* now, not behind a burst of hers */
+}
 static void BurstFrame(void)
 {
     /* her rounds, from the HUD's magazine report: the same gun, fewer rounds */
@@ -921,7 +1064,7 @@ static void BurstFrame(void)
         if (g_groupShots > 0 && g_now - g_groupLast > s_chGap) CloseBurst();
         for (int k = 0; k < fired; k++)
         {
-            if (g_groupShots == 0 && g_charge >= s_chEvery) { g_charge = 0; g_groupFree = 1; StartFree(gi); }
+            if (g_groupShots == 0 && g_charge >= s_chEvery && !s_chManual) { g_charge = 0; g_groupFree = 1; StartFree(gi); }
             g_groupShots++;
             if (g_groupShots >= burst) CloseBurst();   /* full auto: every burst-size rounds is one */
         }
@@ -977,6 +1120,7 @@ static void OverloadingMode(void)
     g_s3Until = g_now + s_s3Seconds;
     for (int i = 2; i < 6; i++) { g_gunNext[i] = g_now + 0.1 * (i - 2); g_gunTarget[i] = 0; }
     memset(g_roundBad, 0, sizeof g_roundBad);
+    g_heFallbackFor = 0;
     g_casts[2]++;
     Log("Overloading Mode: four more guns for %.0f s", (double)s_s3Seconds);
 }
@@ -1135,6 +1279,7 @@ static void Reset(const char* why)
     memset(g_gunAimAt, 0, sizeof g_gunAimAt);
     memset(g_gunShotAt, 0, sizeof g_gunShotAt);
     memset(g_roundBad, 0, sizeof g_roundBad);
+    g_heFallbackFor = 0;
     g_spared = 0;
     g_charge = g_groupShots = g_groupFree = 0;
     g_freeLeft = 0;
@@ -1272,7 +1417,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         int press = (down && !prev[i]) || (presses >> i & 1);
         if (press && GetTickCount64() - fired[i] > 300 && g_alive && atomic_load(&g_avatar) && (fired[i] = GetTickCount64(), 1))
         {
-            if (i == 0) { static unsigned told; if (told++ < 3) Log("Charging Mode is passive: every %d bursts the next sets off %d more", s_chEvery, s_chFree); }
+            if (i == 0) ChargeKey();
             else if (i == 1) SummonGuns();
             else OverloadingMode();
         }
@@ -1287,7 +1432,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 
 /* ---- Mod Options Menu ------------------------------------------------------------------------------------------- */
 static const KbOption kOptions[] = {
-    {"fire_rate", &s_fireRate, NULL}, {"bless_mult", &s_blessMult, NULL}, {"ch_every", NULL, &s_chEvery}, {"ch_free", NULL, &s_chFree}, {"s2_cooldown", &s_s2Cd, NULL}, {"s2_seconds", &s_s2Seconds, NULL}, {"gun_every", &s_gunEvery, NULL},
+    {"fire_rate", &s_fireRate, NULL}, {"bless_mult", &s_blessMult, NULL}, {"ch_every", NULL, &s_chEvery}, {"ch_free", NULL, &s_chFree}, {"ch_manual", NULL, &s_chManual}, {"s2_cooldown", &s_s2Cd, NULL}, {"s2_seconds", &s_s2Seconds, NULL}, {"gun_every", &s_gunEvery, NULL},
     {"s3_cooldown", &s_s3Cd, NULL}, {"s3_seconds", &s_s3Seconds, NULL}, {"s3_range", &s_s3Range, NULL},
     {"every_nearest", &s_rEvery[0], NULL}, {"every_armoured", &s_rEvery[1], NULL}, {"every_attacker", &s_rEvery[2], NULL}, {"every_weakest", &s_rEvery[3], NULL},
     {"no_friendly_fire", NULL, &s_noFriendlyFire}, {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
@@ -1348,6 +1493,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "exusiai", "Exusiai", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     RoundsAdd();
+    HeFallbackAdd();
     api->log(mod, "Exusiai %s: keys %s / %s / %s (Charging Mode, Shooting Mode, Overloading Mode)", VERSION, s_keys[0].label,
              s_keys[1].label, s_keys[2].label);
     if (s_badKey) api->log(mod, "exusiai.ini: a key could not be read (bits %d: charge, guns, overload); its default stays", s_badKey);
