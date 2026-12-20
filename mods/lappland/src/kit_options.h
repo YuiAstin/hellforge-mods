@@ -17,7 +17,7 @@ static const OpRow kOpRows[] = {
     {"mark_size", "Lord", "Silence Mark Size", OP_SLIDER, 0.4f, 3, 0.1f,
      "Metres across the silence mark.", NULL, 1, OP_LIVE},
     {"slash_shot", "Lord", "Slash as a Plasma Shot", OP_TOGGLE, 0, 1, 1,
-     "On: each slash is a plasma shot along her aim, a stand-in for its look. Off: unseen, to the enemy ahead."},
+     "Only with the crescent off. On: each slash is a plasma shot along her aim. Off: unseen, to the enemy ahead."},
     {"left_sword", "Her Swords", "Left Sword", OP_TOGGLE, 0, 1, 1,
      "Her second sword at her left hand while her sword is out."},
     {"slash_share", "Lord", "Slash Damage", OP_SLIDER, 0.1f, 2, 0.05f,

@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.10"
+#define VERSION "0.8.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -71,7 +71,7 @@ static float s_crescentSize = 3.5f, s_crescentSpeed = 45;   /* the card's width 
 static float s_crescentTilt = 25, s_crescentLean = 40;      /* degrees: its slant to a side; how far it leans back toward the camera */
 static int s_silenceMark = 1;    /* a black bolt with an X over a silenced enemy */
 static float s_markSize = 0.9f, s_sparkSize = 1.6f;   /* metres across: the mark; the white burst where her slash lands (0: none) */
-static int s_slashShot = 1;      /* her slash as a plasma shot along her aim (a stand-in for its look); 0: unseen */
+static int s_slashShot = 0;      /* with the crescent off: her slash as a plasma shot along her aim (a stand-in for its look); 0: unseen. Off by default (Yui) */
 static int s_shotEnds = 1;       /* the bolt ends at her reach; 0: it flies on, and past the reach it does nothing */
 static float s_shotSpeed = 80;   /* the bolt's speed while it ends at her reach (m/s): slow enough for a frame's step to be short */
 static unsigned g_frames;        /* frames so far: a spawn's wait is counted in frames */
@@ -146,7 +146,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
                "; Lord: each melee swing also sends a slash forward, when the blade lands or slash_delay s into a swing that\n"
                "; hits nothing: slash_share of the swing's damage (0.8: 80%%) within slash_reach m of her, to an enemy the swing\n"
-               "; itself did not hit. slash_shot 1: a plasma shot along her aim (a stand-in for the slash's look), to the first\n"
+               "; itself did not hit. With slash_crescent 0 only, slash_shot 1: a plasma shot along her aim, to the first\n"
                "; enemy it meets. slash_shot 0: unseen, to the first slash_targets enemies within slash_angle degrees of the\n"
                "; way you look. slash_base: the swing's damage until a hit has shown it. slash_ap: the slash's armour\n"
                "; penetration (3: medium; 0: light). shot_ends 1: the plasma shot ends at slash_reach; 0: it flies on, and\n"
@@ -891,7 +891,8 @@ static void Slash(void)
 {
     g_swing.pending = 0;
     /* (a joiner fires no round of her own, so her slash is always the shot the host fires for her) */
-    if ((s_slashShot || Asks()) && g_shotType && s_slashReach > 0) { Shot(); return; }
+    /* (the crescent flies on a hidden shot of its own, whatever slash_shot says) */
+    if ((s_slashShot || s_slashCrescent || Asks()) && g_shotType && s_slashReach > 0) { Shot(); return; }
     if (Asks()) return;
     float me[3], aim[3], cam[3], look[3];
     if (s_slashReach <= 0 || !PlayerPose(me, aim)) return;
@@ -4398,7 +4399,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     SessionFrame(0);
     if (!NetOk(g_avatarNet)) NetFromPlayers();
     if (Wolf() && g_now >= g_wolfUntil) { atomic_store(&g_wolfOn, 0); Log("Wolf Spirit: over; its charge starts again"); }
-    if (s_slashShot && g_shotType) ShotPackage();   /* the bolt's look, kept in while she plays */
+    if ((s_slashShot || s_slashCrescent) && g_shotType) ShotPackage();   /* the bolt's look, kept in while she plays */
     static int prev[3], armed[3];
     static double downAt[3];
     int focused = Focused();
