@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.5.4 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.6.0 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -20,7 +20,9 @@ handling (0.3.0) and a silenced caller are not yet seen in play.
 | Her page on the options screen and her place in the character picker | Built |
 | Her charges at the bottom of the screen (HellForge's overlay, no HUD addon) | Built |
 | Her two swords from Z: a CQC-2 Saber copy with her sword's model, and the same model at her left hand | Built |
-| The slash as a plasma shot along her aim (`slash_shot`), a stand-in for its look | Built |
+| The slash as a plasma shot along her aim (`slash_shot`): what deals its damage | Built |
+| The slash's look: a black crescent with a white glow (`slash_crescent`, 0.6.0) | Built, not yet seen in play |
+| Her sword's model 1.3 times its size (`tools/lappland/sword_scale.py`, 0.6.0) | Built, not yet seen in play |
 | Wolf's Path (C) | Built |
 | Co-op: the host acts for every player who plays her; her swords drawn on every machine | Built, not played by two players |
 | Wolf's Shroud: her parry and its smoke trail (0.4.0) | Built, not yet seen in play |
@@ -92,6 +94,13 @@ cut in a blink.
 - A round is ended between frames. At 550 m/s a frame's step is 9 m or more, and the bolt ended short of a War
   Strider 12 m away (0.2.8, played). The ending bolt flies `shot_speed` (80 m/s) and lives one frame longer than the
   reach takes, so it ends at the reach or a little past it, and whatever it lands on counts.
+- The crescent (0.6.0). Yui: "a black crescent with bottom side longer than the top and a white glow".
+  - A square card painted by `shaders/crescent.hlsl` on HellForge's `refract` host: the crescent is what lies inside
+    one circle and outside a larger one set off to a side, so one horn is longer.
+  - The card faces each machine's own camera, flies the slash's line at `crescent_speed` (45 m/s) to `slash_reach`
+    and is `crescent_size` (3 m) across. It thins over the last part of the way, which the shader reads as its fade.
+  - The bolt under it copies the Liberator round's look and ends in the game's dummy explosion.
+  - `tools/shader_build.py` compiles the shader (vkd3d-compiler 2.2 or newer).
 - An enemy is the kit base's `FoeEntity`: an enemy kind (turrets and the War Strider too), or what one wears or holds.
 - A turret that is a part of an enemy counts too (`HitFoe`, 0.5.2, not yet seen in play): health and a turret record, no
   seats, no holder, no friend. Yui: her strikes on a War Strider's turrets did not count.
@@ -408,6 +417,7 @@ enemies. The host's copy of the mod therefore acts for every player who plays he
 | `LP_CUT` | a joiner, to the host | Wolf's Path: the enemies she passed; the host cuts them. |
 | `LP_PARRY` | a joiner, to the host | Wolf's Shroud: the enemy she parried; the host stuns it. |
 | `LP_PUFF` | a joiner, to the host | Wolf's Shroud: a smoke cloud where she stands; the host makes it for everyone. |
+| `LP_ARC` | her machine, to all | Her slash's crescents: where they start and which way they fly. Each machine draws its own cards. |
 | `LP_DEFLECT` | her machine, to all | Wolf's Shroud: her deflect clip plays now. Each machine plays it on her Helldiver there. |
 | `LP_POSE` | her machine, to all | Wolf's Path: how long her dash clip and her recovery play. Each machine puts her clips in the states. |
 

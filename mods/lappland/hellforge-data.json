@@ -41,6 +41,15 @@
           "lods": [
             100
           ]
+        },
+        {
+          "shader": "refract",
+          "name": "yui/lappland/slash_card",
+          "dxbc": "shaders/crescent.dxbc",
+          "mesh": {
+            "obj": "models/slash_card.obj",
+            "yUp": true
+          }
         }
       ]
     }

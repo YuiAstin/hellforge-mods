@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.5.4"
+#define VERSION "0.6.0"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -59,6 +59,8 @@ KB_OPTIONS_EXPORTS(lappland)
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static float s_slashReach = 15, s_slashAngle = 8, s_slashShare = 0.8f, s_slashDelay = 0.4f, s_slashBase = 110, s_slashAp = 3;
 static int s_slashTargets = 1;
+static int s_slashCrescent = 1;  /* her slash is drawn as a black crescent with a white glow, and the bolt's own look is hidden (read at start-up) */
+static float s_crescentSize = 3, s_crescentSpeed = 45;   /* the card's width in metres; how fast the crescent flies to slash_reach (m/s) */
 static int s_slashShot = 1;      /* her slash as a plasma shot along her aim (a stand-in for its look); 0: unseen */
 static int s_shotEnds = 1;       /* the bolt ends at her reach; 0: it flies on, and past the reach it does nothing */
 static float s_shotSpeed = 80;   /* the bolt's speed while it ends at her reach (m/s): slow enough for a frame's step to be short */
@@ -106,7 +108,7 @@ static int s_optionsKey = 0x78;   /* options_key: the key that opens the options
 static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
     KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_base", s_slashBase, 1, 100000),
-    KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
+    KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("slash_crescent", s_slashCrescent, 0, 1), KB_F("crescent_size", s_crescentSize, 0.5, 10), KB_F("crescent_speed", s_crescentSpeed, 5, 200), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
     KB_I("left_sword", s_leftSword, 0, 1), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
     KB_F("left_turn_z", s_leftTurn[2], -180, 180), KB_F("left_x", s_leftMove[0], -1, 1), KB_F("left_y", s_leftMove[1], -1, 1), KB_F("left_z", s_leftMove[2], -1, 1),
     KB_F("silence_seconds", s_silenceSeconds, 0, 60), KB_I("silence_calls", s_silenceCalls, 0, 1),
@@ -138,6 +140,10 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; penetration (3: medium; 0: light). shot_ends 1: the plasma shot ends at slash_reach; 0: it flies on, and\n"
                "; what it meets past the reach takes nothing. shot_speed: the ending shot's speed in m/s (it ends between\n"
                "; frames, so a fast one ends well short of the reach or well past it).\n"
+               "; slash_crescent 1: the slash is drawn as a black crescent with a white glow, crescent_size m across, flying\n"
+               "; crescent_speed m/s to slash_reach, and the plasma shot's own look is hidden (0: the plasma shot's look;\n"
+               "; changing this one needs a restart of the game).\n"
+               "slash_crescent = %d\ncrescent_size = %g\ncrescent_speed = %g\n"
                "slash_shot = %d\nshot_ends = %d\nshot_speed = %g\nslash_reach = %g\nslash_angle = %g\nslash_share = %g\nslash_targets = %d\nslash_delay = %g\nslash_base = %g\nslash_ap = %g\n"
                "; Her swords (key_s1): left_sword 1 shows the second one at her left hand. It is held as her right hand holds\n"
                "; its own; left_turn_x, _y, _z turn it about its own axes (degrees) and left_x, _y, _z move it along them (m).\n"
@@ -198,6 +204,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint.\n"
                "hp_mult = 1\nstamina_mult = 1\nhellbomb_on_exhaustion = 0\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
+        s_slashCrescent, (double)s_crescentSize, (double)s_crescentSpeed,
         s_slashShot, s_shotEnds, (double)s_shotSpeed, (double)s_slashReach, (double)s_slashAngle, (double)s_slashShare, s_slashTargets, (double)s_slashDelay, (double)s_slashBase, (double)s_slashAp,
         s_leftSword, (double)s_leftTurn[0], (double)s_leftTurn[1], (double)s_leftTurn[2], (double)s_leftMove[0], (double)s_leftMove[1], (double)s_leftMove[2],
         (double)s_silenceSeconds, s_silenceCalls,
@@ -250,6 +257,7 @@ static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e
 #define LP_PARRY 0x4C505052u
 #define LP_POSE 0x4C50504Fu
 #define LP_DEFLECT 0x4C504446u
+#define LP_ARC 0x4C504152u
 #define CUT_MAX 16
 typedef struct LpState { uint32_t flags; float mult, ap, turn[3], move[3]; } LpState;
 typedef struct LpSlash { float from[3], dir[3]; uint32_t count; int32_t amount; float ap; } LpSlash;
@@ -257,6 +265,7 @@ typedef struct LpCut { uint32_t count; int32_t amount; uint32_t net[CUT_MAX]; } 
 typedef struct LpHit { uint32_t target; int32_t base; uint32_t slash; } LpHit;
 typedef struct LpPuff { float at[3]; } LpPuff;          /* a joiner, to the host: a smoke cloud here */
 typedef struct LpParry { uint32_t attacker; } LpParry;   /* a joiner, to the host: stun what she parried (its network id) */
+typedef struct LpArc { float from[3], dir[3]; uint32_t count, turn; } LpArc;   /* her machine, to all: her slash's crescents fly from here */
 typedef struct LpDeflect { uint32_t one; } LpDeflect;   /* her machine, to all: her deflect clip plays now */
 typedef struct LpPose { float before, after; } LpPose;  /* her machine, to all: her dash clip for `before` s from now, then her recovery for `after` s */
 /* a Helldiver's visibility row while it is cut (Wolf's Shroud): what was there and what was written */
@@ -693,6 +702,9 @@ static int FireBolts(const float from[3], const float dir[3], int count, float a
     }
     return sent;
 }
+
+static unsigned g_cardTurn;
+static void CardFan(const float from[3], const float dir[3], int count, unsigned turn);
 static void Shot(void)
 {
     float me[3], aim[3], cam[3], look[3];
@@ -733,6 +745,12 @@ static void Shot(void)
     memcpy(g_shot.from, from, sizeof from);
     memcpy(g_shot.dir, dir, sizeof dir);
     g_shots += (unsigned)sent;
+    if (s_slashCrescent)
+    {
+        LpArc arc = {{from[0], from[1], from[2]}, {dir[0], dir[1], dir[2]}, (uint32_t)count, g_cardTurn};
+        CardFan(from, dir, count, g_cardTurn++);
+        KbSend(HF_TO_ALL, LP_ARC, &arc, sizeof arc);
+    }
     if (g_slashes++ < 60)
     {
         char on[80];
@@ -1160,6 +1178,108 @@ static void SwordFrame(void)
     }
 }
 
+/* ---- her slash's look: a crescent on a card ------------------------------------------------------------------------
+ * Yui: "a black crescent with bottom side longer than the top and a white glow". A square card whose shader paints it
+ * (shaders/crescent.hlsl, HellForge's "refract" host: black over the finished scene). Each machine draws its own: the
+ * card faces that machine's camera, flies the slash's line to slash_reach and thins at the end, which the shader reads
+ * as its fade. The horns run up and down, the long one down, and it bulges the way it flies across the screen. */
+#define CARDS 8
+static struct { uint32_t unit; int shown, turn; double start; float from[3], dir[3]; } g_card[CARDS];
+static uint64_t g_cardRes;
+static unsigned g_cardsThrown;
+static void CardHide(int i) { if (g_card[i].unit && g_card[i].shown) { s_unitShow(g_card[i].unit, 0, 1); g_card[i].shown = 0; } }
+/* the card's pose `p` of the way along (0 to 1); 0 when the camera is not known */
+static int CardPose(int i, float p, float out[16])
+{
+    float cam[3], fwd[3];
+    if (!View(cam, fwd, NULL)) return 0;
+    float right[3] = {fwd[1], -fwd[0], 0}, h = sqrtf(right[0] * right[0] + right[1] * right[1]);
+    if (!(h > 0.01f)) return 0;
+    right[0] /= h; right[1] /= h;
+    float up[3] = {right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]};
+    const float* dir = g_card[i].dir;
+    float across = dir[0] * right[0] + dir[1] * right[1] + dir[2] * right[2];
+    /* which way it bulges: the way it flies across the screen; flying straight away, a side by turns */
+    int toRight = fabsf(across) > 0.2f ? across > 0 : g_card[i].turn & 1;
+    float tilt = ((g_card[i].turn & 2) ? 18.0f : -18.0f) * 0.01745329f, c = cosf(tilt), sn = sinf(tilt);
+    float a[3], b[3], n[3];
+    for (int k = 0; k < 3; k++)
+    {
+        float bulge = toRight ? right[k] : -right[k];
+        a[k] = up[k] * c + bulge * sn;
+        b[k] = bulge * c - up[k] * sn;
+        n[k] = toRight ? -fwd[k] : fwd[k];
+    }
+    float reach = fmaxf(s_slashReach, 2), d = 1.0f + (reach - 1.0f) * p;
+    float grow = p < 0.25f ? 0.55f + 0.45f * (p / 0.25f) : 1, thin = p < 0.6f ? 1 : 1 - 0.4f * (p - 0.6f) / 0.4f;
+    float w = fminf(fmaxf(s_crescentSize, 0.5f), 10) * grow;
+    float pose[16] = {a[0], a[1], a[2], n[0], n[1], n[2], b[0], b[1], b[2], g_card[i].from[0] + dir[0] * d, g_card[i].from[1] + dir[1] * d, g_card[i].from[2] + dir[2] * d, w, 1, w * thin, 0};
+    memcpy(out, pose, sizeof pose);
+    return 1;
+}
+static void CardThrow(const float from[3], const float dir[3], int turn)
+{
+    static unsigned told;
+    int slot = 0;
+    float l[16];
+    if (!s_slashCrescent || !g_unitsReady || !g_cardRes) return;
+    if (!(s_canGet(UNIT_TYPE, g_cardRes) & 1)) { if (told++ < 3) Log("her slash's crescent: its card is not loaded (the mod's data did not build: the session's log says why)"); return; }
+    slot = -1;
+    for (int i = 0; i < CARDS && slot < 0; i++) if (g_card[i].unit && !g_card[i].shown) slot = i;
+    for (int i = 0; i < CARDS && slot < 0; i++) if (!g_card[i].unit) slot = i;
+    if (slot < 0) { slot = 0; for (int i = 1; i < CARDS; i++) if (g_card[i].start < g_card[slot].start) slot = i; }   /* all flying: the oldest */
+    memcpy(g_card[slot].from, from, 12);
+    memcpy(g_card[slot].dir, dir, 12);
+    g_card[slot].turn = turn;
+    g_card[slot].start = g_now;
+    if (!CardPose(slot, 0, l)) return;
+    if (!g_card[slot].unit)
+    {
+        void* world = s_mainWorld();
+        float at[16] = {l[0], l[1], l[2], 0, l[3], l[4], l[5], 0, l[6], l[7], l[8], 0, l[9], l[10], l[11], 1};
+        uint64_t res = g_cardRes, name = 0;
+        void* u = world ? s_spawnUnit(world, &res, &name, at, 0, 0, 1, 0) : NULL;
+        if (!u || !ReadAt((uintptr_t)u + 8, &g_card[slot].unit, 4) || !g_card[slot].unit) { g_card[slot].unit = 0; if (told++ < 3) Log("her slash's crescent: its card did not spawn"); return; }
+        g_card[slot].shown = 1;
+    }
+    s_setPose(g_card[slot].unit, 0, l);
+    if (!g_card[slot].shown) { s_unitShow(g_card[slot].unit, 1, 1); g_card[slot].shown = 1; }
+    if (g_cardsThrown++ < 6) Log("her slash's crescent: card %d (unit %08x) flies from %.1f %.1f %.1f", slot, g_card[slot].unit, (double)from[0], (double)from[1], (double)from[2]);
+}
+/* `count` crescents fanned as her bolts are (FireBolts) */
+static void CardFan(const float from[3], const float dir[3], int count, unsigned turn)
+{
+    for (int i = 0; i < count && i < CARDS; i++)
+    {
+        float a = ((float)i - (float)(count - 1) / 2) * 5.0f * 0.01745329f, c = cosf(a), sn = sinf(a);
+        float d[3] = {dir[0] * c - dir[1] * sn, dir[0] * sn + dir[1] * c, dir[2]};
+        CardThrow(from, d, (int)(turn + (unsigned)i));
+    }
+}
+static void CardFrame(void)
+{
+    float l[16];
+    for (int i = 0; i < CARDS; i++)
+    {
+        if (!g_card[i].unit || !g_card[i].shown) continue;
+        double life = fmaxf(s_slashReach, 2) / fminf(fmaxf(s_crescentSpeed, 5), 200);
+        float p = (float)((g_now - g_card[i].start) / life);
+        if (p >= 1 || p < 0) { CardHide(i); continue; }
+        if (CardPose(i, p, l)) s_setPose(g_card[i].unit, 0, l);
+    }
+}
+static void ArcMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    LpArc m;
+    float at[3];
+    memcpy(&m, payload, sizeof m);
+    Other* o = OtherOfPeer(peer, 0);
+    if (!o || !Plays(o) || !caster || caster != o->avatar || !EntityPos(caster, at)) return;
+    for (int k = 0; k < 3; k++) if (!isfinite(m.from[k]) || !isfinite(m.dir[k])) return;
+    float n = sqrtf(m.dir[0] * m.dir[0] + m.dir[1] * m.dir[1] + m.dir[2] * m.dir[2]);
+    if (n < 0.9f || n > 1.1f || Dist2(m.from, at) > 8.0f * 8.0f || m.count < 1 || m.count > CARDS) return;
+    CardFan(m.from, m.dir, (int)m.count, m.turn);
+}
 /* her left hand's sword (g_left: its unit) */
 static int g_leftShown;
 static float g_hold[12];         /* how her right hand holds its sword: the sword's axes (9) and place (3) in the hand's frame */
@@ -3687,6 +3807,7 @@ static void Reset(const char* why)
     /* her swords go with the mission's world: the weapon's entity, and the left one's unit */
     g_w = W_IDLE;
     g_sword = g_wNew = g_left = 0;
+    memset(g_card, 0, sizeof g_card);   /* (the old world took the cards) */
     g_leftShown = g_holdKnown = 0;
     g_wSwapAt = 0;
     memset(g_wGone, 0, sizeof g_wGone);
@@ -3810,6 +3931,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     SwordFrame();
     LeftFrame();
+    CardFrame();
     if (Asks() || g_selfDrawn.shown > 0 || g_selfDrawn.hid) DrawnFrame(&g_selfDrawn, atomic_load(&g_avatar), Asks() && g_cosmetic && SwordsHeld(), s_leftTurn, s_leftMove);
     PathFrame();
     ShroudFrame();
@@ -3825,7 +3947,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"slash_reach", &s_slashReach, NULL}, {"slash_angle", &s_slashAngle, NULL}, {"slash_share", &s_slashShare, NULL}, {"slash_targets", NULL, &s_slashTargets},
-    {"slash_delay", &s_slashDelay, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
+    {"slash_delay", &s_slashDelay, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
     {"left_sword", NULL, &s_leftSword}, {"left_turn_x", &s_leftTurn[0], NULL}, {"left_turn_y", &s_leftTurn[1], NULL}, {"left_turn_z", &s_leftTurn[2], NULL},
     {"left_x", &s_leftMove[0], NULL}, {"left_y", &s_leftMove[1], NULL}, {"left_z", &s_leftMove[2], NULL},
     {"silence_seconds", &s_silenceSeconds, NULL}, {"silence_calls", NULL, &s_silenceCalls},
@@ -3909,7 +4031,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     none.scale = 0.0001f;
     uint32_t noDamage = api->add_damage ? api->add_damage(mod, &none) : 0;
     HfExplosion look = {sizeof look};
-    look.base = HF_EXPLOSION_PLAS1_SCORCHER_IMPACT;
+    look.base = s_slashCrescent ? HF_EXPLOSION_DUMMY : HF_EXPLOSION_PLAS1_SCORCHER_IMPACT;   /* (under the crescent: no blast to see) */
     look.name = "yui/lappland/shot_look";
     look.damage = noDamage;
     look.shockwave_radius = 0.05f;
@@ -3923,6 +4045,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     shot.name = "yui/lappland/shot";
     shot.damage = g_shotDamage;
     shot.impact_explosion = shot.expiry_explosion = lookBlast;
+    if (s_slashCrescent) shot.visual_from = 7;   /* the Liberator's round in place of the plasma bolt: the crescent is its look */
+    g_cardRes = api->resource_hash ? api->resource_hash("yui/lappland/slash_card") : 0;
     g_shotType = g_shotDamage && lookBlast ? api->add_projectile(mod, &shot) : 0;
     if (!g_shotType || api->on(mod, HF_EVENT_PROJECTILES_READY, ShotReady, NULL)) { g_shotType = 0; api->log(mod, "her slash's plasma shot was refused: her slashes stay unseen"); }
     /* her sword: an entity copy of the CQC-2 Saber with her model, not an arsenal weapon (no armory entry, in no
@@ -3941,7 +4065,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_coopOn = s_coop != 0;
     if (!KbMsgOn(LP_STATE, "state", sizeof(LpState), sizeof(LpState), StateMessage) || !KbMsgOn(LP_SLASH, "slash", sizeof(LpSlash), sizeof(LpSlash), SlashMessage) ||
         !KbMsgOn(LP_CUT, "cut", 12, sizeof(LpCut), CutMessage) || !KbMsgOn(LP_HIT, "hit", sizeof(LpHit), sizeof(LpHit), HitMessage) ||
-        !KbMsgOn(LP_PUFF, "smoke cloud", sizeof(LpPuff), sizeof(LpPuff), PuffMessage) || !KbMsgOn(LP_PARRY, "parry", sizeof(LpParry), sizeof(LpParry), ParryMessage) || !KbMsgOn(LP_POSE, "dash pose", sizeof(LpPose), sizeof(LpPose), PoseMessage) || !KbMsgOn(LP_DEFLECT, "deflect", sizeof(LpDeflect), sizeof(LpDeflect), DeflectMessage) || !KbCoopInit())
+        !KbMsgOn(LP_PUFF, "smoke cloud", sizeof(LpPuff), sizeof(LpPuff), PuffMessage) || !KbMsgOn(LP_PARRY, "parry", sizeof(LpParry), sizeof(LpParry), ParryMessage) || !KbMsgOn(LP_POSE, "dash pose", sizeof(LpPose), sizeof(LpPose), PoseMessage) || !KbMsgOn(LP_DEFLECT, "deflect", sizeof(LpDeflect), sizeof(LpDeflect), DeflectMessage) || !KbMsgOn(LP_ARC, "slash crescent", sizeof(LpArc), sizeof(LpArc), ArcMessage) || !KbCoopInit())
         api->log(mod, "co-op: the message or player events are unavailable: other players will not see or share her kit");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamage, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
