@@ -412,10 +412,11 @@ local function ability(d, i, x, y, size, alpha)
     heavy(d, label, tx, y + size * 0.5, ksize, 'title', on and rgba(CRIMSON, a) or ready and rgba(STEEL, a) or rgba(MUTED, a))
 end
 
--- with the list closed (`only`): what is running, what waits on her key, and Wolf's Path while it recharges
+-- with the list closed (`only`): what is running (Sundial too, once it is on), what waits on her key, and Wolf's
+-- Path while it recharges
 local function worth(i)
     local left = tonumber(state.cd[i - 1])
-    if i == 1 then return false end
+    if i == 1 then return state.on[0] ~= 0 end
     if i == 2 then return state.on[1] ~= 0 or left <= 0.05 end
     return left > 0.05
 end
@@ -539,10 +540,13 @@ local function marks_draw(d)
             local sx, sy = s.Vector3.to_elements(s.Camera.world_to_screen(c, s.Vector3(x, y, z)))
             if type(sx) == 'number' then
                 sx, sy = sx * W / bw, H - sy * H / bh
+                -- (close under a tall enemy its top is over the screen's: the mark stays at the screen's top edge)
+                if sx > 0 and sx < W and sy <= 0 and sy > -3 * H then sy = 1 end
                 if sx > 0 and sx < W and sy > 0 and sy < H then
                     -- as big as a card of `size` metres there would look, within bounds; it pops in over 0.15 s
                     local r = math.max(11 * sc, math.min(52 * sc, 0.43 * size * H / math.max(ahead, 1)))
                     r = r * (0.4 + 0.6 * math.min(1, math.max(0, age) / 0.15))
+                    if sy < r + 6 * sc then sy = r + 6 * sc end
                     d:image(MARK_ICON, sx - r, sy - r, 2 * r, 2 * r, {z = 6, colours = {r = {0, 0, 0, 255}, g = {255, 255, 255, 255}}, colour = {255, 255, 255, 255}})
                     drawn = drawn + 1
                 end

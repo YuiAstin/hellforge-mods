@@ -127,6 +127,11 @@ cut in a blink.
 
 ### Talent: Spiritual Destruction, her hits silence
 
+- A hit on a part the kit does not know (a War Strider's leg or turret, a Hulk's or a tank's part) silences the nearest
+  living enemy the part is within the reach of (`BodyOfPart`, 0.7.5, not yet seen in play). Played (0.7.4): no mark
+  on a War Strider.
+- The HUD keeps a mark at the screen's top edge when the enemy's top is over it.
+
 - An enemy her swing or slash hits is **silenced** for `silence_seconds` (5 s): no special ability of its own starts
   until the silence ends, and one that is running is interrupted. Its plain attacks stay.
 - Special is told from the enemy's own option rows (Decisions, "Silence's reach"): a bug's breach call, an Alpha
@@ -137,6 +142,10 @@ cut in a blink.
 - Nothing is refused in `StartAbility`: a refused caller asks again every frame (Research results).
 
 ### Sundial (key_s1, Z): her swords
+
+- Timings (0.7.5; Yui: tighten the spawn and pickup): her sword is taken 0.35 s after its spawn and hidden until
+  then, a weapon in hand is put away for 0.5 s first, and Z is taken again 0.9 s after a swap.
+- Her HUD shows Sundial's tile with the list closed once it is on.
 
 - **Z gives her swords**, as Mostima's Z gives her wand: Z puts her sword in her hands in place of her sidearm (melee
   weapons are sidearms), Z again puts it away and gives her sidearm back. Only Z gives it: it is kept out of the armory and the loadout.

@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.4"
+#define VERSION "0.7.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -537,9 +537,39 @@ static void HoldOptions(int k)
 }
 static void MarkAdd(uint32_t e, float seconds);
 static void SparkAt(const float at[3]);
+/* The enemy a part belongs to. A War Strider's legs and turrets, a Hulk's or a tank's parts are entities of their own
+ * with no abilities, and the game does not say whose they are: the nearest living enemy the part is within the reach
+ * of (1.3 times its height, 3.5 to 14 m). Yui: no silence mark on a War Strider. */
+static uint32_t BodyOfPart(uint32_t part)
+{
+    float at[3], p[3], best = 1e9f;
+    uint32_t body = 0;
+    if (!part || !Pos(part, at)) return 0;
+    for (int k = 0; k < FOES; k++)
+    {
+        uint32_t e = g_foe[k];
+        if (!e || e == part || !Pos(e, p)) continue;
+        float dx = p[0] - at[0], dy = p[1] - at[1], dz = at[2] - p[2], d2 = dx * dx + dy * dy;
+        if (d2 > 14.0f * 14.0f || d2 >= best || dz < -6 || dz > 18 || !Alive(e)) continue;
+        uint32_t u = UnitOf(e);
+        float top = u ? UnitTop(u, p) : 0, reach = fminf(fmaxf(isfinite(top) ? top * 1.3f : 0, 3.5f), 14.0f);
+        if (d2 > reach * reach) continue;
+        best = d2; body = e;
+    }
+    return body;
+}
 static void Silence(uint32_t e)
 {
     uint64_t res = FoeRes(e);
+    if (!res && s_silenceSeconds > 0 && !Joiner())
+    {
+        static unsigned told;
+        uint32_t body = BodyOfPart(e);
+        if (told++ < 24) Log("Spiritual Destruction: entity %u is no enemy the kit knows (a part): %s %u", e, body ? "its silence goes to the enemy it stands by, entity" : "no enemy near it,", body);
+        if (!body) return;
+        e = body;
+        res = FoeRes(e);
+    }
     if (!res || s_silenceSeconds <= 0 || Joiner()) return;
     int slot = -1;
     for (int k = 0; k < SILENT; k++) if (atomic_load(&g_silent[k]) == e) { slot = k; break; }
@@ -1142,7 +1172,7 @@ static void ZPress(void)
 {
     uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
     uintptr_t rec;
-    if (g_now < g_wSwapAt + 1.5) return;   /* a swap a moment ago: let it settle */
+    if (g_now < g_wSwapAt + 0.9) return;   /* a swap a moment ago: let it settle */
     if (Asks() && g_w == W_IDLE)
     {
         /* a joiner: an entity she spawned would be this machine's alone, and her sidearm is not hers to remove, so
@@ -1193,7 +1223,7 @@ static void SwordFrame(void)
     switch (g_w)
     {
     case W_BACKPUT:
-        if (g_now < g_wPutAt + 0.8 || (InHand(me, g_sword, NULL) && g_now < g_wPutAt + 3)) break;
+        if (g_now < g_wPutAt + 0.5 || (InHand(me, g_sword, NULL) && g_now < g_wPutAt + 3)) break;
         if (InHand(me, g_sword, NULL)) Log("her swords: still in her hand after 3 s (no primary to draw?): taken from it");
         g_wPkg = 0;
         if (g_wOldRes && !LoadoutPackage(g_wOldRes, &g_wPkg)) g_wPkg = 0;
@@ -1228,14 +1258,17 @@ static void SwordFrame(void)
             Log("her swords: away (she had no sidearm)");
             break;
         }
-        g_wAt = g_now + 0.75;   /* its spawn has to finish before it is taken */
+        g_wAt = g_now + 0.35;   /* its spawn has to finish before it is taken (0.75 s until 0.7.5; Yui: tighten it) */
         break;
     }
     case W_SPAWNED:
-        if (g_now < g_wAt || g_now < g_wPutAt + 0.8 || (InHand(me, g_wOld, NULL) && g_now < g_wPutAt + 3)) break;
+        /* (not seen at her feet while it waits to be taken) */
+        if (s_unitShow && UnitOf(g_sword)) s_unitShow(UnitOf(g_sword), 0, 1);
+        if (g_now < g_wAt || !UnitOf(g_sword) || g_now < g_wPutAt + 0.5 || (InHand(me, g_wOld, NULL) && g_now < g_wPutAt + 3)) break;
         if (ResOf(g_sword) != g_swordEntity) { SwordAbort("the sword does not read as one"); break; }
         ScabbardHide(g_wOld, "her sidearm's");   /* before it goes: an orphan of it would stay on her hip */
         WieldTake(me, g_sword, KB_SLOT_SECONDARY);   /* drops her sidearm */
+        if (s_unitShow && UnitOf(g_sword)) s_unitShow(UnitOf(g_sword), 1, 1);
         if (g_wOld) SwordRemove(g_wOld, g_wOldRes);
         WieldAsk(KB_SLOT_SECONDARY, "her sword in hand");
         g_w = W_HELD;
@@ -1247,9 +1280,12 @@ static void SwordFrame(void)
         else ScabbardHide(g_sword, "her sword's");   /* each frame, should the game show it again */
         break;
     case W_BACKSPAWNED:
-        if (g_now < g_wAt) break;
+        if (s_unitShow && UnitOf(g_wNew)) s_unitShow(UnitOf(g_wNew), 0, 1);
+        if (g_now < g_wAt || !UnitOf(g_wNew)) break;
         if (ResOf(g_wNew) != g_wOldRes) { Log("her swords: her new sidearm does not read as one: the sword stays"); g_w = W_HELD; break; }
         WieldTake(me, g_wNew, KB_SLOT_SECONDARY);   /* drops the sword */
+        if (s_unitShow && UnitOf(g_wNew)) s_unitShow(UnitOf(g_wNew), 1, 1);
+        if (s_unitShow && UnitOf(g_sword)) s_unitShow(UnitOf(g_sword), 0, 1);   /* (the dropped sword, until it is removed) */
         SwordRemove(g_sword, g_swordEntity);
         FillUp(g_wNew);
         {
@@ -1499,7 +1535,7 @@ static void LeftFrame(void)
     uintptr_t rec = InventoryRecord(me);
     uint8_t d[24];
     /* shown while the right one is the weapon in her hand */
-    int held = s_leftSword && g_unitsReady && g_w == W_HELD && g_alive && g_now > g_wSwapAt + 0.6 && rec && ReadAt(rec, slots, sizeof slots) &&
+    int held = s_leftSword && g_unitsReady && g_w == W_HELD && g_alive && g_now > g_wSwapAt + 0.3 && rec && ReadAt(rec, slots, sizeof slots) &&
                slots[1] == g_sword && slots[7] == 2 && Descriptor(me, d) && Quad(d) == AVATAR;
     if (!held) { LeftShow(0); return; }
     uint32_t unit = Word(d + 12), swordUnit = UnitOf(g_sword);
@@ -1644,7 +1680,7 @@ static int SwordsHeld(void)
     uint32_t me = atomic_load(&g_avatar), slots[8] = {0};
     uintptr_t rec = InventoryRecord(me);
     if (!g_alive || !rec || !ReadAt(rec, slots, sizeof slots) || slots[7] != 2 || !slots[1]) return 0;
-    return g_cosmetic ? 1 : g_w == W_HELD && slots[1] == g_sword && g_now > g_wSwapAt + 0.6;
+    return g_cosmetic ? 1 : g_w == W_HELD && slots[1] == g_sword && g_now > g_wSwapAt + 0.3;
 }
 
 /* ---- co-op: the messages ------------------------------------------------------------------------------------------- */
