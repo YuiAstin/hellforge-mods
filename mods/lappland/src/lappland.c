@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.7"
+#define VERSION "0.7.8"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -776,20 +776,29 @@ static int ShotPackage(void)
 /* count bolts from a point along a line, fanned 5 degrees apart (Wolf Spirit's); how many were fired. The host's or
  * a solo player's to call: HellForge fires no round for a joiner. */
 /* (`side` and `width`: the crescent's length. Its bolts fly side by side along it, 0.7 m apart at most, so the slash
- * hits as wide as it is drawn. Yui: "scale the hitboxes to fit the crescent".) */
+ * hits as wide as it is drawn. Yui: "scale the hitboxes to fit the crescent".)
+ * They start along the crescent's curve too (0.7.8; Yui: the slash's hits did not curve with its look): the middle
+ * ones ahead of the ends by the arc's bend (tools/lappland/slash_card.py's BEND, in half lengths), the way the card
+ * bulges (CardPose: the way it flies, leant back by crescent_lean). */
+#define CRESCENT_BEND 0.52f
 static int FireBolts(const float from[3], const float dir[3], int count, float ap, const float side[3], float width)
 {
     int sent = 0, rows = width > 0.7f ? (int)ceilf(width / 0.7f) + 1 : 1;
     if (rows > 9) rows = 9;
     ShotRows(ap);
+    float up2[3] = {side[1] * dir[2] - side[2] * dir[1], side[2] * dir[0] - side[0] * dir[2], side[0] * dir[1] - side[1] * dir[0]};
+    if (up2[2] < 0) for (int k = 0; k < 3; k++) up2[k] = -up2[k];
+    float lean = fminf(fmaxf(s_crescentLean, 0), 85) * 0.01745329f, half = fminf(fmaxf(s_crescentSize, 0.5f), 10) * 0.5f, bulge[3];
+    for (int k = 0; k < 3; k++) bulge[k] = cosf(lean) * dir[k] + sinf(lean) * up2[k];
     for (int i = 0; i < count; i++)
     {
         float a = ((float)i - (float)(count - 1) / 2) * 5.0f * 0.01745329f, c = cosf(a), sn = sinf(a);
         float d[3] = {dir[0] * c - dir[1] * sn, dir[0] * sn + dir[1] * c, dir[2]};
         for (int j = 0; j < rows; j++)
         {
-            float off = rows > 1 ? ((float)j / (float)(rows - 1) - 0.5f) * width : 0;
-            float f[3] = {from[0] + side[0] * off, from[1] + side[1] * off, from[2] + side[2] * off};
+            float u = rows > 1 ? (float)j / (float)(rows - 1) * 2 - 1 : 0, off = u * 0.5f * width;
+            float ahead = rows > 1 ? CRESCENT_BEND * (1 - u * u) * half : 0;
+            float f[3] = {from[0] + side[0] * off + bulge[0] * ahead, from[1] + side[1] * off + bulge[1] * ahead, from[2] + side[2] * off + bulge[2] * ahead};
             int r = hf->spawn_projectile(self, g_shotType, f, d);
             sent += r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
         }

@@ -104,6 +104,8 @@ cut in a blink.
     card without some effects, so a whole rectangle showed over an explosion (Yui).
   - It hits as wide as it is drawn (0.6.2): bolts fly side by side along its length, 0.7 m apart at most, and an
     enemy takes one slash once. Its damage is `slash_damage` (554) before her bonuses, at `slash_ap` (3).
+  - Its bolts start along its curve (0.7.8, not yet seen in play): the middle ones 0.52 half lengths ahead of the
+    ends, the way the card bulges. They started on a straight line before, and the hits did not follow the look.
   - It leaves `slash_delay` (0.2 s) into the swing. Its white is held back while it starts, and its black is solid.
   - The bolt under it is a copy of the Liberator round with no explosion, gravity, drag or ricochet (0.7.0). A copy of
     the Scorcher's bolt showed its blue blast whatever its explosion rows said. Where the slash lands on an enemy, a white burst `spark_size` (1.6 m) across shows for 0.2 s.
