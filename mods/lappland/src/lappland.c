@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.0"
+#define VERSION "0.6.1"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -60,7 +60,8 @@ KB_OPTIONS_EXPORTS(lappland)
 static float s_slashReach = 15, s_slashAngle = 8, s_slashShare = 0.8f, s_slashDelay = 0.4f, s_slashBase = 110, s_slashAp = 3;
 static int s_slashTargets = 1;
 static int s_slashCrescent = 1;  /* her slash is drawn as a black crescent with a white glow, and the bolt's own look is hidden (read at start-up) */
-static float s_crescentSize = 3, s_crescentSpeed = 45;   /* the card's width in metres; how fast the crescent flies to slash_reach (m/s) */
+static float s_crescentSize = 3.5f, s_crescentSpeed = 45;   /* the card's width in metres; how fast the crescent flies to slash_reach (m/s) */
+static float s_crescentTilt = 25, s_crescentLean = 40;      /* degrees: its slant to a side; how far it leans back toward the camera */
 static int s_slashShot = 1;      /* her slash as a plasma shot along her aim (a stand-in for its look); 0: unseen */
 static int s_shotEnds = 1;       /* the bolt ends at her reach; 0: it flies on, and past the reach it does nothing */
 static float s_shotSpeed = 80;   /* the bolt's speed while it ends at her reach (m/s): slow enough for a frame's step to be short */
@@ -108,7 +109,7 @@ static int s_optionsKey = 0x78;   /* options_key: the key that opens the options
 static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
     KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_base", s_slashBase, 1, 100000),
-    KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("slash_crescent", s_slashCrescent, 0, 1), KB_F("crescent_size", s_crescentSize, 0.5, 10), KB_F("crescent_speed", s_crescentSpeed, 5, 200), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
+    KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("slash_crescent", s_slashCrescent, 0, 1), KB_F("crescent_size", s_crescentSize, 0.5, 10), KB_F("crescent_speed", s_crescentSpeed, 5, 200), KB_F("crescent_tilt", s_crescentTilt, 0, 80), KB_F("crescent_lean", s_crescentLean, 0, 85), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
     KB_I("left_sword", s_leftSword, 0, 1), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
     KB_F("left_turn_z", s_leftTurn[2], -180, 180), KB_F("left_x", s_leftMove[0], -1, 1), KB_F("left_y", s_leftMove[1], -1, 1), KB_F("left_z", s_leftMove[2], -1, 1),
     KB_F("silence_seconds", s_silenceSeconds, 0, 60), KB_I("silence_calls", s_silenceCalls, 0, 1),
@@ -140,10 +141,12 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; penetration (3: medium; 0: light). shot_ends 1: the plasma shot ends at slash_reach; 0: it flies on, and\n"
                "; what it meets past the reach takes nothing. shot_speed: the ending shot's speed in m/s (it ends between\n"
                "; frames, so a fast one ends well short of the reach or well past it).\n"
-               "; slash_crescent 1: the slash is drawn as a black crescent with a white glow, crescent_size m across, flying\n"
-               "; crescent_speed m/s to slash_reach, and the plasma shot's own look is hidden (0: the plasma shot's look;\n"
-               "; changing this one needs a restart of the game).\n"
-               "slash_crescent = %d\ncrescent_size = %g\ncrescent_speed = %g\n"
+               "; slash_crescent 1: the slash is drawn as a black brush-stroke crescent with a white glow, crescent_size m\n"
+               "; across, flying crescent_speed m/s to slash_reach with its curve ahead, and the plasma shot's own look is\n"
+               "; hidden (0: the plasma shot's look; changing this one needs a restart of the game). crescent_tilt: its\n"
+               "; slant to a side, in degrees. crescent_lean: how far it leans back so it is seen from behind her (0: flat\n"
+               "; along its way).\n"
+               "slash_crescent = %d\ncrescent_size = %g\ncrescent_speed = %g\ncrescent_tilt = %g\ncrescent_lean = %g\n"
                "slash_shot = %d\nshot_ends = %d\nshot_speed = %g\nslash_reach = %g\nslash_angle = %g\nslash_share = %g\nslash_targets = %d\nslash_delay = %g\nslash_base = %g\nslash_ap = %g\n"
                "; Her swords (key_s1): left_sword 1 shows the second one at her left hand. It is held as her right hand holds\n"
                "; its own; left_turn_x, _y, _z turn it about its own axes (degrees) and left_x, _y, _z move it along them (m).\n"
@@ -204,7 +207,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint.\n"
                "hp_mult = 1\nstamina_mult = 1\nhellbomb_on_exhaustion = 0\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
-        s_slashCrescent, (double)s_crescentSize, (double)s_crescentSpeed,
+        s_slashCrescent, (double)s_crescentSize, (double)s_crescentSpeed, (double)s_crescentTilt, (double)s_crescentLean,
         s_slashShot, s_shotEnds, (double)s_shotSpeed, (double)s_slashReach, (double)s_slashAngle, (double)s_slashShare, s_slashTargets, (double)s_slashDelay, (double)s_slashBase, (double)s_slashAp,
         s_leftSword, (double)s_leftTurn[0], (double)s_leftTurn[1], (double)s_leftTurn[2], (double)s_leftMove[0], (double)s_leftMove[1], (double)s_leftMove[2],
         (double)s_silenceSeconds, s_silenceCalls,
@@ -1179,41 +1182,38 @@ static void SwordFrame(void)
 }
 
 /* ---- her slash's look: a crescent on a card ------------------------------------------------------------------------
- * Yui: "a black crescent with bottom side longer than the top and a white glow". A square card whose shader paints it
- * (shaders/crescent.hlsl, HellForge's "refract" host: black over the finished scene). Each machine draws its own: the
- * card faces that machine's camera, flies the slash's line to slash_reach and thins at the end, which the shader reads
- * as its fade. The horns run up and down, the long one down, and it bulges the way it flies across the screen. */
+ * Yui: "a black crescent with bottom side longer than the top and a white glow", drawn "the brush drawing method we
+ * use on the client's mod", and "the curve should face the enemies". A 2 x 1 card whose shader paints an arc as brush
+ * strokes (shaders/, HellForge's "refract" host: black over the finished scene). The arc bulges the way the slash
+ * flies. The card lies along that way, slanted to a side as a swing is and leant back so it is seen from behind her.
+ * It flies the slash's line to slash_reach and thins at the end, which the shader reads as its fade. */
 #define CARDS 8
 static struct { uint32_t unit; int shown, turn; double start; float from[3], dir[3]; } g_card[CARDS];
 static uint64_t g_cardRes;
 static unsigned g_cardsThrown;
 static void CardHide(int i) { if (g_card[i].unit && g_card[i].shown) { s_unitShow(g_card[i].unit, 0, 1); g_card[i].shown = 0; } }
-/* the card's pose `p` of the way along (0 to 1); 0 when the camera is not known */
+/* the card's pose `p` of the way along (0 to 1); 0 for a line straight up or down */
 static int CardPose(int i, float p, float out[16])
 {
-    float cam[3], fwd[3];
-    if (!View(cam, fwd, NULL)) return 0;
-    float right[3] = {fwd[1], -fwd[0], 0}, h = sqrtf(right[0] * right[0] + right[1] * right[1]);
-    if (!(h > 0.01f)) return 0;
-    right[0] /= h; right[1] /= h;
-    float up[3] = {right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]};
     const float* dir = g_card[i].dir;
-    float across = dir[0] * right[0] + dir[1] * right[1] + dir[2] * right[2];
-    /* which way it bulges: the way it flies across the screen; flying straight away, a side by turns */
-    int toRight = fabsf(across) > 0.2f ? across > 0 : g_card[i].turn & 1;
-    float tilt = ((g_card[i].turn & 2) ? 18.0f : -18.0f) * 0.01745329f, c = cosf(tilt), sn = sinf(tilt);
-    float a[3], b[3], n[3];
-    for (int k = 0; k < 3; k++)
-    {
-        float bulge = toRight ? right[k] : -right[k];
-        a[k] = up[k] * c + bulge * sn;
-        b[k] = bulge * c - up[k] * sn;
-        n[k] = toRight ? -fwd[k] : fwd[k];
-    }
+    float h[3] = {dir[1], -dir[0], 0}, n = sqrtf(h[0] * h[0] + h[1] * h[1]);
+    if (!(n > 0.01f)) return 0;
+    h[0] /= n; h[1] /= n;   /* level, to the right of the way it flies */
+    float u[3] = {h[1] * dir[2] - h[2] * dir[1], h[2] * dir[0] - h[0] * dir[2], h[0] * dir[1] - h[1] * dir[0]};   /* up, square to both */
+    /* its length: across the way, slanted up to a side by turns, the long horn's end the low one */
+    float tilt = fminf(fmaxf(s_crescentTilt, 0), 80) * 0.01745329f, side = (g_card[i].turn & 1) ? 1.0f : -1.0f;
+    float a[3], up2[3], b[3], nn[3];
+    for (int k = 0; k < 3; k++) a[k] = side * cosf(tilt) * h[k] + sinf(tilt) * u[k];
+    /* the way it bulges: the way it flies, leant back by crescent_lean so the arc is seen from behind and above */
+    up2[0] = a[1] * dir[2] - a[2] * dir[1]; up2[1] = a[2] * dir[0] - a[0] * dir[2]; up2[2] = a[0] * dir[1] - a[1] * dir[0];
+    if (up2[2] < 0) for (int k = 0; k < 3; k++) up2[k] = -up2[k];
+    float lean = fminf(fmaxf(s_crescentLean, 0), 85) * 0.01745329f;
+    for (int k = 0; k < 3; k++) b[k] = cosf(lean) * dir[k] + sinf(lean) * up2[k];
+    nn[0] = b[1] * a[2] - b[2] * a[1]; nn[1] = b[2] * a[0] - b[0] * a[2]; nn[2] = b[0] * a[1] - b[1] * a[0];
     float reach = fmaxf(s_slashReach, 2), d = 1.0f + (reach - 1.0f) * p;
-    float grow = p < 0.25f ? 0.55f + 0.45f * (p / 0.25f) : 1, thin = p < 0.6f ? 1 : 1 - 0.4f * (p - 0.6f) / 0.4f;
-    float w = fminf(fmaxf(s_crescentSize, 0.5f), 10) * grow;
-    float pose[16] = {a[0], a[1], a[2], n[0], n[1], n[2], b[0], b[1], b[2], g_card[i].from[0] + dir[0] * d, g_card[i].from[1] + dir[1] * d, g_card[i].from[2] + dir[2] * d, w, 1, w * thin, 0};
+    float grow = p < 0.2f ? 0.5f + 0.5f * (p / 0.2f) : 1, thin = p < 0.55f ? 1 : 1 - 0.65f * (p - 0.55f) / 0.45f;
+    float w = fminf(fmaxf(s_crescentSize, 0.5f), 10) * grow * 0.5f;   /* (the card is 2 wide) */
+    float pose[16] = {a[0], a[1], a[2], nn[0], nn[1], nn[2], b[0], b[1], b[2], g_card[i].from[0] + dir[0] * d, g_card[i].from[1] + dir[1] * d, g_card[i].from[2] + dir[2] * d, w, 1, w * thin, 0};
     memcpy(out, pose, sizeof pose);
     return 1;
 }
@@ -2240,7 +2240,7 @@ static int TpBody(uint32_t hu) { return hu && FoeUnit(hu) && !TpSpawnerUnit(hu);
 /* A big enemy is many units (plates, turrets, legs) and the kit knows only its first, and not every enemy is on the
  * kit's list. So a unit met within 3.5 m of a known enemy that is no spawner is taken for a part of it. Yui: the
  * skill did not trigger "because it think the enemy is a wall". */
-static unsigned g_tpParts;
+static unsigned g_tpParts, g_tpFull, g_tpAbove, g_tpNoHit;
 static int TpPartAt(const float at[3])
 {
     float p[3];
@@ -2257,12 +2257,14 @@ static int TpSurfaces(uint32_t unit, float x, float y, float ref, float* z, int 
 {
     float top[3] = {x, y, ref + TP_CLIMB}, down[3] = {0, 0, -1}, len = TP_CLIMB + TP_DROP;
     uint32_t id;
-    uint8_t hits[16 * 44];
+    uint8_t hits[48 * 44];
     int k = 0;
     if (!WorldId(&id)) return 0;
     memset(hits, 0, sizeof hits);
-    uint32_t n = g_raycast(id, top, down, len, 2, 1, 0, 0x80000009u, unit, hits, 16);
-    if (n > 16) return 0;
+    uint32_t n = g_raycast(id, top, down, len, 2, 1, 0, 0x80000009u, unit, hits, 48);
+    /* (more met than fit: what was written is read. 0.5.3's 25 m look met over 16 things in a busy place and read as no
+     * surface at all, so nearly every spot was refused.) */
+    if (n > 48) { n = 48; g_tpFull++; }
     for (uint32_t i = 0; i < n && k < max; i++)
     {
         float d;
@@ -2273,11 +2275,15 @@ static int TpSurfaces(uint32_t unit, float x, float y, float ref, float* z, int 
         uint32_t filt = ActorFilter(Word(hits + 44u * i + 32), hu);
         if (filt == FILTER_FOLIAGE || filt == FILTER_ZONE || (hu && (filt == FILTER_BODY || filt == FILTER_RAGDOLL))) continue;
         if (TpBody(hu)) { g_tpUnder = 1; continue; }
+        /* (a big enemy's hull over a spot is no roof and no floor) */
+        float met[3] = {x, y, top[2] - d};
+        if (hu && !TpSpawnerUnit(hu) && TpPartAt(met)) { g_tpUnder = 1; continue; }
         for (int q = 0; q < g_tpPhantoms; q++) phantom |= fabsf(top[2] - d - g_tpPhantom[q]) < 0.35f;
         if (!phantom) z[k++] = top[2] - d;
     }
     for (int i = 1; i < k; i++)
         for (int j = i; j > 0 && z[j] > z[j - 1]; j--) { float t = z[j]; z[j] = z[j - 1]; z[j - 1] = t; }
+    if (!n) g_tpNoHit++;
     return k;
 }
 /* an enemy's body over a spot (a Bile Titan, a Charger, a hulk): the spot is taken */
@@ -2359,7 +2365,7 @@ static int TpSpotAt(uint32_t unit, const float pos[3], const float dir[2], float
             }
             if (!open) { g_tpBuried++; continue; }
         }
-        if (TpFoeAbove(unit, foot, 12.0f)) continue;
+        if (TpFoeAbove(unit, foot, 12.0f)) { g_tpAbove++; continue; }
         out[0] = x; out[1] = y; out[2] = z[i];
         return 1;
     }
@@ -2536,6 +2542,7 @@ static void TpBegin(uint32_t me)
         if (g_foe[k] && Spawner(g_foeRes[k]) && (g_tpSpawner[g_tpSpawners] = UnitOf(g_foe[k]))) g_tpSpawners++;
     g_tpBuried = 0;
     g_tpUnder = 0;
+    g_tpFull = g_tpNoHit = g_tpAbove = 0;
     kb_gameFit = s_gameFit;
     TpPhantoms(unit, pos);
     for (float d = s_s3Distance; !found && d >= 2.0f; d -= 0.5f)
@@ -2547,8 +2554,8 @@ static void TpBegin(uint32_t me)
     {
         if (g_tpNone++ < 60)
             Log("Wolf's Path: nowhere to set her down ahead from %.1f %.1f %.1f, heading %.2f %.2f (spots refused: %d no surface, %d too high or too low, %d something in the way, %d not the "
-                "ground she would stand on, %d she does not fit by the game's test, %d by the mod's looks; %u underground, %d spawner structures near)",
-                (double)pos[0], (double)pos[1], (double)pos[2], (double)g_tp.dir[0], (double)g_tp.dir[1], whys[1], whys[2], whys[3], whys[4], whys[5], whys[6], g_tpBuried, g_tpSpawners);
+                "ground she would stand on, %d she does not fit by the game's test, %d by the mod's looks; %u underground, %d spawner structures near, %u looks down met more than they could hold, %u met nothing, %u spots under an enemy)",
+                (double)pos[0], (double)pos[1], (double)pos[2], (double)g_tp.dir[0], (double)g_tp.dir[1], whys[1], whys[2], whys[3], whys[4], whys[5], whys[6], g_tpBuried, g_tpSpawners, g_tpFull, g_tpNoHit, g_tpAbove);
         return;
     }
     float before = fminf(fmaxf(s_dashBefore, 0), 1.2f), after = fminf(fmaxf(s_dashAfter, 0), 1.2f);   /* (each clip is 1.5 s and loops) */
@@ -3947,7 +3954,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"slash_reach", &s_slashReach, NULL}, {"slash_angle", &s_slashAngle, NULL}, {"slash_share", &s_slashShare, NULL}, {"slash_targets", NULL, &s_slashTargets},
-    {"slash_delay", &s_slashDelay, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
+    {"slash_delay", &s_slashDelay, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
     {"left_sword", NULL, &s_leftSword}, {"left_turn_x", &s_leftTurn[0], NULL}, {"left_turn_y", &s_leftTurn[1], NULL}, {"left_turn_z", &s_leftTurn[2], NULL},
     {"left_x", &s_leftMove[0], NULL}, {"left_y", &s_leftMove[1], NULL}, {"left_z", &s_leftMove[2], NULL},
     {"silence_seconds", &s_silenceSeconds, NULL}, {"silence_calls", NULL, &s_silenceCalls},

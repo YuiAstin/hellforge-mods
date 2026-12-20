@@ -1,9 +1,13 @@
 /* lappland: the options screen's rows, hand-written (she has no HUD addon yet, so tools/optgen.py has no OPTIONS table). */
 static const OpRow kOpRows[] = {
     {"crescent_size", "Lord", "Crescent Size", OP_SLIDER, 1, 8, 0.25f,
-     "Metres across the card her slash's crescent is drawn on. The crescent is about two thirds of it.", NULL, 1, OP_LIVE},
+     "Metres from one end of her slash's crescent to the other.", NULL, 1, OP_LIVE},
     {"crescent_speed", "Lord", "Crescent Speed", OP_SLIDER, 10, 120, 5,
      "Metres a second the crescent flies to the slash's reach.", NULL, 1, OP_LIVE},
+    {"crescent_tilt", "Lord", "Crescent Slant", OP_SLIDER, 0, 80, 5,
+     "Degrees the crescent is slanted to a side, left and right by turns.", NULL, 1, OP_LIVE},
+    {"crescent_lean", "Lord", "Crescent Lean", OP_SLIDER, 0, 85, 5,
+     "Degrees the crescent leans back toward you so you see its arc from behind her. 0: flat along its way.", NULL, 1, OP_LIVE},
     {"slash_shot", "Lord", "Slash as a Plasma Shot", OP_TOGGLE, 0, 1, 1,
      "On: each slash is a plasma shot along her aim, a stand-in for its look. Off: unseen, to the enemy ahead."},
     {"left_sword", "Her Swords", "Left Sword", OP_TOGGLE, 0, 1, 1,

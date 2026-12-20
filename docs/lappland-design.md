@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.6.0 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.6.1 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -95,12 +95,15 @@ cut in a blink.
   Strider 12 m away (0.2.8, played). The ending bolt flies `shot_speed` (80 m/s) and lives one frame longer than the
   reach takes, so it ends at the reach or a little past it, and whatever it lands on counts.
 - The crescent (0.6.0). Yui: "a black crescent with bottom side longer than the top and a white glow".
-  - A square card painted by `shaders/crescent.hlsl` on HellForge's `refract` host: the crescent is what lies inside
-    one circle and outside a larger one set off to a side, so one horn is longer.
-  - The card faces each machine's own camera, flies the slash's line at `crescent_speed` (45 m/s) to `slash_reach`
-    and is `crescent_size` (3 m) across. It thins over the last part of the way, which the shader reads as its fade.
+  - Drawn as brush strokes, as the Melee Sword commission's slash (0.6.1): a black arc over a wider glowing white
+    one, ragged edges, bristle streaks, splatter. Yui on 0.6.0's plain shape: "looks really bad".
+  - Its curve leads (Yui: "the curve should face the enemies"). The card lies along the slash's line, slanted to a
+    side by `crescent_tilt` (25 degrees) and leant back by `crescent_lean` (40) so it is seen from behind her.
+  - It flies at `crescent_speed` (45 m/s) to `slash_reach`, `crescent_size` (3.5 m) from end to end, and thins over
+    the last part of the way, which the shader reads as its fade.
   - The bolt under it copies the Liberator round's look and ends in the game's dummy explosion.
-  - `tools/shader_build.py` compiles the shader (vkd3d-compiler 2.2 or newer).
+  - `tools/shader_build.py` compiles the shader (vkd3d-compiler 2.2 or newer). Its source is kept with the private
+    brush shaders.
 - An enemy is the kit base's `FoeEntity`: an enemy kind (turrets and the War Strider too), or what one wears or holds.
 - A turret that is a part of an enemy counts too (`HitFoe`, 0.5.2, not yet seen in play): health and a turret record, no
   seats, no holder, no friend. Yui: her strikes on a War Strider's turrets did not count.
