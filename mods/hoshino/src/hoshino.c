@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.40"
+#define VERSION "0.5.41"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2646,8 +2646,11 @@ static void TwoGunsFrame(void)
 {
     uint32_t me = atomic_load(&g_avatar), sl[8] = {0}, unit = AvatarUnit();
     uintptr_t rec = InventoryRecord(me);
-    int on = s_twoGuns && kb_offCopyReady && g_alive && unit && rec && ReadAt(rec, sl, sizeof sl) && sl[0] && sl[4] && sl[4] != sl[0] &&
-             IsPistol(g_heldRes) && !Defense();
+    /* what she holds is the weapon event's (g_heldEntity): the record's held item (+0x10) is often empty with her pistol
+     * out, and 0.5.38 to 0.5.40 waited on it (nothing showed, nothing was logged) */
+    if (rec && ReadAt(rec, sl, sizeof sl)) sl[4] = g_heldEntity;
+    else memset(sl, 0, sizeof sl);
+    int on = s_twoGuns && kb_offCopyReady && g_alive && unit && sl[0] && sl[4] && sl[4] != sl[0] && IsPistol(g_heldRes) && !Defense();
     /* (why not, said when it changes while her pistol is out: 0.5.38 showed nothing for a minute of Assault) */
     static int said = -1;
     int pistolOut = g_alive && rec && sl[4] && IsPistol(g_heldRes);
