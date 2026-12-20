@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.3"
+#define VERSION "0.6.4"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -64,6 +64,8 @@ static int s_slashTargets = 1;
 static int s_slashCrescent = 1;  /* her slash is drawn as a black crescent with a white glow, and the bolt's own look is hidden (read at start-up) */
 static float s_crescentSize = 3.5f, s_crescentSpeed = 45;   /* the card's width in metres; how fast the crescent flies to slash_reach (m/s) */
 static float s_crescentTilt = 25, s_crescentLean = 40;      /* degrees: its slant to a side; how far it leans back toward the camera */
+static int s_silenceMark = 1;    /* a black bolt with an X over a silenced enemy */
+static float s_markSize = 0.9f, s_sparkSize = 1.6f;   /* metres across: the mark; the white burst where her slash lands (0: none) */
 static int s_slashShot = 1;      /* her slash as a plasma shot along her aim (a stand-in for its look); 0: unseen */
 static int s_shotEnds = 1;       /* the bolt ends at her reach; 0: it flies on, and past the reach it does nothing */
 static float s_shotSpeed = 80;   /* the bolt's speed while it ends at her reach (m/s): slow enough for a frame's step to be short */
@@ -111,7 +113,7 @@ static int s_optionsKey = 0x78;   /* options_key: the key that opens the options
 static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
     KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_damage", s_slashDamage, 0, 100000), KB_F("s3_radius", s_s3Radius, 1, 40), KB_F("slash_base", s_slashBase, 1, 100000),
-    KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("slash_crescent", s_slashCrescent, 0, 1), KB_F("crescent_size", s_crescentSize, 0.5, 10), KB_F("crescent_speed", s_crescentSpeed, 5, 200), KB_F("crescent_tilt", s_crescentTilt, 0, 80), KB_F("crescent_lean", s_crescentLean, 0, 85), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
+    KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("silence_mark", s_silenceMark, 0, 1), KB_F("mark_size", s_markSize, 0.2, 5), KB_F("spark_size", s_sparkSize, 0, 6), KB_I("slash_crescent", s_slashCrescent, 0, 1), KB_F("crescent_size", s_crescentSize, 0.5, 10), KB_F("crescent_speed", s_crescentSpeed, 5, 200), KB_F("crescent_tilt", s_crescentTilt, 0, 80), KB_F("crescent_lean", s_crescentLean, 0, 85), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
     KB_I("left_sword", s_leftSword, 0, 1), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
     KB_F("left_turn_z", s_leftTurn[2], -180, 180), KB_F("left_x", s_leftMove[0], -1, 1), KB_F("left_y", s_leftMove[1], -1, 1), KB_F("left_z", s_leftMove[2], -1, 1),
     KB_F("silence_seconds", s_silenceSeconds, 0, 60), KB_I("silence_calls", s_silenceCalls, 0, 1),
@@ -152,6 +154,10 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; slash_damage: the slash's damage before her bonuses (0: slash_share of the swing's). It hits across the\n"
                "; crescent's whole length, each enemy once.\n"
                "slash_damage = %g\n"
+               "; spark_size: with the crescent, a white burst this many metres across where the slash lands on an enemy,\n"
+               "; in place of the plasma shot's own blast (0: none). silence_mark 1: a black bolt with an X, mark_size m\n"
+               "; across, over every silenced enemy.\n"
+               "spark_size = %g\nsilence_mark = %d\nmark_size = %g\n"
                "slash_shot = %d\nshot_ends = %d\nshot_speed = %g\nslash_reach = %g\nslash_angle = %g\nslash_share = %g\nslash_targets = %d\nslash_delay = %g\nslash_base = %g\nslash_ap = %g\n"
                "; Her swords (key_s1): left_sword 1 shows the second one at her left hand. It is held as her right hand holds\n"
                "; its own; left_turn_x, _y, _z turn it about its own axes (degrees) and left_x, _y, _z move it along them (m).\n"
@@ -217,6 +223,7 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
         s_slashCrescent, (double)s_crescentSize, (double)s_crescentSpeed, (double)s_crescentTilt, (double)s_crescentLean,
         (double)s_slashDamage,
+        (double)s_sparkSize, s_silenceMark, (double)s_markSize,
         s_slashShot, s_shotEnds, (double)s_shotSpeed, (double)s_slashReach, (double)s_slashAngle, (double)s_slashShare, s_slashTargets, (double)s_slashDelay, (double)s_slashBase, (double)s_slashAp,
         s_leftSword, (double)s_leftTurn[0], (double)s_leftTurn[1], (double)s_leftTurn[2], (double)s_leftMove[0], (double)s_leftMove[1], (double)s_leftMove[2],
         (double)s_silenceSeconds, s_silenceCalls,
@@ -272,6 +279,7 @@ static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e
 #define LP_POSE 0x4C50504Fu
 #define LP_DEFLECT 0x4C504446u
 #define LP_ARC 0x4C504152u
+#define LP_MARK 0x4C504D4Bu
 #define CUT_MAX 16
 typedef struct LpState { uint32_t flags; float mult, ap, turn[3], move[3]; } LpState;
 typedef struct LpSlash { float from[3], dir[3]; uint32_t count; int32_t amount; float ap, side[3], width; } LpSlash;
@@ -279,6 +287,7 @@ typedef struct LpCut { uint32_t count; int32_t amount; uint32_t net[CUT_MAX]; } 
 typedef struct LpHit { uint32_t target; int32_t base; uint32_t slash; } LpHit;
 typedef struct LpPuff { float at[3]; } LpPuff;          /* a joiner, to the host: a smoke cloud here */
 typedef struct LpParry { uint32_t attacker; } LpParry;   /* a joiner, to the host: stun what she parried (its network id) */
+typedef struct LpMark { uint32_t net; float seconds, at[3]; uint32_t spark; } LpMark;   /* the host, to all: this enemy is silenced for so long (its mark); spark 1: her slash landed at `at` */
 typedef struct LpArc { float from[3], dir[3]; uint32_t count, turn; } LpArc;   /* her machine, to all: her slash's crescents fly from here */
 typedef struct LpDeflect { uint32_t one; } LpDeflect;   /* her machine, to all: her deflect clip plays now */
 typedef struct LpPose { float before, after; } LpPose;  /* her machine, to all: her dash clip for `before` s from now, then her recovery for `after` s */
@@ -508,6 +517,8 @@ static void HoldOptions(int k)
             return;
         }
 }
+static void MarkAdd(uint32_t e, float seconds);
+static void SparkAt(const float at[3]);
 static void Silence(uint32_t e)
 {
     uint64_t res = FoeRes(e);
@@ -519,6 +530,8 @@ static void Silence(uint32_t e)
     int fresh = atomic_load(&g_silent[slot]) != e;
     g_silentRes[slot] = res;
     g_silentUntil[slot] = g_now + s_silenceSeconds;
+    MarkAdd(e, s_silenceSeconds);
+    if (Hosting()) { LpMark m = {NetOf(e), s_silenceSeconds, {0, 0, 0}, 0}; if (m.net) KbSend(HF_TO_ALL, LP_MARK, &m, sizeof m); }
     if (fresh) { g_silentCutAt[slot] = 0; Pos(e, g_silentAt[slot]); }
     atomic_store(&g_silent[slot], e);
     HoldOptions(slot);
@@ -673,6 +686,9 @@ static void ShotRows(float ap)
     p->velocity = speed;
     p->lifetime = s_shotEnds ? s_slashReach / speed + g_frame : g_shotLife;
     p->lifetime_variance = 0;
+    /* under the crescent the bolt ends in nothing (Yui: it still left a blue blast); the mod's own white burst shows
+     * where it lands */
+    if (s_slashCrescent) p->impact_explosion = p->expiry_explosion = 0;
 }
 static void ShotReady(HfMod* mod, HfEvent event, void* user)
 {
@@ -902,11 +918,23 @@ static void HitsFrame(void)
             /* another player's hit, dealt here: its target silenced here, and she is told (her charge is her machine's) */
             Other* o = &g_others[h.owner - 1];
             LpHit m = {NetOf(h.e), h.base, (uint32_t)h.slash};
+            float at[3];
             Silence(h.e);
+            if (h.slash && TargetPos(h.e, ResOf(h.e), at))
+            {
+                LpMark sp = {0, 0, {at[0], at[1], at[2]}, 1};
+                SparkAt(at);
+                KbSend(HF_TO_ALL, LP_MARK, &sp, sizeof sp);
+            }
             if (o->peer && KbSend(o->peer, LP_HIT, &m, sizeof m)) g_served[3]++;
             continue;
         }
-        if (h.slash) g_slashHits++;
+        if (h.slash)
+        {
+            float at[3];
+            g_slashHits++;
+            if (TargetPos(h.e, ResOf(h.e), at)) SparkAt(at);
+        }
         else
         {
             g_meleeHits++;
@@ -1313,6 +1341,122 @@ static void ArcMessage(uint64_t peer, uint32_t caster, const void* payload, uint
     float n = sqrtf(m.dir[0] * m.dir[0] + m.dir[1] * m.dir[1] + m.dir[2] * m.dir[2]);
     if (n < 0.9f || n > 1.1f || Dist2(m.from, at) > 8.0f * 8.0f || m.count < 1 || m.count > CARDS) return;
     CardFan(m.from, m.dir, (int)m.count, m.turn);
+}
+/* ---- the white burst where her slash lands, and the mark over a silenced enemy -------------------------------------
+ * Two more cards painted by shaders (shaders/, the "refract" host), facing this machine's camera. The burst grows and
+ * thins in 0.2 s, which its shader reads as its fade. The mark (Yui's picture: a black lightning bolt with an X over
+ * it, both outlined in white) stays over the enemy's top while it is silenced. */
+#define SPARKS 8
+#define MARKS 24
+static struct { uint32_t unit; int shown; double start; float at[3]; } g_spark[SPARKS];
+static struct { uint32_t unit, ent; int shown; double since, until; float top; } g_mark[MARKS];
+static uint64_t g_sparkRes, g_markRes;
+static unsigned g_sparksShown, g_marksShown;
+/* a card at `at` facing the camera, `w` wide and `w * thin` tall; 0 when the camera is not known */
+static int FacePose(const float at[3], float w, float thin, float out[16])
+{
+    float cam[3], fwd[3];
+    if (!View(cam, fwd, NULL)) return 0;
+    float right[3] = {fwd[1], -fwd[0], 0}, h = sqrtf(right[0] * right[0] + right[1] * right[1]);
+    if (!(h > 0.01f)) return 0;
+    right[0] /= h; right[1] /= h;
+    float up[3] = {right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]};
+    float pose[16] = {right[0], right[1], right[2], fwd[0], fwd[1], fwd[2], up[0], up[1], up[2], at[0], at[1], at[2], w, 1, w * thin, 0};
+    memcpy(out, pose, sizeof pose);
+    return 1;
+}
+/* a card unit of `res` spawned at a pose; 0 when it cannot be */
+static uint32_t FxSpawn(uint64_t res, const float l[16])
+{
+    void* world = g_unitsReady && res && (s_canGet(UNIT_TYPE, res) & 1) ? s_mainWorld() : NULL;
+    float at[16] = {l[0], l[1], l[2], 0, l[3], l[4], l[5], 0, l[6], l[7], l[8], 0, l[9], l[10], l[11], 1};
+    uint64_t r = res, name = 0;
+    uint32_t unit = 0;
+    void* u = world ? s_spawnUnit(world, &r, &name, at, 0, 0, 1, 0) : NULL;
+    if (!u || !ReadAt((uintptr_t)u + 8, &unit, 4)) return 0;
+    return unit;
+}
+static void SparkAt(const float at[3])
+{
+    float l[16];
+    int slot = -1;
+    if (!s_slashCrescent || !(s_sparkSize > 0) || !g_unitsReady || !FacePose(at, 0.1f, 1, l)) return;
+    for (int i = 0; i < SPARKS && slot < 0; i++) if (g_spark[i].unit && !g_spark[i].shown) slot = i;
+    for (int i = 0; i < SPARKS && slot < 0; i++) if (!g_spark[i].unit) slot = i;
+    if (slot < 0) { slot = 0; for (int i = 1; i < SPARKS; i++) if (g_spark[i].start < g_spark[slot].start) slot = i; }
+    if (!g_spark[slot].unit && !(g_spark[slot].unit = FxSpawn(g_sparkRes, l)))
+    {
+        static unsigned told;
+        if (told++ < 3) Log("her slash's burst: its card did not spawn (the mod's data did not build: the session's log says why)");
+        return;
+    }
+    memcpy(g_spark[slot].at, at, 12);
+    g_spark[slot].start = g_now;
+    s_setPose(g_spark[slot].unit, 0, l);
+    if (!g_spark[slot].shown) { s_unitShow(g_spark[slot].unit, 1, 1); g_spark[slot].shown = 1; }
+    if (g_sparksShown++ < 4) Log("her slash's burst: card %d at %.1f %.1f %.1f", slot, (double)at[0], (double)at[1], (double)at[2]);
+}
+static void MarkAdd(uint32_t e, float seconds)
+{
+    int slot = -1;
+    if (!e || !(seconds > 0)) return;
+    for (int i = 0; i < MARKS && slot < 0; i++) if (g_mark[i].ent == e) slot = i;
+    for (int i = 0; i < MARKS && slot < 0; i++) if (!g_mark[i].ent) slot = i;
+    if (slot < 0) return;
+    if (g_mark[slot].ent != e) { g_mark[slot].since = g_now; g_mark[slot].top = 0; }
+    g_mark[slot].ent = e;
+    g_mark[slot].until = g_now + fminf(seconds, 120);
+}
+static void MarkMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    LpMark m;
+    memcpy(&m, payload, sizeof m);
+    if (Hosting() || !KbFinite(m.at, 3) || !isfinite(m.seconds)) return;   /* (the host's word only) */
+    if (m.spark) { SparkAt(m.at); return; }
+    uint32_t e = NetOk(m.net) ? EntityOfNet(m.net) : 0;
+    if (e && FoeKind(ResOf(e))) MarkAdd(e, m.seconds);
+}
+static void FxFrame(void)
+{
+    float l[16];
+    for (int i = 0; i < SPARKS; i++)
+    {
+        if (!g_spark[i].unit || !g_spark[i].shown) continue;
+        float p = (float)((g_now - g_spark[i].start) / 0.2);
+        if (p >= 1 || p < 0) { s_unitShow(g_spark[i].unit, 0, 1); g_spark[i].shown = 0; continue; }
+        if (FacePose(g_spark[i].at, s_sparkSize * (0.45f + 0.55f * p), 1 - 0.6f * p, l)) s_setPose(g_spark[i].unit, 0, l);
+    }
+    for (int i = 0; i < MARKS; i++)
+    {
+        uint8_t d[24];
+        float root[3];
+        uint32_t e = g_mark[i].ent;
+        if (!e) continue;
+        int on = s_silenceMark && g_unitsReady && g_now < g_mark[i].until && Alive(e) && Descriptor(e, d) && UnitNode(Word(d + 12), 0, root);
+        if (!on)
+        {
+            if (g_mark[i].unit && g_mark[i].shown) { s_unitShow(g_mark[i].unit, 0, 1); g_mark[i].shown = 0; }
+            if (!(g_now < g_mark[i].until) || !Alive(e)) g_mark[i].ent = 0;
+            continue;
+        }
+        if (!(g_mark[i].top > 0)) { g_mark[i].top = UnitTop(Word(d + 12), root); if (!(g_mark[i].top > 0.3f)) g_mark[i].top = 2.0f; }
+        float size = fminf(fmaxf(s_markSize, 0.2f), 5), pop = (float)fmin((g_now - g_mark[i].since) / 0.15, 1.0);
+        float at[3] = {root[0], root[1], root[2] + g_mark[i].top + 0.35f + size * 0.5f};
+        if (!FacePose(at, size * (0.4f + 0.6f * pop), 1, l)) continue;
+        if (!g_mark[i].unit && !(g_mark[i].unit = FxSpawn(g_markRes, l)))
+        {
+            static unsigned told;
+            if (told++ < 3) Log("her silence mark: its card did not spawn (the mod's data did not build: the session's log says why)");
+            g_mark[i].ent = 0;
+            continue;
+        }
+        s_setPose(g_mark[i].unit, 0, l);
+        if (!g_mark[i].shown)
+        {
+            s_unitShow(g_mark[i].unit, 1, 1); g_mark[i].shown = 1;
+            if (g_marksShown++ < 6) Log("her silence mark: over entity %u (its top %.1f m over its root)", e, (double)g_mark[i].top);
+        }
+    }
 }
 /* her left hand's sword (g_left: its unit) */
 static int g_leftShown;
@@ -3864,6 +4008,8 @@ static void Reset(const char* why)
     g_w = W_IDLE;
     g_sword = g_wNew = g_left = 0;
     memset(g_card, 0, sizeof g_card);   /* (the old world took the cards) */
+    memset(g_spark, 0, sizeof g_spark);
+    memset(g_mark, 0, sizeof g_mark);
     g_leftShown = g_holdKnown = 0;
     g_wSwapAt = 0;
     memset(g_wGone, 0, sizeof g_wGone);
@@ -3988,6 +4134,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     SwordFrame();
     LeftFrame();
     CardFrame();
+    FxFrame();
     if (Asks() || g_selfDrawn.shown > 0 || g_selfDrawn.hid) DrawnFrame(&g_selfDrawn, atomic_load(&g_avatar), Asks() && g_cosmetic && SwordsHeld(), s_leftTurn, s_leftMove);
     PathFrame();
     ShroudFrame();
@@ -4003,7 +4150,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"slash_reach", &s_slashReach, NULL}, {"slash_angle", &s_slashAngle, NULL}, {"slash_share", &s_slashShare, NULL}, {"slash_targets", NULL, &s_slashTargets},
-    {"slash_delay", &s_slashDelay, NULL}, {"slash_damage", &s_slashDamage, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
+    {"slash_delay", &s_slashDelay, NULL}, {"slash_damage", &s_slashDamage, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"silence_mark", NULL, &s_silenceMark}, {"mark_size", &s_markSize, NULL}, {"spark_size", &s_sparkSize, NULL}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
     {"left_sword", NULL, &s_leftSword}, {"left_turn_x", &s_leftTurn[0], NULL}, {"left_turn_y", &s_leftTurn[1], NULL}, {"left_turn_z", &s_leftTurn[2], NULL},
     {"left_x", &s_leftMove[0], NULL}, {"left_y", &s_leftMove[1], NULL}, {"left_z", &s_leftMove[2], NULL},
     {"silence_seconds", &s_silenceSeconds, NULL}, {"silence_calls", NULL, &s_silenceCalls},
@@ -4103,6 +4250,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     shot.impact_explosion = shot.expiry_explosion = lookBlast;
     if (s_slashCrescent) shot.visual_from = 7;   /* the Liberator's round in place of the plasma bolt: the crescent is its look */
     g_cardRes = api->resource_hash ? api->resource_hash("yui/lappland/slash_card") : 0;
+    g_sparkRes = api->resource_hash ? api->resource_hash("yui/lappland/spark_card") : 0;
+    g_markRes = api->resource_hash ? api->resource_hash("yui/lappland/silence_card") : 0;
     g_shotType = g_shotDamage && lookBlast ? api->add_projectile(mod, &shot) : 0;
     if (!g_shotType || api->on(mod, HF_EVENT_PROJECTILES_READY, ShotReady, NULL)) { g_shotType = 0; api->log(mod, "her slash's plasma shot was refused: her slashes stay unseen"); }
     /* her sword: an entity copy of the CQC-2 Saber with her model, not an arsenal weapon (no armory entry, in no
@@ -4121,7 +4270,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_coopOn = s_coop != 0;
     if (!KbMsgOn(LP_STATE, "state", sizeof(LpState), sizeof(LpState), StateMessage) || !KbMsgOn(LP_SLASH, "slash", sizeof(LpSlash), sizeof(LpSlash), SlashMessage) ||
         !KbMsgOn(LP_CUT, "cut", 12, sizeof(LpCut), CutMessage) || !KbMsgOn(LP_HIT, "hit", sizeof(LpHit), sizeof(LpHit), HitMessage) ||
-        !KbMsgOn(LP_PUFF, "smoke cloud", sizeof(LpPuff), sizeof(LpPuff), PuffMessage) || !KbMsgOn(LP_PARRY, "parry", sizeof(LpParry), sizeof(LpParry), ParryMessage) || !KbMsgOn(LP_POSE, "dash pose", sizeof(LpPose), sizeof(LpPose), PoseMessage) || !KbMsgOn(LP_DEFLECT, "deflect", sizeof(LpDeflect), sizeof(LpDeflect), DeflectMessage) || !KbMsgOn(LP_ARC, "slash crescent", sizeof(LpArc), sizeof(LpArc), ArcMessage) || !KbCoopInit())
+        !KbMsgOn(LP_PUFF, "smoke cloud", sizeof(LpPuff), sizeof(LpPuff), PuffMessage) || !KbMsgOn(LP_PARRY, "parry", sizeof(LpParry), sizeof(LpParry), ParryMessage) || !KbMsgOn(LP_POSE, "dash pose", sizeof(LpPose), sizeof(LpPose), PoseMessage) || !KbMsgOn(LP_DEFLECT, "deflect", sizeof(LpDeflect), sizeof(LpDeflect), DeflectMessage) || !KbMsgOn(LP_ARC, "slash crescent", sizeof(LpArc), sizeof(LpArc), ArcMessage) || !KbMsgOn(LP_MARK, "silence mark", sizeof(LpMark), sizeof(LpMark), MarkMessage) || !KbCoopInit())
         api->log(mod, "co-op: the message or player events are unavailable: other players will not see or share her kit");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamage, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&

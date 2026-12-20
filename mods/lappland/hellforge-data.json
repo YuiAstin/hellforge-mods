@@ -50,6 +50,24 @@
             "obj": "models/slash_card.obj",
             "yUp": true
           }
+        },
+        {
+          "shader": "refract",
+          "name": "yui/lappland/spark_card",
+          "dxbc": "shaders/spark.dxbc",
+          "mesh": {
+            "obj": "models/spark_card.obj",
+            "yUp": true
+          }
+        },
+        {
+          "shader": "refract",
+          "name": "yui/lappland/silence_card",
+          "dxbc": "shaders/silence.dxbc",
+          "mesh": {
+            "obj": "models/silence_card.obj",
+            "yUp": true
+          }
         }
       ]
     }
