@@ -7,7 +7,7 @@ Texas share. Sources: Arknights Wiki (wiki.gg), GamePress, dataknights.
 
 ## What is built
 
-`mods/lappland` 0.6.1 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
+`mods/lappland` 0.6.2 (branch `lappland`). Played: swings, melee hits, silences, Sundial (0.1.0), and her swords coming
 out and going away on Z (0.2.0). The plasma shot hit and silenced enemies and
 Wolf Spirit ran (0.2.1), and the shot along the camera's line (0.2.2). Hits on a War Strider and its silence (0.2.4),
 hits on what an enemy wears (0.2.7) and the bolt ending at the slash's reach (0.2.9). Wolf's Path's slide, cuts and
@@ -101,6 +101,9 @@ cut in a blink.
     side by `crescent_tilt` (25 degrees) and leant back by `crescent_lean` (40) so it is seen from behind her.
   - It flies at `crescent_speed` (45 m/s) to `slash_reach`, `crescent_size` (3.5 m) from end to end, and thins over
     the last part of the way, which the shader reads as its fade.
+  - It hits as wide as it is drawn (0.6.2): bolts fly side by side along its length, 0.7 m apart at most, and an
+    enemy takes one slash once. Its damage is `slash_damage` (554) before her bonuses, at `slash_ap` (3).
+  - It leaves `slash_delay` (0.2 s) into the swing. Its white is held back while it starts, and its black is solid.
   - The bolt under it copies the Liberator round's look and ends in the game's dummy explosion.
   - `tools/shader_build.py` compiles the shader (vkd3d-compiler 2.2 or newer). Its source is kept with the private
     brush shaders.
@@ -160,7 +163,8 @@ A step past enemies that cuts them, as Ascalon's dash (0.5.0, played: the step a
 Ascalon where she teleport between 2 points".
 
 - C sets her down `s3_distance` (10 m) on, the way she moves; standing, the way the camera looks along the ground.
-- Every enemy within `s3_width` (2.5 m) of the way takes `s3_damage` (600) and is silenced, as her talent.
+- Every enemy within `s3_radius` (10 m) of the way, in every direction, takes `s3_damage` (600) and is silenced, as
+  her talent. Yui: "about 10m radius in sphere so it could hit tall enemies".
 - No hit lands on her from the press until 0.15 s after her pose ends.
 - Cooldown `s3_cooldown` (12 s). A press that finds no spot costs none.
 

@@ -33,7 +33,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.1"
+#define VERSION "0.6.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -57,7 +57,9 @@ KB_ROSTER_EXPORTS(lappland)
 KB_OPTIONS_EXPORTS(lappland)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
-static float s_slashReach = 15, s_slashAngle = 8, s_slashShare = 0.8f, s_slashDelay = 0.4f, s_slashBase = 110, s_slashAp = 3;
+static float s_slashReach = 15, s_slashAngle = 8, s_slashShare = 0.8f, s_slashDelay = 0.2f, s_slashBase = 110, s_slashAp = 3;
+static float s_slashDamage = 554;   /* her slash's own damage before her bonuses (0: a share of the swing's, as before 0.6.2) */
+static float s_s3Radius = 10;       /* Wolf's Path (the step) cuts every enemy within this far of her way, in every direction */
 static int s_slashTargets = 1;
 static int s_slashCrescent = 1;  /* her slash is drawn as a black crescent with a white glow, and the bolt's own look is hidden (read at start-up) */
 static float s_crescentSize = 3.5f, s_crescentSpeed = 45;   /* the card's width in metres; how fast the crescent flies to slash_reach (m/s) */
@@ -108,7 +110,7 @@ static int s_coop = 1;           /* co-op handling (0: every machine acts as if 
 static int s_optionsKey = 0x78;   /* options_key: the key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
     KB_F("slash_reach", s_slashReach, 0, 60), KB_F("slash_angle", s_slashAngle, 1, 45), KB_F("slash_share", s_slashShare, 0, 5),
-    KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_base", s_slashBase, 1, 100000),
+    KB_I("slash_targets", s_slashTargets, 1, 8), KB_F("slash_delay", s_slashDelay, 0, 2), KB_F("slash_damage", s_slashDamage, 0, 100000), KB_F("s3_radius", s_s3Radius, 1, 40), KB_F("slash_base", s_slashBase, 1, 100000),
     KB_F("slash_ap", s_slashAp, 0, 12), KB_I("slash_shot", s_slashShot, 0, 1), KB_I("slash_crescent", s_slashCrescent, 0, 1), KB_F("crescent_size", s_crescentSize, 0.5, 10), KB_F("crescent_speed", s_crescentSpeed, 5, 200), KB_F("crescent_tilt", s_crescentTilt, 0, 80), KB_F("crescent_lean", s_crescentLean, 0, 85), KB_I("shot_ends", s_shotEnds, 0, 1), KB_F("shot_speed", s_shotSpeed, 20, 600),
     KB_I("left_sword", s_leftSword, 0, 1), KB_F("left_turn_x", s_leftTurn[0], -180, 180), KB_F("left_turn_y", s_leftTurn[1], -180, 180),
     KB_F("left_turn_z", s_leftTurn[2], -180, 180), KB_F("left_x", s_leftMove[0], -1, 1), KB_F("left_y", s_leftMove[1], -1, 1), KB_F("left_z", s_leftMove[2], -1, 1),
@@ -147,6 +149,9 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; slant to a side, in degrees. crescent_lean: how far it leans back so it is seen from behind her (0: flat\n"
                "; along its way).\n"
                "slash_crescent = %d\ncrescent_size = %g\ncrescent_speed = %g\ncrescent_tilt = %g\ncrescent_lean = %g\n"
+               "; slash_damage: the slash's damage before her bonuses (0: slash_share of the swing's). It hits across the\n"
+               "; crescent's whole length, each enemy once.\n"
+               "slash_damage = %g\n"
                "slash_shot = %d\nshot_ends = %d\nshot_speed = %g\nslash_reach = %g\nslash_angle = %g\nslash_share = %g\nslash_targets = %d\nslash_delay = %g\nslash_base = %g\nslash_ap = %g\n"
                "; Her swords (key_s1): left_sword 1 shows the second one at her left hand. It is held as her right hand holds\n"
                "; its own; left_turn_x, _y, _z turn it about its own axes (degrees) and left_x, _y, _z move it along them (m).\n"
@@ -170,6 +175,9 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "; place meanwhile.\n"
                "; She lands only where there is ground, a clear way and room for her; a nearer spot is taken when the far\n"
                "; one is not safe. game_fit 1: the game itself is asked whether she fits there (0: the mod's own looks).\n"
+               "; s3_radius: with the step, every enemy within this many metres of her way is cut, above and below too (the\n"
+               "; slide keeps s3_width).\n"
+               "s3_radius = %g\n"
                "s3_distance = %g\ndash_before = %g\ndash_after = %g\ngame_fit = %d\n"
                "; dash_hold 0: she is not kept in place while the two clips play.\n"
                "dash_hold = %d\n"
@@ -208,11 +216,13 @@ fprintf(f, "; Lappland %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mous
                "hp_mult = 1\nstamina_mult = 1\nhellbomb_on_exhaustion = 0\n",
         VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label,
         s_slashCrescent, (double)s_crescentSize, (double)s_crescentSpeed, (double)s_crescentTilt, (double)s_crescentLean,
+        (double)s_slashDamage,
         s_slashShot, s_shotEnds, (double)s_shotSpeed, (double)s_slashReach, (double)s_slashAngle, (double)s_slashShare, s_slashTargets, (double)s_slashDelay, (double)s_slashBase, (double)s_slashAp,
         s_leftSword, (double)s_leftTurn[0], (double)s_leftTurn[1], (double)s_leftTurn[2], (double)s_leftMove[0], (double)s_leftMove[1], (double)s_leftMove[2],
         (double)s_silenceSeconds, s_silenceCalls,
         s_s1Hits, (double)s_s1Mult, (double)s_s1Resist,
         s_s2Hits, (double)s_s2Seconds, (double)s_s2Mult, s_s2Targets, (double)s_s2Ap,
+        (double)s_s3Radius,
         (double)s_s3Distance, (double)s_dashBefore, (double)s_dashAfter, s_gameFit, s_dashHold, s_dashTeleport,
         (double)s_s3Speed, (double)s_s3Time, (double)s_s3Damage, (double)s_s3Cooldown, (double)s_s3Width, s_dashPose, s_dashGameSlide, s_dashSlash, s_dashSlashTurn, s_dashSlashBody, s_dashSlashBase, s_dashSlashLegs, s_dashSlashFrames, (double)s_dashSlashLinger, s_dashPoseFrame, (double)s_dashPoseAfter, (double)s_dashPoseHold, (double)s_dashPoseLinger,
         s_parryClip,
@@ -258,12 +268,13 @@ static int Pos(uint32_t e, float p[3]) { uint8_t d[24]; return e && Descriptor(e
 #define LP_SMOKE 8u            /* she stands in her own smoke (Wolf's Shroud) */
 #define LP_PUFF 0x4C505046u
 #define LP_PARRY 0x4C505052u
+#define SLASH_HITS 24   /* enemies one slash can hit: its bolts fly side by side, and each enemy takes it once */
 #define LP_POSE 0x4C50504Fu
 #define LP_DEFLECT 0x4C504446u
 #define LP_ARC 0x4C504152u
 #define CUT_MAX 16
 typedef struct LpState { uint32_t flags; float mult, ap, turn[3], move[3]; } LpState;
-typedef struct LpSlash { float from[3], dir[3]; uint32_t count; int32_t amount; float ap; } LpSlash;
+typedef struct LpSlash { float from[3], dir[3]; uint32_t count; int32_t amount; float ap, side[3], width; } LpSlash;
 typedef struct LpCut { uint32_t count; int32_t amount; uint32_t net[CUT_MAX]; } LpCut;
 typedef struct LpHit { uint32_t target; int32_t base; uint32_t slash; } LpHit;
 typedef struct LpPuff { float at[3]; } LpPuff;          /* a joiner, to the host: a smoke cloud here */
@@ -281,7 +292,7 @@ typedef struct Other
     uint32_t avatar, net;
     double seen, slashAt, cutAt;
     LpState st;
-    struct { double until; int32_t amount; float from[3], dir[3]; } shot;   /* the bolts last fired here for her */
+    struct { double until; int32_t amount; float from[3], dir[3]; uint32_t hit[SLASH_HITS]; int nhit; } shot;   /* the bolts last fired here for her, and whom they hit */
     Drawn drawn;
     Vis vis;
     double forgetAt, puffAt, parryAt, poseSwapAt, poseOutAt, deflectOutAt;
@@ -610,7 +621,7 @@ static double g_slashAt = -100;   /* when her attack after a dash began: its fir
 #define SCORCHER_BOLT 142u
 #define SCORCHER_PACKAGE UINT64_C(0xC51F160470B34AE3)   /* packages/generated/loadout/plasma_rifle: the bolt's look */
 #define SHOT_MARK 4
-static struct { double until; int32_t amount; float from[3], dir[3]; } g_shot;
+static struct { double until; int32_t amount; float from[3], dir[3]; uint32_t hit[SLASH_HITS]; int nhit; } g_shot;
 static uint32_t g_left;   /* her left sword's unit (0: not spawned this mission) */
 /* How far along the camera's line her crosshair's point is (len + 1: nothing within len), for the shot's log. Her
  * target is beyond her, so whatever the line meets before it has passed her is passed over, as are her own unit and
@@ -692,18 +703,36 @@ static int ShotPackage(void)
 }
 /* count bolts from a point along a line, fanned 5 degrees apart (Wolf Spirit's); how many were fired. The host's or
  * a solo player's to call: HellForge fires no round for a joiner. */
-static int FireBolts(const float from[3], const float dir[3], int count, float ap)
+/* (`side` and `width`: the crescent's length. Its bolts fly side by side along it, 0.7 m apart at most, so the slash
+ * hits as wide as it is drawn. Yui: "scale the hitboxes to fit the crescent".) */
+static int FireBolts(const float from[3], const float dir[3], int count, float ap, const float side[3], float width)
 {
-    int sent = 0;
+    int sent = 0, rows = width > 0.7f ? (int)ceilf(width / 0.7f) + 1 : 1;
+    if (rows > 9) rows = 9;
     ShotRows(ap);
     for (int i = 0; i < count; i++)
     {
         float a = ((float)i - (float)(count - 1) / 2) * 5.0f * 0.01745329f, c = cosf(a), sn = sinf(a);
         float d[3] = {dir[0] * c - dir[1] * sn, dir[0] * sn + dir[1] * c, dir[2]};
-        int r = hf->spawn_projectile(self, g_shotType, from, d);
-        sent += r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
+        for (int j = 0; j < rows; j++)
+        {
+            float off = rows > 1 ? ((float)j / (float)(rows - 1) - 0.5f) * width : 0;
+            float f[3] = {from[0] + side[0] * off, from[1] + side[1] * off, from[2] + side[2] * off};
+            int r = hf->spawn_projectile(self, g_shotType, f, d);
+            sent += r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
+        }
     }
     return sent;
+}
+/* the crescent's length: across the way it flies, slanted up to a side by turns (as its card, CardPose) */
+static void CrescentSide(const float dir[3], unsigned turn, float a[3])
+{
+    float h[3] = {dir[1], -dir[0], 0}, n = sqrtf(h[0] * h[0] + h[1] * h[1]);
+    if (!(n > 0.01f)) { a[0] = 1; a[1] = a[2] = 0; return; }
+    h[0] /= n; h[1] /= n;
+    float u[3] = {h[1] * dir[2] - h[2] * dir[1], h[2] * dir[0] - h[0] * dir[2], h[0] * dir[1] - h[1] * dir[0]};
+    float tilt = fminf(fmaxf(s_crescentTilt, 0), 80) * 0.01745329f, sd = (turn & 1) ? 1.0f : -1.0f;
+    for (int k = 0; k < 3; k++) a[k] = sd * cosf(tilt) * h[k] + sinf(tilt) * u[k];
 }
 
 static unsigned g_cardTurn;
@@ -733,20 +762,23 @@ static void Shot(void)
     float stop = CrosshairStop(cam, look, chest, 150, &filt, &stopUnit, passed);
     int wolf = Wolf(), count = wolf ? s_s2Targets : 1, sent = 0;
     double base = g_swing.base > 0 ? g_swing.base : g_swingDamage > 0 ? g_swingDamage : s_slashBase;
-    double amount = base * (wolf ? 1.0 : s_slashShare) * Mult();
+    double amount = (s_slashDamage > 0 ? s_slashDamage : base * (wolf ? 1.0 : s_slashShare)) * Mult();
     float ap = wolf && s_s2Ap > s_slashAp ? s_s2Ap : s_slashAp;
+    float side[3], width = s_slashCrescent ? fminf(fmaxf(s_crescentSize, 0.5f), 10) * 0.9f : 0;
+    CrescentSide(dir, g_cardTurn, side);
     if (Asks())
     {
         /* a joiner: the host fires them for her (SlashMessage) */
-        LpSlash ask = {{from[0], from[1], from[2]}, {dir[0], dir[1], dir[2]}, (uint32_t)count, (int32_t)fmin(amount, 1e7), ap};
+        LpSlash ask = {{from[0], from[1], from[2]}, {dir[0], dir[1], dir[2]}, (uint32_t)count, (int32_t)fmin(amount, 1e7), ap, {side[0], side[1], side[2]}, width};
         sent = KbSend(HF_TO_HOST, LP_SLASH, &ask, sizeof ask) ? count : 0;
     }
-    else sent = FireBolts(from, dir, count, ap);
+    else sent = FireBolts(from, dir, count, ap, side, width);
     if (!sent) { static unsigned told; if (told++ < 5) Log("Lord: her slash's shot was refused%s", Asks() ? " (the host could not be asked)" : ""); return; }
     g_shot.until = g_now + 3;
     g_shot.amount = (int32_t)fmin(amount, 2e9);
     memcpy(g_shot.from, from, sizeof from);
     memcpy(g_shot.dir, dir, sizeof dir);
+    g_shot.nhit = 0;
     g_shots += (unsigned)sent;
     if (s_slashCrescent)
     {
@@ -1211,7 +1243,8 @@ static int CardPose(int i, float p, float out[16])
     for (int k = 0; k < 3; k++) b[k] = cosf(lean) * dir[k] + sinf(lean) * up2[k];
     nn[0] = b[1] * a[2] - b[2] * a[1]; nn[1] = b[2] * a[0] - b[0] * a[2]; nn[2] = b[0] * a[1] - b[1] * a[0];
     float reach = fmaxf(s_slashReach, 2), d = 1.0f + (reach - 1.0f) * p;
-    float grow = p < 0.2f ? 0.5f + 0.5f * (p / 0.2f) : 1, thin = p < 0.55f ? 1 : 1 - 0.65f * (p - 0.55f) / 0.45f;
+    /* (taller than built while it starts: the shader holds its white back by that) */
+    float grow = p < 0.2f ? 0.5f + 0.5f * (p / 0.2f) : 1, thin = p < 0.2f ? 1.3f - 0.3f * (p / 0.2f) : p < 0.55f ? 1 : 1 - 0.65f * (p - 0.55f) / 0.45f;
     float w = fminf(fmaxf(s_crescentSize, 0.5f), 10) * grow * 0.5f;   /* (the card is 2 wide) */
     float pose[16] = {a[0], a[1], a[2], nn[0], nn[1], nn[2], b[0], b[1], b[2], g_card[i].from[0] + dir[0] * d, g_card[i].from[1] + dir[1] * d, g_card[i].from[2] + dir[2] * d, w, 1, w * thin, 0};
     memcpy(out, pose, sizeof pose);
@@ -1479,12 +1512,15 @@ static void SlashMessage(uint64_t peer, uint32_t caster, const void* payload, ui
     else if (!g_shotType) why = "the plasma shot is off here";
     if (why) { if (told++ < 20) Log("co-op: a slash another player asked for was refused: %s", why); return; }
     o->slashAt = g_now;
-    int sent = FireBolts(s.from, s.dir, (int)s.count, fminf(fmaxf(s.ap, 0), 12));
+    float sl = sqrtf(s.side[0] * s.side[0] + s.side[1] * s.side[1] + s.side[2] * s.side[2]);
+    int wide = KbFinite(s.side, 3) && isfinite(s.width) && fabsf(sl - 1) < 0.05f && s.width > 0 && s.width <= 12;
+    int sent = FireBolts(s.from, s.dir, (int)s.count, fminf(fmaxf(s.ap, 0), 12), s.side, wide ? s.width : 0);
     if (!sent) { if (told++ < 20) Log("co-op: a slash another player asked for could not be fired"); return; }
     o->shot.until = g_now + 3;
     o->shot.amount = s.amount;
     memcpy(o->shot.from, s.from, sizeof s.from);
     memcpy(o->shot.dir, s.dir, sizeof s.dir);
+    o->shot.nhit = 0;
     if (g_served[1] < 20) Log("co-op: %d plasma shot%s fired for player %016llx, %d each", sent, sent == 1 ? "" : "s", (unsigned long long)peer, s.amount);
     g_served[1] += (unsigned)sent;
 }
@@ -1512,7 +1548,7 @@ static void CutMessage(uint64_t peer, uint32_t caster, const void* payload, uint
         uint32_t e = EntityOfNet(c.net[i]);
         uint64_t res = e ? ResOf(e) : 0;
         float p[3];
-        if (!e || !FoeKind(res) || !Alive(e) || !TargetPos(e, res, p) || Dist2(p, at) > 12.0f * 12.0f) continue;
+        if (!e || !FoeKind(res) || !Alive(e) || !TargetPos(e, res, p) || Dist2(p, at) > (52.0f + s_s3Distance) * (52.0f + s_s3Distance)) continue;
         AddFoe(e, res);
         cut += Hurt(e, c.amount, (int)(o - g_others) + 1);
     }
@@ -2119,7 +2155,7 @@ static float SpawnerAhead(uint32_t unit, const float from[3], const float dir[3]
     }
     return best;
 }
-#define PATH_CUTS 32
+#define PATH_CUTS 64
 static struct { double until, start, readyAt, exitAt, standAt; float dir[2], gone; uint32_t cut[PATH_CUTS]; int ncut, told, ended, after, slash, slashSeen, slashHers, game, spawner, base, measured; float top, end[3], from[3]; double afterFrom; } g_path;
 static unsigned g_dashSlashes;
 /* Her legs' IK chains (0 to 3, 5 and 6 of her machine's eight) off while her slash plays, by the engine's own
@@ -2757,7 +2793,9 @@ static void PathCuts(const float at[3])
 {
     LpCut ask;
     double amount = s_s3Damage * Mult();
-    float near2 = (s_s3Width + 8) * (s_s3Width + 8);
+    /* the step: a ball of s3_radius about each point of her way, so a tall enemy's high parts count (Yui: "about 10m
+     * radius in sphere so it could hit tall enemies"); the slide: s3_width to either side */
+    float reach = s_dashTeleport ? fminf(fmaxf(s_s3Radius, 1), 40) : s_s3Width, near2 = (reach + 8) * (reach + 8);
     memset(&ask, 0, sizeof ask);
     for (int k = 0; k < FOES && g_path.ncut < PATH_CUTS; k++)
     {
@@ -2766,7 +2804,7 @@ static void PathCuts(const float at[3])
         int had = 0;
         if (!e || !Pos(e, q) || Dist2(q, at) > near2 || !TargetPos(e, g_foeRes[k], q) || !Alive(e)) continue;
         float dx = q[0] - at[0], dy = q[1] - at[1], dz = q[2] - (at[2] + 1.0f);
-        if (dx * dx + dy * dy > s_s3Width * s_s3Width || fabsf(dz) > 3.0f) continue;
+        if (s_dashTeleport ? dx * dx + dy * dy + dz * dz > reach * reach : (dx * dx + dy * dy > reach * reach || fabsf(dz) > 3.0f)) continue;
         for (int j = 0; j < g_path.ncut; j++) had |= g_path.cut[j] == e;
         if (had) continue;
         g_path.cut[g_path.ncut++] = e;
@@ -3601,6 +3639,15 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
         uint32_t of = d->target;   /* the enemy itself, when the bolt met something it wears */
         int swung = 0, foe = Descriptor(d->target, id) && HitFoe(d->target, Quad(id), &of);
         for (int j = 0; j < g_swing.nhit && !owner; j++) swung |= g_swing.hit[j] == d->target || g_swing.hit[j] == of;
+        /* its bolts fly side by side: an enemy one of them has hit takes nothing from the next */
+        uint32_t* had = owner ? g_others[owner - 1].shot.hit : g_shot.hit;
+        int* nhad = owner ? &g_others[owner - 1].shot.nhit : &g_shot.nhit;
+        if (foe && !swung)
+        {
+            int twice = 0;
+            for (int j = 0; j < *nhad; j++) twice |= had[j] == of;
+            if (twice) { e->cancel = 1; return; }
+        }
         /* (an ending bolt's own life is the reach: whatever it lands on counts) */
         float reach = s_shotEnds && g_shotSpeed > 0 ? 1000 : s_slashReach + 1.5f;
         if (!foe || swung || Dist2(d->position, shotFrom) > reach * reach)
@@ -3615,6 +3662,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
             return;
         }
         d->amount = shotAmount > 0 ? shotAmount : 1;
+        if (*nhad < SLASH_HITS) had[(*nhad)++] = of;
         if (g_shotHits++ < 30 || of != d->target)
             Log("Lord: a plasma shot hit entity %u %.1f m out for %d%s%s", d->target, sqrt(Dist2(d->position, shotFrom)), d->amount,
                 of != d->target ? " (what an enemy wears: the hit is on its wearer)" : FoeKind(Quad(id)) ? "" : " (an enemy's gear, its wearer not known)",
@@ -3954,7 +4002,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- settings read and set by name (the options screen) ----------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"slash_reach", &s_slashReach, NULL}, {"slash_angle", &s_slashAngle, NULL}, {"slash_share", &s_slashShare, NULL}, {"slash_targets", NULL, &s_slashTargets},
-    {"slash_delay", &s_slashDelay, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
+    {"slash_delay", &s_slashDelay, NULL}, {"slash_damage", &s_slashDamage, NULL}, {"s3_radius", &s_s3Radius, NULL}, {"slash_base", &s_slashBase, NULL}, {"slash_ap", &s_slashAp, NULL}, {"slash_shot", NULL, &s_slashShot}, {"slash_crescent", NULL, &s_slashCrescent}, {"crescent_size", &s_crescentSize, NULL}, {"crescent_speed", &s_crescentSpeed, NULL}, {"crescent_tilt", &s_crescentTilt, NULL}, {"crescent_lean", &s_crescentLean, NULL}, {"shot_ends", NULL, &s_shotEnds}, {"shot_speed", &s_shotSpeed, NULL},
     {"left_sword", NULL, &s_leftSword}, {"left_turn_x", &s_leftTurn[0], NULL}, {"left_turn_y", &s_leftTurn[1], NULL}, {"left_turn_z", &s_leftTurn[2], NULL},
     {"left_x", &s_leftMove[0], NULL}, {"left_y", &s_leftMove[1], NULL}, {"left_z", &s_leftMove[2], NULL},
     {"silence_seconds", &s_silenceSeconds, NULL}, {"silence_calls", NULL, &s_silenceCalls},
