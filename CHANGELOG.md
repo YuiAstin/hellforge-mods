@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20: Exusiai 0.3.9
+
+- New: Fire On Key (options screen, F9 > Exusiai > Advanced > Charging Mode). A full charge waits for her Charging Mode key (Z) instead of going off with your next burst. Off by default. Thanks to ElectroDasher for the idea.
+- Fixed: Shooting Mode's two guns copy your primary again for guns whose round comes from their ammunition, and for laser (beam) primaries such as the LAS-22 Shear, where they used to fire slow counter-sniper rounds. A beam's guns deal its damage per shot, with its armour penetration.
+- Changed: when your primary's round cannot be fired by the guns, they fire a round carrying its stats that lands with a small Orbital Gatling shell blast (for looks only, no damage), instead of Liberator rounds.
+- New: a SKILLS button on her page of the options screen (F9): a short line on each skill and passive with your own numbers.
+
 ## 2026-12-20: Lappland 0.8.2 (first release, for HellForge 0.5)
 
 - First release: Lappland's kit from Arknights for your Helldiver, a Lord whose swings reach out and whose hits silence. No character model included. It needs HellForge 0.5. Co-op handling is built in and not yet tested with other players.

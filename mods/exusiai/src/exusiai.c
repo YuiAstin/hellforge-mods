@@ -1460,7 +1460,8 @@ static const KbOpSkill kSkills[] = {
     {2, "OVERLOADING MODE", "For {s3_seconds} s four more guns each hunt their own target within {s3_range} m: a shotgun for the "
         "nearest, heavy rounds for the most armoured, staggering rounds for whoever hit her, quick rounds for"
         " the weakest. Cooldown {s3_cooldown} s.", NULL},
-    {-1, "CHARGING MODE", "Every {ch_every} bursts she fires, the next sets off {ch_free} more bursts for free.", NULL},
+    {-1, "CHARGING MODE", "Every {ch_every} bursts she fires, the next sets off {ch_free} more bursts for free (with Fire On Key "
+        "on: when you press her Charging Mode key).", NULL},
     {-1, "FAST CARTRIDGE", "Her guns fire {fire_rate} times as fast.", NULL},
     {-1, "ANGEL'S BLESSINGS", "Her shots deal {bless_mult} times their damage, and she has {hp_mult} times a Helldiver's health.", NULL},
 };
