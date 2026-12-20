@@ -30,13 +30,14 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.11"
+#define VERSION "0.2.12"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her fire bursts come often */
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -570,7 +571,7 @@ static int FoeIndex(uint32_t e) { for (int k = 0; k < FOES; k++) if (e && g_foe[
 static void Status(uint32_t e, uint32_t status, float buildup, const char* what)
 {
     if (buildup <= 0 || !hf->apply_status) return;
-    Act(what, hf->apply_status(self, e, status, buildup > 1000 ? 1000 : buildup));
+    Act(what, KbStatus(e, status, buildup > 1000 ? 1000 : buildup));
 }
 
 /* her own blasts, remembered: they do nothing to her (the kit base's own-blast guard) */
@@ -739,7 +740,7 @@ static void OwnFrame(void)
             c->cookAt = g_now;
             float p[3];
             int k = FoeIndex(c->e);
-            if (k >= 0 && TargetPos(c->e, g_foeRes[k], p) && s_s1Burst > 0) { Own(p); hf->spawn_explosion(self, (uint32_t)s_s1Burst, p); }
+            if (k >= 0 && TargetPos(c->e, g_foeRes[k], p) && s_s1Burst > 0) { Own(p); KbBlast((uint32_t)s_s1Burst, p); }
             continue;
         }
         if (g_now < c->ownNext) continue;
@@ -818,7 +819,7 @@ static void KeepFrame(void)
         Heat* c = &g_heat[i];
         if (!c->e || c->smolderUntil <= g_now + 0.5 || !Alive(c->e)) continue;
         if (c->ownUntil > g_now || (s_ownBurn && c->res && Proof(c->res, 0))) { if (c->ownUntil < c->smolderUntil) c->ownUntil = c->smolderUntil; continue; }
-        if (hf->apply_status && hf->apply_status(self, c->e, (uint32_t)s_fireStatus, s_s2Buildup > 1000 ? 1000 : s_s2Buildup) != 0) { Burns(c->e); c->hersUntil = g_now + s_burnSeconds + 3; g_relit++; }
+        if (hf->apply_status && KbStatus(c->e, (uint32_t)s_fireStatus, s_s2Buildup > 1000 ? 1000 : s_s2Buildup) != 0) { Burns(c->e); c->hersUntil = g_now + s_burnSeconds + 3; g_relit++; }
     }
 }
 /* the enemy list holds 1024: the dead are taken off it, a part of the list each frame, so a crowded mission does not
@@ -862,8 +863,8 @@ static void PourFrame(void)
         else if (hf->apply_status)
         {
             /* the plain status in bulk, and the heavy one the way a napalm shell lays it on (50 a tick) */
-            if (hf->apply_status(self, c->e, (uint32_t)s_fireStatus, 1000) != 0) c->poured += 1000;
-            if (s_fireHeavy > 0) hf->apply_status(self, c->e, (uint32_t)s_fireHeavy, s_fireHeavyStep);
+            if (KbStatus(c->e, (uint32_t)s_fireStatus, 1000) != 0) c->poured += 1000;
+            if (s_fireHeavy > 0) KbStatus(c->e, (uint32_t)s_fireHeavy, s_fireHeavyStep);
         }
     }
 }
@@ -914,7 +915,7 @@ static void HeatFrame(void)
         if (k < 0 || !TargetPos(e, g_foeRes[k], p)) memcpy(p, g_burst[g_burstOut % BURSTQ].p, 12);
         if (s_s1Burst <= 0) continue;
         Own(p);
-        int r = hf->spawn_explosion(self, (uint32_t)s_s1Burst, p);
+        int r = KbBlast((uint32_t)s_s1Burst, p);
         if (r == HF_ACT_WAITING) return;                       /* its package is loading: this one again next frame */
         if (Act("a fire burst", r)) g_bursts++;
     }
@@ -975,7 +976,7 @@ static void S2BlastFrame(void)
     if (g_s2BlastUntil <= 0) return;
     if (g_now > g_s2BlastUntil || s_s2Blast <= 0) { g_s2BlastUntil = 0; return; }
     Own(g_s2BlastAt);
-    int r = hf->spawn_explosion(self, (uint32_t)s_s2Blast, g_s2BlastAt);
+    int r = KbBlast((uint32_t)s_s2Blast, g_s2BlastAt);
     if (r == HF_ACT_WAITING) return;
     g_s2BlastUntil = 0;
     Act("Portent of Doom's blast", r);
@@ -1055,7 +1056,7 @@ static void FinaleFrame(void)
         from[0] = p[0]; from[1] = p[1]; from[2] = p[2] + s_s3Height;
         Own(p);
         for (int i = 0; i < 12; i++) if (g_finOwn[i].until <= g_now) { memcpy(g_finOwn[i].p, p, 12); g_finOwn[i].until = g_now + 6; break; }
-        int r = hf->spawn_projectile(self, (uint32_t)s_s3Shell, from, down);
+        int r = KbShot((uint32_t)s_s3Shell, from, down);
         if (r == HF_ACT_WAITING) { g_finNext = g_now + 0.1; return; }
         if (Act("a napalm shell", r)) g_shells++;
         g_finLeft--;
@@ -1489,6 +1490,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf = api;
     self = mod;
     RosterJoin("vector", "Vector");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "vector.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";
