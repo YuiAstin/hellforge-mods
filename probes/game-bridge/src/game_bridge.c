@@ -18,7 +18,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -39,7 +39,7 @@ static BOOL (WINAPI* u_IsWindowVisible)(HWND);
 static BOOL (WINAPI* u_GetClientRect)(HWND, RECT*);
 static HDC (WINAPI* u_GetDC)(HWND);
 static int (WINAPI* u_ReleaseDC)(HWND, HDC);
-static BOOL (WINAPI* u_PrintWindow)(HWND, HDC, UINT);
+static BOOL (WINAPI* u_ClientToScreen)(HWND, POINT*);
 static BOOL (WINAPI* u_SetForegroundWindow)(HWND);
 static HWND (WINAPI* u_GetForegroundWindow)(void);
 static HDC (WINAPI* g_CreateCompatibleDC)(HDC);
@@ -69,7 +69,7 @@ static void WindowsInstall(void)
     u_GetClientRect = Proc(u, "GetClientRect");
     u_GetDC = Proc(u, "GetDC");
     u_ReleaseDC = Proc(u, "ReleaseDC");
-    u_PrintWindow = Proc(u, "PrintWindow");
+    u_ClientToScreen = Proc(u, "ClientToScreen");
     u_SetForegroundWindow = Proc(u, "SetForegroundWindow");
     u_GetForegroundWindow = Proc(u, "GetForegroundWindow");
     g_CreateCompatibleDC = Proc(g, "CreateCompatibleDC");
@@ -86,7 +86,7 @@ static void WindowsInstall(void)
     p_Dispose = Proc(p, "GdipDisposeImage");
     g_winOk = u_SendInput && u_MapVirtualKeyA && u_EnumWindows && u_GetWindowThreadProcessId && u_IsWindowVisible && u_GetClientRect && u_SetForegroundWindow &&
               u_GetForegroundWindow;
-    g_shotOk = g_winOk && u_GetDC && u_ReleaseDC && u_PrintWindow && g_CreateCompatibleDC && g_CreateCompatibleBitmap && g_SelectObject && g_DeleteObject &&
+    g_shotOk = g_winOk && u_GetDC && u_ReleaseDC && u_ClientToScreen && g_CreateCompatibleDC && g_CreateCompatibleBitmap && g_SelectObject && g_DeleteObject &&
                g_DeleteDC && g_BitBlt && g_StretchBlt && g_SetStretchBltMode && p_Startup && p_FromHBITMAP && p_Save && p_Dispose;
     if (g_shotOk)
     {
@@ -175,22 +175,23 @@ static void KeysFrame(void)
         if (g_held[i].vk && g_clock >= g_held[i].upAt) { KeySend(g_held[i].vk, g_held[i].mouse, 0); g_held[i].vk = 0; }
 }
 
-/* ---- a screenshot: the game window's picture as a JPEG, made narrower when it is wider than `width` ------------- */
-static int Shot(const char* file, int width, int* w, int* h, const char** how)
+/* ---- a screenshot: what the screen shows where the game's window is, as a JPEG ----------------------------------
+ * Copied from the screen on a thread of its own. Asking the window to draw itself (PrintWindow) from the game thread
+ * froze the game: Windows waits for the window, and the window waits for that thread. */
+static int Shot(HWND win, const char* file, int width, int* w, int* h, const char** how)
 {
     static const GUID jpeg = {0x557CF401, 0x1A04, 0x11D3, {0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E}};
     static const GUID quality = {0x1D5BE4B5, 0xFA4A, 0x452D, {0x9C, 0xDD, 0x5D, 0xB3, 0x51, 0x05, 0xE7, 0xEB}};
-    HWND win = GameWindow();
     RECT r;
-    if (!win || !u_GetClientRect(win, &r) || r.right <= 0 || r.bottom <= 0) { *how = "the game's window was not found"; return 0; }
+    POINT at = {0, 0};
+    if (!win || !u_GetClientRect(win, &r) || r.right <= 0 || r.bottom <= 0 || !u_ClientToScreen(win, &at)) { *how = "the game's window was not found"; return 0; }
     int sw = r.right, sh = r.bottom, dw = sw > width ? width : sw, dh = (int)((double)sh * dw / sw);
-    HDC wdc = u_GetDC(win), full = g_CreateCompatibleDC(wdc), small = g_CreateCompatibleDC(wdc);
+    HDC wdc = u_GetDC(NULL), full = g_CreateCompatibleDC(wdc), small = g_CreateCompatibleDC(wdc);
     HBITMAP fb = g_CreateCompatibleBitmap(wdc, sw, sh), sb = g_CreateCompatibleBitmap(wdc, dw, dh);
     HGDIOBJ of = g_SelectObject(full, fb), os = g_SelectObject(small, sb);
     int ok = 0;
-    *how = "the window's own picture";
-    /* (1: the client area only; 2: what the graphics card drew, which a plain copy of a game's window leaves black) */
-    if (!u_PrintWindow(win, full, 1 | 2)) { *how = "a copy of the window's place on screen"; g_BitBlt(full, 0, 0, sw, sh, wdc, 0, 0, 0x00CC0020); }
+    *how = u_GetForegroundWindow() == win ? "the screen where the game is" : "the screen where the game is, but it was NOT in front: another window may cover it";
+    g_BitBlt(full, 0, 0, sw, sh, wdc, at.x, at.y, 0x00CC0020);
     g_SetStretchBltMode(small, 4);
     g_StretchBlt(small, 0, 0, dw, dh, full, 0, 0, sw, sh, 0x00CC0020);
     g_SelectObject(small, os);
@@ -211,10 +212,34 @@ static int Shot(const char* file, int width, int* w, int* h, const char** how)
     g_DeleteObject(sb);
     g_DeleteDC(full);
     g_DeleteDC(small);
-    u_ReleaseDC(win, wdc);
+    u_ReleaseDC(NULL, wdc);
     *w = dw;
     *h = dh;
     return ok;
+}
+
+static struct { volatile LONG busy, done; unsigned long long n; HWND win; int width, ok, w, h; const char* how; char file[MAX_PATH + 200], name[64]; double since; } g_shot;
+static DWORD WINAPI ShotThread(LPVOID unused)
+{
+    g_shot.ok = Shot(g_shot.win, g_shot.file, g_shot.width, &g_shot.w, &g_shot.h, &g_shot.how);
+    InterlockedExchange(&g_shot.done, 1);
+    return 0;
+}
+static void ShotFrame(void)
+{
+    if (!g_shot.busy) return;
+    if (g_shot.done)
+    {
+        if (g_shot.ok) Answer(g_shot.n, 1, "shots\\%llu-%s.jpg %dx%d (%s)", g_shot.n, g_shot.name, g_shot.w, g_shot.h, g_shot.how);
+        else Answer(g_shot.n, 0, "no screenshot: %s", g_shot.how);
+        InterlockedExchange(&g_shot.done, 0);
+        InterlockedExchange(&g_shot.busy, 0);
+    }
+    else if (g_clock - g_shot.since > 10 && g_shot.n)
+    {
+        Answer(g_shot.n, 0, "no screenshot: its thread has not finished in 10 s (no more screenshots this session)");
+        g_shot.n = 0;   /* busy stays set: a stuck thread is never started again */
+    }
 }
 
 /* ---- commands --------------------------------------------------------------------------------------------------- */
@@ -270,16 +295,23 @@ static void Do(unsigned long long n, char* line)
     }
     else if (!strcmp(cmd, "shot"))
     {
-        char file[MAX_PATH + 200], name[64] = "shot";
-        int width = words > 2 ? atoi(a2) : 1280, w = 0, h = 0;
-        const char* how = "";
+        char name[64] = "shot";
+        int width = words > 2 ? atoi(a2) : 1280;
         if (!g_shotOk) { Answer(n, 0, "Windows' picture calls were not found"); return; }
+        if (g_shot.busy) { Answer(n, 0, "a screenshot is still being taken"); return; }
         if (words > 1) { int k = 0; for (const char* c = a1; *c && k < 40; c++) if ((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '-') name[k++] = *c; if (k) name[k] = 0; }
         if (width < 320) width = 320;
         if (width > 2560) width = 2560;
-        snprintf(file, sizeof file, "%s\\shots\\%llu-%s.jpg", g_dir, n, name);
-        if (Shot(file, width, &w, &h, &how)) Answer(n, 1, "shots\\%llu-%s.jpg %dx%d (%s)", n, name, w, h, how);
-        else Answer(n, 0, "no screenshot: %s", how);
+        g_shot.n = n;
+        g_shot.win = GameWindow();
+        g_shot.width = width;
+        g_shot.since = g_clock;
+        snprintf(g_shot.name, sizeof g_shot.name, "%s", name);
+        snprintf(g_shot.file, sizeof g_shot.file, "%s\\shots\\%llu-%s.jpg", g_dir, n, name);
+        InterlockedExchange(&g_shot.busy, 1);
+        HANDLE th = CreateThread(NULL, 0, ShotThread, NULL, 0, NULL);
+        if (!th) { InterlockedExchange(&g_shot.busy, 0); Answer(n, 0, "no screenshot: its thread could not start"); return; }
+        CloseHandle(th);   /* answered from the game thread once the picture is saved */
     }
     else if (!strcmp(cmd, "pose") || !strcmp(cmd, "kids"))
     {
@@ -358,8 +390,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     static double pollAt, aliveAt;
     g_clock += dt > 0 && dt < 1 ? dt : 0;
     KeysFrame();
-    if (g_clock >= pollAt) { pollAt = g_clock + 0.2; Poll(); }
+    ShotFrame();
     if (g_clock >= aliveAt) { aliveAt = g_clock + 2; Alive(); }
+    if (g_clock >= pollAt) { pollAt = g_clock + 0.2; Poll(); }
 }
 
 static void OnMission(HfMod* mod, const HfStateEvent* e, void* user) { g_inMission = user != NULL; }

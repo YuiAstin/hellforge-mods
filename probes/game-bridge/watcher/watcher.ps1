@@ -27,6 +27,7 @@ while ($true) {
             Write-Host "$(Get-Date -Format 'HH:mm:ss') request $n`: $word"
             $out = Join-Path $here 'last-output.txt'
             $p = Start-Process -FilePath $cli -ArgumentList $allowed[$word] -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err"
+            $null = $p.Handle   # without it, ExitCode reads empty once the process has ended
             if ($p.WaitForExit(180000)) { $code = $p.ExitCode } else { $code = -2 }
             $text = ((Get-Content $out, "$out.err" -ErrorAction SilentlyContinue) -join ' | ')
             if ($text.Length -gt 1500) { $text = $text.Substring(0, 1500) }
