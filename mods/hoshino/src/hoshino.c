@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.53"
+#define VERSION "0.5.54"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2680,7 +2680,7 @@ static volatile uint32_t g_solveBody, g_solveArms;
 static volatile LONG g_solveOn;
 static volatile float g_solveW;   /* 0 the game's arm, 1 the solve's: eased in and out as she starts and stops aiming */
 static unsigned g_solveFrames, g_solveSkips;
-typedef struct { uint32_t unit; int ok, told; int32_t sh, el, hand, rsh, rhand, aim, att; float target[3]; volatile LONG posed; } ArmNodes;
+typedef struct { uint32_t unit; int ok, told; int32_t sh, el, hand, rsh, rhand, aim, att; float target[3], attAt[3]; int attSet; volatile LONG posed; } ArmNodes;
 /* from her body's solve each frame, for the first-person arms': her aim's axes (forward, left, up) and where her
  * gun's node sits in her hand (attach_hand_l's local under l_hand) */
 static float g_aimAx[9], g_attRel[16];
@@ -2960,7 +2960,7 @@ static int ArmSolve(uint32_t unit, ArmNodes* a, int fp)
             for (int k = 0; k < 3; k++) pose[9 + k] = dp[0] * pinv[k] + dp[1] * pinv[3 + k] + dp[2] * pinv[6 + k];
             memcpy(pose + 12, L0 + 12, 12);
             pose[15] = L0[15];
-            if (Finite(pose, 15)) { kb_offSetPose(unit, a->att, pose); carried = 1; }
+            if (Finite(pose, 15)) { kb_offSetPose(unit, a->att, pose); carried = 1; memcpy(a->attAt, np, sizeof np); a->attSet = 1; }
         }
     }
     /* (once a unit: where the gun's node is and whether it was reached) */
@@ -3424,6 +3424,18 @@ static void TwoGunsFrame(void)
                 float dx = hw[12] - an->target[0], dy = hw[13] - an->target[1], dz = hw[14] - an->target[2];
                 Log("two guns: aiming, %s left hand is %.3f m from where it was put (%s)", i ? "the first-person" : "her body's", (double)sqrtf(dx * dx + dy * dy + dz * dz),
                     i ? (arms != unit ? "in first person" : "first person not shown") : (arms != unit ? "her body is hidden in first person" : "third person"));
+                /* the gun's node and the gun itself against where they were put (first person: the node is carried) */
+                const float* aw = an->att >= 0 ? kb_offWorldPose(an->unit, an->att) : NULL;
+                const float* cw = KbOffLive(g_two.root.unit) ? kb_offWorldPose(g_two.root.unit, 0) : NULL;
+                if (aw)
+                {
+                    float ax = an->attSet ? aw[12] - an->attAt[0] : 0, ay = an->attSet ? aw[13] - an->attAt[1] : 0, az = an->attSet ? aw[14] - an->attAt[2] : 0;
+                    float hx = aw[12] - hw[12], hy = aw[13] - hw[13], hz = aw[14] - hw[14];
+                    Log("two guns:   its attach_hand_l is %.3f m from the hand%s%.3f m from where it was carried; the gun is %s%.3f m from attach_hand_l (gun hangs on unit %08x)",
+                        (double)sqrtf(hx * hx + hy * hy + hz * hz), an->attSet ? " and " : " (not carried) ", (double)sqrtf(ax * ax + ay * ay + az * az),
+                        cw ? "" : "not there, ", cw ? (double)sqrtf((cw[12] - aw[12]) * (cw[12] - aw[12]) + (cw[13] - aw[13]) * (cw[13] - aw[13]) + (cw[14] - aw[14]) * (cw[14] - aw[14])) : 0.0,
+                        g_two.root.unit);
+                }
             }
         }
         static unsigned lastF;
