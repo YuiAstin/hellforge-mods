@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.62"
+#define VERSION "0.5.63"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -3628,22 +3628,39 @@ static int MuzzleLine(uint32_t unit, float at[3], float dir[3])
     for (int k = 0; k < 3; k++) { at[k] = m[12 + k]; dir[k] = (bd < 0 ? -1 : 1) * m[4 * best + k] / l; }
     return 1;
 }
-/* a sound on a unit, posted as the game posts a weapon's shot (HellForge's ability sounds, abilities.c): the Wwise
- * source on the unit's root node (the Wwise API +0x590, the unit from the scene graph's +0x748), its game object
- * (+0x5A0, -1 when gone), posted with +0x338. Heard here only (the game's own shots are sent to the others). */
-static void UnitSound(uint32_t unit, uint32_t event)
+/* a sound at an entity, posted as the game posts a weapon's shot (HellForge's ability sounds, abilities.c): the Wwise
+ * source on its unit's root node (the Wwise API +0x590; the unit from the scene graph's +0x748 by the descriptor's
+ * +0xC index, while descriptor +0x14 bit 0 says it has one), its game object (+0x5A0, -1 when gone), posted with +0x338;
+ * with no unit, on the world's default source (+0x4148). 0.5.61 asked for the source with the copy's unit handle, not
+ * a descriptor's index, and posted nothing. Heard here only. */
+static void EntitySound(uint32_t entity, uint32_t event)
 {
     HfWwiseApi* api = hf_global_WwiseApi(self);
     HfGame* g = hf_global_Game(self);
-    void* world = g ? g->wwise_world : NULL;
-    if (!api || !world || !event || !unit || !api->post || !api->unit_source || !api->source_object) return;
+    uintptr_t world = g ? (uintptr_t)g->wwise_world : 0;
+    static unsigned told;
+    if (!api || !world || !event || !api->post) { if (told++ < 2) Log("two guns: no sound: the Wwise API or world is not there"); return; }
+    void* object = NULL;
+    HfFn_EntityDescriptor desc = hf_fn_EntityDescriptor(self);
+    const uint8_t* d = entity && desc ? desc(entity) : NULL;
+    uint32_t index = 0, flags = 0;
     uintptr_t eng = game ? Pointer(game + 0x3326308u) : 0, ut = eng ? Pointer(eng + 0x18) : 0, unitOf = ut ? Pointer(ut + 0x748) : 0;
-    if (!unitOf) return;
-    uint64_t u = ((uint64_t (*)(uint32_t))unitOf)(unit);
-    uint32_t src = u ? ((uint32_t (*)(void*, uint64_t, uint32_t))api->unit_source)(world, u, 0) : UINT32_MAX;
-    void* object = src != UINT32_MAX ? ((void* (*)(void*, uint32_t))api->source_object)(world, src) : NULL;
-    if (!object || object == (void*)(intptr_t)-1) return;
-    ((uint64_t (*)(void*, uint32_t, void*, uint64_t))api->post)(world, event, object, 0);
+    if (d && ReadAt((uintptr_t)d + 0xC, &index, 4) && ReadAt((uintptr_t)d + 0x14, &flags, 4) && (flags & 1) && unitOf && api->unit_source && api->source_object)
+    {
+        uint64_t u = ((uint64_t (*)(uint32_t))unitOf)(index);
+        uint32_t src = u ? ((uint32_t (*)(void*, uint64_t, uint32_t))api->unit_source)((void*)world, u, 0) : UINT32_MAX;
+        if (src != UINT32_MAX) object = ((void* (*)(void*, uint32_t))api->source_object)((void*)world, src);
+        if (object == (void*)(intptr_t)-1) object = NULL;
+    }
+    int at = object != NULL;
+    if (!object)
+    {
+        uint32_t source = 0;
+        if (!ReadAt(world + 0x4148, &source, 4) || !source) { if (told++ < 2) Log("two guns: no sound: no source"); return; }
+        object = (void*)(uintptr_t)source;
+    }
+    ((uint64_t (*)(void*, uint32_t, void*, uint64_t))api->post)((void*)world, event, object, 0);
+    if (told++ < 2) Log("two guns: the left gun's sound %08x posted %s", event, at ? "at her" : "on the world's default source");
 }
 /* the left gun's muzzle: on its copy or a part of it */
 static int LeftMuzzle(float at[3])
@@ -3730,7 +3747,7 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
      * MagazineRounds, so a count read means it is there (AddMagazineRounds looks in the magazines' map, where her
      * shotgun was not: 0.5.57 crashed on its missing row; and below 1 it refills rather than takes) */
     if (spend && wm && have > 0) spend(wm, primary);
-    UnitSound(g_two.root.unit ? g_two.root.unit : g_solveBody, sound);
+    EntitySound(atomic_load(&g_avatar), sound);
     shots++;
     if (shots == 1 || shots % 100 == 0) Log("two guns: the left gun has fired %u shots (magazine %d before this one)", shots, have);
     double every = 60.0 / (rpm > 30 ? rpm : 600);
