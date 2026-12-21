@@ -18,7 +18,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -40,6 +40,9 @@ static BOOL (WINAPI* u_GetClientRect)(HWND, RECT*);
 static HDC (WINAPI* u_GetDC)(HWND);
 static int (WINAPI* u_ReleaseDC)(HWND, HDC);
 static BOOL (WINAPI* u_ClientToScreen)(HWND, POINT*);
+static BOOL (WINAPI* u_PrintWindow)(HWND, HDC, UINT);
+static BOOL (WINAPI* u_AttachThreadInput)(DWORD, DWORD, BOOL);
+static BOOL (WINAPI* u_BringWindowToTop)(HWND);
 static BOOL (WINAPI* u_SetForegroundWindow)(HWND);
 static HWND (WINAPI* u_GetForegroundWindow)(void);
 static HDC (WINAPI* g_CreateCompatibleDC)(HDC);
@@ -70,6 +73,9 @@ static void WindowsInstall(void)
     u_GetDC = Proc(u, "GetDC");
     u_ReleaseDC = Proc(u, "ReleaseDC");
     u_ClientToScreen = Proc(u, "ClientToScreen");
+    u_PrintWindow = Proc(u, "PrintWindow");
+    u_AttachThreadInput = Proc(u, "AttachThreadInput");
+    u_BringWindowToTop = Proc(u, "BringWindowToTop");
     u_SetForegroundWindow = Proc(u, "SetForegroundWindow");
     u_GetForegroundWindow = Proc(u, "GetForegroundWindow");
     g_CreateCompatibleDC = Proc(g, "CreateCompatibleDC");
@@ -175,9 +181,11 @@ static void KeysFrame(void)
         if (g_held[i].vk && g_clock >= g_held[i].upAt) { KeySend(g_held[i].vk, g_held[i].mouse, 0); g_held[i].vk = 0; }
 }
 
-/* ---- a screenshot: what the screen shows where the game's window is, as a JPEG ----------------------------------
- * Copied from the screen on a thread of its own. Asking the window to draw itself (PrintWindow) from the game thread
- * froze the game: Windows waits for the window, and the window waits for that thread. */
+/* ---- a screenshot of the game's window, as a JPEG ------------------------------------------------------------------
+ * Taken on a thread of its own: asking the window for its picture (PrintWindow) from the game thread froze the game,
+ * since Windows waits for the window and the window waits for that thread. From another thread the game answers on
+ * its next frame, and the picture is the window's own even when another window covers it. When that fails, the
+ * screen is copied where the window is. */
 static int Shot(HWND win, const char* file, int width, int* w, int* h, const char** how)
 {
     static const GUID jpeg = {0x557CF401, 0x1A04, 0x11D3, {0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E}};
@@ -190,8 +198,13 @@ static int Shot(HWND win, const char* file, int width, int* w, int* h, const cha
     HBITMAP fb = g_CreateCompatibleBitmap(wdc, sw, sh), sb = g_CreateCompatibleBitmap(wdc, dw, dh);
     HGDIOBJ of = g_SelectObject(full, fb), os = g_SelectObject(small, sb);
     int ok = 0;
-    *how = u_GetForegroundWindow() == win ? "the screen where the game is" : "the screen where the game is, but it was NOT in front: another window may cover it";
-    g_BitBlt(full, 0, 0, sw, sh, wdc, at.x, at.y, 0x00CC0020);
+    /* 1: the client area only; 2: what the graphics card drew (a plain copy of a game's window is black) */
+    if (u_PrintWindow && u_PrintWindow(win, full, 1 | 2)) *how = "the window's own picture";
+    else
+    {
+        *how = u_GetForegroundWindow() == win ? "a copy of the screen where the game is" : "a copy of the screen where the game is, but it was NOT in front: another window may cover it";
+        g_BitBlt(full, 0, 0, sw, sh, wdc, at.x, at.y, 0x00CC0020);
+    }
     g_SetStretchBltMode(small, 4);
     g_StretchBlt(small, 0, 0, dw, dh, full, 0, 0, sw, sh, 0x00CC0020);
     g_SelectObject(small, os);
@@ -290,8 +303,18 @@ static void Do(unsigned long long n, char* line)
     {
         HWND win = GameWindow();
         if (!win) { Answer(n, 0, "the game's window was not found"); return; }
-        int did = u_SetForegroundWindow(win) != 0;
-        Answer(n, did, did ? "the game's window asked to the front" : "Windows refused to bring the game's window to the front (click it once)");
+        /* Windows gives the front only to the program the person last used. Joining its input queue for a moment
+         * (and a tap of Alt, which counts as input) is the usual way a program is let through. */
+        HWND fg = u_GetForegroundWindow();
+        DWORD them = fg ? u_GetWindowThreadProcessId(fg, NULL) : 0, us = GetCurrentThreadId();
+        int joined = them && them != us && u_AttachThreadInput && u_AttachThreadInput(us, them, TRUE);
+        KeySend(VK_MENU, 0, 1);
+        KeySend(VK_MENU, 0, 0);
+        if (u_BringWindowToTop) u_BringWindowToTop(win);
+        u_SetForegroundWindow(win);
+        if (joined) u_AttachThreadInput(us, them, FALSE);
+        int did = u_GetForegroundWindow() == win;
+        Answer(n, did, did ? "the game's window is in front" : "Windows refused to bring the game's window to the front (click it once)");
     }
     else if (!strcmp(cmd, "shot"))
     {
