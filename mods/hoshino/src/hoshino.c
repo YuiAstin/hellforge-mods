@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.63"
+#define VERSION "0.5.64"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1051,8 +1051,9 @@ typedef const char* (*TextFn)(uint32_t id, void* a, void* b, void* c);
 static TextFn g_textOrig;
 static const char* TextDetour(uint32_t id, void* a, void* b, void* c)
 {
+    /* the selector shows only its second round's label (lit when on): it names the mode she is in, TURNS by default */
     if (id == TXT_TURNS) return "TURNS";
-    if (id == TXT_BOTH) return "BOTH";
+    if (id == TXT_BOTH) return g_bothMode ? "BOTH" : "TURNS";
     return g_textOrig(id, a, b, c);
 }
 /* the selector's press (game.dll 0x7552D0, WeaponFunctionPress: weapons, weapon, function type), on her pistol: the
@@ -1081,7 +1082,7 @@ static void TextInstall(void)
 static void SwitchRows(void)
 {
     const uint32_t rows[2] = {HF_PROJECTILE_SMG37_DEFENDER, g_bothRound}, ids[2] = {TXT_TURNS, TXT_BOTH};
-    const uint64_t icons[2] = {ICON_SLUG, ICON_BUCKSHOT};
+    const uint64_t icons[2] = {ICON_SLUG, ICON_SLUG};
     for (int i = 0; i < 2; i++)
     {
         uintptr_t row = rows[i] && hf->projectile_row ? (uintptr_t)hf->projectile_row(rows[i]) : 0;
@@ -1089,7 +1090,7 @@ static void SwitchRows(void)
         uint64_t wasIcon = 0;
         if (!row || !ReadAt(row + 0x0C, &was, 4) || !ReadAt(row + 0x10, &wasIcon, 8)) { Log("two guns: round %u's row was not found: the switch shows no label for it", rows[i]); continue; }
         int ok = !hf->write(row + 0x0C, &ids[i], 4) && !hf->write(row + 0x10, &icons[i], 8);
-        Log("two guns: round %u labelled %s (it had text %08x, icon %016llx)%s", rows[i], i ? "BOTH" : "TURNS", was, (unsigned long long)wasIcon, ok ? "" : ": NOT written");
+        Log("two guns: round %u labelled %s (it had text %08x, icon %016llx)%s", rows[i], i ? "TURNS / BOTH" : "TURNS", was, (unsigned long long)wasIcon, ok ? "" : ": NOT written");
     }
 }
 static void RowsReady(HfMod* mod, HfEvent event, void* user)
@@ -2427,6 +2428,18 @@ static void CFrame(void)
             uint32_t slots[3] = {0};
             uintptr_t rec = InventoryRecord(me);
             uint32_t old = rec && ReadAt(rec, slots, sizeof slots) ? slots[2] : 0;
+            /* in her hands: put away first (her primary drawn), so the game stows the Iron Horus as on any switch; a
+             * support weapon dropped while held left the shield up with only its stowing played */
+            static uint32_t awayFrom;
+            if (old && old == g_heldEntity && slots[0] && awayFrom != old)
+            {
+                awayFrom = old;
+                WieldAsk(KB_SLOT_PRIMARY, "her primary, putting her support weapon away");
+                g_cAt = g_now + 1.5;
+                break;
+            }
+            if (old && old == g_heldEntity && g_now < g_cAt) break;
+            awayFrom = 0;
             g_oldSupE = old;
             g_oldSupRes = old ? ResOfWield(old) : 0;
             WieldTake(me, g_cNew, KB_SLOT_SUPPORT);   /* drops her support weapon where she stands: it can be picked up */
@@ -3681,9 +3694,15 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
     static int pistolWas = -1;
     static uint32_t pistolOf;
     int pr = pistol ? MagRounds(pistol) : -1;
-    if (pistol != pistolOf) { pistolOf = pistol; pistolWas = pr; InterlockedExchange(&g_bothMode, 0); }   /* a new pistol's selector starts on its own round: TURNS */
+    if (pistol != pistolOf) { pistolOf = pistol; pistolWas = pr; if (InterlockedExchange(&g_bothMode, 0)) InterlockedExchange(&g_modeSaid, 1); }   /* a new pistol's selector starts on its own round: TURNS */
     else { if (pr > pistolWas && pistolWas >= 0) FillGun(primary, "her pistol reloaded"); pistolWas = pr; }
-    if (InterlockedExchange(&g_modeSaid, 0)) Log("two guns: %s", g_bothMode ? "both guns fire each click" : "the guns take turns, a click each");
+    if (InterlockedExchange(&g_modeSaid, 0))
+    {
+        Log("two guns: %s", g_bothMode ? "both guns fire each click" : "the guns take turns, a click each");
+        uintptr_t row = g_bothRound && hf->projectile_row ? (uintptr_t)hf->projectile_row(g_bothRound) : 0;
+        uint64_t icon = g_bothMode ? ICON_BUCKSHOT : ICON_SLUG;
+        if (row) hf->write(row + 0x10, &icon, 8);
+    }
 
     static uint64_t infoFor;
     static uint32_t round, pellets, sound;
