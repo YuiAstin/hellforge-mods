@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.51"
+#define VERSION "0.5.52"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2680,7 +2680,7 @@ static volatile uint32_t g_solveBody, g_solveArms;
 static volatile LONG g_solveOn;
 static volatile float g_solveW;   /* 0 the game's arm, 1 the solve's: eased in and out as she starts and stops aiming */
 static unsigned g_solveFrames, g_solveSkips;
-typedef struct { uint32_t unit; int ok; int32_t sh, el, hand, rsh, rhand; float target[3]; volatile LONG posed; } ArmNodes;
+typedef struct { uint32_t unit; int ok, told; int32_t sh, el, hand, rsh, rhand; float target[3]; volatile LONG posed; } ArmNodes;
 static ArmNodes g_armNodes[2];
 static int ArmNodesOf(uint32_t unit, ArmNodes* a)
 {
@@ -2837,10 +2837,22 @@ static int ArmSolve(uint32_t unit, ArmNodes* a)
             for (int r = 0; r < 3; r++)
                 for (int k = 0; k < 3; k++) newW[2][4 * r + k] = m[3 * r + k];
     }
-    for (uint32_t i = (uint32_t)a->sh; i < count; i++)
+    /* every node under the shoulder, wherever the unit lists it (the first-person arms list attach_hand_l before the
+     * arm: left out, the gun stayed where the animation had the hand): passes until no node is added, each node
+     * after its parent */
+    static uint8_t done[512];
+    memset(done, 0, count);
+    int added = 1;
+    for (int pass = 0; pass < 6 && added; pass++)
     {
+    added = 0;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        if (done[i]) continue;
         uint32_t pk = parent[i], kind = pk & 0xFFFF, pn = pk >> 16;
-        if (i != (uint32_t)a->sh) { if (kind != 1 || pn >= i || !in[pn]) continue; in[i] = 1; }
+        if (i != (uint32_t)a->sh) { if (kind != 1 || pn >= count || pn == i || !in[pn] || !done[pn]) continue; in[i] = 1; }
+        done[i] = 1;
+        added = 1;
         float* W = world + 16 * i;
         int which = i == (uint32_t)a->sh ? 0 : i == (uint32_t)a->el ? 1 : i == (uint32_t)a->hand ? 2 : -1;
         if (which >= 0)
@@ -2861,6 +2873,17 @@ static int ArmSolve(uint32_t unit, ArmNodes* a)
                 for (int k = 0; k < 3; k++) W[4 * r + k] = wr[3 * r + k];
             for (int k = 0; k < 3; k++) W[12 + k] = L[9] * pr[k] + L[10] * pr[3 + k] + L[11] * pr[6 + k] + P[12 + k];
         }
+    }
+    }
+    /* (once a unit: where the gun's node is and whether it was reached) */
+    if (!a->told)
+    {
+        a->told = 1;
+        uint32_t an = KbOffName("attach_hand_l");
+        int32_t at = (kb_offHas(unit, an) & 1) ? (int32_t)kb_offNode(unit, an) : -1;
+        uint32_t pk = at >= 0 && (uint32_t)at < count ? parent[at] : 0;
+        Log("two guns: unit %08x: shoulder %d, elbow %d, hand %d; attach_hand_l %d (parent kind %u node %u): %s", unit, a->sh, a->el, a->hand, at, pk & 0xFFFF, pk >> 16,
+            at >= 0 && (uint32_t)at < count && in[at] ? "moved with the hand" : "NOT under the arm: the gun stays");
     }
     InterlockedExchange(&a->posed, 1);
     /* the three bones' locals under their parents, through the engine's setter */
