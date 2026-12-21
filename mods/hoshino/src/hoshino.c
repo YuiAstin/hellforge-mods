@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.65"
+#define VERSION "0.5.66"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1078,18 +1078,33 @@ static void TextInstall(void)
     if (!exe || !hf->code_matches(exe + 0x321DA0, "33 d2 e9 99 fe ff ff")) { Log("two guns: the text function is not the reviewed code: the switch shows no words"); return; }
     if (hf->hook(self, exe + 0x321DA0, (void*)TextDetour, (void**)&g_textOrig)) { Log("two guns: the text function could not be hooked: the switch shows no words"); return; }
 }
-/* the selector's two slots: her pistol's own round (the Defender's, a game row: through set_live, shared; only a
- * selector shows its label) TURNS, the copy BOTH (a row of this mod) */
+/* the selector's two slots: her pistol's own round (the Defender's, a game row) TURNS, the copy BOTH (a row of this
+ * mod). HellForge's set_live has no reviewed label field and projectile_row gives a mod's rows only, so the game's row
+ * is found beside this mod's in the list HellForge moved (rows of 272 bytes, +0 the type), read before it is written. */
+static uintptr_t GameRow(uint32_t type, uintptr_t start)
+{
+    for (int dir = -1; dir <= 1; dir += 2)
+        for (int k = 1; k < 1500; k++)
+        {
+            uintptr_t r = start + (intptr_t)dir * k * 272;
+            uint32_t ty = 0;
+            if (!ReadAt(r, &ty, 4)) break;
+            uint32_t nx = 0;
+            if (ty == type && ReadAt(r + 272, &nx, 4) && nx == type + 1) return r;   /* (and its neighbour the next type: a row, not a stray 3) */
+        }
+    return 0;
+}
 static void SwitchRows(void)
 {
-    HfField lf = {HfProjectileSettings_INFO, 0x0C, 4, HF_TYPE_U32, __LINE__}, icf = {HfProjectileSettings_INFO, 0x10, 8, HF_TYPE_U64, __LINE__};
-    HfValue lt = HF_U32(TXT_TURNS), it = HF_U64(ICON_SLUG);
-    int ok = hf->set_live(self, HF_PROJECTILE_SMG37_DEFENDER, &lf, &lt, HF_LIVE_SHARED) && hf->set_live(self, HF_PROJECTILE_SMG37_DEFENDER, &icf, &it, HF_LIVE_SHARED);
-    Log("two guns: her pistol's round %u labelled TURNS%s", HF_PROJECTILE_SMG37_DEFENDER, ok ? "" : ": NOT written");
-    uintptr_t row = g_bothRound && hf->projectile_row ? (uintptr_t)hf->projectile_row(g_bothRound) : 0;
-    uint32_t id = TXT_BOTH;
-    uint64_t icon = ICON_BUCKSHOT;
-    ok = row && !hf->write(row + 0x0C, &id, 4) && !hf->write(row + 0x10, &icon, 8);
+    uintptr_t both = g_bothRound && hf->projectile_row ? (uintptr_t)hf->projectile_row(g_bothRound) : 0;
+    uintptr_t own = both ? GameRow(HF_PROJECTILE_SMG37_DEFENDER, both) : 0;
+    uint32_t id = TXT_TURNS;
+    uint64_t icon = ICON_SLUG;
+    int ok = own && !hf->write(own + 0x0C, &id, 4) && !hf->write(own + 0x10, &icon, 8);
+    Log("two guns: her pistol's round %u labelled TURNS%s", HF_PROJECTILE_SMG37_DEFENDER, ok ? "" : own ? ": NOT written" : ": its row was not found");
+    id = TXT_BOTH;
+    icon = ICON_BUCKSHOT;
+    ok = both && !hf->write(both + 0x0C, &id, 4) && !hf->write(both + 0x10, &icon, 8);
     Log("two guns: round %u labelled BOTH%s", g_bothRound, ok ? "" : ": NOT written");
 }
 static void RowsReady(HfMod* mod, HfEvent event, void* user)
