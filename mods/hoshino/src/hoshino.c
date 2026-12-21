@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.56"
+#define VERSION "0.5.57"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -59,7 +59,7 @@ static int s_cAp = 6;
 static float s_plateEvery = 40, s_plateCut = 0.24f, s_crcs = 0.16f, s_etChance = 0.2f, s_etMore = 0.19f, s_etSeconds = 20, s_etEvery = 5;
 static float s_hrfDamage = 400, s_tvRange = 25, s_tvMore = 0.21f, s_supMore = 0.14f;
 static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
-/* two_guns: Assault with her pistol in hand, her primary's model in her left hand (a look: it does not fire). It is
+/* two_guns: Assault with her pistol in hand, her primary's model in her left hand (two_guns_fire: it fires too). It is
  * held as her right hand holds her pistol, turned about its own axes (degrees) and moved along them (m). */
 static int s_twoGuns = 1;
 static float s_twoTurn[3] = {0, 0, 0}, s_twoMove[3] = {0, 0, 0};
@@ -67,6 +67,9 @@ static float s_twoTurn[3] = {0, 0, 0}, s_twoMove[3] = {0, 0, 0};
  * (m) from her left shoulder along her aim, and her hand is turned for the left gun to be parallel to her pistol
  * (two_guns_turn_ then turns her hand about the gun: the grip). */
 static int s_twoArm = 1;
+/* two_guns_fire: with the two guns out, left click fires the left gun (her primary's rounds, its rate, its magazine) and
+ * right click her pistol (no aiming down the sights then) */
+static int s_twoFire = 1;
 static float s_twoReach[3] = {0.05f, 0.40f, -0.10f};
 static int s_pistolUnder = 0, s_pistolDrum = 0, s_pistolSight = 0, s_pistolSilencer = 0, s_swapKey = 0x42;
 static int s_fpShield = 1;   /* fp_shield: 0 never hidden, 1 its window while she aims in first person, 2 all of it in first person */
@@ -94,7 +97,7 @@ static const KbSetting kSettings[] = {
     KB_I("one_handed", s_oneHand, 0, 1), KB_I("one_hand_grip", s_oneHandGrip, 0, 255),
     KB_I("two_guns", s_twoGuns, 0, 1), KB_F("two_guns_turn_x", s_twoTurn[0], -180, 180), KB_F("two_guns_turn_y", s_twoTurn[1], -180, 180),
     KB_F("two_guns_turn_z", s_twoTurn[2], -180, 180), KB_F("two_guns_x", s_twoMove[0], -1, 1), KB_F("two_guns_y", s_twoMove[1], -1, 1),
-    KB_F("two_guns_z", s_twoMove[2], -1, 1), KB_I("two_guns_arm", s_twoArm, 0, 1), KB_F("two_guns_reach_in", s_twoReach[0], -0.5f, 0.5f),
+    KB_F("two_guns_z", s_twoMove[2], -1, 1), KB_I("two_guns_arm", s_twoArm, 0, 1), KB_I("two_guns_fire", s_twoFire, 0, 1), KB_F("two_guns_reach_in", s_twoReach[0], -0.5f, 0.5f),
     KB_F("two_guns_reach_fwd", s_twoReach[1], 0, 0.8f), KB_F("two_guns_reach_up", s_twoReach[2], -0.6f, 0.6f),
     KB_I("pistol_underbarrel", s_pistolUnder, 0, 4), KB_I("pistol_drum", s_pistolDrum, 0, 1), KB_I("pistol_sight", s_pistolSight, 0, 4), KB_I("pistol_silencer", s_pistolSilencer, 0, 1), KB_F("pistol_rpm", s_pistolRpm, 0, 3000), KB_I("fp_shield", s_fpShield, 0, 2), KB_F("stow_drop", s_stowDrop, -0.5f, 0.5f), KB_F("fp_sight_up", s_fpSightUp, -0.5f, 0.5f), KB_F("fp_sight_back", s_fpSightBack, -0.5f, 0.5f), KB_I("shield_tilt", s_shieldTilt, 0, 1), KB_F("shield_tilt_degrees", s_tiltDeg, -180, 180), KB_I("shield_tilt_fp", s_tiltFp, 0, 1), KB_I("swap_key", s_swapKey, 0, 255),
     KB_I("options_key", s_optionsKey, 0, 255),
@@ -135,13 +138,16 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "; one_handed 1: every weapon held in one hand while she is the kit acting (so the shield comes up with any of them),\n"
                "; in grip one_hand_grip (70: the one-handed SMGs'; 0: each weapon's own).\n"
                "one_handed = %d\none_hand_grip = %d\n"
-               "; two_guns 1: in Assault with her pistol in hand, her primary's model in her left hand (a look: it does not\n"
-               "; fire). It is held as her right hand holds her pistol; two_guns_turn_x, _y, _z turn it about its own axes\n"
+               "; two_guns 1: in Assault with her pistol in hand, her primary in her left hand (two_guns_fire:\n"
+               "; it fires too). It is held as her right hand holds her pistol; two_guns_turn_x, _y, _z turn it about its own axes\n"
                "; (degrees) and two_guns_x, _y, _z move it along them (m).\n"
                "two_guns = %d\ntwo_guns_turn_x = %g\ntwo_guns_turn_y = %g\ntwo_guns_turn_z = %g\ntwo_guns_x = %g\ntwo_guns_y = %g\ntwo_guns_z = %g\n"
                "; two_guns_arm 1: her left arm leaves her pistol and holds the left gun out, her hand two_guns_reach_in, _fwd\n"
                "; and _up (m) from her left shoulder along her aim; the left gun is kept parallel to her pistol.\n"
                "two_guns_arm = %d\ntwo_guns_reach_in = %g\ntwo_guns_reach_fwd = %g\ntwo_guns_reach_up = %g\n"
+               "; two_guns_fire 1: with the two guns out, left click fires the left gun (her primary's rounds, from its\n"
+               "; magazine, at its rate) and right click her pistol; she does not aim down the sights then.\n"
+               "two_guns_fire = %d\n"
                "; Her pistol's underbarrel: pistol_underbarrel 0 none, 1 laser sight, 2 the One-Two's grenade launcher,\n"
                "; 3 the Arbitrator's shotgun, 4 the Stoker's flamethrower (2-4 only with that weapon's warbond owned). pistol_drum 1: the\n"
                "; Liberator's drum magazine.\n"
@@ -166,7 +172,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
         (double)s_plateEvery, s_plateHits, (double)s_plateCut, (double)s_crcs, (double)s_etChance, (double)s_etMore, (double)s_etSeconds,
         (double)s_etEvery, (double)s_hrfDamage, (double)s_tvRange, (double)s_tvMore, (double)s_supMore, s_supAp, s_oneHand, s_oneHandGrip,
         s_twoGuns, (double)s_twoTurn[0], (double)s_twoTurn[1], (double)s_twoTurn[2], (double)s_twoMove[0], (double)s_twoMove[1], (double)s_twoMove[2],
-        s_twoArm, (double)s_twoReach[0], (double)s_twoReach[1], (double)s_twoReach[2],
+        s_twoArm, (double)s_twoReach[0], (double)s_twoReach[1], (double)s_twoReach[2], s_twoFire,
         s_pistolUnder, s_pistolDrum, s_pistolSight, s_pistolSilencer, (double)s_pistolRpm, s_fpShield, (double)s_stowDrop, (double)s_fpSightUp, (double)s_fpSightBack, s_shieldTilt, (double)s_tiltDeg, s_tiltFp, s_swapKey, s_optionsKey);
 }
 
@@ -1096,6 +1102,75 @@ static int Aiming(void)
     }
     return -1;
 }
+/* The two guns' triggers: the game's per-player input (game.dll 0x12F72B0, once a frame) copies the local player's
+ * actions into her slot of the same manager, AvatarManager +0x150 + 0xA7AEC x slot, an action at +0x328 + (group x 97
+ * + action) x 32 (the Avatar group 2: Aim 8, Fire 9, from the binding table at 0xAE6360). After that copy, with the two
+ * guns out, the left click's Fire is taken for the left gun and the right click's Aim is handed to the pistol as Fire. */
+#define IN_AIM 8u
+#define IN_FIRE 9u
+typedef void (*InputStepFn)(void* input);
+static InputStepFn g_inputStep;
+static volatile LONG g_fireSwap, g_leftHeld, g_rightHeld;
+static uint8_t* InputEntry(uint32_t action)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    uintptr_t m = game ? Pointer(game + 0x3326D20u) : 0, buckets;
+    uint32_t size = 0, empty = 0, mult = 0, count = 0;
+    if (!me || !m || !ReadAt(m + 0x100, &size, 4) || !ReadAt(m + 0x104, &empty, 4) || !ReadAt(m + 0x108, &mult, 4) || !ReadAt(m + 0x70, &count, 4) ||
+        !size || (size & (size - 1)) || size > (1u << 16) || !(buckets = Pointer(m + 0xF8)))
+        return NULL;
+    for (uint32_t k = 0; k < size; k++)
+    {
+        uint32_t e[2];
+        if (!ReadAt(buckets + 8ull * ((k + mult * me) & (size - 1)), e, 8)) return NULL;
+        if (e[0] == me)
+        {
+            if (e[1] == UINT32_MAX || e[1] >= count || e[1] >= 16) return NULL;
+            uintptr_t at = m + 0x150 + 0xA7AECull * e[1] + 0x328 + (2u * 97u + action) * 32u;
+            return AddressOk(at, 32) ? (uint8_t*)at : NULL;
+        }
+        if (e[0] == empty) return NULL;
+    }
+    return NULL;
+}
+static int InputHeld(const uint8_t b[32]) { for (int i = 0; i < 32; i++) if (b[i]) return 1; return 0; }
+static void InputStepDetour(void* input)
+{
+    g_inputStep(input);
+    uint8_t *fire = InputEntry(IN_FIRE), *aim = InputEntry(IN_AIM);
+    if (!fire || !aim) { g_leftHeld = g_rightHeld = 0; return; }
+    uint8_t f[32], a[32];
+    memcpy(f, fire, 32);
+    memcpy(a, aim, 32);
+    /* (what the two actions hold, the first changes: whether byte 0 is held or pressed once) */
+    static uint8_t lastF[32], lastA[32];
+    static unsigned told;
+    if (told < 24 && (memcmp(f, lastF, 32) || memcmp(a, lastA, 32)))
+    {
+        told++;
+        char hf_[97], ha[97];
+        for (int i = 0; i < 32; i++) { sprintf(hf_ + 3 * i, "%02x ", f[i]); sprintf(ha + 3 * i, "%02x ", a[i]); }
+        Log("two guns: input Fire %s/ Aim %s", hf_, ha);
+    }
+    memcpy(lastF, f, 32);
+    memcpy(lastA, a, 32);
+    if (!g_fireSwap) { g_leftHeld = g_rightHeld = 0; return; }
+    g_leftHeld = InputHeld(f);
+    g_rightHeld = InputHeld(a);
+    memcpy(fire, a, 32);
+    memset(aim, 0, 32);
+}
+static void InputStepInstall(void)
+{
+    if (!game || !hf->code_matches(game + 0x12F72B0, "40 55 41 55 48 8d 6c 24 98 48 81 ec 68 01 00 00"))
+    {
+        Log("two guns: the input step is not the reviewed code: the left gun does not fire");
+        return;
+    }
+    if (hf->hook(self, game + 0x12F72B0, (void*)InputStepDetour, (void**)&g_inputStep)) { Log("two guns: the input step could not be hooked: the left gun does not fire"); return; }
+    Log("two guns: left click fires the left gun, right click her pistol (two_guns_fire %d)", s_twoFire);
+}
+
 /* The Iron Horus's look_hole (the joint the game's first-person view looks through with the shield up: the camera sat
  * right behind it, played) moved fp_sight_up m up and fp_sight_back m back from where the model puts it, live from the
  * options screen */
@@ -3360,6 +3435,69 @@ static int TwoReach(uint32_t me, float xf[16])
     return 1;
 }
 
+/* the left gun's shots: her primary's round (pellets for a shotgun) from the left gun toward where her pistol points,
+ * at her primary's rate, one round of its magazine each */
+static void LeftGunFrame(uint32_t primary)
+{
+    static uint64_t infoFor;
+    static uint32_t round, pellets;
+    static float rpm;
+    static double next;
+    static unsigned shots, told;
+    uint64_t res = primary ? ResOfWield(primary) : 0;
+    if (!res) return;
+    if (res != infoFor)
+    {
+        infoFor = res;
+        HfField pf = HF_FIELD(ProjectileWeapon, projectile), rf = HF_FIELD(WeaponRounds, primary_projectile), pc = HF_FIELD(ProjectileSettings, pellet_count);
+        HfField rate = {HfProjectileWeapon_INFO, 0x08, 4, HF_TYPE_F32, __LINE__};
+        HfLiveValue lv;
+        round = 0; pellets = 1; rpm = 600;
+        memset(&lv, 0, sizeof lv);
+        if (hf->get_live(self, res, &rf, &lv) && lv.now.number > 0) round = (uint32_t)lv.now.number;
+        memset(&lv, 0, sizeof lv);
+        if (!round && hf->get_live(self, res, &pf, &lv) && lv.now.number > 0) round = (uint32_t)lv.now.number;
+        memset(&lv, 0, sizeof lv);
+        if (hf->get_live(self, res, &rate, &lv) && lv.now.number > 0) rpm = (float)lv.now.number;
+        memset(&lv, 0, sizeof lv);
+        if (round && hf->get_live(self, (HfRef)round, &pc, &lv) && lv.now.number >= 1 && lv.now.number <= 32) pellets = (uint32_t)lv.now.number;
+        Log("two guns: the left gun fires %016llx's round %u (%u a shot), %.0f rpm", (unsigned long long)res, round, pellets, (double)rpm);
+    }
+    if (!g_leftHeld || !round || !g_aimOk || g_solveW < 0.5f) { if (!g_leftHeld) next = 0; return; }
+    if (next > 0 && g_now < next) return;
+    HfFn_MagazineRounds rounds = hf_fn_MagazineRounds(self);
+    HfFn_AddMagazineRounds add = hf_fn_AddMagazineRounds(self);
+    void* wm = hf_global_WeaponManager(self);
+    int have = rounds && wm ? rounds(wm, primary) : -1;
+    if (have == 0) { if (told < 3) { told++; Log("two guns: the left gun's magazine is empty (reload her primary)"); } next = g_now + 0.3; return; }
+    /* from the left gun's muzzle (in front of her left hand along her aim) toward 40 m down her pistol's line */
+    const float* lh = TwoHand(g_solveArms ? g_solveArms : g_solveBody, "attach_hand_l");
+    const float* rh = TwoHand(g_solveBody, "r_hand");
+    if (!lh || !rh) return;
+    float from[3], to[3], d[3];
+    for (int k = 0; k < 3; k++) { from[k] = lh[12 + k] + 0.45f * g_aimAx[k]; to[k] = rh[12 + k] + 40.0f * g_aimAx[k]; d[k] = to[k] - from[k]; }
+    float n = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (!(n > 1)) return;
+    for (int k = 0; k < 3; k++) d[k] /= n;
+    for (uint32_t p = 0; p < pellets; p++)
+    {
+        float dir[3];
+        memcpy(dir, d, sizeof dir);
+        if (pellets > 1)
+        {
+            for (int k = 0; k < 3; k++) dir[k] += 0.05f * ((float)rand() / RAND_MAX - 0.5f) * 2;
+            float l = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+            for (int k = 0; k < 3; k++) dir[k] /= l;
+        }
+        KbShot(round, from, dir);
+    }
+    if (add && have > 0) add(NULL, primary, -1);
+    shots++;
+    if (shots == 1 || shots % 100 == 0) Log("two guns: the left gun has fired %u shots (magazine %d before this one)", shots, have);
+    double every = 60.0 / (rpm > 30 ? rpm : 600);
+    next = (next > 0 && g_now - next < every ? next : g_now) + every;
+}
+
 static void TwoGunsFrame(void)
 {
     uint32_t me = atomic_load(&g_avatar), sl[8] = {0}, unit = AvatarUnit();
@@ -3400,6 +3538,8 @@ static void TwoGunsFrame(void)
             }
         }
     }
+    InterlockedExchange(&g_fireSwap, on && s_twoFire && g_inputStep ? 1 : 0);
+    if (on && s_twoFire) LeftGunFrame(sl[0]);
     if (!on) { InterlockedExchange(&g_solveOn, 0); g_solveW = 0; FpRestore("the two guns went"); IkRestore("the two guns went"); KbOffCopyLoose(&g_two); g_twoKnown = 0; g_twoSince = 0; return; }
     if (g_twoSince == 0) g_twoSince = g_now;
     uint32_t primary = UnitOf(sl[0]), pistol = UnitOf(sl[4]);
@@ -3461,7 +3601,7 @@ static void TwoGunsFrame(void)
         static double lastAt;
         double step = lastAt > 0 && g_now > lastAt ? g_now - lastAt : 0;
         lastAt = g_now;
-        int aimingNow = s_twoArm && Aiming() == 1;
+        int aimingNow = s_twoArm && (Aiming() == 1 || (g_fireSwap && (g_leftHeld || g_rightHeld)));
         float wv = g_solveW + (float)(aimingNow ? step : -step) / 0.15f;
         g_solveW = wv < 0 ? 0 : wv > 1 ? 1 : wv;
         g_solveBody = unit;
@@ -3666,6 +3806,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     KbWorldInstall();   /* the game's raycast: where her grenades land */
     KbOffInstall();
     ArmSolveInstall();
+    InputStepInstall();
     if (hf->code_matches(game + 0x13D0A90, "4C 89 4C 24 20 44 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 41 55 41 56 41 57"))
         s_addMarker = (AddHudMarkerFn)(game + 0x13D0A90);
     else Log("Effective Tactics: the game's ping is not the reviewed code: marks stay unseen");
@@ -3744,7 +3885,7 @@ static const KbOption kOptions[] = {
     {"plate_every", &s_plateEvery, NULL}, {"plate_hits", NULL, &s_plateHits}, {"plate_cut", &s_plateCut, NULL}, {"close_combat", &s_crcs, NULL},
     {"tactics_chance", &s_etChance, NULL}, {"tactics_more", &s_etMore, NULL}, {"tactics_seconds", &s_etSeconds, NULL}, {"tactics_every", &s_etEvery, NULL},
     {"rapid_fire_damage", &s_hrfDamage, NULL}, {"vision_range", &s_tvRange, NULL}, {"vision_more", &s_tvMore, NULL}, {"suppress_more", &s_supMore, NULL},
-    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"two_guns", NULL, &s_twoGuns}, {"two_guns_turn_x", &s_twoTurn[0], NULL}, {"two_guns_turn_y", &s_twoTurn[1], NULL}, {"two_guns_turn_z", &s_twoTurn[2], NULL}, {"two_guns_x", &s_twoMove[0], NULL}, {"two_guns_y", &s_twoMove[1], NULL}, {"two_guns_z", &s_twoMove[2], NULL}, {"two_guns_arm", NULL, &s_twoArm}, {"two_guns_reach_in", &s_twoReach[0], NULL}, {"two_guns_reach_fwd", &s_twoReach[1], NULL}, {"two_guns_reach_up", &s_twoReach[2], NULL}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"pistol_silencer", NULL, &s_pistolSilencer}, {"pistol_rpm", &s_pistolRpm, NULL}, {"fp_shield", NULL, &s_fpShield}, {"stow_drop", &s_stowDrop, NULL}, {"shield_tilt", NULL, &s_shieldTilt}, {"shield_tilt_degrees", &s_tiltDeg, NULL}, {"shield_tilt_fp", NULL, &s_tiltFp}, {"swap_key", NULL, &s_swapKey},
+    {"suppress_ap", NULL, &s_supAp}, {"one_handed", NULL, &s_oneHand}, {"two_guns", NULL, &s_twoGuns}, {"two_guns_turn_x", &s_twoTurn[0], NULL}, {"two_guns_turn_y", &s_twoTurn[1], NULL}, {"two_guns_turn_z", &s_twoTurn[2], NULL}, {"two_guns_x", &s_twoMove[0], NULL}, {"two_guns_y", &s_twoMove[1], NULL}, {"two_guns_z", &s_twoMove[2], NULL}, {"two_guns_arm", NULL, &s_twoArm}, {"two_guns_fire", NULL, &s_twoFire}, {"two_guns_reach_in", &s_twoReach[0], NULL}, {"two_guns_reach_fwd", &s_twoReach[1], NULL}, {"two_guns_reach_up", &s_twoReach[2], NULL}, {"pistol_underbarrel", NULL, &s_pistolUnder}, {"pistol_drum", NULL, &s_pistolDrum}, {"pistol_sight", NULL, &s_pistolSight}, {"pistol_silencer", NULL, &s_pistolSilencer}, {"pistol_rpm", &s_pistolRpm, NULL}, {"fp_shield", NULL, &s_fpShield}, {"stow_drop", &s_stowDrop, NULL}, {"shield_tilt", NULL, &s_shieldTilt}, {"shield_tilt_degrees", &s_tiltDeg, NULL}, {"shield_tilt_fp", NULL, &s_tiltFp}, {"swap_key", NULL, &s_swapKey},
 };
 /* her waiting grenades, 5 floats each (x, y, z, fuse seconds left, 1 stuck to an enemy / 0 on the ground): how many */
 HF_MOD_EXPORT int hoshino_charges(unsigned version, float* out, int max)
