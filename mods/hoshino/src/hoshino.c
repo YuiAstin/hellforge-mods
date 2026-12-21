@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.44"
+#define VERSION "0.5.45"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -64,7 +64,8 @@ static int s_plateHits = 25, s_supAp = 2, s_oneHand = 1, s_oneHandGrip = 70;
 static int s_twoGuns = 1;
 static float s_twoTurn[3] = {0, 0, 0}, s_twoMove[3] = {0, 0, 0};
 /* two_guns_arm: her left arm leaves her pistol and holds the left gun out: her hand goes two_guns_reach_in, _fwd and _up
- * (m) from her left shoulder along her aim, and the left gun is kept parallel to her pistol. */
+ * (m) from her left shoulder along her aim, and her hand is turned for the left gun to be parallel to her pistol
+ * (two_guns_turn_ then turns her hand about the gun: the grip). */
 static int s_twoArm = 1;
 static float s_twoReach[3] = {0.05f, 0.40f, -0.10f};
 static int s_pistolUnder = 0, s_pistolDrum = 0, s_pistolSight = 0, s_pistolSilencer = 0, s_swapKey = 0x42;
@@ -2770,6 +2771,34 @@ static int IkHold(uint32_t me, const float xf[16])
     s_ikPose(me, g_arm.chain, xf, 0);
     return 1;
 }
+/* 3x3 rotations as rows of axes: a x b, the transpose, and a made clean (0 when it is not nearly one already) */
+static void TwoMul(const float a[9], const float b[9], float o[9])
+{
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++) o[3 * r + c] = a[3 * r] * b[c] + a[3 * r + 1] * b[3 + c] + a[3 * r + 2] * b[6 + c];
+}
+static void TwoT(const float m[9], float o[9])
+{
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++) o[3 * r + c] = m[3 * c + r];
+}
+static int TwoClean(float m[9])
+{
+    for (int i = 0; i < 9; i++) if (!isfinite(m[i])) return 0;
+    float l0 = sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+    if (!(l0 > 0.9f && l0 < 1.1f)) return 0;
+    for (int k = 0; k < 3; k++) m[k] /= l0;
+    float d = m[3] * m[0] + m[4] * m[1] + m[5] * m[2];
+    if (fabsf(d) > 0.1f) return 0;
+    for (int k = 0; k < 3; k++) m[3 + k] -= d * m[k];
+    float l1 = sqrtf(m[3] * m[3] + m[4] * m[4] + m[5] * m[5]);
+    if (!(l1 > 0.9f && l1 < 1.1f)) return 0;
+    for (int k = 0; k < 3; k++) m[3 + k] /= l1;
+    float c[3] = {m[1] * m[5] - m[2] * m[4], m[2] * m[3] - m[0] * m[5], m[0] * m[4] - m[1] * m[3]};
+    if (c[0] * m[6] + c[1] * m[7] + c[2] * m[8] < 0.9f) return 0;
+    memcpy(m + 6, c, sizeof c);
+    return 1;
+}
 /* where her left hand goes: from her left shoulder along her aim frame; 0 when her joints are not there */
 static int TwoReach(uint32_t me, float xf[16])
 {
@@ -2862,33 +2891,73 @@ static void TwoGunsFrame(void)
         Log("two guns: her right hand holds her pistol at (%.3f %.3f %.3f) in the hand's frame, %.3f m from its joint", (double)g_twoHold[9],
             (double)g_twoHold[10], (double)g_twoHold[11], (double)off);
     }
-    /* her left arm held out (her body's), and with it her left gun parallel to her pistol: its axes are the pistol's,
-     * told in her left hand's joint's frame as it is now */
-    float xf[16], base[12];
-    int armOut = s_twoArm && g_twoKnown && TwoReach(unit, xf) && IkHold(unit, xf);
-    if (!armOut) IkRestore(s_twoArm ? "her joints or her IK row are not there" : "two_guns_arm off");
-    memcpy(base, g_twoHold, sizeof base);
-    const float* jl = armOut ? TwoHand(arms, "attach_hand_l") : NULL;
-    if (jl)
-    {
-        float j[16], pp[16];
-        memcpy(j, jl, sizeof j);
-        const float* pw2 = pistol ? kb_offWorldPose(pistol, 0) : NULL;
-        if (pw2)
-        {
-            memcpy(pp, pw2, sizeof pp);
-            for (int a = 0; a < 3; a++)
-                for (int k = 0; k < 3; k++) base[3 * a + k] = pp[4 * a] * j[4 * k] + pp[4 * a + 1] * j[4 * k + 1] + pp[4 * a + 2] * j[4 * k + 2];
-        }
-    }
-    /* that hold, turned about the gun's own x, y and z and moved along them */
+    /* The hold: the right hand's, turned about the gun's own x, y and z and moved along them. */
     float ax = s_twoTurn[0] * 0.01745329f, ay = s_twoTurn[1] * 0.01745329f, az = s_twoTurn[2] * 0.01745329f;
     float cx = cosf(ax), sx = sinf(ax), cy = cosf(ay), sy = sinf(ay), cz = cosf(az), sz = sinf(az);
     float t[9] = {cy * cz, cy * sz, -sy, sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy, cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy};
     float h[12];
     for (int a = 0; a < 3; a++)
-        for (int k = 0; k < 3; k++) h[3 * a + k] = t[3 * a] * base[k] + t[3 * a + 1] * base[3 + k] + t[3 * a + 2] * base[6 + k];
-    for (int k = 0; k < 3; k++) h[9 + k] = base[9 + k] + s_twoMove[0] * base[k] + s_twoMove[1] * base[3 + k] + s_twoMove[2] * base[6 + k];
+        for (int k = 0; k < 3; k++) h[3 * a + k] = t[3 * a] * g_twoHold[k] + t[3 * a + 1] * g_twoHold[3 + k] + t[3 * a + 2] * g_twoHold[6 + k];
+    for (int k = 0; k < 3; k++) h[9 + k] = g_twoHold[9 + k] + s_twoMove[0] * g_twoHold[k] + s_twoMove[1] * g_twoHold[3 + k] + s_twoMove[2] * g_twoHold[6 + k];
+    /* Her left arm held out (her body's), and her left gun parallel to her pistol. The gun keeps its hold in her hand,
+     * so it is her hand that is turned: the IK target's rotation is chosen for her hand's joint to come out as the
+     * hold wants it against the pistol's axes (0.5.44 turned the gun in a hand left as the arm gave it: a wrong grip).
+     * Her joint sits at X x target; X is measured once, 10 frames after the takeover (measured every frame it crashed
+     * the game's IK in the probe). Until then, and when it cannot be measured, the gun is turned in her hand instead. */
+    static int wristFrames;
+    static float wrist[9];
+    float xf[16], P[9];
+    const float* pw2 = pistol ? kb_offWorldPose(pistol, 0) : NULL;
+    int haveP = 0;
+    if (pw2)
+    {
+        float pp[16];
+        memcpy(pp, pw2, sizeof pp);
+        for (int a = 0; a < 3; a++)
+            for (int k = 0; k < 3; k++) P[3 * a + k] = pp[4 * a + k];
+        haveP = TwoClean(P);
+    }
+    int reach = s_twoArm && TwoReach(unit, xf);
+    if (reach && wristFrames == 11 && haveP && g_arm.on)
+    {
+        float ht[9], d[9], xt[9], want[9];
+        float hr[9] = {h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]};
+        TwoT(hr, ht);
+        TwoMul(ht, P, d);
+        TwoT(wrist, xt);
+        TwoMul(xt, d, want);
+        if (TwoClean(want)) memcpy(xf, want, sizeof want);
+    }
+    int armOut = reach && IkHold(unit, xf);
+    if (!armOut) { IkRestore(s_twoArm ? "her joints or her IK row are not there" : "two_guns_arm off"); wristFrames = 0; }
+    else if (wristFrames >= 0 && wristFrames < 11)
+    {
+        const float* jb = TwoHand(unit, "attach_hand_l");
+        if (wristFrames < 10) wristFrames++;
+        else if (jb)
+        {
+            float J[9], tt[9], tr[9] = {xf[0], xf[1], xf[2], xf[3], xf[4], xf[5], xf[6], xf[7], xf[8]};
+            for (int a = 0; a < 3; a++)
+                for (int k = 0; k < 3; k++) J[3 * a + k] = jb[4 * a + k];
+            TwoT(tr, tt);
+            TwoMul(J, tt, wrist);
+            wristFrames = TwoClean(wrist) ? 11 : -1;
+            Log(wristFrames > 0 ? "two guns: her wrist measured against the arm's target (rows %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f): her hand is turned to the gun from now on"
+                                : "two guns: her wrist could not be measured (%.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f): the gun is turned in her hand instead",
+                (double)wrist[0], (double)wrist[1], (double)wrist[2], (double)wrist[3], (double)wrist[4], (double)wrist[5], (double)wrist[6], (double)wrist[7], (double)wrist[8]);
+        }
+    }
+    if (armOut && wristFrames != 11 && haveP)
+    {
+        const float* jl = TwoHand(arms, "attach_hand_l");
+        if (jl)
+        {
+            float jj[16];
+            memcpy(jj, jl, sizeof jj);
+            for (int a = 0; a < 3; a++)
+                for (int k = 0; k < 3; k++) h[3 * a + k] = P[3 * a] * jj[4 * k] + P[3 * a + 1] * jj[4 * k + 1] + P[3 * a + 2] * jj[4 * k + 2];
+        }
+    }
     static int was;
     int in = KbOffCopyPut(&g_two, primary, arms, "attach_hand_l", h);
     if (in != was) Log("two guns: her primary's copy %s", in ? "is in her left hand" : "could not be put in her left hand");
