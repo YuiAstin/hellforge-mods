@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.54"
+#define VERSION "0.5.55"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2804,10 +2804,10 @@ static int ArmSolve(uint32_t unit, ArmNodes* a, int fp)
             g_attRelOk = Finite(g_attRel, 15);
         }
     }
-    /* the place: to the left of her right hand along her aim (two_guns_reach_in less: wider), a little lower and
-     * back (Antigravity's review: a rifle level with the pistol juts past it); in first person nearer and lower, to
-     * keep the sight clear */
-    float lat = (fp ? 0.23f : 0.30f) + 0.05f - s_twoReach[0], drop = fp ? 0.12f : 0.08f, back = fp ? 0.0f : 0.07f;
+    /* the place: to the left of her right hand along her aim, a little lower and back (Antigravity's review: a rifle
+     * level with the pistol juts past it); in first person nearer and lower, to keep the sight clear. (The
+     * two_guns_reach settings are the IK chain's, from her shoulder: a player's 0.3 there left the hands 5 cm apart) */
+    float lat = fp ? 0.23f : 0.30f, drop = fp ? 0.12f : 0.08f, back = fp ? 0.0f : 0.07f;
     float goal[3];
     if (g_aimOk)
         for (int k = 0; k < 3; k++) goal[k] = Wrh[12 + k] + lat * g_aimAx[3 + k] - drop * g_aimAx[6 + k] - back * g_aimAx[k];
