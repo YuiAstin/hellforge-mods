@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.67"
+#define VERSION "0.5.68"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -827,7 +827,7 @@ static void ZSpareBack(void)
     g_zSpareSet = 0;
 }
 static volatile LONG g_twoOut, g_bothMode, g_modeSaid;
-static uint32_t g_bothRound;
+static uint32_t g_bothRound, g_turnsText;
 static void FillGun(uint32_t w, const char* why);
 static void ZPress(void)
 {
@@ -1051,7 +1051,7 @@ typedef const char* (*TextFn)(uint32_t id, void* a, void* b, void* c);
 static TextFn g_textOrig;
 static const char* TextDetour(uint32_t id, void* a, void* b, void* c)
 {
-    if (id == TXT_TURNS) return "TURNS";
+    if (id == TXT_TURNS || (id == g_turnsText && g_turnsText && g_twoOut)) return "TURNS";
     if (id == TXT_BOTH) return "BOTH";
     return g_textOrig(id, a, b, c);
 }
@@ -1081,30 +1081,17 @@ static void TextInstall(void)
 /* the selector's two slots: her pistol's own round (the Defender's, a game row) TURNS, the copy BOTH (a row of this
  * mod). HellForge's set_live has no reviewed label field and projectile_row gives a mod's rows only, so the game's row
  * is found beside this mod's in the list HellForge moved (rows of 272 bytes, +0 the type), read before it is written. */
-static uintptr_t GameRow(uint32_t type, uintptr_t copy)
-{
-    /* the copy is the game row byte for byte past its label and icon (+0x18 on): looked for, 4 bytes at a time, in
-     * the memory block the copy is in (0.5.66 stepped by whole rows and missed it: the list's rows are not evenly
-     * spaced) */
-    MEMORY_BASIC_INFORMATION mi;
-    if (!copy || !VirtualQuery((void*)copy, &mi, sizeof mi) || mi.State != MEM_COMMIT) return 0;
-    uintptr_t lo = (uintptr_t)mi.BaseAddress, hi = lo + mi.RegionSize;
-    for (uintptr_t r = lo; r + 272 <= hi; r += 4)
-        if (r != copy && *(const uint32_t*)r == type && !memcmp((const void*)(r + 0x18), (const void*)(copy + 0x18), 272 - 0x18)) return r;
-    return 0;
-}
 static void SwitchRows(void)
 {
+    /* her pistol's own round is a game row past reach (set_live has no label field; projectile_row gives a mod's rows
+     * only; 0.5.66 and 0.5.67 did not find it in memory). Its label is a text id, the one this mod's copy was made
+     * with: the text function answers TURNS for it while her two guns are out, so the first slot reads TURNS */
     uintptr_t both = g_bothRound && hf->projectile_row ? (uintptr_t)hf->projectile_row(g_bothRound) : 0;
-    uintptr_t own = both ? GameRow(HF_PROJECTILE_SMG37_DEFENDER, both) : 0;
-    uint32_t id = TXT_TURNS;
-    uint64_t icon = ICON_SLUG;
-    int ok = own && !hf->write(own + 0x0C, &id, 4) && !hf->write(own + 0x10, &icon, 8);
-    Log("two guns: her pistol's round %u labelled TURNS%s", HF_PROJECTILE_SMG37_DEFENDER, ok ? "" : own ? ": NOT written" : ": its row was not found");
-    id = TXT_BOTH;
-    icon = ICON_BUCKSHOT;
-    ok = both && !hf->write(both + 0x0C, &id, 4) && !hf->write(both + 0x10, &icon, 8);
-    Log("two guns: round %u labelled BOTH%s", g_bothRound, ok ? "" : ": NOT written");
+    uint32_t was = 0, id = TXT_BOTH;
+    uint64_t icon = ICON_BUCKSHOT;
+    if (both && ReadAt(both + 0x0C, &was, 4) && was != TXT_BOTH) g_turnsText = was;
+    int ok = both && !hf->write(both + 0x0C, &id, 4) && !hf->write(both + 0x10, &icon, 8);
+    Log("two guns: round %u labelled BOTH%s; her pistol's own round's label %08x reads TURNS with the two guns out", g_bothRound, ok ? "" : ": NOT written", g_turnsText);
 }
 static void RowsReady(HfMod* mod, HfEvent event, void* user)
 {
@@ -1247,6 +1234,7 @@ static int Aiming(void)
 #define IN_FIRE 9u
 #define IN_FN_UP 29u
 #define IN_RELOAD 10u
+#define IN_FN_OPEN 38u   /* WeaponFunctionOpen: the weapon function menu is up (its click picks, it is not a shot) */
 static volatile LONG g_reloadPressed;
 typedef void (*InputStepFn)(void* input);
 static InputStepFn g_inputStep;
@@ -1303,7 +1291,8 @@ static void InputStepDetour(void* input)
         if (r && !wasR && g_twoOut && s_twoFire) InterlockedExchange(&g_reloadPressed, 1);
         wasR = r;
     }
-    int down = fire[0] != 0;
+    uint8_t* menu = InputEntry(IN_FN_OPEN);
+    int down = fire[0] != 0 && !(menu && menu[0]);
     if (!g_twoOut || !s_twoFire) { wasDown = down; g_leftHeld = g_firing = 0; turn = 0; return; }
     if (down && !wasDown && !g_bothMode) turn = !turn;   /* the first click her pistol's */
     wasDown = down;
