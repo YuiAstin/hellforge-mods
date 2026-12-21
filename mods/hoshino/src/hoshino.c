@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.47"
+#define VERSION "0.5.48"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2806,6 +2806,62 @@ static void IkProbe(uint32_t arms)
     Log("two guns: first-person arms %08x (resource %016llx): left-arm chain %d; its IK has %u chains: %08x %08x %08x %08x %08x %08x %08x %08x", arms,
         (unsigned long long)kb_offRes(arms), chain, count, nm[0], nm[1], nm[2], nm[3], nm[4], nm[5], nm[6], nm[7]);
 }
+/* Her left arm in first person: the arms the game shows there have a left-arm chain of their own (chain 0 of 2,
+ * the same name as her body's). It is taken the same way and given the same target, and put back as the game left it. */
+static struct { uint32_t unit, chain; uintptr_t ctrl, row; uint8_t enabled; int on, bound; uint32_t bind[3]; } g_fp;
+static int IkBindingOf(uintptr_t ctrl, uint32_t chain, uint32_t out[3])
+{
+    uint32_t n = 0;
+    uintptr_t arr = ctrl ? Pointer(ctrl + 0x1A0) : 0;
+    if (!arr || !ReadAt(ctrl + 0x198, &n, 4) || n > 64) return 0;
+    for (uint32_t k = 0; k < n; k++)
+    {
+        uint32_t e[4];
+        if (ReadAt(arr + 16ull * k, e, 16) && e[0] == chain) { out[0] = e[1]; out[1] = e[2]; out[2] = e[3]; return 1; }
+    }
+    return 0;
+}
+static void FpRestore(const char* why)
+{
+    if (!g_fp.on) return;
+    g_fp.on = 0;
+    if (!KbOffLive(g_fp.unit)) return;
+    if (g_fp.bound && KbOffLive(g_fp.bind[1])) s_ikBind(g_fp.unit, g_fp.chain, g_fp.bind[1], g_fp.bind[2], g_fp.bind[0]);
+    s_ikEnable(g_fp.unit, g_fp.chain, g_fp.enabled);
+    Log("two guns: her first-person left arm put back (%s)", why);
+}
+static int FpHold(uint32_t arms, const float xf[16])
+{
+    if (!s_ikEnable || !s_ikFind || !KbOffLive(arms)) return 0;
+    if (!g_fp.on || g_fp.unit != arms)
+    {
+        FpRestore("other arms");
+        int32_t chain = s_ikFind(arms, ARM_L);
+        uintptr_t u = (uintptr_t)kb_offObj(arms), vt = u ? Pointer(u) : 0, slot = vt ? Pointer(vt + 0x1B0) : 0;
+        uint8_t code[8];
+        static const uint8_t kGet[8] = {0x48, 0x8B, 0x81, 0x78, 0x01, 0x00, 0x00, 0xC3};
+        uintptr_t ctrl = slot && ReadAt(slot, code, 8) && !memcmp(code, kGet, 8) ? Pointer(u + 0x178) : 0, ik = ctrl ? Pointer(ctrl + 0x30) : 0;
+        uintptr_t rows = ik ? Pointer(ik + 0x380) : 0;
+        uint32_t count = 0;
+        if (chain < 0 || !ik || !ReadAt(ik + 0x378, &count, 4) || count == 0 || count > 8 || chain >= (int32_t)count || !rows) return 0;
+        g_fp.unit = arms;
+        g_fp.chain = (uint32_t)chain;
+        g_fp.ctrl = ctrl;
+        g_fp.row = rows + 0x58ull * chain;
+        if (!ReadAt(g_fp.row + 0x34, &g_fp.enabled, 1)) return 0;
+        g_fp.bound = IkBindingOf(ctrl, g_fp.chain, g_fp.bind);
+        s_ikBind(arms, g_fp.chain, 0, 0, 0);
+        s_ikEnable(arms, g_fp.chain, 1);
+        g_fp.on = 1;
+        Log("two guns: her first-person left arm (chain %u of %u) taken over: it was enabled %u, %s", g_fp.chain, count, g_fp.enabled, g_fp.bound ? "bound to her gun" : "bound to nothing");
+    }
+    uint32_t e[3];
+    uint8_t en = 0;
+    if (IkBindingOf(g_fp.ctrl, g_fp.chain, e)) { memcpy(g_fp.bind, e, sizeof e); g_fp.bound = 1; s_ikBind(arms, g_fp.chain, 0, 0, 0); }
+    if (ReadAt(g_fp.row + 0x34, &en, 1) && en != 1) { g_fp.enabled = en; s_ikEnable(arms, g_fp.chain, 1); }
+    s_ikPose(arms, g_fp.chain, xf, 0);
+    return 1;
+}
 /* 3x3 rotations as rows of axes: a x b, the transpose, and a made clean (0 when it is not nearly one already) */
 static void TwoMul(const float a[9], const float b[9], float o[9])
 {
@@ -2903,7 +2959,7 @@ static void TwoGunsFrame(void)
             }
         }
     }
-    if (!on) { IkRestore("the two guns went"); KbOffCopyLoose(&g_two); g_twoKnown = 0; g_twoSince = 0; return; }
+    if (!on) { FpRestore("the two guns went"); IkRestore("the two guns went"); KbOffCopyLoose(&g_two); g_twoKnown = 0; g_twoSince = 0; return; }
     if (g_twoSince == 0) g_twoSince = g_now;
     uint32_t primary = UnitOf(sl[0]), pistol = UnitOf(sl[4]);
     if (!g_twoKnown)
@@ -2941,13 +2997,14 @@ static void TwoGunsFrame(void)
      * the game's IK in the probe). Until then, and when it cannot be measured, the gun is turned in her hand instead. */
     static int wristFrames;
     static float wrist[9];
-    float xf[16], P[9];
+    float xf[16], P[9], ppos[3] = {0, 0, 0};
     const float* pw2 = pistol ? kb_offWorldPose(pistol, 0) : NULL;
     int haveP = 0;
     if (pw2)
     {
         float pp[16];
         memcpy(pp, pw2, sizeof pp);
+        memcpy(ppos, pp + 12, sizeof ppos);
         for (int a = 0; a < 3; a++)
             for (int k = 0; k < 3; k++) P[3 * a + k] = pp[4 * a + k];
         haveP = TwoClean(P);
@@ -2963,8 +3020,24 @@ static void TwoGunsFrame(void)
         TwoMul(xt, d, want);
         if (TwoClean(want)) memcpy(xf, want, sizeof want);
     }
+    /* Her left hand where it was against her pistol when her wrist was measured: it moves as the pistol moves (a run's
+     * sway, the recoil), so the arm swings with it. Held at her shoulder, only the wrist turned with the pistol. */
+    static float rel[3], relReach[3];
+    static int relOk;
+    if (memcmp(relReach, s_twoReach, sizeof relReach)) { relOk = 0; memcpy(relReach, s_twoReach, sizeof relReach); }
+    if (reach && haveP && wristFrames == 11 && g_arm.on && (relOk || arms == unit))
+    {
+        if (!relOk)   /* (measured in third person: in first person the pistol is the first-person arms', away from her body) */
+        {
+            for (int a = 0; a < 3; a++)
+                rel[a] = (xf[9] - ppos[0]) * P[3 * a] + (xf[10] - ppos[1]) * P[3 * a + 1] + (xf[11] - ppos[2]) * P[3 * a + 2];
+            relOk = 1;
+            Log("two guns: her left hand follows her pistol from now on, %.3f %.3f %.3f in the pistol's axes", (double)rel[0], (double)rel[1], (double)rel[2]);
+        }
+        for (int k = 0; k < 3; k++) xf[9 + k] = ppos[k] + rel[0] * P[k] + rel[1] * P[3 + k] + rel[2] * P[6 + k];
+    }
     int armOut = reach && IkHold(unit, xf);
-    if (!armOut) { IkRestore(s_twoArm ? "her joints or her IK row are not there" : "two_guns_arm off"); wristFrames = 0; }
+    if (!armOut) { IkRestore(s_twoArm ? "her joints or her IK row are not there" : "two_guns_arm off"); wristFrames = 0; relOk = 0; }
     else if (wristFrames >= 0 && wristFrames < 11)
     {
         const float* jb = TwoHand(unit, "attach_hand_l");
@@ -2982,6 +3055,9 @@ static void TwoGunsFrame(void)
                 (double)wrist[0], (double)wrist[1], (double)wrist[2], (double)wrist[3], (double)wrist[4], (double)wrist[5], (double)wrist[6], (double)wrist[7], (double)wrist[8]);
         }
     }
+    /* in first person, the arms shown there are given the same target (it follows the pistol they hold) */
+    if (armOut && arms != unit && relOk) { if (!FpHold(arms, xf)) FpRestore("their chain is not there"); }
+    else FpRestore(arms == unit ? "third person" : "not ready");
     if (armOut && wristFrames != 11 && haveP)
     {
         const float* jl = TwoHand(arms, "attach_hand_l");
@@ -3008,6 +3084,7 @@ static void Reset(const char* why)
         Log("%s: barrier raised %u times, broken %u; Z %u times; C %u times, %u grenades went off", why, g_raises, g_broken, g_zCasts, g_cCasts, g_cBlasts);
     KbOffCopyForget(&g_two, "her primary");
     memset(&g_arm, 0, sizeof g_arm);
+    memset(&g_fp, 0, sizeof g_fp);
     g_twoKnown = 0;
     g_twoSince = 0;
     AllOneHanded(0);
