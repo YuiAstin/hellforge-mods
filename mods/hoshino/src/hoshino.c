@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.52"
+#define VERSION "0.5.53"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2680,7 +2680,11 @@ static volatile uint32_t g_solveBody, g_solveArms;
 static volatile LONG g_solveOn;
 static volatile float g_solveW;   /* 0 the game's arm, 1 the solve's: eased in and out as she starts and stops aiming */
 static unsigned g_solveFrames, g_solveSkips;
-typedef struct { uint32_t unit; int ok, told; int32_t sh, el, hand, rsh, rhand; float target[3]; volatile LONG posed; } ArmNodes;
+typedef struct { uint32_t unit; int ok, told; int32_t sh, el, hand, rsh, rhand, aim, att; float target[3]; volatile LONG posed; } ArmNodes;
+/* from her body's solve each frame, for the first-person arms': her aim's axes (forward, left, up) and where her
+ * gun's node sits in her hand (attach_hand_l's local under l_hand) */
+static float g_aimAx[9], g_attRel[16];
+static int g_aimOk, g_attRelOk;
 static ArmNodes g_armNodes[2];
 static int ArmNodesOf(uint32_t unit, ArmNodes* a)
 {
@@ -2701,6 +2705,9 @@ static int ArmNodesOf(uint32_t unit, ArmNodes* a)
         *out[i] = (int32_t)kb_offNode(unit, h);
     }
     a->ok = a->sh > 0 && a->el > a->sh && a->hand > a->el;
+    uint32_t an = KbOffName("aim_weapon"), at = KbOffName("attach_hand_l");
+    a->aim = (kb_offHas(unit, an) & 1) ? (int32_t)kb_offNode(unit, an) : -1;
+    a->att = (kb_offHas(unit, at) & 1) ? (int32_t)kb_offNode(unit, at) : -1;
     return a->ok;
 }
 static void Inv3(const float m[9], float o[9])
@@ -2747,7 +2754,7 @@ static int TwoOrtho(float m[9])
 }
 static int Finite(const float* v, int n) { for (int i = 0; i < n; i++) if (!isfinite(v[i]) || fabsf(v[i]) > 100000) return 0; return 1; }
 /* one unit's left arm, in its scene graph; 0 when anything does not read right (then nothing is written) */
-static int ArmSolve(uint32_t unit, ArmNodes* a)
+static int ArmSolve(uint32_t unit, ArmNodes* a, int fp)
 {
     if (!KbOffLive(unit) || !ArmNodesOf(unit, a)) return 0;
     uintptr_t obj = (uintptr_t)kb_offObj(unit), vt = obj ? Pointer(obj) : 0, fn = vt ? Pointer(vt + 0xE8) : 0;
@@ -2769,21 +2776,65 @@ static int ArmSolve(uint32_t unit, ArmNodes* a)
     float n[3] = {Wrs[12] - S[0], Wrs[13] - S[1], Wrs[14] - S[2]};
     float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
     if (!(nl > 0.05f && nl < 1.0f)) return 0;
-    float T[3], gap = nl - s_twoReach[0], wgt = g_solveW;
-    if (gap < 0.1f) gap = 0.1f;
+    float T[3], wgt = g_solveW;
     if (!(wgt > 0)) return 1;
     if (wgt > 1) wgt = 1;
-    for (int k = 0; k < 3; k++) { n[k] /= nl; T[k] = H0[k] + wgt * (Wrh[12 + k] - gap * n[k] - H0[k]); }
+    for (int k = 0; k < 3; k++) n[k] /= nl;
+    /* her aim's axes (her body's aim_weapon: forward, left, up), read in her body's solve for both. Along her
+     * shoulders the hands barely parted: aiming, her body turns side-on, so that line runs mostly forward. */
+    if (!fp)
+    {
+        g_aimOk = 0;
+        if (a->aim >= 0 && (uint32_t)a->aim < count)
+        {
+            const float* Wa = world + 16 * a->aim;
+            float m[9] = {Wa[0], Wa[1], Wa[2], Wa[4], Wa[5], Wa[6], Wa[8], Wa[9], Wa[10]};
+            if (Finite(m, 9) && TwoOrtho(m))
+            {
+                /* (left must point from her right shoulder to her left one) */
+                if ((S[0] - Wrs[12]) * m[3] + (S[1] - Wrs[13]) * m[4] + (S[2] - Wrs[14]) * m[5] < 0)
+                    for (int k = 3; k < 6; k++) m[k] = -m[k];
+                memcpy(g_aimAx, m, sizeof m);
+                g_aimOk = 1;
+            }
+        }
+        if (a->att >= 0 && (uint32_t)a->att < count && ((parent[a->att] & 0xFFFF) == 1) && (int32_t)(parent[a->att] >> 16) == a->hand)
+        {
+            memcpy(g_attRel, local + 16 * a->att, 64);
+            g_attRelOk = Finite(g_attRel, 15);
+        }
+    }
+    /* the place: to the left of her right hand along her aim (two_guns_reach_in less: wider), a little lower and
+     * back (Antigravity's review: a rifle level with the pistol juts past it); in first person nearer and lower, to
+     * keep the sight clear */
+    float lat = (fp ? 0.23f : 0.30f) + 0.05f - s_twoReach[0], drop = fp ? 0.12f : 0.08f, back = fp ? 0.0f : 0.07f;
+    float goal[3];
+    if (g_aimOk)
+        for (int k = 0; k < 3; k++) goal[k] = Wrh[12 + k] + lat * g_aimAx[3 + k] - drop * g_aimAx[6 + k] - back * g_aimAx[k];
+    else
+        for (int k = 0; k < 3; k++) goal[k] = Wrh[12 + k] - lat * n[k];
+    for (int k = 0; k < 3; k++) T[k] = H0[k] + wgt * (goal[k] - H0[k]);
     /* the two-bone solve: the elbow on the side the animation bent it */
     float SE[3], EH[3], ST[3];
     for (int k = 0; k < 3; k++) { SE[k] = E0[k] - S[k]; EH[k] = H0[k] - E0[k]; ST[k] = T[k] - S[k]; }
     float la = sqrtf(SE[0] * SE[0] + SE[1] * SE[1] + SE[2] * SE[2]), lb = sqrtf(EH[0] * EH[0] + EH[1] * EH[1] + EH[2] * EH[2]);
     float d = sqrtf(ST[0] * ST[0] + ST[1] * ST[1] + ST[2] * ST[2]);
     if (!(la > 0.05f && lb > 0.05f && d > 0.01f)) return 0;
-    float dmin = fabsf(la - lb) + 0.01f, dmax = (la + lb) * 0.999f, dc = d < dmin ? dmin : d > dmax ? dmax : d;
+    float dmin = fabsf(la - lb) + 0.01f, dmax = (la + lb) * 0.96f, dc = d < dmin ? dmin : d > dmax ? dmax : d;
     float u[3] = {ST[0] / d, ST[1] / d, ST[2] / d};
     float along = SE[0] * u[0] + SE[1] * u[1] + SE[2] * u[2], pole[3];
     for (int k = 0; k < 3; k++) pole[k] = SE[k] - along * u[k];
+    if (g_aimOk && wgt > 0)
+    {
+        /* the elbow out to the left, down and a little back (the animation's tucked it in to cup the pistol) */
+        float want[3], wd;
+        for (int k = 0; k < 3; k++) want[k] = 0.65f * g_aimAx[3 + k] - 0.70f * g_aimAx[6 + k] - 0.25f * g_aimAx[k];
+        wd = want[0] * u[0] + want[1] * u[1] + want[2] * u[2];
+        for (int k = 0; k < 3; k++) want[k] -= wd * u[k];
+        float wl = sqrtf(want[0] * want[0] + want[1] * want[1] + want[2] * want[2]), pl0 = sqrtf(pole[0] * pole[0] + pole[1] * pole[1] + pole[2] * pole[2]);
+        if (wl > 1e-4f && pl0 > 1e-4f)
+            for (int k = 0; k < 3; k++) pole[k] = pole[k] / pl0 + wgt * (want[k] / wl - pole[k] / pl0);
+    }
     float pl = sqrtf(pole[0] * pole[0] + pole[1] * pole[1] + pole[2] * pole[2]);
     if (pl < 1e-4f) return 0;
     for (int k = 0; k < 3; k++) pole[k] /= pl;
@@ -2875,6 +2926,43 @@ static int ArmSolve(uint32_t unit, ArmNodes* a)
         }
     }
     }
+    /* the gun's node when it is not under the arm (the first-person arms hang it on node 5): put where her body's
+     * attach_hand_l sits in her hand, under the new hand, its local set under its own parent */
+    int carried = 0;
+    if (a->att >= 0 && (uint32_t)a->att < count && !in[a->att] && g_attRelOk && (parent[a->att] & 0xFFFF) == 1 && (parent[a->att] >> 16) < count)
+    {
+        float* W = world + 16 * a->att;
+        const float* Hw = world + 16 * a->hand;
+        float lr[9], hr[9], wr[9];
+        for (int r = 0; r < 3; r++)
+            for (int k = 0; k < 3; k++) { lr[3 * r + k] = g_attRel[3 * r + k]; hr[3 * r + k] = Hw[4 * r + k]; }
+        Mul3(lr, hr, wr);
+        float np[3];
+        for (int k = 0; k < 3; k++) np[k] = g_attRel[9] * hr[k] + g_attRel[10] * hr[3 + k] + g_attRel[11] * hr[6 + k] + Hw[12 + k];
+        if (Finite(wr, 9) && Finite(np, 3))
+        {
+            for (int r = 0; r < 3; r++)
+                for (int k = 0; k < 3; k++) W[4 * r + k] = wr[3 * r + k];
+            for (int k = 0; k < 3; k++) W[12 + k] = np[k];
+            const float* P = world + 16 * (parent[a->att] >> 16);
+            const float* L0 = local + 16 * a->att;
+            float pr[9], pinv[9], lw[9], pose[16];
+            for (int r = 0; r < 3; r++)
+                for (int k = 0; k < 3; k++) pr[3 * r + k] = P[4 * r + k];
+            Inv3(pr, pinv);
+            Mul3(wr, pinv, lw);
+            float dp[3] = {np[0] - P[12], np[1] - P[13], np[2] - P[14]};
+            for (int r = 0; r < 3; r++)
+            {
+                float sc = L0[12 + r] != 0 ? L0[12 + r] : 1;
+                for (int k = 0; k < 3; k++) pose[3 * r + k] = lw[3 * r + k] / sc;
+            }
+            for (int k = 0; k < 3; k++) pose[9 + k] = dp[0] * pinv[k] + dp[1] * pinv[3 + k] + dp[2] * pinv[6 + k];
+            memcpy(pose + 12, L0 + 12, 12);
+            pose[15] = L0[15];
+            if (Finite(pose, 15)) { kb_offSetPose(unit, a->att, pose); carried = 1; }
+        }
+    }
     /* (once a unit: where the gun's node is and whether it was reached) */
     if (!a->told)
     {
@@ -2883,7 +2971,7 @@ static int ArmSolve(uint32_t unit, ArmNodes* a)
         int32_t at = (kb_offHas(unit, an) & 1) ? (int32_t)kb_offNode(unit, an) : -1;
         uint32_t pk = at >= 0 && (uint32_t)at < count ? parent[at] : 0;
         Log("two guns: unit %08x: shoulder %d, elbow %d, hand %d; attach_hand_l %d (parent kind %u node %u): %s", unit, a->sh, a->el, a->hand, at, pk & 0xFFFF, pk >> 16,
-            at >= 0 && (uint32_t)at < count && in[at] ? "moved with the hand" : "NOT under the arm: the gun stays");
+            at >= 0 && (uint32_t)at < count && in[at] ? "moved with the hand" : carried ? "not under the arm: carried with the hand" : "NOT under the arm: the gun stays");
     }
     InterlockedExchange(&a->posed, 1);
     /* the three bones' locals under their parents, through the engine's setter */
@@ -2919,8 +3007,8 @@ static void AnimStepDetour(void* animation, float dt, void* context)
     void* w = kb_offWorld ? kb_offWorld() : NULL;
     if (!w || Pointer((uintptr_t)w + 0x230050) != (uintptr_t)animation) return;
     uint32_t body = g_solveBody, arms = g_solveArms;
-    int ok = body && ArmSolve(body, &g_armNodes[0]);
-    if (arms && arms != body) ok &= ArmSolve(arms, &g_armNodes[1]);
+    int ok = body && ArmSolve(body, &g_armNodes[0], 0);
+    if (arms && arms != body) ok &= ArmSolve(arms, &g_armNodes[1], 1);
     if (ok) g_solveFrames++; else g_solveSkips++;
 }
 static void ArmSolveInstall(void)
