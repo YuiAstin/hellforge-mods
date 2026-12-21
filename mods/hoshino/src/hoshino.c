@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.59"
+#define VERSION "0.5.60"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -831,7 +831,7 @@ static void ZPress(void)
     if (have < 0) { Log("Z: what she holds (%u, %016llx) has no magazine", w, (unsigned long long)g_heldRes); return; }
     if (rec && ReadAt(rec, slots, sizeof slots)) for (int i = 0; i < 3; i++) if (slots[i] == w) k = i;
     if (k < 0) { Log("Z: what she holds is not in her primary or support slot"); return; }
-    if (k == 1 && g_twoOut && slots[0])
+    if (g_twoOut && IsPistol(g_heldRes) && slots[0] && slots[0] != w)
     {
         /* the two guns out: both filled where they are (no copy: a dropped sidearm is gone for good), both high
          * explosive until she reloads */
@@ -1156,6 +1156,8 @@ static int Aiming(void)
  * both; taking turns, a click that is the left gun's is kept from her pistol. */
 #define IN_FIRE 9u
 #define IN_FN_UP 29u
+#define IN_RELOAD 10u
+static volatile LONG g_reloadPressed;
 typedef void (*InputStepFn)(void* input);
 static InputStepFn g_inputStep;
 static volatile LONG g_twoOut;        /* the two guns are out (TwoGunsFrame) */
@@ -1203,6 +1205,13 @@ static void InputStepDetour(void* input)
             if (g_twoOut && s_twoFire && d == s_twoFnArm) { InterlockedExchange(&g_bothMode, !g_bothMode); InterlockedExchange(&g_modeSaid, 1); turn = 0; }
         }
         wasFn[d] = on;
+    }
+    {
+        static int wasR;
+        uint8_t* rl = InputEntry(IN_RELOAD);
+        int r = rl && rl[0];
+        if (r && !wasR && g_twoOut && s_twoFire) InterlockedExchange(&g_reloadPressed, 1);
+        wasR = r;
     }
     int down = fire[0] != 0;
     if (!g_twoOut || !s_twoFire) { wasDown = down; g_leftHeld = g_firing = 0; turn = 0; return; }
@@ -3498,10 +3507,48 @@ static void FillGun(uint32_t w, const char* why)
     else if (RoundsIn(w)) { int cap = RoundsCapacity(w); if (cap > 0) RoundsFill(w, cap); }
     else { static unsigned told; if (told++ < 3) Log("two guns: %u could not be filled (%s): no magazine or rounds found", w, why); return; }
     static unsigned told2;
-    if (told2++ < 6) Log("two guns: her left gun filled (%s): %d rounds", why, MagRounds(w));
+    if (told2++ < 40) Log("two guns: her left gun filled (%s): %d rounds", why, MagRounds(w));
+}
+/* a weapon unit's muzzle and the way it points: the node "muzzle" (the weapon record's fire_node), else
+ * "attach_muzzle"; of its axes the one that runs from the unit's root to it (the barrel), so no axis is assumed */
+static int MuzzleLine(uint32_t unit, float at[3], float dir[3])
+{
+    const float* m = unit ? TwoHand(unit, "muzzle") : NULL;
+    if (!m) m = unit ? TwoHand(unit, "attach_muzzle") : NULL;
+    const float* r = unit && m ? kb_offWorldPose(unit, 0) : NULL;
+    if (!m || !r) return 0;
+    float v[3] = {m[12] - r[12], m[13] - r[13], m[14] - r[14]};
+    float vl = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (!(vl > 0.05f)) return 0;
+    int best = -1;
+    float bd = 0;
+    for (int a = 0; a < 3; a++)
+    {
+        float l = sqrtf(m[4 * a] * m[4 * a] + m[4 * a + 1] * m[4 * a + 1] + m[4 * a + 2] * m[4 * a + 2]);
+        if (!(l > 0.1f)) continue;
+        float dd = (m[4 * a] * v[0] + m[4 * a + 1] * v[1] + m[4 * a + 2] * v[2]) / (l * vl);
+        if (fabsf(dd) > fabsf(bd)) { bd = dd; best = a; }
+    }
+    if (best < 0 || fabsf(bd) < 0.7f) return 0;
+    float l = sqrtf(m[4 * best] * m[4 * best] + m[4 * best + 1] * m[4 * best + 1] + m[4 * best + 2] * m[4 * best + 2]);
+    for (int k = 0; k < 3; k++) { at[k] = m[12 + k]; dir[k] = (bd < 0 ? -1 : 1) * m[4 * best + k] / l; }
+    return 1;
+}
+/* the left gun's muzzle: on its copy or a part of it */
+static int LeftMuzzle(float at[3])
+{
+    float d[3];
+    if (g_two.root.unit && MuzzleLine(g_two.root.unit, at, d)) return 1;
+    for (int i = 0; i < g_two.parts; i++) if (g_two.part[i].unit && MuzzleLine(g_two.part[i].unit, at, d)) return 1;
+    return 0;
 }
 static void LeftGunFrame(uint32_t primary, uint32_t pistol)
 {
+    uint32_t pistolUnit = pistol ? UnitOf(pistol) : 0;
+    /* her reload with the two guns out fills the left gun too, whether or not her pistol needed it (0.5.59 waited for
+     * her pistol's count to go up: a full pistol left the shotgun empty) */
+    if (InterlockedExchange(&g_reloadPressed, 0)) FillGun(primary, "she reloads");
+
     /* her pistol reloaded (more rounds than a frame ago, not Z's fill): the left gun is filled with it */
     static int pistolWas = -1;
     static uint32_t pistolOf;
@@ -3542,15 +3589,17 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
     int have = rounds && wm ? rounds(wm, primary) : -1;
     (void)rounds;
     if (have == 0) { if (told < 3) { told++; Log("two guns: the left gun's magazine is empty (reload her primary)"); } next = g_now + 0.3; return; }
-    /* from the left gun's muzzle (in front of her left hand along her aim) toward 40 m down her pistol's line */
-    const float* lh = TwoHand(g_solveArms ? g_solveArms : g_solveBody, "attach_hand_l");
-    const float* rh = TwoHand(g_solveBody, "r_hand");
-    if (!lh || !rh) return;
-    float from[3], to[3], d[3];
-    for (int k = 0; k < 3; k++) { from[k] = lh[12 + k] + 0.45f * g_aimAx[k]; to[k] = rh[12 + k] + 40.0f * g_aimAx[k]; d[k] = to[k] - from[k]; }
-    float n = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    if (!(n > 1)) return;
-    for (int k = 0; k < 3; k++) d[k] /= n;
+    /* as the game fires a gun (docs/research/aiming.md): from its muzzle, the way the muzzle points. The left gun is
+     * kept parallel to her pistol, so its shots go the way her pistol's muzzle points (0.5.59 flew toward a point 40 m
+     * down her aim_weapon's line from her right hand: off target) */
+    float from[3], d[3], pa[3];
+    if (!MuzzleLine(pistolUnit, pa, d)) { static unsigned t2; if (t2++ < 3) Log("two guns: her pistol's muzzle was not found: the left gun waits"); return; }
+    if (!LeftMuzzle(from))
+    {
+        const float* lh = TwoHand(g_solveArms ? g_solveArms : g_solveBody, "attach_hand_l");
+        if (!lh) return;
+        for (int k = 0; k < 3; k++) from[k] = lh[12 + k] + 0.45f * d[k];
+    }
     for (uint32_t p = 0; p < pellets; p++)
     {
         float dir[3];
