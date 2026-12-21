@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.55"
+#define VERSION "0.5.56"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2680,7 +2680,8 @@ static volatile uint32_t g_solveBody, g_solveArms;
 static volatile LONG g_solveOn;
 static volatile float g_solveW;   /* 0 the game's arm, 1 the solve's: eased in and out as she starts and stops aiming */
 static unsigned g_solveFrames, g_solveSkips;
-typedef struct { uint32_t unit; int ok, told; int32_t sh, el, hand, rsh, rhand, aim, att; float target[3], attAt[3]; int attSet; volatile LONG posed; } ArmNodes;
+typedef struct { uint32_t unit; int ok, told; int32_t sh, el, hand, rsh, rhand, aim, att; float target[3], attAt[3]; int attSet; volatile LONG posed;
+                 int fing, fingN; int16_t fl[32], fr[32]; float fs[3]; } ArmNodes;
 /* from her body's solve each frame, for the first-person arms': her aim's axes (forward, left, up) and where her
  * gun's node sits in her hand (attach_hand_l's local under l_hand) */
 static float g_aimAx[9], g_attRel[16];
@@ -2753,6 +2754,64 @@ static int TwoOrtho(float m[9])
     return 1;
 }
 static int Finite(const float* v, int n) { for (int i = 0; i < n; i++) if (!isfinite(v[i]) || fabsf(v[i]) > 100000) return 0; return 1; }
+/* her left fingers paired with her right ones, once a unit: each hand's nodes below it (not the gun's node), in the
+ * unit's order, kept only if both hands have the same shape (same count, matching parents, bones of the same length).
+ * fs: the sign of each local axis between a left bone and its right one (all -1: the rig mirrors by behaviour). */
+static void FingerMap(ArmNodes* a, uint32_t count, const float* local, const uint32_t* parent)
+{
+    a->fing = -1;
+    a->fingN = 0;
+    int32_t ratt = -1;
+    uint32_t rn = KbOffName("attach_hand_r");
+    if (kb_offHas(a->unit, rn) & 1) ratt = (int32_t)kb_offNode(a->unit, rn);
+    static int8_t side[512];
+    memset(side, 0, count);
+    side[a->hand] = 1; side[a->rhand] = 2;
+    int16_t l[64], r[64];
+    int nl = 0, nr = 0;
+    for (int pass = 0; pass < 6; pass++)
+        for (uint32_t i = 0; i < count; i++)
+        {
+            uint32_t pk = parent[i], pn = pk >> 16;
+            if (side[i] || (pk & 0xFFFF) != 1 || pn >= count || !side[pn] || (int32_t)i == a->att || (int32_t)i == ratt) continue;
+            side[i] = side[pn];
+        }
+    for (uint32_t i = 0; i < count; i++)
+    {
+        if ((int32_t)i == a->hand || (int32_t)i == a->rhand || !side[i]) continue;
+        if (side[i] == 1 && nl < 64) l[nl++] = (int16_t)i;
+        if (side[i] == 2 && nr < 64) r[nr++] = (int16_t)i;
+    }
+    const char* why = NULL;
+    if (!nl || nl != nr) why = "not the same count";
+    else if (nl > 32) why = "too many";
+    float dot[3] = {0, 0, 0}, mag[3] = {0, 0, 0};
+    for (int j = 0; !why && j < nl; j++)
+    {
+        uint32_t pl = parent[l[j]] >> 16, pr = parent[r[j]] >> 16;
+        int ok = (pl == (uint32_t)a->hand && pr == (uint32_t)a->rhand);
+        for (int m = 0; !ok && m < j; m++) ok = (pl == (uint32_t)l[m] && pr == (uint32_t)r[m]);
+        if (!ok) { why = "parents differ"; break; }
+        const float *Ll = local + 16 * l[j], *Lr = local + 16 * r[j];
+        float dl = sqrtf(Ll[9] * Ll[9] + Ll[10] * Ll[10] + Ll[11] * Ll[11]), dr = sqrtf(Lr[9] * Lr[9] + Lr[10] * Lr[10] + Lr[11] * Lr[11]);
+        if (fabsf(dl - dr) > 0.1f * (dl > dr ? dl : dr) + 0.002f) { why = "bone lengths differ"; break; }
+        for (int k = 0; k < 3; k++) { dot[k] += Ll[9 + k] * Lr[9 + k]; mag[k] += fabsf(Ll[9 + k] * Lr[9 + k]); }
+    }
+    for (int k = 0; !why && k < 3; k++)
+    {
+        if (mag[k] < 1e-6f) a->fs[k] = 1;
+        else if (fabsf(dot[k]) < 0.8f * mag[k]) why = "no clean mirror";
+        else a->fs[k] = dot[k] > 0 ? 1.0f : -1.0f;
+    }
+    if (!why)
+    {
+        a->fingN = nl;
+        for (int j = 0; j < nl; j++) { a->fl[j] = l[j]; a->fr[j] = r[j]; }
+        a->fing = 1;
+    }
+    Log("two guns: unit %08x: %d left and %d right finger bones: %s (axis signs %.0f %.0f %.0f)", a->unit, nl, nr,
+        why ? why : "her left fingers take her right hand's grip", a->fs[0], a->fs[1], a->fs[2]);
+}
 /* one unit's left arm, in its scene graph; 0 when anything does not read right (then nothing is written) */
 static int ArmSolve(uint32_t unit, ArmNodes* a, int fp)
 {
@@ -2766,6 +2825,7 @@ static int ArmSolve(uint32_t unit, ArmNodes* a, int fp)
     float* world = (float*)Pointer(sg + 0x28);
     uint32_t* parent = (uint32_t*)Pointer(sg + 0x38);
     if (!local || !world || !parent || !AddressOk((uintptr_t)world, 64ull * count) || !AddressOk((uintptr_t)local, 64ull * count)) return 0;
+    if (!a->fing) FingerMap(a, count, local, parent);
     float *Ws = world + 16 * a->sh, *We = world + 16 * a->el, *Wh = world + 16 * a->hand;
     const float *Wrs = world + 16 * a->rsh, *Wrh = world + 16 * a->rhand;
     if (!Finite(Ws, 16) || !Finite(We, 16) || !Finite(Wh, 16) || !Finite(Wrs, 16) || !Finite(Wrh, 16)) return 0;
@@ -2891,6 +2951,21 @@ static int ArmSolve(uint32_t unit, ArmNodes* a, int fp)
     /* every node under the shoulder, wherever the unit lists it (the first-person arms list attach_hand_l before the
      * arm: left out, the gun stayed where the animation had the hand): passes until no node is added, each node
      * after its parent */
+    /* her left fingers: her right hand's grip on the pistol, mirrored (S R S with the rig's axis signs), eased in */
+    static float fingL[32][16];
+    static int16_t fingAt[512];
+    memset(fingAt, -1, sizeof(int16_t) * count);
+    for (int j = 0; a->fing > 0 && j < a->fingN; j++)
+    {
+        const float *Ll = local + 16 * a->fl[j], *Lr = local + 16 * a->fr[j];
+        float m[9];
+        for (int r = 0; r < 3; r++)
+            for (int k = 0; k < 3; k++) m[3 * r + k] = Ll[3 * r + k] + wgt * (a->fs[r] * a->fs[k] * Lr[3 * r + k] - Ll[3 * r + k]);
+        if (!Finite(m, 9) || !TwoOrtho(m)) continue;
+        memcpy(fingL[j], Ll, 64);
+        memcpy(fingL[j], m, sizeof m);
+        fingAt[a->fl[j]] = (int16_t)j;
+    }
     static uint8_t done[512];
     memset(done, 0, count);
     int added = 1;
@@ -2914,7 +2989,7 @@ static int ArmSolve(uint32_t unit, ArmNodes* a, int fp)
         else
         {
             /* below: its local under its parent's new world */
-            const float* L = local + 16 * i;
+            const float* L = fingAt[i] >= 0 ? fingL[fingAt[i]] : local + 16 * i;
             const float* P = world + 16 * pn;
             float lr[9], pr[9], wr[9];
             for (int r = 0; r < 3; r++)
@@ -2974,6 +3049,8 @@ static int ArmSolve(uint32_t unit, ArmNodes* a, int fp)
             at >= 0 && (uint32_t)at < count && in[at] ? "moved with the hand" : carried ? "not under the arm: carried with the hand" : "NOT under the arm: the gun stays");
     }
     InterlockedExchange(&a->posed, 1);
+    for (uint32_t i = 0; i < count; i++)
+        if (fingAt[i] >= 0 && in[i]) kb_offSetPose(unit, (int32_t)i, fingL[fingAt[i]]);
     /* the three bones' locals under their parents, through the engine's setter */
     for (int j = 0; j < 3; j++)
     {
