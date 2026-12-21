@@ -104,5 +104,13 @@ static const OpRow kOpRows[] = {
      "Metres the left gun is moved along its own y axis.", NULL, 1, OP_LIVE},
     {"two_guns_z", "Assault: Two Guns", "Move Z", OP_SLIDER, -1, 1, 0.01f,
      "Metres the left gun is moved along its own z axis.", NULL, 1, OP_LIVE},
+    {"two_guns_arm", "Assault: Two Guns", "Left Arm Holds It Out", OP_TOGGLE, 0, 1, 1,
+     "Her left arm leaves her pistol and holds the left gun out, parallel to her pistol.", NULL, 1, OP_LIVE},
+    {"two_guns_reach_in", "Assault: Two Guns", "Hand: In", OP_SLIDER, -0.5f, 0.5f, 0.01f,
+     "Metres her left hand is toward her middle from her left shoulder.", NULL, 1, OP_LIVE},
+    {"two_guns_reach_fwd", "Assault: Two Guns", "Hand: Forward", OP_SLIDER, 0, 0.8f, 0.01f,
+     "Metres her left hand is in front of her left shoulder, along her aim.", NULL, 1, OP_LIVE},
+    {"two_guns_reach_up", "Assault: Two Guns", "Hand: Up", OP_SLIDER, -0.6f, 0.6f, 0.01f,
+     "Metres her left hand is above her left shoulder (negative: below).", NULL, 1, OP_LIVE},
 };
 static const char* const kOpKeyLabels[3] = {"Tactical Suppression", "Strengthened Defensive Stance", "Concentrated Breakthrough"};
