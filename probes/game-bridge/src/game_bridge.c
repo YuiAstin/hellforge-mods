@@ -9,7 +9,7 @@
  *   alive.txt   rewritten every 2 s: the version, the time, in a mission or not, the last number done
  *   shots\      screenshots, <number>-<name>.jpg
  * Commands: ping; where; key <name> [ms]; focus; shot [name] [width]; pose <unit hex> <joint>; kids <unit hex>;
- * note <text>. Only these: the file cannot make the game do anything else. Never shipped with a release. */
+ * note <text>; trace on|off (logs calls into the game's mission start to trace.txt). Only these: the file cannot make the game do anything else. Never shipped with a release. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -18,7 +18,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -256,6 +256,116 @@ static void ShotFrame(void)
 }
 
 /* ---- commands --------------------------------------------------------------------------------------------------- */
+/* ---- the trace: calls into the game's mission start, logged (trace.txt) --------------------------------------------
+ * Why: the order the game starts a mission in (the mission chosen, the diver in the Hellpod, the launch, the loadout)
+ * cannot be read from the code alone. Each traced function's entry goes through a thunk that saves the argument
+ * registers (rcx rdx r8 r9 and xmm0..3), notes the call and jumps on into the function untouched, stack and all, so
+ * any argument count or kind passes. Off unless trace = on (the command "trace on"). */
+typedef struct { const char* name; uint32_t rva; const char* pin; } TraceFn;
+static const TraceFn kTrace[] = {
+    {"rpc_from_host_mission_id (handler)", 0xBF1B10, "4c 8b dc 4d 89 43 18 49"},
+    {"rpc_mission_started (handler)", 0xBEA8C0, "48 83 ec 38 48 89 54 24"},
+    {"rpc_mission_started (sender)", 0x12DCCE0, "48 89 5c 24 08 48 89 7c"},
+    {"rpc_set_hellpod_occupied (handler)", 0xBE78F0, "44 88 44 24 18 48 83 ec"},
+    {"rpc_exit_ship_hellpod (handler)", 0xBF3EB0, "48 83 ec 38 8b ca e8 85"},
+    {"rpc_loadout_set_stratagem_in_slot (handler)", 0xBE0800, "44 89 4c 24 20 44 89 44 24 18 53"},
+    {"rpc_loadout_select_stratagem_slot (handler)", 0xBE49E0, "44 89 44 24 18 53 48 83"},
+    {"rpc_loadout_set_equipment_in_slot (handler)", 0xBE1AC0, "44 89 4c 24 20 44 89 44 24 18 48 83 ec 68"},
+    {"rpc_loadout_select_equipment_slot (handler)", 0xBE6D40, "44 89 44 24 18 48 83 ec 48 8b ca e8 f0"},
+    {"rpc_loadout_set_booster_id (handler)", 0xBE5EB0, "44 89 44 24 18 48 83 ec 48 8b ca e8 80"},
+    {"rpc_from_client_request_loadout_load (handler)", 0xBE41E0, "88 54 24 10 48 83 ec 38"},
+    {"rpc_sync_loadout (handler)", 0xBF13D0, "44 89 4c 24 20 44 89 44 24 18 89 54"},
+    {"rpc_load_player_loadout_for_peer (handler)", 0xBECF70, "4c 8b dc 45 89 43 18 49"},
+    {"rpc_on_force_to_loadout (handler)", 0xBE4090, "40 53 48 83 ec 30 48 8b"},
+    {"on_mission_start (loadout log)", 0xAD4520, "48 89 5c 24 10 48 89 74"},
+    {"spawn_mission_select", 0x65DF10, "4c 89 44 24 18 48 89 4c"},
+    {"PlayerDeployed (telemetry)", 0xBFBFC0, "48 89 5c 24 08 48 89 6c"},
+    {"mission serializer (missionSelected)", 0x1048B50, "48 89 5c 24 08 48 89 74"},
+    {"ship_hellpod_launch c", 0x116AD80, "40 53 48 83 ec 20 48 8b"},
+    {"ship_hellpod_launch d", 0x116AEF0, "40 53 48 83 ec 20 48 8b"},
+    {"ship_hellpod_launch f", 0x116B1A0, "40 53 48 83 ec 20 48 8b"},
+    {"ship_hellpod_launch g", 0x116B290, "40 53 48 83 ec 20 48 8b 41 08"},
+    {"ship_hellpod_launch h", 0x116B330, "40 53 48 83 ec 20 48 8b 41 08"},
+    {"ship_hellpod_launch i", 0x116B3F0, "40 53 48 83 ec 20 4c 8b"},
+};
+#define TRACE_N (int)(sizeof kTrace / sizeof kTrace[0])
+uintptr_t g_traceOrig[32];
+static volatile LONG g_traceCount[32];
+static volatile LONG g_traceOn;
+typedef struct { volatile LONG ready; int fn; uint64_t a[4], ret; DWORD thread; } TraceRec;
+static TraceRec g_ring[1024];
+static volatile LONG g_ringHead;
+static LONG g_ringTail;
+void TraceRecord(int fn, const uint64_t* regs)   /* regs: r9 r8 rdx rcx, then the return address */
+{
+    LONG n = InterlockedIncrement(&g_traceCount[fn]);
+    if (!g_traceOn || n > 40) return;
+    LONG at = InterlockedIncrement(&g_ringHead) - 1;
+    TraceRec* r = &g_ring[at & 1023];
+    if (r->ready) return;
+    r->fn = fn;
+    r->a[0] = regs[3]; r->a[1] = regs[2]; r->a[2] = regs[1]; r->a[3] = regs[0];
+    r->ret = regs[4];
+    r->thread = GetCurrentThreadId();
+    InterlockedExchange(&r->ready, 1);
+}
+#define TRACE_THUNK(i) \
+    __attribute__((naked)) static void TraceThunk##i(void) \
+    { \
+        __asm__ volatile("push %rcx\n push %rdx\n push %r8\n push %r9\n sub $0x68, %rsp\n" \
+                         "movdqu %xmm0, 0x20(%rsp)\n movdqu %xmm1, 0x30(%rsp)\n movdqu %xmm2, 0x40(%rsp)\n movdqu %xmm3, 0x50(%rsp)\n" \
+                         "mov $" #i ", %ecx\n lea 0x68(%rsp), %rdx\n call TraceRecord\n" \
+                         "movdqu 0x20(%rsp), %xmm0\n movdqu 0x30(%rsp), %xmm1\n movdqu 0x40(%rsp), %xmm2\n movdqu 0x50(%rsp), %xmm3\n" \
+                         "add $0x68, %rsp\n pop %r9\n pop %r8\n pop %rdx\n pop %rcx\n" \
+                         "jmp *(g_traceOrig+8*" #i ")(%rip)\n"); \
+    }
+TRACE_THUNK(0) TRACE_THUNK(1) TRACE_THUNK(2) TRACE_THUNK(3) TRACE_THUNK(4) TRACE_THUNK(5) TRACE_THUNK(6) TRACE_THUNK(7)
+TRACE_THUNK(8) TRACE_THUNK(9) TRACE_THUNK(10) TRACE_THUNK(11) TRACE_THUNK(12) TRACE_THUNK(13) TRACE_THUNK(14) TRACE_THUNK(15)
+TRACE_THUNK(16) TRACE_THUNK(17) TRACE_THUNK(18) TRACE_THUNK(19) TRACE_THUNK(20) TRACE_THUNK(21) TRACE_THUNK(22) TRACE_THUNK(23)
+static void (*const kThunk[])(void) = {TraceThunk0, TraceThunk1, TraceThunk2, TraceThunk3, TraceThunk4, TraceThunk5, TraceThunk6, TraceThunk7,
+                                       TraceThunk8, TraceThunk9, TraceThunk10, TraceThunk11, TraceThunk12, TraceThunk13, TraceThunk14, TraceThunk15,
+                                       TraceThunk16, TraceThunk17, TraceThunk18, TraceThunk19, TraceThunk20, TraceThunk21, TraceThunk22, TraceThunk23};
+static int g_traceHooked;
+static void TraceInstall(void)
+{
+    if (g_traceHooked) return;
+    g_traceHooked = 1;
+    int ok = 0;
+    for (int i = 0; i < TRACE_N && i < (int)(sizeof kThunk / sizeof kThunk[0]); i++)
+    {
+        uintptr_t at = game + kTrace[i].rva;
+        if (!hf->code_matches(at, kTrace[i].pin)) { Log("trace: %s (game.dll+0x%X) is not the reviewed code: not traced", kTrace[i].name, kTrace[i].rva); continue; }
+        if (hf->hook(self, at, (void*)kThunk[i], (void**)&g_traceOrig[i])) { Log("trace: %s could not be hooked", kTrace[i].name); continue; }
+        ok++;
+    }
+    Log("trace: %d of %d functions traced", ok, TRACE_N);
+}
+static void TraceDrain(void)
+{
+    char path[MAX_PATH + 16];
+    FILE* f = NULL;
+    for (int k = 0; k < 256; k++)
+    {
+        TraceRec* r = &g_ring[g_ringTail & 1023];
+        if (!r->ready) break;
+        if (!f)
+        {
+            snprintf(path, sizeof path, "%s\\trace.txt", g_dir);
+            if (!(f = fopen(path, "ab"))) return;
+        }
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        uintptr_t ret = (uintptr_t)r->ret;
+        fprintf(f, "%02u:%02u:%02u.%03u\t%s\t#%ld\targs %llx %llx %llx %llx\tfrom %s+0x%llx\tthread %lu\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds,
+                kTrace[r->fn].name, (long)g_traceCount[r->fn], (unsigned long long)r->a[0], (unsigned long long)r->a[1], (unsigned long long)r->a[2],
+                (unsigned long long)r->a[3], ret >= game && ret < game + 0x4000000 ? "game.dll" : "?", (unsigned long long)(ret >= game ? ret - game : ret),
+                (unsigned long)r->thread);
+        InterlockedExchange(&r->ready, 0);
+        g_ringTail++;
+    }
+    if (f) fclose(f);
+}
+
 static uint32_t MyUnit(void)
 {
     uint8_t d[24];
@@ -363,6 +473,17 @@ static void Do(unsigned long long n, char* line)
             Answer(n, 1, "unit %08x (resource %016llx) hangs on %08x; %d hang on it:%s", unit, (unsigned long long)kb_offRes(unit), parent, count, text);
         }
     }
+    else if (!strcmp(cmd, "trace"))
+    {
+        const char* what = a1;
+        if (!strcmp(what, "on")) { TraceInstall(); InterlockedExchange(&g_traceOn, 1); }
+        else if (!strcmp(what, "off")) InterlockedExchange(&g_traceOn, 0);
+        char counts[1600];
+        int len = 0;
+        for (int i = 0; i < TRACE_N && len < (int)sizeof counts - 80; i++)
+            if (g_traceCount[i]) len += snprintf(counts + len, sizeof counts - len, "%s%s %ld", len ? "; " : "", kTrace[i].name, (long)g_traceCount[i]);
+        Answer(n, 1, "trace %s (%d hooked); calls so far: %s", g_traceOn ? "on" : "off", g_traceHooked, len ? counts : "none");
+    }
     else if (!strcmp(cmd, "note"))
     {
         const char* rest = strstr(line, "note");
@@ -414,6 +535,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_clock += dt > 0 && dt < 1 ? dt : 0;
     KeysFrame();
     ShotFrame();
+    TraceDrain();
     if (g_clock >= aliveAt) { aliveAt = g_clock + 2; Alive(); }
     if (g_clock >= pollAt) { pollAt = g_clock + 0.2; Poll(); }
 }
