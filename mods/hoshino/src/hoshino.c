@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.60"
+#define VERSION "0.5.61"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -3534,6 +3534,23 @@ static int MuzzleLine(uint32_t unit, float at[3], float dir[3])
     for (int k = 0; k < 3; k++) { at[k] = m[12 + k]; dir[k] = (bd < 0 ? -1 : 1) * m[4 * best + k] / l; }
     return 1;
 }
+/* a sound on a unit, posted as the game posts a weapon's shot (HellForge's ability sounds, abilities.c): the Wwise
+ * source on the unit's root node (the Wwise API +0x590, the unit from the scene graph's +0x748), its game object
+ * (+0x5A0, -1 when gone), posted with +0x338. Heard here only (the game's own shots are sent to the others). */
+static void UnitSound(uint32_t unit, uint32_t event)
+{
+    HfWwiseApi* api = hf_global_WwiseApi(self);
+    HfGame* g = hf_global_Game(self);
+    void* world = g ? g->wwise_world : NULL;
+    if (!api || !world || !event || !unit || !api->post || !api->unit_source || !api->source_object) return;
+    uintptr_t eng = game ? Pointer(game + 0x3326308u) : 0, ut = eng ? Pointer(eng + 0x18) : 0, unitOf = ut ? Pointer(ut + 0x748) : 0;
+    if (!unitOf) return;
+    uint64_t u = ((uint64_t (*)(uint32_t))unitOf)(unit);
+    uint32_t src = u ? ((uint32_t (*)(void*, uint64_t, uint32_t))api->unit_source)(world, u, 0) : UINT32_MAX;
+    void* object = src != UINT32_MAX ? ((void* (*)(void*, uint32_t))api->source_object)(world, src) : NULL;
+    if (!object || object == (void*)(intptr_t)-1) return;
+    ((uint64_t (*)(void*, uint32_t, void*, uint64_t))api->post)(world, event, object, 0);
+}
 /* the left gun's muzzle: on its copy or a part of it */
 static int LeftMuzzle(float at[3])
 {
@@ -3558,7 +3575,7 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
     if (InterlockedExchange(&g_modeSaid, 0)) Log("two guns: %s", g_bothMode ? "both guns fire each click" : "the guns take turns, a click each");
 
     static uint64_t infoFor;
-    static uint32_t round, pellets;
+    static uint32_t round, pellets, sound;
     static float rpm;
     static double next;
     static unsigned shots, told;
@@ -3570,7 +3587,10 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
         HfField pf = HF_FIELD(ProjectileWeapon, projectile), rf = HF_FIELD(WeaponRounds, primary_projectile), pc = HF_FIELD(ProjectileSettings, pellet_count);
         HfField rate = {HfProjectileWeapon_INFO, 0x08, 4, HF_TYPE_F32, __LINE__};
         HfLiveValue lv;
-        round = 0; pellets = 1; rpm = 600;
+        round = 0; pellets = 1; rpm = 600; sound = 0;
+        HfField sf = HF_FIELD(ProjectileWeapon, fire_single_audio_event);
+        memset(&lv, 0, sizeof lv);
+        if (hf->get_live(self, res, &sf, &lv) && lv.now.number > 0) sound = (uint32_t)lv.now.number;
         memset(&lv, 0, sizeof lv);
         if (hf->get_live(self, res, &rf, &lv) && lv.now.number > 0) round = (uint32_t)lv.now.number;
         memset(&lv, 0, sizeof lv);
@@ -3579,7 +3599,7 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
         if (hf->get_live(self, res, &rate, &lv) && lv.now.number > 0) rpm = (float)lv.now.number;
         memset(&lv, 0, sizeof lv);
         if (round && hf->get_live(self, (HfRef)round, &pc, &lv) && lv.now.number >= 1 && lv.now.number <= 32) pellets = (uint32_t)lv.now.number;
-        Log("two guns: the left gun fires %016llx's round %u (%u a shot), %.0f rpm", (unsigned long long)res, round, pellets, (double)rpm);
+        Log("two guns: the left gun fires %016llx's round %u (%u a shot), %.0f rpm, sound %08x", (unsigned long long)res, round, pellets, (double)rpm, sound);
     }
     if (!g_leftHeld || !round || !g_aimOk || g_solveW < 0.5f) { if (!g_leftHeld) next = 0; return; }
     if (next > 0 && g_now < next) return;
@@ -3616,6 +3636,7 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
      * MagazineRounds, so a count read means it is there (AddMagazineRounds looks in the magazines' map, where her
      * shotgun was not: 0.5.57 crashed on its missing row; and below 1 it refills rather than takes) */
     if (spend && wm && have > 0) spend(wm, primary);
+    UnitSound(g_two.root.unit ? g_two.root.unit : g_solveBody, sound);
     shots++;
     if (shots == 1 || shots % 100 == 0) Log("two guns: the left gun has fired %u shots (magazine %d before this one)", shots, have);
     double every = 60.0 / (rpm > 30 ? rpm : 600);
