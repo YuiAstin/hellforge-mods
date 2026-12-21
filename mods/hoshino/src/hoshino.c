@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.66"
+#define VERSION "0.5.67"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1081,17 +1081,16 @@ static void TextInstall(void)
 /* the selector's two slots: her pistol's own round (the Defender's, a game row) TURNS, the copy BOTH (a row of this
  * mod). HellForge's set_live has no reviewed label field and projectile_row gives a mod's rows only, so the game's row
  * is found beside this mod's in the list HellForge moved (rows of 272 bytes, +0 the type), read before it is written. */
-static uintptr_t GameRow(uint32_t type, uintptr_t start)
+static uintptr_t GameRow(uint32_t type, uintptr_t copy)
 {
-    for (int dir = -1; dir <= 1; dir += 2)
-        for (int k = 1; k < 1500; k++)
-        {
-            uintptr_t r = start + (intptr_t)dir * k * 272;
-            uint32_t ty = 0;
-            if (!ReadAt(r, &ty, 4)) break;
-            uint32_t nx = 0;
-            if (ty == type && ReadAt(r + 272, &nx, 4) && nx == type + 1) return r;   /* (and its neighbour the next type: a row, not a stray 3) */
-        }
+    /* the copy is the game row byte for byte past its label and icon (+0x18 on): looked for, 4 bytes at a time, in
+     * the memory block the copy is in (0.5.66 stepped by whole rows and missed it: the list's rows are not evenly
+     * spaced) */
+    MEMORY_BASIC_INFORMATION mi;
+    if (!copy || !VirtualQuery((void*)copy, &mi, sizeof mi) || mi.State != MEM_COMMIT) return 0;
+    uintptr_t lo = (uintptr_t)mi.BaseAddress, hi = lo + mi.RegionSize;
+    for (uintptr_t r = lo; r + 272 <= hi; r += 4)
+        if (r != copy && *(const uint32_t*)r == type && !memcmp((const void*)(r + 0x18), (const void*)(copy + 0x18), 272 - 0x18)) return r;
     return 0;
 }
 static void SwitchRows(void)
