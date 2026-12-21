@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.45"
+#define VERSION "0.5.46"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2760,9 +2760,13 @@ static int IkHold(uint32_t me, const float xf[16])
     int rebound = IkBinding(e);
     if (row[0x34] != 1 || w[0] != 1.0f || w[1] != 1.0f || rebound)
     {
-        /* (a state the game enters rewrites the weights, and a weapon change binds the chain again) */
+        /* (a state the game enters rewrites the weights, and a weapon change binds the chain again). What the game
+         * set is what the arm goes back to: the weapon she took out since, not the one held when the arm was taken. */
         float v[2] = {1.0f, 1.0f};
         g_arm.fixes++;
+        if (rebound) { memcpy(g_arm.bind, e, sizeof e); g_arm.bound = 1; }
+        if (memcmp(row + 0x38, g_arm.wrote, 8)) memcpy(g_arm.saved + 0x38, row + 0x38, 16);
+        if (row[0x34] != 1) g_arm.saved[0x34] = row[0x34];
         if (rebound) s_ikBind(me, g_arm.chain, 0, 0, 0);
         if (row[0x34] != 1) s_ikEnable(me, g_arm.chain, 1);
         memcpy((void*)(g_arm.row + 0x38), v, 8);
