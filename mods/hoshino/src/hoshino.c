@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.57"
+#define VERSION "0.5.58"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1133,7 +1133,9 @@ static uint8_t* InputEntry(uint32_t action)
     }
     return NULL;
 }
-static int InputHeld(const uint8_t b[32]) { for (int i = 0; i < 32; i++) if (b[i]) return 1; return 0; }
+/* held: byte 0 (+4 the value 1.0, +8 how long; +0x14 and +0x18 are set when it is up, so not any byte, as 0.5.57 read
+ * it: the left gun fired from the moment it showed) */
+static int InputHeld(const uint8_t b[32]) { return b[0] != 0; }
 static void InputStepDetour(void* input)
 {
     g_inputStep(input);
@@ -3466,7 +3468,7 @@ static void LeftGunFrame(uint32_t primary)
     if (!g_leftHeld || !round || !g_aimOk || g_solveW < 0.5f) { if (!g_leftHeld) next = 0; return; }
     if (next > 0 && g_now < next) return;
     HfFn_MagazineRounds rounds = hf_fn_MagazineRounds(self);
-    HfFn_AddMagazineRounds add = hf_fn_AddMagazineRounds(self);
+    HfFn_SpendRound spend = hf_fn_SpendRound(self);
     void* wm = hf_global_WeaponManager(self);
     int have = rounds && wm ? rounds(wm, primary) : -1;
     if (have == 0) { if (told < 3) { told++; Log("two guns: the left gun's magazine is empty (reload her primary)"); } next = g_now + 0.3; return; }
@@ -3491,7 +3493,10 @@ static void LeftGunFrame(uint32_t primary)
         }
         KbShot(round, from, dir);
     }
-    if (add && have > 0) add(NULL, primary, -1);
+    /* the game's own spend (game.dll 0x744690), whatever holds its rounds; it looks the weapon up in the same map as
+     * MagazineRounds, so a count read means it is there (AddMagazineRounds looks in the magazines' map, where her
+     * shotgun was not: 0.5.57 crashed on its missing row; and below 1 it refills rather than takes) */
+    if (spend && wm && have > 0) spend(wm, primary);
     shots++;
     if (shots == 1 || shots % 100 == 0) Log("two guns: the left gun has fired %u shots (magazine %d before this one)", shots, have);
     double every = 60.0 / (rpm > 30 ? rpm : 600);
