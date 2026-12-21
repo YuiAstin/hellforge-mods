@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.49"
+#define VERSION "0.5.50"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2678,6 +2678,7 @@ static AnimStepFn g_animStep;
 static int g_solveHooked;
 static volatile uint32_t g_solveBody, g_solveArms;
 static volatile LONG g_solveOn;
+static volatile float g_solveW;   /* 0 the game's arm, 1 the solve's: eased in and out as she starts and stops aiming */
 static unsigned g_solveFrames, g_solveSkips;
 typedef struct { uint32_t unit; int ok; int32_t sh, el, hand, rsh, rhand; } ArmNodes;
 static ArmNodes g_armNodes[2];
@@ -2745,15 +2746,18 @@ static int ArmSolve(uint32_t unit, ArmNodes* a)
     float *Ws = world + 16 * a->sh, *We = world + 16 * a->el, *Wh = world + 16 * a->hand;
     const float *Wrs = world + 16 * a->rsh, *Wrh = world + 16 * a->rhand;
     if (!Finite(Ws, 16) || !Finite(We, 16) || !Finite(Wh, 16) || !Finite(Wrs, 16) || !Finite(Wrh, 16)) return 0;
-    /* the place: her right hand mirrored across the plane halfway between her shoulders */
+    /* the place: beside her right hand, her shoulders' width to its left less two_guns_reach_in, so the two hands
+     * aim side by side (mirrored across her chest, a pistol held in the middle crossed the arms). Eased from where the
+     * animation put her hand by the weight. */
     float S[3] = {Ws[12], Ws[13], Ws[14]}, E0[3] = {We[12], We[13], We[14]}, H0[3] = {Wh[12], Wh[13], Wh[14]};
     float n[3] = {Wrs[12] - S[0], Wrs[13] - S[1], Wrs[14] - S[2]};
     float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
     if (!(nl > 0.05f && nl < 1.0f)) return 0;
-    float mid[3], T[3];
-    for (int k = 0; k < 3; k++) { n[k] /= nl; mid[k] = 0.5f * (S[k] + Wrs[12 + k]); }
-    float side = (Wrh[12] - mid[0]) * n[0] + (Wrh[13] - mid[1]) * n[1] + (Wrh[14] - mid[2]) * n[2];
-    for (int k = 0; k < 3; k++) T[k] = Wrh[12 + k] - 2 * side * n[k];
+    float T[3], gap = nl - s_twoReach[0], wgt = g_solveW;
+    if (gap < 0.1f) gap = 0.1f;
+    if (!(wgt > 0)) return 1;
+    if (wgt > 1) wgt = 1;
+    for (int k = 0; k < 3; k++) { n[k] /= nl; T[k] = H0[k] + wgt * (Wrh[12 + k] - gap * n[k] - H0[k]); }
     /* the two-bone solve: the elbow on the side the animation bent it */
     float SE[3], EH[3], ST[3];
     for (int k = 0; k < 3; k++) { SE[k] = E0[k] - S[k]; EH[k] = H0[k] - E0[k]; ST[k] = T[k] - S[k]; }
@@ -3166,7 +3170,7 @@ static void TwoGunsFrame(void)
             }
         }
     }
-    if (!on) { InterlockedExchange(&g_solveOn, 0); FpRestore("the two guns went"); IkRestore("the two guns went"); KbOffCopyLoose(&g_two); g_twoKnown = 0; g_twoSince = 0; return; }
+    if (!on) { InterlockedExchange(&g_solveOn, 0); g_solveW = 0; FpRestore("the two guns went"); IkRestore("the two guns went"); KbOffCopyLoose(&g_two); g_twoKnown = 0; g_twoSince = 0; return; }
     if (g_twoSince == 0) g_twoSince = g_now;
     uint32_t primary = UnitOf(sl[0]), pistol = UnitOf(sl[4]);
     if (!g_twoKnown)
@@ -3223,10 +3227,18 @@ static void TwoGunsFrame(void)
         static int told;
         IkRestore("her arm is posed after the game's animation");
         FpRestore("her arm is posed after the game's animation");
+        /* only while she aims down her sights: otherwise her left hand moves as the game animates it */
+        static double lastAt;
+        double step = lastAt > 0 && g_now > lastAt ? g_now - lastAt : 0;
+        lastAt = g_now;
+        int aimingNow = s_twoArm && Aiming() == 1;
+        float wv = g_solveW + (float)(aimingNow ? step : -step) / 0.15f;
+        g_solveW = wv < 0 ? 0 : wv > 1 ? 1 : wv;
         g_solveBody = unit;
         g_solveArms = arms != unit ? arms : 0;
-        InterlockedExchange(&g_solveOn, s_twoArm ? 1 : 0);
-        if (s_twoArm && !told++) Log("two guns: her left arm reaches her right hand's place mirrored, posed after each animation step");
+        InterlockedExchange(&g_solveOn, g_solveW > 0 ? 1 : 0);
+        static int wasAim = -1;
+        if (aimingNow != wasAim) { wasAim = aimingNow; if (!told++ || aimingNow) Log("two guns: %s", aimingNow ? "aiming: her left arm out beside her right" : "not aiming: her left arm the game's"); }
         const float* jl = haveP ? TwoHand(arms, "attach_hand_l") : NULL;
         if (jl)
         {
