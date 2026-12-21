@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.64"
+#define VERSION "0.5.65"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1051,9 +1051,8 @@ typedef const char* (*TextFn)(uint32_t id, void* a, void* b, void* c);
 static TextFn g_textOrig;
 static const char* TextDetour(uint32_t id, void* a, void* b, void* c)
 {
-    /* the selector shows only its second round's label (lit when on): it names the mode she is in, TURNS by default */
     if (id == TXT_TURNS) return "TURNS";
-    if (id == TXT_BOTH) return g_bothMode ? "BOTH" : "TURNS";
+    if (id == TXT_BOTH) return "BOTH";
     return g_textOrig(id, a, b, c);
 }
 /* the selector's press (game.dll 0x7552D0, WeaponFunctionPress: weapons, weapon, function type), on her pistol: the
@@ -1079,19 +1078,19 @@ static void TextInstall(void)
     if (!exe || !hf->code_matches(exe + 0x321DA0, "33 d2 e9 99 fe ff ff")) { Log("two guns: the text function is not the reviewed code: the switch shows no words"); return; }
     if (hf->hook(self, exe + 0x321DA0, (void*)TextDetour, (void**)&g_textOrig)) { Log("two guns: the text function could not be hooked: the switch shows no words"); return; }
 }
+/* the selector's two slots: her pistol's own round (the Defender's, a game row: through set_live, shared; only a
+ * selector shows its label) TURNS, the copy BOTH (a row of this mod) */
 static void SwitchRows(void)
 {
-    const uint32_t rows[2] = {HF_PROJECTILE_SMG37_DEFENDER, g_bothRound}, ids[2] = {TXT_TURNS, TXT_BOTH};
-    const uint64_t icons[2] = {ICON_SLUG, ICON_SLUG};
-    for (int i = 0; i < 2; i++)
-    {
-        uintptr_t row = rows[i] && hf->projectile_row ? (uintptr_t)hf->projectile_row(rows[i]) : 0;
-        uint32_t was = 0;
-        uint64_t wasIcon = 0;
-        if (!row || !ReadAt(row + 0x0C, &was, 4) || !ReadAt(row + 0x10, &wasIcon, 8)) { Log("two guns: round %u's row was not found: the switch shows no label for it", rows[i]); continue; }
-        int ok = !hf->write(row + 0x0C, &ids[i], 4) && !hf->write(row + 0x10, &icons[i], 8);
-        Log("two guns: round %u labelled %s (it had text %08x, icon %016llx)%s", rows[i], i ? "TURNS / BOTH" : "TURNS", was, (unsigned long long)wasIcon, ok ? "" : ": NOT written");
-    }
+    HfField lf = {HfProjectileSettings_INFO, 0x0C, 4, HF_TYPE_U32, __LINE__}, icf = {HfProjectileSettings_INFO, 0x10, 8, HF_TYPE_U64, __LINE__};
+    HfValue lt = HF_U32(TXT_TURNS), it = HF_U64(ICON_SLUG);
+    int ok = hf->set_live(self, HF_PROJECTILE_SMG37_DEFENDER, &lf, &lt, HF_LIVE_SHARED) && hf->set_live(self, HF_PROJECTILE_SMG37_DEFENDER, &icf, &it, HF_LIVE_SHARED);
+    Log("two guns: her pistol's round %u labelled TURNS%s", HF_PROJECTILE_SMG37_DEFENDER, ok ? "" : ": NOT written");
+    uintptr_t row = g_bothRound && hf->projectile_row ? (uintptr_t)hf->projectile_row(g_bothRound) : 0;
+    uint32_t id = TXT_BOTH;
+    uint64_t icon = ICON_BUCKSHOT;
+    ok = row && !hf->write(row + 0x0C, &id, 4) && !hf->write(row + 0x10, &icon, 8);
+    Log("two guns: round %u labelled BOTH%s", g_bothRound, ok ? "" : ": NOT written");
 }
 static void RowsReady(HfMod* mod, HfEvent event, void* user)
 {
@@ -3699,9 +3698,6 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
     if (InterlockedExchange(&g_modeSaid, 0))
     {
         Log("two guns: %s", g_bothMode ? "both guns fire each click" : "the guns take turns, a click each");
-        uintptr_t row = g_bothRound && hf->projectile_row ? (uintptr_t)hf->projectile_row(g_bothRound) : 0;
-        uint64_t icon = g_bothMode ? ICON_BUCKSHOT : ICON_SLUG;
-        if (row) hf->write(row + 0x10, &icon, 8);
     }
 
     static uint64_t infoFor;
