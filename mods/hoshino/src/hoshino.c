@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.46"
+#define VERSION "0.5.47"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2479,6 +2479,30 @@ static void SidearmTwoHanded(uint64_t res)
     }
     if (res) Log("C: her sidearm %016llx was not found in the Equipment table: it may raise the shield", (unsigned long long)res);
 }
+/* her pistol in the P-2's grip (+0xC0), which picks the Helldiver's stance and her run and walk: the Stalwart's
+ * record it is a copy of gives the machine gun's. Read from the Equipment table once it holds her pistol: at the
+ * pistol's ready event its record is not there yet. The words that differ are logged, to tell what else it decides. */
+static int g_gripDone;
+static void PistolGripFrame(void)
+{
+    if (g_gripDone || !g_pistolRes || g_frame % 30) return;
+    uintptr_t mine = EquipmentTableRecord(g_pistolRes), p2 = EquipmentTableRecord(HF_ENTITY_P2_PEACEMAKER);
+    uint32_t a[58], b[58];
+    if (!mine || !p2 || !ReadAt(mine, a, sizeof a) || !ReadAt(p2, b, sizeof b)) return;
+    g_gripDone = 1;
+    char diff[480] = "";
+    for (int i = 0; i < 58; i++)
+        if (a[i] != b[i] && strlen(diff) < sizeof diff - 32) snprintf(diff + strlen(diff), sizeof diff - strlen(diff), " +%02X %08x/%08x", i * 4, a[i], b[i]);
+    /* the record must be her pistol's own: one shared with the real Stalwart would change every Stalwart's grip */
+    if (mine == EquipmentTableRecord(HF_ENTITY_M105_STALWART))
+    {
+        Log("C: her pistol shares the Stalwart's Equipment record: its grip is left as it is (differs from the P-2's at:%s)", diff[0] ? diff : " nothing");
+        return;
+    }
+    int ok = a[0xC0 / 4] == b[0xC0 / 4] || hf->write(mine + 0xC0, &b[0xC0 / 4], 4) == 0;
+    Log("C: her pistol's Equipment record (hers/P-2's):%s; %s", diff[0] ? diff : " the same",
+        ok ? "the P-2's grip taken (her stance, run and walk are a pistol's from her next draw)" : "the P-2's grip could not be written");
+}
 static void SidearmFrame(void)
 {
     /* her pistol (in her support slot) while she has it, else her own sidearm */
@@ -2552,22 +2576,7 @@ static void PistolReady(HfMod* mod, HfEvent event, void* user)
         Log("C: her pistol's attachments (slot:item):%s; kept %d (ammunition, internals, triggers), her own magazine", seen, n);
     }
     else Log("C: her pistol's WeaponCustomization record was not found: the P-2's attachments stay (they may not be loaded)");
-    r = hf->component_record("EquipmentComponentData", g_pistolRes, &stride);
-    {
-        /* the Stalwart's Equipment record, held in the P-2's grip pose (+0xC0); the words that differ logged, to tell
-         * what else the record decides */
-        uint32_t a[58], b[58];
-        uintptr_t p2 = EquipmentTableRecord(HF_ENTITY_P2_PEACEMAKER);
-        if (r && p2 && stride >= 0xC8 && ReadAt(r, a, sizeof a) && ReadAt(p2, b, sizeof b))
-        {
-            char diff[400] = "";
-            for (int i = 0; i < 58; i++)
-                if (a[i] != b[i] && strlen(diff) < sizeof diff - 32) snprintf(diff + strlen(diff), sizeof diff - strlen(diff), " +%02X %08x/%08x", i * 4, a[i], b[i]);
-            hf->write(r + 0xC0, &b[0xC0 / 4], 4);
-            Log("C: her pistol's Equipment record (Stalwart/P-2):%s; the P-2's grip pose taken", diff[0] ? diff : " the same");
-        }
-        else Log("C: her pistol's Equipment record or the P-2's was not found: the Stalwart's grip pose stays");
-    }
+    r = hf->component_record("EquipmentComponentData", g_pistolRes, &stride);   /* (her grip: PistolGripFrame) */
     if (r && stride >= 0xC8 && ReadAt(r + 0xC4, &flags, 4)) { flags &= ~1u; hf->write(r + 0xC4, &flags, 4); Log("C: her pistol is held two-handed"); }
     /* the arsenal pistol's defaults as hers: her magazine and laser, iron sights, no muzzle; the Defender's ammunition,
      * internals and triggers stay (it fires as the Defender) */
@@ -2775,6 +2784,28 @@ static int IkHold(uint32_t me, const float xf[16])
     s_ikPose(me, g_arm.chain, xf, 0);
     return 1;
 }
+/* Research for her first-person left arm: whether the arms the game shows in first person have a left-arm IK chain
+ * as her body does. Reads only; logged once a unit. */
+static void IkProbe(uint32_t arms)
+{
+    static uint32_t seen[4];
+    for (int i = 0; i < 4; i++) if (seen[i] == arms) return;
+    memmove(seen + 1, seen, sizeof seen - sizeof seen[0]);
+    seen[0] = arms;
+    IkResolve();
+    if (!s_ikFind || !KbOffLive(arms)) return;
+    int32_t chain = s_ikFind(arms, ARM_L);
+    uintptr_t u = (uintptr_t)kb_offObj(arms), vt = u ? Pointer(u) : 0, slot = vt ? Pointer(vt + 0x1B0) : 0;
+    uint8_t code[8];
+    static const uint8_t kGet[8] = {0x48, 0x8B, 0x81, 0x78, 0x01, 0x00, 0x00, 0xC3};
+    uintptr_t ctrl = slot && ReadAt(slot, code, 8) && !memcmp(code, kGet, 8) ? Pointer(u + 0x178) : 0, ik = ctrl ? Pointer(ctrl + 0x30) : 0;
+    uintptr_t names = ctrl ? Pointer(ctrl + 0x188) : 0;
+    uint32_t count = 0, nm[8] = {0};
+    if (ik) ReadAt(ik + 0x378, &count, 4);
+    if (names && count && count <= 8) ReadAt(names, nm, 4u * count);
+    Log("two guns: first-person arms %08x (resource %016llx): left-arm chain %d; its IK has %u chains: %08x %08x %08x %08x %08x %08x %08x %08x", arms,
+        (unsigned long long)kb_offRes(arms), chain, count, nm[0], nm[1], nm[2], nm[3], nm[4], nm[5], nm[6], nm[7]);
+}
 /* 3x3 rotations as rows of axes: a x b, the transpose, and a made clean (0 when it is not nearly one already) */
 static void TwoMul(const float a[9], const float b[9], float o[9])
 {
@@ -2963,6 +2994,7 @@ static void TwoGunsFrame(void)
         }
     }
     static int was;
+    if (arms != unit) IkProbe(arms);
     int in = KbOffCopyPut(&g_two, primary, arms, "attach_hand_l", h);
     if (in != was) Log("two guns: her primary's copy %s", in ? "is in her left hand" : "could not be put in her left hand");
     was = in;
@@ -2982,6 +3014,7 @@ static void Reset(const char* why)
     if (start && kb_kit_on && s_oneHand) AllOneHanded(1);
     SidearmBack();
     g_secRes = 0;
+    g_gripDone = 0;
     XAbort(why);
     CAbort(why);
     memset(g_charge, 0, sizeof g_charge);
@@ -3194,6 +3227,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     ZFrame();
     ZCopyFrame();
     SidearmFrame();
+    PistolGripFrame();
     PistolModeFrame();
     TwoGunsFrame();
     OwnFrame();
