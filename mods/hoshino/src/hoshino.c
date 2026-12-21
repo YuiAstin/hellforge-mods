@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.48"
+#define VERSION "0.5.49"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2661,6 +2661,213 @@ static const float* TwoHand(uint32_t unit, const char* joint)
     uint32_t name = KbOffName(joint);
     return (kb_offHas(unit, name) & 1) ? kb_offWorldPose(unit, (int32_t)kb_offNode(unit, name)) : NULL;
 }
+/* ---- her left arm posed after the game's animation (two_guns_arm) ------------------------------------------------
+ * The game's IK chain replaces the arm's animation (no swing) and is another chain in first person. Instead, right
+ * after the scene update's animation step (helldivers2.exe+0x556350, called for a world's animation system at world
+ * +0x230050, before the linked units step and the renderer), her left arm is bent to reach a place: her right hand's,
+ * mirrored across the plane between her shoulders. Her shoulder keeps the animated pose, the elbow stays on the side
+ * the animation put it, and her hand keeps its animated turn; the swing of her body and of her right hand comes
+ * through. The same is done to the first-person arms. The scene graph (the unit object's virtual +0xE8): +0x10
+ * nodes, +0x20 local poses (16 floats: rotation rows, position, scale), +0x28 world poses (4 rows of 4: axes, then
+ * position), +0x38 parents (u32: kind in the low half, 1 a node of this unit; the node in the high half). The new
+ * locals go in through the engine's setter, and the world poses of the arm and all below it are written directly,
+ * since nothing recomputes them before the frame is drawn. Approach from reading Dual Pistols (endeavourxj, Nexus
+ * 19716) as data; none of its code is used. */
+typedef void (*AnimStepFn)(void* animation, float dt, void* context);
+static AnimStepFn g_animStep;
+static int g_solveHooked;
+static volatile uint32_t g_solveBody, g_solveArms;
+static volatile LONG g_solveOn;
+static unsigned g_solveFrames, g_solveSkips;
+typedef struct { uint32_t unit; int ok; int32_t sh, el, hand, rsh, rhand; } ArmNodes;
+static ArmNodes g_armNodes[2];
+static int ArmNodesOf(uint32_t unit, ArmNodes* a)
+{
+    if (a->unit == unit && a->ok) return 1;
+    memset(a, 0, sizeof *a);
+    a->unit = unit;
+    const char* names[5] = {"l_shoulder", "l_elbow", "l_hand", "r_shoulder", "r_hand"};
+    int32_t* out[5] = {&a->sh, &a->el, &a->hand, &a->rsh, &a->rhand};
+    for (int i = 0; i < 5; i++)
+    {
+        uint32_t h = KbOffName(names[i]);
+        if (!(kb_offHas(unit, h) & 1))
+        {
+            static unsigned told;
+            if (told++ < 4) Log("two guns: unit %08x (resource %016llx) has no %s: its left arm stays the game's", unit, (unsigned long long)kb_offRes(unit), names[i]);
+            return 0;
+        }
+        *out[i] = (int32_t)kb_offNode(unit, h);
+    }
+    a->ok = a->sh > 0 && a->el > a->sh && a->hand > a->el;
+    return a->ok;
+}
+static void Inv3(const float m[9], float o[9])
+{
+    float d = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    float k = fabsf(d) > 1e-9f ? 1.0f / d : 0;
+    o[0] = (m[4] * m[8] - m[5] * m[7]) * k; o[1] = (m[2] * m[7] - m[1] * m[8]) * k; o[2] = (m[1] * m[5] - m[2] * m[4]) * k;
+    o[3] = (m[5] * m[6] - m[3] * m[8]) * k; o[4] = (m[0] * m[8] - m[2] * m[6]) * k; o[5] = (m[2] * m[3] - m[0] * m[5]) * k;
+    o[6] = (m[3] * m[7] - m[4] * m[6]) * k; o[7] = (m[1] * m[6] - m[0] * m[7]) * k; o[8] = (m[0] * m[4] - m[1] * m[3]) * k;
+}
+/* the rotation taking unit vector a to unit vector b, as a matrix acting on row vectors (v' = v Q) */
+static void RotBetween(const float a[3], const float b[3], float q[9])
+{
+    float c[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2], s = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+    for (int i = 0; i < 9; i++) q[i] = (i % 4) ? 0 : 1;
+    if (s < 1e-6f) return;   /* (parallel: left as it is; opposite cannot come from a solve's small turns) */
+    float x = c[0] / s, y = c[1] / s, z = c[2] / s, t = 1 - d;
+    /* column-vector rotation R about (x,y,z) by acos(d), transposed for row vectors */
+    float R[9] = {t * x * x + d, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + d, t * y * z - s * x, t * x * z - s * y, t * y * z + s * x, t * z * z + d};
+    for (int r = 0; r < 3; r++)
+        for (int k = 0; k < 3; k++) q[3 * r + k] = R[3 * k + r];
+}
+static void Mul3(const float a[9], const float b[9], float o[9])
+{
+    for (int r = 0; r < 3; r++)
+        for (int k = 0; k < 3; k++) o[3 * r + k] = a[3 * r] * b[k] + a[3 * r + 1] * b[3 + k] + a[3 * r + 2] * b[6 + k];
+}
+static int Finite(const float* v, int n) { for (int i = 0; i < n; i++) if (!isfinite(v[i]) || fabsf(v[i]) > 100000) return 0; return 1; }
+/* one unit's left arm, in its scene graph; 0 when anything does not read right (then nothing is written) */
+static int ArmSolve(uint32_t unit, ArmNodes* a)
+{
+    if (!KbOffLive(unit) || !ArmNodesOf(unit, a)) return 0;
+    uintptr_t obj = (uintptr_t)kb_offObj(unit), vt = obj ? Pointer(obj) : 0, fn = vt ? Pointer(vt + 0xE8) : 0;
+    if (!fn) return 0;
+    uintptr_t sg = (uintptr_t)((KbOffGraphFn)fn)((void*)obj);
+    uint32_t count = 0;
+    if (!sg || !ReadAt(sg + 0x10, &count, 4) || count > 512 || (uint32_t)a->hand >= count || (uint32_t)a->rhand >= count) return 0;
+    float* local = (float*)Pointer(sg + 0x20);
+    float* world = (float*)Pointer(sg + 0x28);
+    uint32_t* parent = (uint32_t*)Pointer(sg + 0x38);
+    if (!local || !world || !parent || !AddressOk((uintptr_t)world, 64ull * count) || !AddressOk((uintptr_t)local, 64ull * count)) return 0;
+    float *Ws = world + 16 * a->sh, *We = world + 16 * a->el, *Wh = world + 16 * a->hand;
+    const float *Wrs = world + 16 * a->rsh, *Wrh = world + 16 * a->rhand;
+    if (!Finite(Ws, 16) || !Finite(We, 16) || !Finite(Wh, 16) || !Finite(Wrs, 16) || !Finite(Wrh, 16)) return 0;
+    /* the place: her right hand mirrored across the plane halfway between her shoulders */
+    float S[3] = {Ws[12], Ws[13], Ws[14]}, E0[3] = {We[12], We[13], We[14]}, H0[3] = {Wh[12], Wh[13], Wh[14]};
+    float n[3] = {Wrs[12] - S[0], Wrs[13] - S[1], Wrs[14] - S[2]};
+    float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (!(nl > 0.05f && nl < 1.0f)) return 0;
+    float mid[3], T[3];
+    for (int k = 0; k < 3; k++) { n[k] /= nl; mid[k] = 0.5f * (S[k] + Wrs[12 + k]); }
+    float side = (Wrh[12] - mid[0]) * n[0] + (Wrh[13] - mid[1]) * n[1] + (Wrh[14] - mid[2]) * n[2];
+    for (int k = 0; k < 3; k++) T[k] = Wrh[12 + k] - 2 * side * n[k];
+    /* the two-bone solve: the elbow on the side the animation bent it */
+    float SE[3], EH[3], ST[3];
+    for (int k = 0; k < 3; k++) { SE[k] = E0[k] - S[k]; EH[k] = H0[k] - E0[k]; ST[k] = T[k] - S[k]; }
+    float la = sqrtf(SE[0] * SE[0] + SE[1] * SE[1] + SE[2] * SE[2]), lb = sqrtf(EH[0] * EH[0] + EH[1] * EH[1] + EH[2] * EH[2]);
+    float d = sqrtf(ST[0] * ST[0] + ST[1] * ST[1] + ST[2] * ST[2]);
+    if (!(la > 0.05f && lb > 0.05f && d > 0.01f)) return 0;
+    float dmin = fabsf(la - lb) + 0.01f, dmax = (la + lb) * 0.999f, dc = d < dmin ? dmin : d > dmax ? dmax : d;
+    float u[3] = {ST[0] / d, ST[1] / d, ST[2] / d};
+    float along = SE[0] * u[0] + SE[1] * u[1] + SE[2] * u[2], pole[3];
+    for (int k = 0; k < 3; k++) pole[k] = SE[k] - along * u[k];
+    float pl = sqrtf(pole[0] * pole[0] + pole[1] * pole[1] + pole[2] * pole[2]);
+    if (pl < 1e-4f) return 0;
+    for (int k = 0; k < 3; k++) pole[k] /= pl;
+    float x = (la * la - lb * lb + dc * dc) / (2 * dc), h2 = la * la - x * x, hgt = h2 > 0 ? sqrtf(h2) : 0;
+    float E[3], Hn[3];
+    for (int k = 0; k < 3; k++) { E[k] = S[k] + u[k] * x + pole[k] * hgt; Hn[k] = S[k] + u[k] * dc; }
+    /* the new world rotations: the upper arm turned from its bone to the new one, the forearm the same way after it */
+    float a0[3] = {SE[0] / la, SE[1] / la, SE[2] / la}, a1[3], b0[3], b1[3], Q1[9], Q2[9], Q12[9];
+    for (int k = 0; k < 3; k++) a1[k] = (E[k] - S[k]) / la;
+    RotBetween(a0, a1, Q1);
+    float EHr[3] = {EH[0] * Q1[0] + EH[1] * Q1[3] + EH[2] * Q1[6], EH[0] * Q1[1] + EH[1] * Q1[4] + EH[2] * Q1[7], EH[0] * Q1[2] + EH[1] * Q1[5] + EH[2] * Q1[8]};
+    for (int k = 0; k < 3; k++) { b0[k] = EHr[k] / lb; b1[k] = (Hn[k] - E[k]) / lb; }
+    RotBetween(b0, b1, Q2);
+    Mul3(Q1, Q2, Q12);
+    float Rs[9], Re[9], rs0[9] = {Ws[0], Ws[1], Ws[2], Ws[4], Ws[5], Ws[6], Ws[8], Ws[9], Ws[10]}, re0[9] = {We[0], We[1], We[2], We[4], We[5], We[6], We[8], We[9], We[10]};
+    Mul3(rs0, Q1, Rs);
+    Mul3(re0, Q12, Re);
+    if (!Finite(Rs, 9) || !Finite(Re, 9) || !Finite(E, 3) || !Finite(Hn, 3)) return 0;
+    /* the subtree below the shoulder, in index order (a parent before its children) */
+    static uint8_t in[512];
+    memset(in, 0, count);
+    in[a->sh] = 1;
+    float newW[3][16];
+    const int32_t set[3] = {a->sh, a->el, a->hand};
+    for (int i = 0; i < 3; i++) memcpy(newW[i], world + 16 * set[i], 64);
+    for (int r = 0; r < 3; r++)
+        for (int k = 0; k < 3; k++) { newW[0][4 * r + k] = Rs[3 * r + k]; newW[1][4 * r + k] = Re[3 * r + k]; }
+    for (int k = 0; k < 3; k++) { newW[1][12 + k] = E[k]; newW[2][12 + k] = Hn[k]; }
+    for (uint32_t i = (uint32_t)a->sh; i < count; i++)
+    {
+        uint32_t pk = parent[i], kind = pk & 0xFFFF, pn = pk >> 16;
+        if (i != (uint32_t)a->sh) { if (kind != 1 || pn >= i || !in[pn]) continue; in[i] = 1; }
+        float* W = world + 16 * i;
+        int which = i == (uint32_t)a->sh ? 0 : i == (uint32_t)a->el ? 1 : i == (uint32_t)a->hand ? 2 : -1;
+        if (which >= 0)
+        {
+            memcpy(W, newW[which], 64);
+            if (which == 0) continue;   /* (the shoulder's local: its parent did not move; set below with the others) */
+        }
+        else
+        {
+            /* below: its local under its parent's new world */
+            const float* L = local + 16 * i;
+            const float* P = world + 16 * pn;
+            float lr[9], pr[9], wr[9];
+            for (int r = 0; r < 3; r++)
+                for (int k = 0; k < 3; k++) { lr[3 * r + k] = L[3 * r + k] * L[12 + r]; pr[3 * r + k] = P[4 * r + k]; }
+            Mul3(lr, pr, wr);
+            for (int r = 0; r < 3; r++)
+                for (int k = 0; k < 3; k++) W[4 * r + k] = wr[3 * r + k];
+            for (int k = 0; k < 3; k++) W[12 + k] = L[9] * pr[k] + L[10] * pr[3 + k] + L[11] * pr[6 + k] + P[12 + k];
+        }
+    }
+    /* the three bones' locals under their parents, through the engine's setter */
+    for (int j = 0; j < 3; j++)
+    {
+        uint32_t i = (uint32_t)set[j], pk = parent[i], pn = pk >> 16;
+        if ((pk & 0xFFFF) != 1 || pn >= count) return 1;
+        const float* P = world + 16 * pn;
+        const float* W = world + 16 * i;
+        const float* L0 = local + 16 * i;
+        float pr[9], pinv[9], wr[9], lr[9], pose[16];
+        for (int r = 0; r < 3; r++)
+            for (int k = 0; k < 3; k++) { pr[3 * r + k] = P[4 * r + k]; wr[3 * r + k] = W[4 * r + k]; }
+        Inv3(pr, pinv);
+        Mul3(wr, pinv, lr);
+        float dp[3] = {W[12] - P[12], W[13] - P[13], W[14] - P[14]};
+        for (int r = 0; r < 3; r++)
+        {
+            float sc = L0[12 + r] != 0 ? L0[12 + r] : 1;
+            for (int k = 0; k < 3; k++) pose[3 * r + k] = lr[3 * r + k] / sc;
+        }
+        for (int k = 0; k < 3; k++) pose[9 + k] = dp[0] * pinv[k] + dp[1] * pinv[3 + k] + dp[2] * pinv[6 + k];
+        memcpy(pose + 12, L0 + 12, 12);
+        pose[15] = L0[15];
+        if (Finite(pose, 15)) kb_offSetPose(unit, (int32_t)i, pose);
+    }
+    return 1;
+}
+static void AnimStepDetour(void* animation, float dt, void* context)
+{
+    g_animStep(animation, dt, context);
+    if (!g_solveOn) return;
+    void* w = kb_offWorld ? kb_offWorld() : NULL;
+    if (!w || Pointer((uintptr_t)w + 0x230050) != (uintptr_t)animation) return;
+    uint32_t body = g_solveBody, arms = g_solveArms;
+    int ok = body && ArmSolve(body, &g_armNodes[0]);
+    if (arms && arms != body) ok &= ArmSolve(arms, &g_armNodes[1]);
+    if (ok) g_solveFrames++; else g_solveSkips++;
+}
+static void ArmSolveInstall(void)
+{
+    if (!exe || !kb_offReady || !kb_offLocalPose) { Log("two guns: her left arm cannot be posed after the animation (the unit calls are not there)"); return; }
+    if (!hf->code_matches(exe + 0x556350, "48 8B C4 48 89 58 10 4C 89 40 18 48 89 48 08 55 56 57 41 54 41 55 41 56 41 57") ||
+        !hf->code_matches(exe + 0x1B1091, "48 8B 8F 50 00 23 00 4C 8D 44 24 50 0F 28 CE E8"))
+    {
+        Log("two guns: the animation step is not the reviewed code: her left arm keeps the game's IK chain");
+        return;
+    }
+    if (hf->hook(self, exe + 0x556350, (void*)AnimStepDetour, (void**)&g_animStep)) { Log("two guns: the animation step could not be hooked: her left arm keeps the game's IK chain"); return; }
+    g_solveHooked = 1;
+    Log("two guns: her left arm is posed after the game's animation (third and first person)");
+}
+
 /* ---- her left arm off her pistol (two_guns_arm) ---------------------------------------------------------------------
  * The game holds her left hand on the gun in her right through her left arm's IK chain. While the two guns show, the
  * chain is taken over as the Hoshino Pistol Probe did (0.1.6 to 0.2.2, played in third person): unbound from the gun,
@@ -2959,7 +3166,7 @@ static void TwoGunsFrame(void)
             }
         }
     }
-    if (!on) { FpRestore("the two guns went"); IkRestore("the two guns went"); KbOffCopyLoose(&g_two); g_twoKnown = 0; g_twoSince = 0; return; }
+    if (!on) { InterlockedExchange(&g_solveOn, 0); FpRestore("the two guns went"); IkRestore("the two guns went"); KbOffCopyLoose(&g_two); g_twoKnown = 0; g_twoSince = 0; return; }
     if (g_twoSince == 0) g_twoSince = g_now;
     uint32_t primary = UnitOf(sl[0]), pistol = UnitOf(sl[4]);
     if (!g_twoKnown)
@@ -3008,6 +3215,33 @@ static void TwoGunsFrame(void)
         for (int a = 0; a < 3; a++)
             for (int k = 0; k < 3; k++) P[3 * a + k] = pp[4 * a + k];
         haveP = TwoClean(P);
+    }
+    if (g_solveHooked)
+    {
+        /* her left arm posed after the animation (AnimStepDetour); the gun kept parallel to her pistol in whatever turn
+         * her hand has */
+        static int told;
+        IkRestore("her arm is posed after the game's animation");
+        FpRestore("her arm is posed after the game's animation");
+        g_solveBody = unit;
+        g_solveArms = arms != unit ? arms : 0;
+        InterlockedExchange(&g_solveOn, s_twoArm ? 1 : 0);
+        if (s_twoArm && !told++) Log("two guns: her left arm reaches her right hand's place mirrored, posed after each animation step");
+        const float* jl = haveP ? TwoHand(arms, "attach_hand_l") : NULL;
+        if (jl)
+        {
+            float jj[16];
+            memcpy(jj, jl, sizeof jj);
+            for (int a = 0; a < 3; a++)
+                for (int k = 0; k < 3; k++) h[3 * a + k] = P[3 * a] * jj[4 * k] + P[3 * a + 1] * jj[4 * k + 1] + P[3 * a + 2] * jj[4 * k + 2];
+        }
+        static int wasS;
+        int inS = KbOffCopyPut(&g_two, primary, arms, "attach_hand_l", h);
+        if (inS != wasS) Log("two guns: her primary's copy %s", inS ? "is in her left hand" : "could not be put in her left hand");
+        wasS = inS;
+        static unsigned lastF;
+        if (g_solveFrames / 600 != lastF) { lastF = g_solveFrames / 600; Log("two guns: her left arm posed %u frames (%u skipped)", g_solveFrames, g_solveSkips); }
+        return;
     }
     int reach = s_twoArm && TwoReach(unit, xf);
     if (reach && wristFrames == 11 && haveP && g_arm.on)
@@ -3085,6 +3319,8 @@ static void Reset(const char* why)
     KbOffCopyForget(&g_two, "her primary");
     memset(&g_arm, 0, sizeof g_arm);
     memset(&g_fp, 0, sizeof g_fp);
+    InterlockedExchange(&g_solveOn, 0);
+    memset(g_armNodes, 0, sizeof g_armNodes);
     g_twoKnown = 0;
     g_twoSince = 0;
     AllOneHanded(0);
@@ -3153,6 +3389,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     s_lpose = (HfFn_UnitLocalPose)Fn("UnitLocalPose", 0x1FC520, "40 53 48 83 EC 20 48 63 DA E8 92 13 EA FF 48 8B C8 4C 8B 00 41 FF 90 E8 00 00 00 48 8B CB 48 C1");
     KbWorldInstall();   /* the game's raycast: where her grenades land */
     KbOffInstall();
+    ArmSolveInstall();
     if (hf->code_matches(game + 0x13D0A90, "4C 89 4C 24 20 44 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 41 55 41 56 41 57"))
         s_addMarker = (AddHudMarkerFn)(game + 0x13D0A90);
     else Log("Effective Tactics: the game's ping is not the reviewed code: marks stay unseen");
