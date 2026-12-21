@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.50"
+#define VERSION "0.5.51"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2680,7 +2680,7 @@ static volatile uint32_t g_solveBody, g_solveArms;
 static volatile LONG g_solveOn;
 static volatile float g_solveW;   /* 0 the game's arm, 1 the solve's: eased in and out as she starts and stops aiming */
 static unsigned g_solveFrames, g_solveSkips;
-typedef struct { uint32_t unit; int ok; int32_t sh, el, hand, rsh, rhand; } ArmNodes;
+typedef struct { uint32_t unit; int ok; int32_t sh, el, hand, rsh, rhand; float target[3]; volatile LONG posed; } ArmNodes;
 static ArmNodes g_armNodes[2];
 static int ArmNodesOf(uint32_t unit, ArmNodes* a)
 {
@@ -2728,6 +2728,22 @@ static void Mul3(const float a[9], const float b[9], float o[9])
 {
     for (int r = 0; r < 3; r++)
         for (int k = 0; k < 3; k++) o[3 * r + k] = a[3 * r] * b[k] + a[3 * r + 1] * b[3 + k] + a[3 * r + 2] * b[6 + k];
+}
+/* rows made orthonormal again (after a blend), keeping the first; 0 when they are degenerate */
+static int TwoOrtho(float m[9])
+{
+    float l0 = sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+    if (l0 < 1e-4f) return 0;
+    for (int k = 0; k < 3; k++) m[k] /= l0;
+    float d = m[0] * m[3] + m[1] * m[4] + m[2] * m[5];
+    for (int k = 0; k < 3; k++) m[3 + k] -= d * m[k];
+    float l1 = sqrtf(m[3] * m[3] + m[4] * m[4] + m[5] * m[5]);
+    if (l1 < 1e-4f) return 0;
+    for (int k = 0; k < 3; k++) m[3 + k] /= l1;
+    float c[3] = {m[1] * m[5] - m[2] * m[4], m[2] * m[3] - m[0] * m[5], m[0] * m[4] - m[1] * m[3]};
+    if (c[0] * m[6] + c[1] * m[7] + c[2] * m[8] < 0) return 0;
+    memcpy(m + 6, c, sizeof c);
+    return 1;
 }
 static int Finite(const float* v, int n) { for (int i = 0; i < n; i++) if (!isfinite(v[i]) || fabsf(v[i]) > 100000) return 0; return 1; }
 /* one unit's left arm, in its scene graph; 0 when anything does not read right (then nothing is written) */
@@ -2795,7 +2811,32 @@ static int ArmSolve(uint32_t unit, ArmNodes* a)
     for (int i = 0; i < 3; i++) memcpy(newW[i], world + 16 * set[i], 64);
     for (int r = 0; r < 3; r++)
         for (int k = 0; k < 3; k++) { newW[0][4 * r + k] = Rs[3 * r + k]; newW[1][4 * r + k] = Re[3 * r + k]; }
-    for (int k = 0; k < 3; k++) { newW[1][12 + k] = E[k]; newW[2][12 + k] = Hn[k]; }
+    for (int k = 0; k < 3; k++) { newW[1][12 + k] = E[k]; newW[2][12 + k] = Hn[k]; a->target[k] = Hn[k]; }
+    /* her hand turned as her right one is, mirrored across her chest: the reflection of its axes, with the one axis
+     * flipped back that leaves them closest to her left hand's own (a reflection alone turns a right hand into a left
+     * one inside out); eased in from the animation's turn by the weight */
+    {
+        float rr[9], best[9], bestScore = -10;
+        for (int r = 0; r < 3; r++)
+        {
+            float dn = Wrh[4 * r] * n[0] + Wrh[4 * r + 1] * n[1] + Wrh[4 * r + 2] * n[2];
+            for (int k = 0; k < 3; k++) rr[3 * r + k] = Wrh[4 * r + k] - 2 * dn * n[k];
+        }
+        for (int f = 0; f < 3; f++)
+        {
+            float c[9], sc = 0;
+            memcpy(c, rr, sizeof c);
+            for (int k = 0; k < 3; k++) c[3 * f + k] = -c[3 * f + k];
+            for (int r = 0; r < 3; r++) sc += c[3 * r] * Wh[4 * r] + c[3 * r + 1] * Wh[4 * r + 1] + c[3 * r + 2] * Wh[4 * r + 2];
+            if (sc > bestScore) { bestScore = sc; memcpy(best, c, sizeof best); }
+        }
+        float m[9];
+        for (int r = 0; r < 3; r++)
+            for (int k = 0; k < 3; k++) m[3 * r + k] = Wh[4 * r + k] + wgt * (best[3 * r + k] - Wh[4 * r + k]);
+        if (TwoOrtho(m))
+            for (int r = 0; r < 3; r++)
+                for (int k = 0; k < 3; k++) newW[2][4 * r + k] = m[3 * r + k];
+    }
     for (uint32_t i = (uint32_t)a->sh; i < count; i++)
     {
         uint32_t pk = parent[i], kind = pk & 0xFFFF, pn = pk >> 16;
@@ -2821,6 +2862,7 @@ static int ArmSolve(uint32_t unit, ArmNodes* a)
             for (int k = 0; k < 3; k++) W[12 + k] = L[9] * pr[k] + L[10] * pr[3 + k] + L[11] * pr[6 + k] + P[12 + k];
         }
     }
+    InterlockedExchange(&a->posed, 1);
     /* the three bones' locals under their parents, through the engine's setter */
     for (int j = 0; j < 3; j++)
     {
@@ -3239,7 +3281,9 @@ static void TwoGunsFrame(void)
         InterlockedExchange(&g_solveOn, g_solveW > 0 ? 1 : 0);
         static int wasAim = -1;
         if (aimingNow != wasAim) { wasAim = aimingNow; if (!told++ || aimingNow) Log("two guns: %s", aimingNow ? "aiming: her left arm out beside her right" : "not aiming: her left arm the game's"); }
-        const float* jl = haveP ? TwoHand(arms, "attach_hand_l") : NULL;
+        /* the gun parallel to her pistol while she aims; otherwise it keeps its grip in her hand and swings with it
+         * (turned every frame to the pistol, it swung about in her running hand) */
+        const float* jl = haveP && g_solveW > 0.5f ? TwoHand(arms, "attach_hand_l") : NULL;
         if (jl)
         {
             float jj[16];
@@ -3251,6 +3295,26 @@ static void TwoGunsFrame(void)
         int inS = KbOffCopyPut(&g_two, primary, arms, "attach_hand_l", h);
         if (inS != wasS) Log("two guns: her primary's copy %s", inS ? "is in her left hand" : "could not be put in her left hand");
         wasS = inS;
+        /* where each posed hand is at the next tick, against where it was put: far off means something poses it again
+         * after the animation step (logged once an aim, a third of a second in) */
+        static double aimSince;
+        static int checked;
+        if (!aimingNow) { aimSince = 0; checked = 0; }
+        else if (aimSince == 0) aimSince = g_now;
+        if (aimingNow && !checked && g_now - aimSince > 0.33)
+        {
+            checked = 1;
+            for (int i = 0; i < 2; i++)
+            {
+                ArmNodes* an = &g_armNodes[i];
+                if (!an->ok || !an->posed || !KbOffLive(an->unit)) continue;
+                const float* hw = kb_offWorldPose(an->unit, an->hand);
+                if (!hw) continue;
+                float dx = hw[12] - an->target[0], dy = hw[13] - an->target[1], dz = hw[14] - an->target[2];
+                Log("two guns: aiming, %s left hand is %.3f m from where it was put (%s)", i ? "the first-person" : "her body's", (double)sqrtf(dx * dx + dy * dy + dz * dz),
+                    i ? (arms != unit ? "in first person" : "first person not shown") : (arms != unit ? "her body is hidden in first person" : "third person"));
+            }
+        }
         static unsigned lastF;
         if (g_solveFrames / 600 != lastF) { lastF = g_solveFrames / 600; Log("two guns: her left arm posed %u frames (%u skipped)", g_solveFrames, g_solveSkips); }
         return;
