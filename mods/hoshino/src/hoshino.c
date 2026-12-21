@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.61"
+#define VERSION "0.5.62"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -642,6 +642,7 @@ static atomic_uint g_zWeapon;            /* the weapon Z filled (0: off) */
 static uint64_t g_zWeaponRes;            /* its kind, to tell it is still there */
 static uint32_t g_zRound;                /* the round whose row carries the blast (0: blasts at her hits) */
 static uint32_t g_zRound2;               /* the left gun's round, high explosive with her pistol's (Z with the two guns out) */
+static uint32_t g_zRound3;               /* her pistol's BOTH round (the selector's), high explosive with the others */
 static atomic_uint g_zImpacts;          /* her blasts, from the explosion event */
 static int g_zLast;                      /* its magazine a frame ago: more rounds than this is a reload */
 static double g_zLeft, g_zShieldUntil, g_zPool;
@@ -738,6 +739,14 @@ static void ZOff(const char* why)
         hf->set_live(self, g_zRound2, &r, NULL, HF_LIVE_SHARED);
         g_zRound2 = 0;
     }
+    if (g_zRound3)
+    {
+        HfField f = ImpactField(), a = ArmingField(), r = RicochetField();
+        hf->set_live(self, g_zRound3, &f, NULL, HF_LIVE_SHARED);
+        hf->set_live(self, g_zRound3, &a, NULL, HF_LIVE_SHARED);
+        hf->set_live(self, g_zRound3, &r, NULL, HF_LIVE_SHARED);
+        g_zRound3 = 0;
+    }
     Log("Z: her rounds are her own again (%s): %u shots, %u hits, %u blasts set off at hits, %u blasts in all", why, atomic_exchange(&g_zShots, 0), g_zHits, g_zBlasts,
         atomic_exchange(&g_zImpacts, 0));
 }
@@ -817,7 +826,8 @@ static void ZSpareBack(void)
     hf->set_live(self, g_zRes, &f, NULL, HF_LIVE_SHARED);
     g_zSpareSet = 0;
 }
-static volatile LONG g_twoOut;
+static volatile LONG g_twoOut, g_bothMode, g_modeSaid;
+static uint32_t g_bothRound;
 static void FillGun(uint32_t w, const char* why);
 static void ZPress(void)
 {
@@ -856,6 +866,15 @@ static void ZPress(void)
             hf->set_live(self, r2, &a, &zf, HF_LIVE_SHARED);
             hf->set_live(self, r2, &r, &zu, HF_LIVE_SHARED);
             g_zRound2 = r2;
+        }
+        /* her pistol's BOTH round (the selector's), high explosive too */
+        if (g_bothRound && g_heBlast && hf->set_live(self, g_bothRound, &f, &v, HF_LIVE_SHARED))
+        {
+            HfField a = ArmingField(), r = RicochetField();
+            HfValue zf = HF_F32(0), zu = HF_U32(0);
+            hf->set_live(self, g_bothRound, &a, &zf, HF_LIVE_SHARED);
+            hf->set_live(self, g_bothRound, &r, &zu, HF_LIVE_SHARED);
+            g_zRound3 = g_bothRound;
         }
         g_zPool = s_zShield;
         g_zShieldUntil = g_now + s_zSeconds;
@@ -1017,8 +1036,65 @@ static int SetDamage(uint32_t id, float amount, int ap)
     }
     return ok;
 }
+/* The two guns' switch in the weapon function cross: her pistol's free arm takes the game's programmable-ammunition
+ * selector (WeaponFunctionType 8; WeaponData +0xB8 left, +0xBC right), whose second round (ProjectileWeapon +0x240) is
+ * g_bothRound, a copy of her pistol's round (the same shot). A selector shows the label and icon of the round it fires
+ * (ProjectileSettings +0x0C a text id, +0x10 an icon resource; HD2Runtime's weapon-feeds research): her round's TURNS,
+ * the copy's BOTH, texts of this mod answered by the game's text function (helldivers2.exe+0x321DA0, which HellForge's
+ * own texts pass through too). Which mode is on follows the presses of that arm. */
+#define TXT_TURNS 0x484F5401u
+#define TXT_BOTH 0x484F5402u
+#define ICON_SLUG 0xB7812FA260A5F64Full       /* ammo_slug: one cartridge */
+#define ICON_BUCKSHOT 0x8D197BFB4F7E95FCull   /* ammo_buckshot: many */
+static int g_fnBound = -1;                    /* the cross arm the selector is on (2 left, 3 right), -1 none */
+typedef const char* (*TextFn)(uint32_t id, void* a, void* b, void* c);
+static TextFn g_textOrig;
+static const char* TextDetour(uint32_t id, void* a, void* b, void* c)
+{
+    if (id == TXT_TURNS) return "TURNS";
+    if (id == TXT_BOTH) return "BOTH";
+    return g_textOrig(id, a, b, c);
+}
+/* the selector's press (game.dll 0x7552D0, WeaponFunctionPress: weapons, weapon, function type), on her pistol: the
+ * mode follows the game's own selector, whatever arm or key the player pressed it with */
+typedef void (*FnPressFn)(void* weapons, uint32_t weapon, uint32_t function);
+static FnPressFn g_fnPressOrig;
+static volatile LONG g_fnPressHooked;
+static void FnPressDetour(void* weapons, uint32_t weapon, uint32_t function)
+{
+    g_fnPressOrig(weapons, weapon, function);
+    if (function == 8 && weapon && weapon == g_heldEntity && g_twoOut)
+    {
+        InterlockedExchange(&g_bothMode, !g_bothMode);
+        InterlockedExchange(&g_modeSaid, 1);
+    }
+}
+static void TextInstall(void)
+{
+    if (game && hf->code_matches(game + 0x7552D0, "48 89 5c 24 20 44 89 44 24 18 55 56 57 41 56 41 57 48 83 ec 30") &&
+        !hf->hook(self, game + 0x7552D0, (void*)FnPressDetour, (void**)&g_fnPressOrig))
+        g_fnPressHooked = 1;
+    else Log("two guns: the weapon function press is not the reviewed code: the switch follows the cross's arm only");
+    if (!exe || !hf->code_matches(exe + 0x321DA0, "33 d2 e9 99 fe ff ff")) { Log("two guns: the text function is not the reviewed code: the switch shows no words"); return; }
+    if (hf->hook(self, exe + 0x321DA0, (void*)TextDetour, (void**)&g_textOrig)) { Log("two guns: the text function could not be hooked: the switch shows no words"); return; }
+}
+static void SwitchRows(void)
+{
+    const uint32_t rows[2] = {HF_PROJECTILE_SMG37_DEFENDER, g_bothRound}, ids[2] = {TXT_TURNS, TXT_BOTH};
+    const uint64_t icons[2] = {ICON_SLUG, ICON_BUCKSHOT};
+    for (int i = 0; i < 2; i++)
+    {
+        uintptr_t row = rows[i] && hf->projectile_row ? (uintptr_t)hf->projectile_row(rows[i]) : 0;
+        uint32_t was = 0;
+        uint64_t wasIcon = 0;
+        if (!row || !ReadAt(row + 0x0C, &was, 4) || !ReadAt(row + 0x10, &wasIcon, 8)) { Log("two guns: round %u's row was not found: the switch shows no label for it", rows[i]); continue; }
+        int ok = !hf->write(row + 0x0C, &ids[i], 4) && !hf->write(row + 0x10, &icons[i], 8);
+        Log("two guns: round %u labelled %s (it had text %08x, icon %016llx)%s", rows[i], i ? "BOTH" : "TURNS", was, (unsigned long long)wasIcon, ok ? "" : ": NOT written");
+    }
+}
 static void RowsReady(HfMod* mod, HfEvent event, void* user)
 {
+    SwitchRows();
     /* C: her grenade lands quietly and stops where it lands (no blast of its own, no bounce); its blast and Handgun
      * Rapid Fire's deal their own numbers */
     if (g_grenType)
@@ -1202,7 +1278,7 @@ static void InputStepDetour(void* input)
         {
             static unsigned told;
             if (told++ < 12) Log("two guns: the weapon function cross: %s pressed", d == 0 ? "up" : d == 1 ? "down" : d == 2 ? "left" : "right");
-            if (g_twoOut && s_twoFire && d == s_twoFnArm) { InterlockedExchange(&g_bothMode, !g_bothMode); InterlockedExchange(&g_modeSaid, 1); turn = 0; }
+            if (g_twoOut && s_twoFire && !(g_fnPressHooked && g_fnBound >= 0) && d == (g_fnBound >= 0 ? g_fnBound : s_twoFnArm)) { InterlockedExchange(&g_bothMode, !g_bothMode); InterlockedExchange(&g_modeSaid, 1); turn = 0; }
         }
         wasFn[d] = on;
     }
@@ -2103,6 +2179,24 @@ static void PistolHandling(HfWeaponCustomization* c)
         for (int k = 0, n = 2; k < 3 && n < 3; k++) if (base[k] != 1 && base[k] != 2 && base[k]) m[n++] = base[k];
         memcpy(wd + 0x90, m, sizeof m);
         Log("her pistol: fire modes %u %u %u (the Defender's %u %u %u)", m[0], m[1], m[2], base[0], base[1], base[2]);
+    }
+    /* the two guns' switch on her pistol's free arm of the cross */
+    if (wd && ws >= 0xC0 && g_bothRound && s_twoFire)
+    {
+        uint32_t l = 0, r = 0, ps = 0;
+        memcpy(&l, wd + 0xB8, 4);
+        memcpy(&r, wd + 0xBC, 4);
+        uint8_t* pw = (uint8_t*)hf->component_record("ProjectileWeaponComponentData", g_pistolRes, &ps);
+        int arm = l == 8 ? 0 : r == 8 ? 1 : !r ? 1 : !l ? 0 : -1;
+        if (arm >= 0 && pw && ps >= 0x244)
+        {
+            uint32_t eight = 8;
+            memcpy(wd + (arm ? 0xBC : 0xB8), &eight, 4);
+            memcpy(pw + 0x240, &g_bothRound, 4);
+            g_fnBound = arm ? 3 : 2;
+            Log("her pistol: the cross's %s arm switches the two guns (its functions were left %u, right %u)", arm ? "right" : "left", l, r);
+        }
+        else Log("her pistol: no free arm of the cross (left %u, right %u): the two guns' switch stays on two_guns_fire_fn", l, r);
     }
 }
 static void PistolKit(void)
@@ -3570,7 +3664,7 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
     static int pistolWas = -1;
     static uint32_t pistolOf;
     int pr = pistol ? MagRounds(pistol) : -1;
-    if (pistol != pistolOf) { pistolOf = pistol; pistolWas = pr; }
+    if (pistol != pistolOf) { pistolOf = pistol; pistolWas = pr; InterlockedExchange(&g_bothMode, 0); }   /* a new pistol's selector starts on its own round: TURNS */
     else { if (pr > pistolWas && pistolWas >= 0) FillGun(primary, "her pistol reloaded"); pistolWas = pr; }
     if (InterlockedExchange(&g_modeSaid, 0)) Log("two guns: %s", g_bothMode ? "both guns fire each click" : "the guns take turns, a click each");
 
@@ -3952,6 +4046,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     KbOffInstall();
     ArmSolveInstall();
     InputStepInstall();
+    TextInstall();
     if (hf->code_matches(game + 0x13D0A90, "4C 89 4C 24 20 44 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 41 55 41 56 41 57"))
         s_addMarker = (AddHudMarkerFn)(game + 0x13D0A90);
     else Log("Effective Tactics: the game's ping is not the reviewed code: marks stay unseen");
@@ -4271,6 +4366,10 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     gren.name = "yui/hoshino/grenade";
     gren.damage = api->add_damage(mod, &soft);
     g_grenType = gren.damage ? api->add_projectile(mod, &gren) : 0;
+    HfProjectile both = {sizeof both};
+    both.base = HF_PROJECTILE_SMG37_DEFENDER;
+    both.name = "yui/hoshino/two_guns_both";
+    g_bothRound = api->add_projectile(mod, &both);
     HfDamage chargeDamage = {sizeof chargeDamage};
     chargeDamage.base = HF_DAMAGE_G12_HIGH_EXPLOSIVE_DETONATION;
     chargeDamage.name = "yui/hoshino/grenade_damage";
