@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.70"
+#define VERSION "0.5.71"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -827,6 +827,19 @@ static void ZSpareBack(void)
     g_zSpareSet = 0;
 }
 static volatile LONG g_twoOut, g_bothMode, g_modeSaid;
+/* the round a weapon fires, from its own records: its ProjectileWeapon's, else its WeaponRounds' (a shotgun loaded
+ * shell by shell). get_live on WeaponRounds answered for weapons without one (the Sweeper's round 174 for every gun,
+ * 0.5.57 to 0.5.70), so only a record the weapon has counts. 0: none named (its round comes with an attachment). */
+static uint32_t RoundOf(uint64_t res, const char** from)
+{
+    uint32_t s = 0;
+    const HfProjectileWeapon* pw = res ? (const HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", res, &s) : NULL;
+    if (pw && s >= sizeof *pw && pw->projectile) { if (from) *from = "its ProjectileWeapon"; return pw->projectile; }
+    const HfWeaponRounds* wr = res ? (const HfWeaponRounds*)hf->component_record("WeaponRoundsComponentData", res, &s) : NULL;
+    if (wr && s >= sizeof *wr && wr->primary_projectile) { if (from) *from = "its WeaponRounds"; return wr->primary_projectile; }
+    if (from) *from = "none named";
+    return 0;
+}
 static uint32_t g_bothRound, g_turnsText;
 static void FillGun(uint32_t w, const char* why);
 static void ZPress(void)
@@ -853,11 +866,8 @@ static void ZPress(void)
         uint64_t pres = ResOfWield(slots[0]);
         HfField pf = HF_FIELD(ProjectileWeapon, projectile), rf = HF_FIELD(WeaponRounds, primary_projectile), f = ImpactField();
         HfLiveValue lv;
-        uint32_t r2 = 0;
-        memset(&lv, 0, sizeof lv);
-        if (pres && hf->get_live(self, pres, &rf, &lv) && lv.now.number > 0) r2 = (uint32_t)lv.now.number;
-        memset(&lv, 0, sizeof lv);
-        if (!r2 && pres && hf->get_live(self, pres, &pf, &lv) && lv.now.number > 0) r2 = (uint32_t)lv.now.number;
+        uint32_t r2 = RoundOf(pres, NULL);
+        (void)pf; (void)rf; (void)lv;
         HfValue v = HF_U32(g_heBlast);
         if (r2 && r2 != g_zRound && g_heBlast && hf->set_live(self, r2, &f, &v, HF_LIVE_SHARED))
         {
@@ -1080,7 +1090,14 @@ static PictureSetFn g_pictureOrig;
 static TextSetFn g_textSetOrig;
 static uint64_t g_turnsIcon, g_slotMaterial;
 static uintptr_t g_bothLabel, g_bothPicture, g_turnsLabel;
-static intptr_t g_slotIconAt;   /* a slot's icon element from its label element, once BOTH's two are seen */
+static intptr_t g_slotIconAt;
+static volatile LONG g_menuUp;   /* the weapon function menu is held up (the input step) */
+static TextSetFn g_textNameOrig;
+static void HudSeen(const char* what, uintptr_t element, uint64_t v)
+{
+    static unsigned told;
+    if (g_menuUp && g_twoOut && told < 60) { told++; Log("two guns: menu up: %s element %llx value %016llx", what, (unsigned long long)element, (unsigned long long)v); }
+}   /* a slot's icon element from its label element, once BOTH's two are seen */
 static void TurnsIcon(void)
 {
     if (!g_turnsLabel || !g_slotIconAt || !g_slotMaterial || !g_twoOut) return;
@@ -1092,6 +1109,7 @@ static void TurnsIcon(void)
 static void PictureDetour(uintptr_t element, uint64_t material, uint64_t picture, uint8_t zero)
 {
     g_pictureOrig(element, material, picture, zero);
+    HudSeen("picture", element, picture);
     if (picture == ICON_BUCKSHOT && g_twoOut)
     {
         static unsigned told;
@@ -1105,6 +1123,7 @@ static void PictureDetour(uintptr_t element, uint64_t material, uint64_t picture
 static uintptr_t TextSetDetour(uintptr_t element, uintptr_t text, uintptr_t s3, uintptr_t s4)
 {
     uintptr_t r = g_textSetOrig(element, text, s3, s4);
+    HudSeen("text", element, text);
     if (g_twoOut && (uint32_t)text == TXT_BOTH)
     {
         static unsigned told;
@@ -1121,8 +1140,14 @@ static uintptr_t TextSetDetour(uintptr_t element, uintptr_t text, uintptr_t s3, 
     }
     return r;
 }
+static uintptr_t TextNameDetour(uintptr_t element, uintptr_t text, uintptr_t s3, uintptr_t s4)
+{
+    HudSeen("named text", element, text);
+    return g_textNameOrig(element, text, s3, s4);
+}
 static void TextInstall(void)
 {
+    if (game && hf->code_matches(game + 0x1441C20, "48 83 ec 28 4c 8b d1 48 81 c1 10 01 00 00 e8")) hf->hook(self, game + 0x1441C20, (void*)TextNameDetour, (void**)&g_textNameOrig);
     if (game && hf->code_matches(game + 0x1450230, "48 89 5c 24 10 57 48 83 ec 30 49 8b") &&
         hf->code_matches(game + 0x1441720, "48 83 ec 28 4c 8b d9 39 91 10 01 00 00 0f 84") &&
         !hf->hook(self, game + 0x1450230, (void*)PictureDetour, (void**)&g_pictureOrig))
@@ -1351,6 +1376,7 @@ static void InputStepDetour(void* input)
         wasR = r;
     }
     uint8_t* menu = InputEntry(IN_FN_OPEN);
+    g_menuUp = menu && menu[0];
     int down = fire[0] != 0 && !(menu && menu[0]);
     if (!g_twoOut || !s_twoFire) { wasDown = down; g_leftHeld = g_firing = 0; turn = 0; return; }
     if (down && !wasDown && !g_bothMode) turn = !turn;   /* the first click her pistol's */
@@ -3779,15 +3805,14 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
         HfField sf = HF_FIELD(ProjectileWeapon, fire_single_audio_event);
         memset(&lv, 0, sizeof lv);
         if (hf->get_live(self, res, &sf, &lv) && lv.now.number > 0) sound = (uint32_t)lv.now.number;
-        memset(&lv, 0, sizeof lv);
-        if (hf->get_live(self, res, &rf, &lv) && lv.now.number > 0) round = (uint32_t)lv.now.number;
-        memset(&lv, 0, sizeof lv);
-        if (!round && hf->get_live(self, res, &pf, &lv) && lv.now.number > 0) round = (uint32_t)lv.now.number;
+        const char* from = "";
+        round = RoundOf(res, &from);
+        (void)pf; (void)rf;
         memset(&lv, 0, sizeof lv);
         if (hf->get_live(self, res, &rate, &lv) && lv.now.number > 0) rpm = (float)lv.now.number;
         memset(&lv, 0, sizeof lv);
         if (round && hf->get_live(self, (HfRef)round, &pc, &lv) && lv.now.number >= 1 && lv.now.number <= 32) pellets = (uint32_t)lv.now.number;
-        Log("two guns: the left gun fires %016llx's round %u (%u a shot), %.0f rpm, sound %08x", (unsigned long long)res, round, pellets, (double)rpm, sound);
+        Log("two guns: the left gun fires %016llx's round %u (%s; %u a shot), %.0f rpm, sound %08x", (unsigned long long)res, round, from, pellets, (double)rpm, sound);
     }
     if (!g_leftHeld || !round || !g_aimOk || g_solveW < 0.5f) { if (!g_leftHeld) next = 0; return; }
     if (next > 0 && g_now < next) return;
