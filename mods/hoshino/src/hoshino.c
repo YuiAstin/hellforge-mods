@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.77"
+#define VERSION "0.5.78"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -736,16 +736,17 @@ static void ZOffLeft(const char* why)
     g_zLeftGun = 0;
     g_zLeftLast = 0;
 }
+static int GunRounds(uint32_t w);
 static void ZLeftFrame(void)
 {
     if (!g_zRound2) return;
     if (g_zLeftSpent > 0)
     {
         if (g_now > g_zLeftSpent + 1.5) ZOffLeft("its magazine is spent");
-        else if (ResOfWield(g_zLeftGun) != g_zLeftRes || MagRounds(g_zLeftGun) > 0) ZOffLeft("it was reloaded");
+        else if (ResOfWield(g_zLeftGun) != g_zLeftRes || GunRounds(g_zLeftGun) > 0) ZOffLeft("it was reloaded");
         return;
     }
-    int n = ResOfWield(g_zLeftGun) == g_zLeftRes ? MagRounds(g_zLeftGun) : -1;   /* (its kind first: the rounds read crashes on a removed weapon) */
+    int n = ResOfWield(g_zLeftGun) == g_zLeftRes ? GunRounds(g_zLeftGun) : -1;   /* (its kind first: the rounds read crashes on a removed weapon) */
     if (n < 0) { ZOffLeft("the weapon is gone"); return; }
     if (n > g_zLeftLast) { ZOffLeft("it was reloaded"); return; }
     if (n == 0) g_zLeftSpent = g_now;
@@ -806,32 +807,83 @@ static void ZRounds(uint32_t w);
 /* A weapon loaded round by round (the Sweeper) keeps its loaded rounds in the WeaponRounds manager
  * (game.dll+0x3326CF0: buckets +0x28, size +0x30, empty key +0x34, multiplier +0x38), not in WeaponMagazines: filled by
  * 0x77A6F0 (unused, weapon, rounds), which reads index -1 for a weapon not in the map (Hina's, played) */
-static int RoundsIn(uint32_t w)
+/* its row there, UINT32_MAX when it has none */
+static uint32_t RoundsRow(uint32_t w)
 {
     uintptr_t m = Pointer(game + 0x3326CF0u), buckets;
     uint32_t size = 0, empty = 0, mult = 0;
     if (!w || !m || !ReadAt(m + 0x30, &size, 4) || !ReadAt(m + 0x34, &empty, 4) || !ReadAt(m + 0x38, &mult, 4) || !size || (size & (size - 1)) ||
         size > (1u << 22) || !(buckets = Pointer(m + 0x28)))
-        return 0;
+        return UINT32_MAX;
     for (uint32_t k = 0; k < size; k++)
     {
         uint32_t e[2];
-        if (!ReadAt(buckets + 8ull * ((k + mult * w) & (size - 1)), e, 8)) return 0;
-        if (e[0] == w) return e[1] != UINT32_MAX;
-        if (e[0] == empty) return 0;
+        if (!ReadAt(buckets + 8ull * ((k + mult * w) & (size - 1)), e, 8)) return UINT32_MAX;
+        if (e[0] == w) return e[1];
+        if (e[0] == empty) return UINT32_MAX;
     }
-    return 0;
+    return UINT32_MAX;
+}
+static int RoundsIn(uint32_t w) { return RoundsRow(w) != UINT32_MAX; }
+/* A gun with two tubes of the same round (the Slugger: 8 and 8). MagazineRounds and MagazineCapacity tell of the tube in
+ * use only, and the game goes to the other one by itself (SpendRound, on an empty tube), so the left gun stopped at half
+ * its rounds. now: the rounds in each (+8 of the shared row), mine: this machine's own count of them (+4 of its row). */
+typedef struct Tubes { int32_t *now, *mine; int full[2]; uint32_t net; } Tubes;
+static int TwoTubes(uint32_t w, Tubes* t)
+{
+    uint32_t row = MagIn(w) ? UINT32_MAX : RoundsRow(w);
+    uintptr_t m = Pointer(game + 0x3326CF0u), ds = m ? Pointer(m + 0x40) : 0, mine = m ? Pointer(m + 0x50) : 0, now = m ? Pointer(m + 0x58) : 0;
+    uintptr_t d = row != UINT32_MAX && ds ? Pointer(ds + 8ull * row) : 0;
+    HfFn_WeaponRoundsRecord of = hf_fn_WeaponRoundsRecord(self);
+    const uint8_t* rec = d && of ? (const uint8_t*)of((void*)d) : NULL;
+    uint32_t round[2], tubes = 0;
+    float cap[2], over[2];
+    if (!rec || !mine || !now || !ReadAt((uintptr_t)rec + 0x40, round, 8) || !ReadAt((uintptr_t)rec + 0x48, cap, 8) || !ReadAt((uintptr_t)rec + 0x60, over, 8) ||
+        !ReadAt(mine + 0x18ull * row, &tubes, 4) || !ReadAt(d + 0x10, &t->net, 4) || tubes != 2 || !round[0] || round[0] != round[1])
+        return 0;
+    for (int k = 0; k < 2; k++)
+    {
+        t->full[k] = over[k] >= 1 && over[k] < 10000 ? (int)over[k] : cap[k] >= 1 && cap[k] < 10000 ? (int)cap[k] : 0;
+        if (!t->full[k]) return 0;
+    }
+    t->now = (int32_t*)(now + 0x14ull * row + 8);
+    t->mine = (int32_t*)(mine + 0x18ull * row + 4);
+    int32_t check[2];
+    return ReadAt((uintptr_t)t->now, check, 8) && ReadAt((uintptr_t)t->mine, check, 8);
+}
+/* a gun's rounds: both its tubes when it has two of the same, else its magazine's */
+static int GunRounds(uint32_t w)
+{
+    Tubes t;
+    if (!w) return -1;
+    if (TwoTubes(w, &t)) return (t.now[0] > 0 ? t.now[0] : 0) + (t.now[1] > 0 ? t.now[1] : 0);
+    return MagRounds(w);
 }
 static int RoundsCapacity(uint32_t w)
 {
+    Tubes t;
+    if (TwoTubes(w, &t)) return t.full[0] + t.full[1];
     HfFn_MagazineCapacity capacity = hf_fn_MagazineCapacity(self);
     int32_t c = capacity && RoundsIn(w) ? capacity(NULL, w) : 0;
     return c > 0 ? c : -1;
 }
+/* filled: both tubes, each to its own capacity, told to the others as the game tells a tube's rounds (0x77A6F0) */
 static int RoundsFill(uint32_t w, int32_t rounds)
 {
     typedef void (*SetRounds)(void* unused, uint32_t weapon, int32_t rounds);
+    static const uint32_t field[2] = {0x4EC5B95u, 0xE525FA9Cu};
+    HfFn_QueueFieldWrite tell = hf_fn_QueueFieldWrite(self);
+    Tubes t;
     if (!RoundsIn(w) || rounds <= 0) return 0;
+    if (TwoTubes(w, &t))
+    {
+        for (int k = 0; k < 2; k++)
+        {
+            t.now[k] = t.mine[k] = t.full[k];
+            if (tell) tell(t.net, field[k], &t.now[k]);
+        }
+        return 1;
+    }
     ((SetRounds)(game + 0x77A6F0u))(NULL, w, rounds);
     return 1;
 }
@@ -874,7 +926,7 @@ static void ZPress(void)
     /* what she holds: the weapon event's (her inventory's selection read 0 in play), and its slot */
     uint32_t w = g_heldEntity, me = atomic_load(&g_avatar), slots[3] = {0};
     uintptr_t rec = me ? InventoryRecord(me) : 0;
-    int have = w ? MagRounds(w) : -1, k = -1;
+    int have = w ? GunRounds(w) : -1, k = -1;
     if (have < 0) { Log("Z: what she holds (%u, %016llx) has no magazine", w, (unsigned long long)g_heldRes); return; }
     if (rec && ReadAt(rec, slots, sizeof slots)) for (int i = 0; i < 3; i++) if (slots[i] == w) k = i;
     if (k < 0) { Log("Z: what she holds is not in her primary or support slot"); return; }
@@ -902,7 +954,7 @@ static void ZPress(void)
             g_zRound2 = r2;
             g_zLeftGun = slots[0];
             g_zLeftRes = pres;
-            g_zLeftLast = MagRounds(slots[0]);
+            g_zLeftLast = GunRounds(slots[0]);
             g_zLeftSpent = 0;
         }
         /* her pistol's BOTH round (the selector's), high explosive too */
@@ -971,7 +1023,7 @@ static void ZCopyFrame(void)
     }
     /* ZS_TAKEN: its magazine filled once the game has it, and its rounds made high explosive */
     if (slots[g_zSlot - 1] != copy) { if (g_now > g_zAt) ZEnd("the copy was not taken"); return; }
-    int byRounds = !MagIn(copy) && RoundsIn(copy), cap = byRounds ? RoundsCapacity(copy) : MagCapacity(copy), have = MagRounds(copy);
+    int byRounds = !MagIn(copy) && RoundsIn(copy), cap = byRounds ? RoundsCapacity(copy) : MagCapacity(copy), have = GunRounds(copy);
     if (cap <= 0 || have < 0) { if (g_now > g_zAt) ZEnd("the copy's magazine could not be read"); return; }
     if (cap > have) { if (byRounds) RoundsFill(copy, cap); else MagAdd(copy, cap - have); }
     ZRounds(copy);
@@ -980,7 +1032,7 @@ static void ZCopyFrame(void)
 }
 static void ZRounds(uint32_t w)
 {
-    g_zLast = MagRounds(w);
+    g_zLast = GunRounds(w);
     g_zHits = g_zBlasts = 0;
     atomic_store(&g_heIn, 0);
     g_heOut = 0;
@@ -1037,7 +1089,7 @@ static void ZFrame(void)
     /* the game's rounds read crashes on a removed weapon (played: the swap key removed Z's copy of her pistol and the
      * next read crashed at game.dll+0x198B7B1): its kind read first, which only reads memory */
     if (ResOfWield(w) != g_zWeaponRes) { ZOff("the weapon is gone"); return; }
-    int n = MagRounds(w);
+    int n = GunRounds(w);
     if (n < 0) { ZOff("the weapon is gone"); return; }
     if (n > g_zLast) { ZOff("she reloaded"); return; }
     if (n == 0) { ZOff("its magazine is spent"); return; }
@@ -2531,7 +2583,7 @@ static void CFrame(void)
         break;
     case C_DRAW:
         /* a spawned weapon comes with an empty magazine (played): filled once it is in hand, when the magazine map has it */
-        if (IsPistol(g_heldRes) && g_cNew && g_heldEntity == g_cNew) { FillUp(g_cNew); Log("C: her pistol filled (%d rounds)", MagRounds(g_cNew)); g_cNew = 0; }
+        if (IsPistol(g_heldRes) && g_cNew && g_heldEntity == g_cNew) { FillUp(g_cNew); Log("C: her pistol filled (%d rounds)", GunRounds(g_cNew)); g_cNew = 0; }
         if (IsPistol(g_heldRes)) { g_c = C_FIRE; g_cFired = 0; g_cAt = g_now + 0.3; break; }
         if (g_now > g_cAt) CAbort("her pistol did not come to hand");
         break;
@@ -2540,7 +2592,7 @@ static void CFrame(void)
         if (!g_cFired)
         {
             /* Suppression Attacks: C reloads her at once, and her next hit sets off a blast */
-            int cap = MagCapacity(g_heldEntity), have = MagRounds(g_heldEntity);
+            int cap = MagCapacity(g_heldEntity), have = GunRounds(g_heldEntity);
             if (cap > have && have >= 0) MagAdd(g_heldEntity, cap - have);
             g_firstShotBlast = 1;
             g_cLeft = s_cCd;
@@ -2703,7 +2755,7 @@ static void RapidFireFrame(void)
     uint32_t me = atomic_load(&g_avatar), w = 0;
     uintptr_t rec = me ? InventoryRecord(me) : 0;
     if (!rec || !ReadAt(rec + 0x10, &w, 4) || !w || !ResOf(w)) w = g_heldEntity;
-    int n = w && ResOf(w) ? MagRounds(w) : -1;
+    int n = w && ResOf(w) ? GunRounds(w) : -1;
     if (w != g_lastMagOf) { g_lastMagOf = w; g_lastMag = n; return; }
     if (g_lastMag > 0 && n == 0)
     {
@@ -3736,22 +3788,18 @@ static int TwoReach(uint32_t me, float xf[16])
 static void FillGun(uint32_t w, const char* why)
 {
     if (!w) return;
-    if (MagIn(w)) { int cap = MagCapacity(w), have = MagRounds(w); if (cap > have && have >= 0) MagAdd(w, cap - have); }
+    if (MagIn(w)) { int cap = MagCapacity(w), have = GunRounds(w); if (cap > have && have >= 0) MagAdd(w, cap - have); }
     else if (RoundsIn(w)) { int cap = RoundsCapacity(w); if (cap > 0) RoundsFill(w, cap); }
     else { static unsigned told; if (told++ < 3) Log("two guns: %u could not be filled (%s): no magazine or rounds found", w, why); return; }
     static unsigned told2;
-    if (told2++ < 40) Log("two guns: her left gun filled (%s): %d rounds", why, MagRounds(w));
+    if (told2++ < 40) Log("two guns: her left gun filled (%s): %d rounds", why, GunRounds(w));
 }
 /* a weapon unit's muzzle and the way it points: the node "muzzle" (the weapon record's fire_node), else
  * "attach_muzzle"; of its axes the one that runs from the unit's root to it (the barrel), so no axis is assumed */
-static const float* MuzzlePose(uint32_t unit)
-{
-    const float* m = unit ? TwoHand(unit, "muzzle") : NULL;
-    return m || !unit ? m : TwoHand(unit, "attach_muzzle");
-}
 static int MuzzleLine(uint32_t unit, float at[3], float dir[3])
 {
-    const float* m = MuzzlePose(unit);
+    const float* m = unit ? TwoHand(unit, "muzzle") : NULL;
+    if (!m) m = unit ? TwoHand(unit, "attach_muzzle") : NULL;
     const float* r = unit && m ? kb_offWorldPose(unit, 0) : NULL;
     if (!m || !r) return 0;
     float v[3] = {m[12] - r[12], m[13] - r[13], m[14] - r[14]};
@@ -3805,34 +3853,62 @@ static void EntitySound(uint32_t entity, uint32_t event)
     ((uint64_t (*)(void*, uint32_t, void*, uint64_t))api->post)((void*)world, event, object, 0);
     if (told++ < 2) Log("two guns: the left gun's sound %08x posted %s", event, at ? "at her" : "on the world's default source");
 }
-/* the left gun's muzzle: on its copy or a part of it; pose: that joint's, as it stands in the world */
-static int LeftMuzzle(float at[3], float pose[16])
+/* the left gun's muzzle: on its copy or a part of it */
+static int LeftMuzzle(float at[3])
 {
     float d[3];
-    uint32_t unit = g_two.root.unit && MuzzleLine(g_two.root.unit, at, d) ? g_two.root.unit : 0;
-    for (int i = 0; i < g_two.parts && !unit; i++) if (g_two.part[i].unit && MuzzleLine(g_two.part[i].unit, at, d)) unit = g_two.part[i].unit;
-    const float* m = MuzzlePose(unit);
-    if (!m) return 0;
-    memcpy(pose, m, 16 * sizeof(float));
-    pose[3] = pose[7] = pose[11] = 0;
-    pose[15] = 1;
-    return 1;
+    if (g_two.root.unit && MuzzleLine(g_two.root.unit, at, d)) return 1;
+    for (int i = 0; i < g_two.parts; i++) if (g_two.part[i].unit && MuzzleLine(g_two.part[i].unit, at, d)) return 1;
+    return 0;
 }
-/* A gun's own muzzle flash at a muzzle, seen here only: the engine's create_particles (docs/research/particle-freeze.md),
- * as the game makes a projectile's own effects. A flash not loaded is left out. */
-static void MuzzleFlash(uint64_t effect, const float pose[16])
+/* The left gun's muzzle flash and shot effects, seen here only, both begun by the game's own 0x1779A10:
+ *  - the ProjectileWeapon record's flash (+0xE0). The world holds one such effect for each kind of flash, and a shot
+ *    moves it to the muzzle and sets off its event F5EACFD8 (0x6128B0): made without the event, it shows nothing.
+ *  - the eight shot effects of the WeaponData record (+0x1F8, 0x30 bytes each), begun on the gun's unit at a joint each
+ *    names (0x7533C0): begun on her copy of the gun. */
+typedef struct ShotEffect { uint64_t effect; float offset[3], turn[3]; uint32_t joint, event, link, flags; } ShotEffect;
+_Static_assert(sizeof(ShotEffect) == 0x30, "the game's effect record");
+#define START_EFFECT 0x1779A10u
+static void MuzzleFlash(uint32_t weapon, uint32_t copy, const float from[3], const float dir[3])
 {
-    uintptr_t world = Pointer(game + 0x346BFA0u), eng = Pointer(game + 0x3326308u), api = eng ? Pointer(eng + 8) : 0, make = api ? Pointer(api + 0x280) : 0;
-    HfFn_CanGetResource can = hf_fn_CanGetResource(self);
-    static unsigned told;
-    if (!effect) return;
-    if (!world || !make || !can || !can(UINT64_C(0xA8193123526FAD64) /* particles */, effect))
+    typedef int32_t (*StartEffect)(void* world, uint32_t unit, const void* effect, const float place[4], const float turn[4]);
+    static const float place[4] = {0, 0, 0, 0}, turn[4] = {0, 0, 0, 1};
+    static int code = -1;
+    static uint64_t saidFor;
+    if (code < 0)
     {
-        if (told++ < 3) Log("two guns: the left gun's muzzle flash %016llx is not loaded: none shown", (unsigned long long)effect);
-        return;
+        code = hf->code_matches(game + START_EFFECT, "4C 8B DC 49 89 5B 10 55 56 57 41 54 41 55 41 56 41 57 49 8D AB C8 FD FF") != 0;
+        if (!code) Log("two guns: the game's effects are not the reviewed code: no muzzle flash on the left gun");
     }
-    for (int i = 0; i < 16; i++) if (!isfinite(pose[i])) return;
-    ((uint32_t (*)(void*, uint64_t, const float*))make)((void*)world, effect, pose);
+    uintptr_t world = Pointer(game + 0x346BFA0u);
+    HfFn_EntityDescriptor desc = hf_fn_EntityDescriptor(self);
+    HfFn_WeaponDataRecord data = hf_fn_WeaponDataRecord(self);
+    HfFn_CanGetResource can = hf_fn_CanGetResource(self);
+    const uint8_t* d = code && desc ? (const uint8_t*)desc(weapon) : NULL;
+    const uint8_t* rec = d && data ? (const uint8_t*)data((void*)d) : NULL;
+    if (!world || !rec || !can || !copy || !KbOffLive(copy)) return;
+    int found = 0, begun = 0, flashed = 0;
+    HfFn_ProjectileWeaponRecord shot = hf_fn_ProjectileWeaponRecord(self);
+    const uint8_t* pw = shot ? (const uint8_t*)shot((void*)d) : NULL;
+    ShotEffect flash = {0, {0, 0.1f, 0}, {0, 0, 0}, 0, 0xF5EACFD8u, 0, 1 | 8 /* turned; at the place given */};
+    if (pw && ReadAt((uintptr_t)pw + 0xE0, &flash.effect, 8) && flash.effect && can(UINT64_C(0xA8193123526FAD64) /* particles */, flash.effect))
+    {
+        float yaw = atan2f(-dir[0], dir[1]) / 2, up = asinf(dir[2] > 1 ? 1 : dir[2] < -1 ? -1 : dir[2]) / 2;
+        float at[4] = {from[0], from[1], from[2], 1};
+        float q[4] = {cosf(yaw) * sinf(up), sinf(yaw) * sinf(up), sinf(yaw) * cosf(up), cosf(yaw) * cosf(up)};   /* +Y along the shot */
+        if (isfinite(q[0] + q[1] + q[2] + q[3] + at[0] + at[1] + at[2]))
+            flashed = ((StartEffect)(game + START_EFFECT))((void*)world, copy, &flash, at, q) != 0;
+    }
+    for (int i = 0; i < 8; i++)
+    {
+        const uint8_t* e = rec + 0x1F8 + 0x30 * i;
+        uint64_t effect = 0;
+        if (!ReadAt((uintptr_t)e, &effect, 8) || !effect) continue;
+        found++;
+        if (can(UINT64_C(0xA8193123526FAD64) /* particles */, effect) && ((StartEffect)(game + START_EFFECT))((void*)world, copy, e, place, turn)) begun++;
+        if (saidFor != Quad(d)) Log("two guns: the left gun's shot effect %d is %016llx at joint %08x", i, (unsigned long long)effect, Word(e + 0x20));
+    }
+    if (saidFor != Quad(d)) { saidFor = Quad(d); Log("two guns: the left gun's muzzle flash %016llx %s; %d shot effects, %d begun on its copy %08x", (unsigned long long)flash.effect, flashed ? "shown" : "NOT shown", found, begun, copy); }
 }
 /* A carried gun's own round, fired as its Helldiver's. hf->spawn_projectile takes only the rounds whose packages
  * HellForge has listed, a quarter of them: the Slugger's is not one, nor are most primaries'. A gun a Helldiver
@@ -3884,7 +3960,7 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
     static int pistolWas = -1;
     static double fillAt;
     static uint32_t pistolOf;
-    int pr = pistol ? MagRounds(pistol) : -1;
+    int pr = pistol ? GunRounds(pistol) : -1;
     if (pistol != pistolOf) { pistolOf = pistol; pistolWas = pr; fillAt = 0; if (InterlockedExchange(&g_bothMode, 0)) InterlockedExchange(&g_modeSaid, 1); }   /* a new pistol's selector starts on its own round: TURNS */
     else { if (pr > pistolWas && pistolWas >= 0) { fillAt = 0; FillGun(primary, "her pistol reloaded"); } pistolWas = pr; }
     if (InterlockedExchange(&g_reloadPressed, 0) && pr >= 0 && fillAt == 0)
@@ -3901,7 +3977,6 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
 
     static uint64_t infoFor;
     static uint32_t round, pellets, sound;
-    static uint64_t flash;
     static float rpm;
     static double next;
     static unsigned shots, told;
@@ -3918,16 +3993,13 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
         memset(&lv, 0, sizeof lv);
         if (hf->get_live(self, res, &sf, &lv) && lv.now.number > 0) sound = (uint32_t)lv.now.number;
         const char* from = "";
-        uint32_t stride = 0;
-        const HfProjectileWeapon* gun = (const HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", res, &stride);
-        flash = gun && stride >= sizeof *gun ? gun->muzzle_flash : 0;
         round = RoundOf(res, &from);
         (void)pf; (void)rf;
         memset(&lv, 0, sizeof lv);
         if (hf->get_live(self, res, &rate, &lv) && lv.now.number > 0) rpm = (float)lv.now.number;
         memset(&lv, 0, sizeof lv);
         if (round && hf->get_live(self, (HfRef)round, &pc, &lv) && lv.now.number >= 1 && lv.now.number <= 32) pellets = (uint32_t)lv.now.number;
-        Log("two guns: the left gun fires %016llx's round %u (%s; %u a shot), %.0f rpm, sound %08x, muzzle flash %016llx", (unsigned long long)res, round, from, pellets, (double)rpm, sound, (unsigned long long)flash);
+        Log("two guns: the left gun fires %016llx's round %u (%s; %u a shot), %.0f rpm, sound %08x", (unsigned long long)res, round, from, pellets, (double)rpm, sound);
     }
     /* a click waits up to 0.4 s for her arm to come out (75 ms from her side: a quick click was over by then) */
     static double clickUntil;
@@ -3937,20 +4009,16 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
     if (!round || !g_aimOk || g_solveW < 0.5f) return;
     if (next > 0 && g_now < next) return;
     clickUntil = 0;
-    HfFn_MagazineRounds rounds = hf_fn_MagazineRounds(self);
     HfFn_SpendRound spend = hf_fn_SpendRound(self);
     void* wm = hf_global_WeaponManager(self);
-    int have = rounds && wm ? rounds(wm, primary) : -1;
-    (void)rounds;
-    if (have == 0) { if (told < 3) { told++; Log("two guns: the left gun's magazine is empty (reload her primary)"); } next = g_now + 0.3; return; }
+    int have = GunRounds(primary);
+    if (have == 0) { if (told < 20) { told++; Log("two guns: the left gun's magazine is empty (reload her primary)"); } next = g_now + 0.3; return; }
     /* as the game fires a gun (docs/research/aiming.md): from its muzzle, the way the muzzle points. The left gun is
      * kept parallel to her pistol, so its shots go the way her pistol's muzzle points (0.5.59 flew toward a point 40 m
      * down her aim_weapon's line from her right hand: off target) */
     float from[3], d[3], pa[3];
     if (!MuzzleLine(pistolUnit, pa, d)) { static unsigned t2; if (t2++ < 3) Log("two guns: her pistol's muzzle was not found: the left gun waits"); return; }
-    float muzzle[16];
-    int shown = LeftMuzzle(from, muzzle);
-    if (!shown)
+    if (!LeftMuzzle(from))
     {
         const float* lh = TwoHand(g_solveArms ? g_solveArms : g_solveBody, "attach_hand_l");
         if (!lh) return;
@@ -3973,9 +4041,9 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
      * shotgun was not: 0.5.57 crashed on its missing row; and below 1 it refills rather than takes) */
     if (spend && wm && have > 0) spend(wm, primary);
     EntitySound(atomic_load(&g_avatar), sound);
-    if (shown) MuzzleFlash(flash, muzzle);
+    MuzzleFlash(primary, g_two.root.unit, from, d);
     shots++;
-    if (shots <= 20 || shots % 100 == 0) Log("two guns: the left gun has fired %u shots (magazine %d before this one)", shots, have);
+    if (shots <= 60 || shots % 100 == 0) Log("two guns: the left gun has fired %u shots (magazine %d before this one)", shots, have);
     double every = 60.0 / (rpm > 30 ? rpm : 600);
     next = (next > 0 && g_now - next < every ? next : g_now) + every;
 }
