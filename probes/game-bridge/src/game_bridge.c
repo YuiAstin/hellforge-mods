@@ -9,7 +9,8 @@
  *   alive.txt   rewritten every 2 s: the version, the time, in a mission or not, the last number done
  *   shots\      screenshots, <number>-<name>.jpg
  * Commands: ping; where; key <name> [ms]; focus; shot [name] [width]; pose <unit hex> <joint>; kids <unit hex>;
- * note <text>; trace on|off (logs calls into the game's mission start to trace.txt). Only these: the file cannot make the game do anything else. Never shipped with a release. */
+ * note <text>; trace on|off (logs calls into the game's mission start to trace.txt); mission list|planet|strats|start
+ * (starts a mission without the war table or the Hellpods, alone in the session only). Only these: the file cannot make the game do anything else. Never shipped with a release. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -18,7 +19,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.3.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -373,6 +374,177 @@ static uint32_t MyUnit(void)
     return me && Descriptor(me, d) ? Word(d + 12) : 0;
 }
 static unsigned State(void) { return hf->size >= offsetof(HfApi, game_state) + sizeof hf->game_state ? (unsigned)hf->game_state(self) : 99u; }
+/* ---- starting a mission without the war table or the Hellpods ---------------------------------------------------
+ * Why: a test needs a mission, and getting into one took a person with a mouse. The ship's menu can start the
+ * tutorial from anywhere on the ship; this takes the same steps with a mission from the war table's own list.
+ * Only as the host of a session with nobody else in it (the game's own check for that menu entry). */
+#define MIS_SESSION 0x347CEF0u  /* pointer: the session */
+#define MIS_WAR 0x347CEE8u      /* pointer: the war (planets, the missions on offer, the one chosen) */
+#define MIS_MENUS 0x347CE28u    /* pointer: the menus */
+#define MIS_LOADOUTS 0x347CE50u /* pointer: each player's loadout (rows of 0x1690: peer, +0x38 the loadout) */
+#define MIS_KINDS 0x3773450u    /* mission types, rows of 0x380 (+4 the kind) */
+#define MIS_ROWS 0xF9A10u       /* in the war: missions on offer, rows of 0x4C (+0x2C place, +0x30 type, +0x34 seed, +0x3C difficulty) */
+#define MIS_ROW_COUNT 0xFFC08u
+static const TraceFn kMission[] = {
+    {"alone and hosting on the ship", 0x18FB6D0, "48 8b 0d 19 18 b8 01 48 8b 81 a8 b3 00 00"},
+    {"choose a mission", 0x12DB270, "4c 8b dc 53 57 41 57 48 81 ec e0 0c 00 00"},
+    {"the mission's text form", 0x12D2CF0, "40 53 55 56 48 81 ec 30 01 00 00 48 8b 05"},
+    {"set the session's mission", 0x1350180, "48 89 5c 24 18 57 48 83 ec 30 48 8b 1d 5f"},
+    {"set the drop point", 0x1350540, "48 89 5c 24 18 48 89 4c 24 08 56 48 83 ec 40"},
+    {"close the menus", 0x14C0160, "48 89 5c 24 18 48 89 74 24 20 57 48 83 ec 20 48 8b f9"},
+    {"open a menu", 0x1326290, "48 89 5c 24 08 57 48 83 ec 20 48 8b 3d 87"},
+    {"start the transition", 0x1350680, "40 53 48 83 ec 70 48 8b 81 a8 b3 00 00 8b da"},
+    {"set a player's loadout", 0x13620A0, "48 8b c4 48 89 58 08 55 56 57 41 54 41 55"},
+    {"a stratagem's uses", 0x879550, "40 53 55 56 57 41 56 48 81 ec 40 0a 00 00"},
+    {"a stratagem's number", 0x11F2490, "85 c9 74 65 ba 01 00 00 00 4c 8d 0d"},
+};
+enum { MF_READY, MF_CHOOSE, MF_TEXT, MF_SET, MF_DROP, MF_CLOSE, MF_OPEN, MF_GO, MF_LOADOUT, MF_USES, MF_STRAT };
+#define MIS_FN(i) ((void*)(game + kMission[i].rva))
+static uint32_t g_strats[4];
+static int g_stratCount;
+
+static int MissionCodeOk(unsigned long long n)
+{
+    for (unsigned i = 0; i < sizeof kMission / sizeof kMission[0]; i++)
+        if (!hf->code_matches(game + kMission[i].rva, kMission[i].pin)) { Answer(n, 0, "'%s' (game.dll+0x%X) is not the reviewed code: nothing done", kMission[i].name, kMission[i].rva); return 0; }
+    return 1;
+}
+static int32_t Int(uintptr_t at) { int32_t v = -1; return ReadAt(at, &v, 4) ? v : -1; }
+static int KindOf(int32_t type) { uint8_t k = 0; return type >= 0 && type < 0xA2 && ReadAt(game + MIS_KINDS + 4 + (uintptr_t)type * 0x380, &k, 1) ? k : 0; }
+static uintptr_t RowOf(uintptr_t war, int32_t place, int32_t difficulty)
+{
+    int32_t rows = Int(war + MIS_ROW_COUNT);
+    for (int32_t i = 0; i < rows && i < 256; i++)
+    {
+        uintptr_t r = war + MIS_ROWS + (uintptr_t)i * 0x4C;
+        if (Int(r + 0x2C) == place && Int(r + 0x3C) == difficulty) return r;
+    }
+    return 0;
+}
+static void Choose(uintptr_t war, int32_t planet, int32_t place, int32_t difficulty, float x, float y)
+{
+    uint64_t peer = 0;
+    int32_t fx, fy;
+    ReadAt(war + 0x1F8078, &peer, 8);
+    memcpy(&fx, &x, 4);
+    memcpy(&fy, &y, 4);
+    ((void (*)(uintptr_t, uint64_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint8_t, int32_t, int32_t))MIS_FN(MF_CHOOSE))(
+        war, peer, planet, planet, Int(war + 0x17A2A0), place, difficulty, Int(war + 0x17A2AC), place >= 0, fx, fy);
+}
+static void MissionStart(unsigned long long n, uintptr_t war, uintptr_t session, int32_t place, int32_t difficulty, float x, float y)
+{
+    int32_t planet = Int(war + 0x17A298), rows = Int(war + MIS_ROW_COUNT);
+    if (planet < 0) { Answer(n, 0, "the ship is at no planet: 'mission planet <number>' first"); return; }
+    if (place < 0)
+    {
+        /* the one chosen at the war table, or else the easiest on offer */
+        place = Int(war + 0x17A2A4);
+        difficulty = Int(war + 0x17A2A8);
+        if (place < 0 || !RowOf(war, place, difficulty))
+        {
+            place = -1;
+            for (int32_t i = 0; i < rows && i < 256; i++)
+            {
+                uintptr_t r = war + MIS_ROWS + (uintptr_t)i * 0x4C;
+                if (Int(r + 0x2C) >= 0 && (place < 0 || Int(r + 0x3C) < difficulty)) { place = Int(r + 0x2C); difficulty = Int(r + 0x3C); }
+            }
+        }
+    }
+    if (place < 0 || !RowOf(war, place, difficulty)) { Answer(n, 0, "no such mission on planet %d (%d on offer; 'mission list' shows them)", planet, rows); return; }
+
+    /* this player's loadout, found before anything is changed */
+    uint64_t peer = 0, who = 0;
+    uintptr_t players = Pointer(game + MIS_LOADOUTS), loadout = 0;
+    int32_t count = players ? Int(players + 0x2D200) : 0;
+    ReadAt(session + 0xB398, &peer, 8);
+    for (int32_t i = 0; i < count && i < 32; i++)
+        if (ReadAt(players + (uintptr_t)i * 0x1690, &who, 8) && who == peer) { loadout = players + (uintptr_t)i * 0x1690 + 0x38; break; }
+    if (!loadout) { Answer(n, 0, "this player has no loadout yet (%d players known): wait until you stand on the ship", count); return; }
+
+    Choose(war, planet, place, difficulty, x, y);
+    uintptr_t row = RowOf(war, place, difficulty);
+    struct { uint64_t length; const char* text; } form = {0, NULL};
+    if (row) ((void* (*)(uintptr_t, void*, int32_t, int32_t, int32_t))MIS_FN(MF_TEXT))(war, &form, planet, place, difficulty);
+    if (!(uint32_t)form.length || !form.text) { Answer(n, 0, "the game made no mission of place %d difficulty %d on planet %d: not started", place, difficulty, planet); return; }
+    int32_t type = Int(row + 0x30), seed = Int(row + 0x34);
+    float drop[3] = {x, y, 0};
+    ((void (*)(uint32_t, const char*))MIS_FN(MF_SET))((uint32_t)form.length, form.text);
+    ((void (*)(uint64_t, const float*))MIS_FN(MF_DROP))(0, drop);
+
+    *(volatile uint32_t*)(session + 0x164A0) = 0;
+    *(volatile uint32_t*)(session + 0x164A8) = 0;
+    *(volatile uint32_t*)(session + 0x159CC) = 0;
+    ((void (*)(uintptr_t))MIS_FN(MF_CLOSE))(Pointer(game + MIS_MENUS) + 0x4288);
+    ((void (*)(uint64_t, uint32_t))MIS_FN(MF_OPEN))(0, 2);   /* the mission's loading screen */
+    ((void (*)(uintptr_t, uint32_t))MIS_FN(MF_GO))(session, 3);
+
+    if (g_stratCount)
+    {
+        memset((void*)(loadout + 0x188), 0, 0x30 * 16);
+        for (int i = 0; i < g_stratCount; i++)
+        {
+            uintptr_t s = loadout + 0x188 + (uintptr_t)i * 0x30;
+            *(uint32_t*)s = g_strats[i];
+            *(int32_t*)(s + 4) = ((int32_t (*)(uintptr_t, uint64_t, uint32_t, uint8_t))MIS_FN(MF_USES))(Pointer(game + 0x33264F8), peer, g_strats[i], 0);
+            *(uint8_t*)(s + 9) = 1;
+        }
+        *(uint32_t*)(loadout + 0x788) = (uint32_t)g_stratCount;
+    }
+    ((void (*)(uint64_t, uint64_t, uintptr_t, uint8_t))MIS_FN(MF_LOADOUT))(0, peer, loadout, 1);
+    Answer(n, 1, "starting: planet %d place %d difficulty %d type %d kind %d seed %08x, drop at %.1f %.1f, %d stratagems", planet, place, difficulty, type, KindOf(type), (uint32_t)seed,
+           (double)x, (double)y, Int(loadout + 0x788));
+}
+static void Mission(unsigned long long n, const char* line)
+{
+    char what[32] = "", a[4][32] = {"", "", "", ""};
+    int words = sscanf(line, "%*s %31s %31s %31s %31s %31s", what, a[0], a[1], a[2], a[3]) - 1;
+    if (!MissionCodeOk(n)) return;
+    uintptr_t session = Pointer(game + MIS_SESSION), war = Pointer(game + MIS_WAR);
+    if (!session || !war) { Answer(n, 0, "no session or no war yet"); return; }
+    if (!strcmp(what, "list"))
+    {
+        char text[760];
+        int32_t rows = Int(war + MIS_ROW_COUNT);
+        int len = snprintf(text, sizeof text, "planet %d; chosen: place %d difficulty %d; %d on offer (place/difficulty/type/kind):", Int(war + 0x17A298), Int(war + 0x17A2A4), Int(war + 0x17A2A8), rows);
+        for (int32_t i = 0; i < rows && i < 256 && len < (int)sizeof text - 40; i++)
+        {
+            uintptr_t r = war + MIS_ROWS + (uintptr_t)i * 0x4C;
+            len += snprintf(text + len, sizeof text - (size_t)len, " %d/%d/%d/%d", Int(r + 0x2C), Int(r + 0x3C), Int(r + 0x30), KindOf(Int(r + 0x30)));
+        }
+        Answer(n, 1, "%s", text);
+        return;
+    }
+    if (!strcmp(what, "strats"))
+    {
+        uint32_t got[4];
+        for (int i = 0; i < words; i++)
+        {
+            uint32_t v = (uint32_t)strtoul(a[i], NULL, 0);
+            if (v >= 0x96) v = ((uint32_t (*)(uint32_t))MIS_FN(MF_STRAT))(v);
+            if (!v) { Answer(n, 0, "no such stratagem: %s (its number, or its id as 0x...)", a[i]); return; }
+            got[i] = v;
+        }
+        g_stratCount = words > 0 ? words : 0;
+        if (g_stratCount) memcpy(g_strats, got, (size_t)g_stratCount * 4);
+        Answer(n, 1, "%d stratagems for the next start%s", g_stratCount, g_stratCount ? "" : ": the loadout's own");
+        return;
+    }
+    if (strcmp(what, "start") && strcmp(what, "planet")) { Answer(n, 0, "mission list | planet <number> | strats [up to 4] | start [place difficulty [x y]]"); return; }
+    if (State() != HF_STATE_SHIP) { Answer(n, 0, "not on the ship (game state %u)", State()); return; }
+    if (!((uint8_t (*)(void))MIS_FN(MF_READY))()) { Answer(n, 0, "the game would not start one now: only alone in the session, as its host, standing on the ship"); return; }
+    if (Int(session + 0x159CC)) { Answer(n, 0, "the session is already on its way somewhere (step %d)", Int(session + 0x159CC)); return; }
+    if (!strcmp(what, "planet"))
+    {
+        int32_t planet = atoi(a[0]);
+        if (words < 1 || planet < 0 || planet >= 512) { Answer(n, 0, "mission planet <number>"); return; }
+        Choose(war, planet, -1, -1, 0, 0);
+        Answer(n, 1, "at planet %d; %d missions on offer", Int(war + 0x17A298), Int(war + MIS_ROW_COUNT));
+        return;
+    }
+    if (words == 1 || words == 3) { Answer(n, 0, "mission start [place difficulty [x y]]"); return; }
+    MissionStart(n, war, session, words >= 2 ? atoi(a[0]) : -1, words >= 2 ? atoi(a[1]) : -1, words == 4 ? (float)atof(a[2]) : 0, words == 4 ? (float)atof(a[3]) : 0);
+}
+
 static void Do(unsigned long long n, char* line)
 {
     char cmd[32] = "", a1[128] = "", a2[128] = "";
@@ -484,6 +656,7 @@ static void Do(unsigned long long n, char* line)
             if (g_traceCount[i]) len += snprintf(counts + len, sizeof counts - len, "%s%s %ld", len ? "; " : "", kTrace[i].name, (long)g_traceCount[i]);
         Answer(n, 1, "trace %s (%d hooked); calls so far: %s", g_traceOn ? "on" : "off", g_traceHooked, len ? counts : "none");
     }
+    else if (!strcmp(cmd, "mission")) Mission(n, line);
     else if (!strcmp(cmd, "note"))
     {
         const char* rest = strstr(line, "note");
