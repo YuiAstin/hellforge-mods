@@ -9,7 +9,8 @@
  *   alive.txt   rewritten every 2 s: the version, the time, in a mission or not, the last number done
  *   shots\      screenshots, <number>-<name>.jpg
  * Commands: ping; where; key <name> [ms]; turn <right> <down> (moves the mouse, in counts); focus; shot [name] [width]; pose <unit hex> <joint>; kids <unit hex>;
- * note <text>; trace on|off (logs calls into the game's mission start to trace.txt); mission list|planet|strats|start
+ * note <text>; trace on|off (logs calls into the game's mission start to trace.txt); mission list|planet|strats|start;
+ * foe <resource hex> <m ahead> [m right] (an enemy the mission has loaded, facing you); hits on|off (damage and kills to hits.txt)
  * (starts a mission without the war table or the Hellpods, alone in the session only). Only these: the file cannot make the game do anything else. Never shipped with a release. */
 #include <math.h>
 #include <stdarg.h>
@@ -18,8 +19,9 @@
 #include <string.h>
 #include <windows.h>
 #include "hellforge_mod.h"
+#include "hellforge_functions.h"
 
-#define VERSION "0.3.1"
+#define VERSION "0.4.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -371,7 +373,8 @@ static uint32_t MyUnit(void)
 {
     uint8_t d[24];
     uint32_t me = (uint32_t)g_me;
-    return me && Descriptor(me, d) ? Word(d + 12) : 0;
+    /* (the game's own lookup first: HellForge may have moved the records, and the old place can still hold a stale one) */
+    return me && (DescriptorAsk(me, d) || Descriptor(me, d)) ? Word(d + 12) : 0;
 }
 static unsigned State(void) { return hf->size >= offsetof(HfApi, game_state) + sizeof hf->game_state ? (unsigned)hf->game_state(self) : 99u; }
 /* ---- starting a mission without the war table or the Hellpods ---------------------------------------------------
@@ -545,6 +548,65 @@ static void Mission(unsigned long long n, const char* line)
     MissionStart(n, war, session, words >= 2 ? atoi(a[0]) : -1, words >= 2 ? atoi(a[1]) : -1, words == 4 ? (float)atof(a[2]) : 0, words == 4 ? (float)atof(a[3]) : 0);
 }
 
+/* ---- an enemy in front of you, and what it is dealt --------------------------------------------------------------- */
+static volatile LONG g_hitsOn;
+static void HitLine(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+static void HitLine(const char* fmt, ...)   /* (damage comes on the game's threads: one line, one write) */
+{
+    char text[400], path[MAX_PATH + 16];
+    SYSTEMTIME t;
+    va_list a;
+    GetSystemTime(&t);
+    int n = snprintf(text, sizeof text, "%02u:%02u:%02u.%03u\t", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+    va_start(a, fmt);
+    vsnprintf(text + n, sizeof text - (size_t)n - 2, fmt, a);
+    va_end(a);
+    strcat(text, "\n");
+    snprintf(path, sizeof path, "%s\\hits.txt", g_dir);
+    FILE* f = fopen(path, "ab");
+    if (f) { fputs(text, f); fclose(f); }
+}
+static void OnDamage(HfMod* mod, const HfDamageEvent* d, void* user)
+{
+    if (g_hitsOn) HitLine("hit\ttarget %u%s\tkind %u\telement %u\tamount %d\tdealer %u owner %u\tat %.2f %.2f %.2f", d->target, d->target == (uint32_t)g_me ? " (me)" : "", d->kind, d->element,
+                          (int)d->amount, d->dealer, d->owner, (double)d->position[0], (double)d->position[1], (double)d->position[2]);
+}
+static void OnExplosion(HfMod* mod, const HfExplosionEvent* x, void* user)
+{
+    if (g_hitsOn) HitLine("blast\ttype %u\tat %.2f %.2f %.2f", x->type, (double)x->position[0], (double)x->position[1], (double)x->position[2]);
+}
+static void OnKill(HfMod* mod, const HfKillEvent* k, void* user)
+{
+    if (g_hitsOn) HitLine("kill\tvictim %u\tkind %u\tdealer %u", k->victim, k->kind, k->dealer);
+}
+static void Foe(unsigned long long n, uint64_t res, float ahead, float right)
+{
+    static uint8_t context[0x8A0];
+    HfFn_RequestEntitySpawn spawn = hf_fn_RequestEntitySpawn(self);
+    HfFn_CanGetResource can = hf_fn_CanGetResource(self);
+    uint32_t unit = MyUnit(), stride = 0, out = 0;
+    uint64_t looks = 0;
+    const float* me = unit && kb_offCopyReady && KbOffLive(unit) ? kb_offWorldPose(unit, 0) : NULL;
+    uintptr_t rec = hf->component_record("UnitComponentData", res, &stride);
+    if (!g_inMission || !me) { Answer(n, 0, "not in a mission, or your Helldiver was not found"); return; }
+    if (!spawn || !can || !rec || !ReadAt(rec, &looks, 8) || !(can(UINT64_C(0xE0A48D0BE9A7453F), looks) & 1)) { Answer(n, 0, "this mission has not loaded %016llx", (unsigned long long)res); return; }
+    float fx = me[4], fy = me[5], l = sqrtf(fx * fx + fy * fy);   /* the unit's forward: its y axis */
+    if (!(l > 0.1f)) { Answer(n, 0, "your heading could not be read"); return; }
+    fx /= l; fy /= l;
+    struct { uint32_t one, network; float pose[16]; void* context; uint64_t pad; } info;
+    memset(&info, 0, sizeof info);
+    memset(context, 0, sizeof context);
+    info.one = 1;
+    info.network = 0x7FFF;
+    float at[3] = {me[12] + fx * ahead + fy * right, me[13] + fy * ahead - fx * right, me[14] + 1};
+    float m[16] = {-fy, fx, 0, 0, -fx, -fy, 0, 0, 0, 0, 1, 0, at[0], at[1], at[2], 1};
+    memcpy(info.pose, m, sizeof m);
+    info.context = context;
+    spawn(&out, res, &info);
+    if (!out || out == UINT32_MAX) { Answer(n, 0, "no entity came back"); return; }
+    Answer(n, 1, "entity %u at %.1f %.1f %.1f; you at %.1f %.1f %.1f facing %.2f %.2f", out, (double)at[0], (double)at[1], (double)at[2], (double)me[12], (double)me[13], (double)me[14], (double)fx, (double)fy);
+}
+
 static void Do(unsigned long long n, char* line)
 {
     char cmd[32] = "", a1[128] = "", a2[128] = "";
@@ -672,6 +734,18 @@ static void Do(unsigned long long n, char* line)
         Answer(n, 1, "trace %s (%d hooked); calls so far: %s", g_traceOn ? "on" : "off", g_traceHooked, len ? counts : "none");
     }
     else if (!strcmp(cmd, "mission")) Mission(n, line);
+    else if (!strcmp(cmd, "foe"))
+    {
+        float right = 0;
+        sscanf(line, "%*s %*s %*s %f", &right);
+        if (words < 3) { Answer(n, 0, "foe <resource hex> <m ahead> [m right]"); return; }
+        Foe(n, strtoull(a1, NULL, 16), (float)atof(a2), right);
+    }
+    else if (!strcmp(cmd, "hits"))
+    {
+        InterlockedExchange(&g_hitsOn, !strcmp(a1, "on"));
+        Answer(n, 1, "hits %s", g_hitsOn ? "on" : "off");
+    }
     else if (!strcmp(cmd, "note"))
     {
         const char* rest = strstr(line, "note");
@@ -734,6 +808,12 @@ static void OnPlayer(HfMod* mod, const HfPlayerEvent* e, void* user)
     if (e && e->local && e->entity) InterlockedExchange(&g_me, (LONG)e->entity);
 }
 
+/* the weapon event names the Helldiver itself (the spawn event's entity had no record when a mission was started here) */
+static void OnWeapon(HfMod* mod, const HfWeaponEvent* w, void* user)
+{
+    if (w && w->avatar) InterlockedExchange(&g_me, (LONG)w->avatar);
+}
+
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -765,6 +845,10 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf_on_mission_start(mod, OnMission, (void*)1, 0);
     hf_on_mission_end(mod, OnMission, NULL, 0);
     hf_on_player_spawn(mod, OnPlayer, NULL, 0);
+    hf_on_weapon(mod, OnWeapon, NULL, 0);
+    hf_on_damage(mod, OnDamage, NULL, 0);
+    hf_on_explosion(mod, OnExplosion, NULL, 0);
+    hf_on_kill(mod, OnKill, NULL, 0);
     if (!api->on_game_thread(mod, Tick, NULL)) Log("no game-thread update: the bridge does nothing");
     return 0;
 }
