@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.78"
+#define VERSION "0.5.79"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -2747,11 +2747,32 @@ static uint32_t RapidFireTarget(float p[3])
  * enemy above, when she hit one in the last 10 s. What she
  * holds is read from her inventory (the weapon event's entity goes stale after a grenade), its kind first, as a removed
  * gun's rounds read crashes. */
+/* what a blast did, for the log: its enemy's health and its parts' (enemies.md, "Instance") before it and 0.4 s after */
+static struct { uint32_t on; double at; int32_t health, part[38]; } g_blastWas;
+static int BlastRead(uint32_t e, int32_t* health, int32_t part[38])
+{
+    uintptr_t rec = HealthRec(e);
+    return rec && ReadAt(rec + 0x14, health, 4) && ReadAt(rec + 0xF8, part, 38 * 4);
+}
+static void BlastSaid(void)
+{
+    int32_t health = 0, part[38];
+    char parts[160] = "";
+    int at = 0;
+    if (!g_blastWas.on || g_now < g_blastWas.at) return;
+    uint32_t e = g_blastWas.on;
+    g_blastWas.on = 0;
+    if (!BlastRead(e, &health, part)) { Log("Handgun Rapid Fire: enemy %u is gone after the blast", e); return; }
+    for (int i = 0; i < 38 && at < 130; i++)
+        if (part[i] != g_blastWas.part[i]) at += snprintf(parts + at, sizeof parts - (size_t)at, "%s%d: %d to %d", at ? ", " : "; parts ", i, g_blastWas.part[i], part[i]);
+    Log("Handgun Rapid Fire: the blast on enemy %u (%016llx): health %d to %d%s", e, (unsigned long long)ResOfWield(e), g_blastWas.health, health, parts);
+}
 static int g_lastMag = -1;
 static uint32_t g_lastMagOf;
 static void RapidFireFrame(void)
 {
     StruckFrame();
+    BlastSaid();
     uint32_t me = atomic_load(&g_avatar), w = 0;
     uintptr_t rec = me ? InventoryRecord(me) : 0;
     if (!rec || !ReadAt(rec + 0x10, &w, 4) || !w || !ResOf(w)) w = g_heldEntity;
@@ -2768,6 +2789,8 @@ static void RapidFireFrame(void)
         if (no) { if (told++ < 20) Log("Handgun Rapid Fire: her magazine is empty, no blast (%s)", no); }
         else
         {
+            g_blastWas.on = BlastRead(on, &g_blastWas.health, g_blastWas.part) ? on : 0;
+            g_blastWas.at = g_now + 0.4;
             KbOwn(p);
             Act("Handgun Rapid Fire", KbBlast(g_hrfBlast, p));
             if (told++ < 60) Log("Handgun Rapid Fire: her magazine is empty: a blast on enemy %u%s", on, on == g_lastTarget ? "" : " (the nearest: her last target is dead)");
