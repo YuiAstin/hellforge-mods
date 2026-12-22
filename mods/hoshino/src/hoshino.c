@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.75"
+#define VERSION "0.5.76"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1155,7 +1155,8 @@ static void RowsReady(HfMod* mod, HfEvent event, void* user)
         Log(ok ? "C: her grenade %u lands without a blast" : "C: her grenade %u could not all be set (it may blow up or bounce on landing)", g_grenType);
     }
     Log(SetDamage(g_chargeDamage, s_cDamage, s_cAp) ? "C: her grenades deal %.0f at armour penetration %d" : "C: her grenades' damage could not all be set (%.0f, AP %d)", (double)s_cDamage, s_cAp);
-    Log(SetDamage(g_hrfDamage, s_hrfDamage, 4) ? "Handgun Rapid Fire: its blast deals %.0f" : "Handgun Rapid Fire: its damage could not all be set (%.0f)", (double)s_hrfDamage);
+    /* (armour penetration 6, as her grenades: at 4 it dealt a Factory Strider's hull nothing) */
+    Log(SetDamage(g_hrfDamage, s_hrfDamage, 6) ? "Handgun Rapid Fire: its blast deals %.0f" : "Handgun Rapid Fire: its damage could not all be set (%.0f)", (double)s_hrfDamage);
     if (!g_heDamage || !hf->damage_row(g_heDamage)) { Log("Z: the blast's damage row is not there: its blasts deal the gatling shell's damage"); return; }
     HfField sd = HF_FIELD(DamageInfo, standard_damage), dd = HF_FIELD(DamageInfo, durable_damage);
     HfValue v = HF_I32((int32_t)s_zDamage);
@@ -1691,9 +1692,13 @@ static int g_firstShotBlast;   /* Suppression Attacks: the first hit after C set
 static uint32_t g_hrfBlast;
 static void HerHit(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 {
-    if (e->cancel || d->amount <= 0 || d->target == me) return;
-    if (!(IsShot(d) || (MineHit(d) && d->kind != 0))) return;
-    NoteTarget(d);
+    if (e->cancel || d->target == me) return;
+    int shot = IsShot(d);
+    /* her last target: what her shots hit, a hit its armour stops too (a War Strider's plates); of her other hits only one
+     * that deals damage somewhere (a blast's wave reaches enemies 10 m off, and a killing one names no place) */
+    int placed = d->position[0] != 0 || d->position[1] != 0 || d->position[2] != 0;
+    if (placed && (shot || (d->amount > 0 && MineHit(d) && d->kind != 0))) NoteTarget(d);
+    if (d->amount <= 0 || !(shot || (MineHit(d) && d->kind != 0))) return;
     double m = 1;
     if (g_defense)
     {
@@ -2646,17 +2651,40 @@ static void BFrame(void)
 static uint32_t g_killed[KILLED];
 static unsigned g_killedNext;
 static int Killed(uint32_t e) { for (int i = 0; i < KILLED; i++) if (g_killed[i] == e) return 1; return 0; }
-/* where Handgun Rapid Fire's blast goes: her last target's middle, or, when that one is dead (her last rounds often kill
+/* where on her last target her last hit struck, kept in its body's own frame so that it moves and turns with it. A
+ * strider's middle is the air between its legs, and a blast there dealt a War or a Factory Strider nothing. */
+static uint32_t g_struckOn;
+static float g_struckAt[3], g_struckPos[3];
+static void StruckFrame(void)
+{
+    if (!g_lastTarget || !memcmp(g_struckPos, g_lastPos, 12)) return;
+    memcpy(g_struckPos, g_lastPos, 12);
+    uint32_t unit = UnitOf(g_lastTarget);
+    const float* m = unit && kb_offCopyReady && KbOffLive(unit) ? kb_offWorldPose(unit, 0) : NULL;
+    g_struckOn = 0;
+    if (!m) return;
+    for (int a = 0; a < 3; a++) g_struckAt[a] = (g_struckPos[0] - m[12]) * m[4 * a] + (g_struckPos[1] - m[13]) * m[4 * a + 1] + (g_struckPos[2] - m[14]) * m[4 * a + 2];
+    g_struckOn = g_lastTarget;
+}
+static int StruckPlace(float p[3])
+{
+    uint32_t unit = g_struckOn && g_struckOn == g_lastTarget ? UnitOf(g_lastTarget) : 0;
+    const float* m = unit && kb_offCopyReady && KbOffLive(unit) ? kb_offWorldPose(unit, 0) : NULL;
+    if (!m) return 0;
+    for (int k = 0; k < 3; k++) p[k] = m[12 + k] + g_struckAt[0] * m[k] + g_struckAt[1] * m[4 + k] + g_struckAt[2] * m[8 + k];
+    return isfinite(p[0]) && isfinite(p[1]) && isfinite(p[2]);
+}
+/* where Handgun Rapid Fire's blast goes: where her last hit struck her last target, or, when that one is dead (her last rounds often kill
  * it), the living enemy nearest where she last hit, within 12 m. The enemy, 0 none. */
 static uint32_t RapidFireTarget(float p[3])
 {
-    if (g_lastTarget && !Killed(g_lastTarget) && Alive(g_lastTarget) && TargetPos(g_lastTarget, 0, p)) return g_lastTarget;
+    if (g_lastTarget && !Killed(g_lastTarget) && Alive(g_lastTarget) && (StruckPlace(p) || TargetPos(g_lastTarget, 0, p))) return g_lastTarget;
     uint32_t found = 0;
     float best = 12 * 12, q[3];
     for (int k = 0; k < FOES; k++)
     {
         uint32_t e = g_foe[k];
-        if (!e || e == g_lastTarget || Killed(e) || !TargetPos(e, g_foeRes[k], q) || Dist2(q, g_lastPos) >= best || !FoeLiving(e)) continue;
+        if (!e || e == g_lastTarget || Killed(e) || !TargetPos(e, g_foeRes[k], q) || Dist2(q, g_lastPos) >= best || !Alive(e)) continue;
         best = Dist2(q, g_lastPos);
         found = e;
         memcpy(p, q, 12);
@@ -2671,6 +2699,7 @@ static int g_lastMag = -1;
 static uint32_t g_lastMagOf;
 static void RapidFireFrame(void)
 {
+    StruckFrame();
     uint32_t me = atomic_load(&g_avatar), w = 0;
     uintptr_t rec = me ? InventoryRecord(me) : 0;
     if (!rec || !ReadAt(rec + 0x10, &w, 4) || !w || !ResOf(w)) w = g_heldEntity;
