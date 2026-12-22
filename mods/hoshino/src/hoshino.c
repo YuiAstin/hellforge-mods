@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.69"
+#define VERSION "0.5.70"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1069,27 +1069,65 @@ static void FnPressDetour(void* weapons, uint32_t weapon, uint32_t function)
         InterlockedExchange(&g_modeSaid, 1);
     }
 }
-/* the first slot's icon: her pistol's own round's icon (a game row, out of reach) is set on the menu's slot through
- * the game's picture setter (game.dll 0x1450230: element, material, picture; Utility Belt sets its wheel's icons
- * with it); while the two guns are out that icon is swapped for one cartridge as it is set */
+/* the first slot's icon. Her pistol's own round's icon is the placeholder, which the game draws as nothing and does
+ * not set (0.5.69 waited for it at the picture setter, which it never reached). The menu's slots are set through the
+ * game's HUD setters (game.dll 0x1441720 a text, 0x1450230 a picture: element, material, picture; Utility Belt dresses
+ * its wheel with them): BOTH's label and icon show how far a slot's icon element sits from its label element, and the
+ * TURNS label's element, that far on, gets one cartridge. */
 typedef void (*PictureSetFn)(uintptr_t element, uint64_t material, uint64_t picture, uint8_t zero);
+typedef uintptr_t (*TextSetFn)(uintptr_t element, uintptr_t text, uintptr_t s3, uintptr_t s4);
 static PictureSetFn g_pictureOrig;
-static uint64_t g_turnsIcon;
+static TextSetFn g_textSetOrig;
+static uint64_t g_turnsIcon, g_slotMaterial;
+static uintptr_t g_bothLabel, g_bothPicture, g_turnsLabel;
+static intptr_t g_slotIconAt;   /* a slot's icon element from its label element, once BOTH's two are seen */
+static void TurnsIcon(void)
+{
+    if (!g_turnsLabel || !g_slotIconAt || !g_slotMaterial || !g_twoOut) return;
+    static unsigned told;
+    if (told++ < 2) Log("two guns: TURNS's icon: one cartridge on element %llx (its label %llx, %+lld)", (unsigned long long)(g_turnsLabel + g_slotIconAt),
+                        (unsigned long long)g_turnsLabel, (long long)g_slotIconAt);
+    g_pictureOrig(g_turnsLabel + g_slotIconAt, g_slotMaterial, ICON_SLUG, 0);
+}
 static void PictureDetour(uintptr_t element, uint64_t material, uint64_t picture, uint8_t zero)
 {
-    if (picture && picture == g_turnsIcon && g_twoOut)
+    g_pictureOrig(element, material, picture, zero);
+    if (picture == ICON_BUCKSHOT && g_twoOut)
     {
         static unsigned told;
-        if (!told++) Log("two guns: the first slot's icon %016llx shown as one cartridge", (unsigned long long)picture);
-        picture = ICON_SLUG;
+        if (!told++) Log("two guns: BOTH's icon set on element %llx (material %016llx)", (unsigned long long)element, (unsigned long long)material);
+        g_bothPicture = element;
+        g_slotMaterial = material;
+        if (g_bothLabel) g_slotIconAt = (intptr_t)(g_bothPicture - g_bothLabel);
+        TurnsIcon();
     }
-    g_pictureOrig(element, material, picture, zero);
+}
+static uintptr_t TextSetDetour(uintptr_t element, uintptr_t text, uintptr_t s3, uintptr_t s4)
+{
+    uintptr_t r = g_textSetOrig(element, text, s3, s4);
+    if (g_twoOut && (uint32_t)text == TXT_BOTH)
+    {
+        static unsigned told;
+        if (!told++) Log("two guns: BOTH's label set on element %llx", (unsigned long long)element);
+        g_bothLabel = element;
+        if (g_bothPicture) g_slotIconAt = (intptr_t)(g_bothPicture - g_bothLabel);
+    }
+    if (g_twoOut && g_turnsText && (uint32_t)text == g_turnsText)
+    {
+        static unsigned told;
+        if (!told++) Log("two guns: TURNS's label set on element %llx", (unsigned long long)element);
+        g_turnsLabel = element;
+        TurnsIcon();
+    }
+    return r;
 }
 static void TextInstall(void)
 {
-    if (game && hf->code_matches(game + 0x1450230, "48 89 5c 24 10 57 48 83 ec 30 49 8b"))
-        hf->hook(self, game + 0x1450230, (void*)PictureDetour, (void**)&g_pictureOrig);
-    else Log("two guns: the picture setter is not the reviewed code: the first slot has no icon");
+    if (game && hf->code_matches(game + 0x1450230, "48 89 5c 24 10 57 48 83 ec 30 49 8b") &&
+        hf->code_matches(game + 0x1441720, "48 83 ec 28 4c 8b d9 39 91 10 01 00 00 0f 84") &&
+        !hf->hook(self, game + 0x1450230, (void*)PictureDetour, (void**)&g_pictureOrig))
+        hf->hook(self, game + 0x1441720, (void*)TextSetDetour, (void**)&g_textSetOrig);
+    else Log("two guns: the HUD setters are not the reviewed code: the first slot has no icon");
     if (game && hf->code_matches(game + 0x7552D0, "48 89 5c 24 20 44 89 44 24 18 55 56 57 41 56 41 57 48 83 ec 30") &&
         !hf->hook(self, game + 0x7552D0, (void*)FnPressDetour, (void**)&g_fnPressOrig))
         g_fnPressHooked = 1;
