@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-22: Thunderstorm Weather 0.2.1 (first release, for HellForge 0.5)
+
+- First release: thunderstorms as part of the game's own weather. One mission in four gets one, on any planet. It comes in like a sandstorm or a blizzard: the sky darkens, rain sets in, "Thunderstorm In Progress" shows under the compass, and after a few minutes it clears, to return later.
+- While it lasts, lightning strikes around the Helldivers in bursts and chains to what stands near. It hits Helldivers and enemies alike. A bolt about to land near you shows first as a thin bolt, so you can dodge it.
+- In a mission that gets the thunderstorm, it takes the place of the planet's own storm. In the others the planet's weather is unchanged.
+- Settings in thunderstorm-weather.ini: how often, how long, rain or a dry storm, the bolts, their damage and warning, and the thunder's volume.
+- Co-op is built in and not yet tested with other players. The host's settings count, and every player needs the mod.
+
 ## 2026-12-22: Hoshino 0.5.79
 
 - New: two guns in Assault. With her pistol in hand and the Iron Horus stowed, her primary goes in her left hand and fires too: its own rounds, fire rate, sound and muzzle flash, from its own magazine. While she aims or fires, her left arm holds it out beside her pistol.

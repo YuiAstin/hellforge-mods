@@ -20,6 +20,7 @@
 | [research/lock-on.md](research/lock-on.md) | The game's lock-on and seeking missiles (static analysis plus the in-game recipe): where a missile's target lives and how to hand one to a sentry's or launcher's missiles. |
 | [research/minimap.md](research/minimap.md) | HUD markers and icons on the minimap: what a marker reaches, the minimap's transform, its circle on screen at any resolution and HUD scale, and when it draws (Portals 0.1.11). |
 | [research/stratagem-voice.md](research/stratagem-voice.md) | The four voice fields of a stratagem's row (Helldiver and announcer lines) and silencing them for one mod stratagem (Portals 0.1.21, Orbital Thunderstorm 0.2.0). |
+| [research/weather.md](research/weather.md) | Planet weather and hazards: the managers, the statuses and damage they use, how a storm comes and how a mod adds one (Thunderstorm Weather 0.2.1). |
 | [research/particles-format.md](research/particles-format.md) | The particle effect format (version 0x73): systems, initializers, the size, speed and lifetime channels used to enlarge an effect. |
 | [research/helldiver-state-machine.md](research/helldiver-state-machine.md) | The Helldiver's animation state machine: layers, events, variables, IK chain table, and how Gunslinger Protocol adds states. |
 | [research/left-arm-ik.md](research/left-arm-ik.md) | Posing the left arm while aiming (Hoshino's two guns): her own two-bone solve after the animation step, both views; the IK chain takeover (third person only); checking it with the game bridge. |

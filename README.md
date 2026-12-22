@@ -22,6 +22,7 @@ Code mods for HellForge (offline Helldivers 2). Each folder under `mods/` is one
 | Veterancy System | `mods/field-promotions` | Per-mission gear progression: your gear levels up as you use it, for that mission only. |
 | Fire Mission | `mods/fire-mission` | A stratagem that calls mortar sentries onto a spot. |
 | Orbital Thunderstorm | `mods/thunderstorm` | A stratagem that calls a 30-second lightning storm over 40 m: main and secondary bolts at random spots, each blast chaining lightning, with thunder and a dark sky. |
+| Thunderstorm Weather | `mods/thunderstorm-weather` | Thunderstorms among the game's own weather: in some missions one rolls in with rain, a dark sky and lightning to dodge, and clears after a few minutes. |
 | Primed Sure Footed | `mods/primed-sure-footed` | No knockdown or ragdoll on your Helldiver; flinch and push stay. |
 | Stat Tuner | `mods/stat-tuner` | Per-item stat sliders on the in-game MODS tab, with presets. |
 | Commando Plus | `mods/commando-plus` | Commando missions a little more forgiving: no mission timer, extra Super Destroyer call-ins, cleared outposts bank ammo boxes called in by the Outpost Cache, and a Super Destroyer window that grows with every base cleared (each an ini setting). |
