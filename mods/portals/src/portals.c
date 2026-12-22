@@ -68,6 +68,7 @@
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
+#include "camera_cut.h"
 
 /* the portal: a frame W m wide and H m tall standing OFFSET m in front of the beacon (toward the thrower; 0: on it),
  * its trigger DEPTH m either side of its face */
@@ -332,6 +333,7 @@ static void JumpFrame(void)
     float dest[3] = {to->c[0] + to->n[0] * EXIT, to->c[1] + to->n[1] * EXIT, to->c[2]};
     dest[2] = Ground(Word(d + 12), dest[0], dest[1], to->c[2] + 0.5f) + 0.05f;
     static const float zero[3] = {0, 0, 0};
+    CameraCutBegin(at);
     g_setPosition(NULL, me, dest);
     g_setVelocity(NULL, me, zero);
     g_armed = 0;
@@ -574,6 +576,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!g_destroyOk) Log("the game's unit removal is not the reviewed code: a portal's mine stays when the portal closes");
     g_ready = 1;
     MinimapInstall();
+    CameraCutInstall();
     Log("ready%s", g_setPosition ? "" : " (but the warp setters are off: portals stand, nobody goes through)");
 }
 
