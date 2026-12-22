@@ -10,7 +10,8 @@
  *   shots\      screenshots, <number>-<name>.jpg
  * Commands: ping; where; key <name> [ms]; turn <right> <down> (moves the mouse, in counts); focus; shot [name] [width]; pose <unit hex> <joint>; kids <unit hex>;
  * note <text>; trace on|off (logs calls into the game's mission start to trace.txt); mission list|planet|strats|start;
- * foe <resource hex> <m ahead> [m right] (an enemy the mission has loaded, facing you); hits on|off (damage and kills to hits.txt)
+ * foe <resource hex> <m ahead> [m right] (an enemy the mission has loaded, facing you); hits on|off (damage and kills to hits.txt); hp <entity>;
+ * aim <entity> [m over its feet] [seconds]; load <resource hex> (an enemy's packages); boom <explosion type> <entity> [m over its feet]
  * (starts a mission without the war table or the Hellpods, alone in the session only). Only these: the file cannot make the game do anything else. Never shipped with a release. */
 #include <math.h>
 #include <stdarg.h>
@@ -20,8 +21,9 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 #include "hellforge_functions.h"
+#include "hellforge_globals.h"
 
-#define VERSION "0.4.0"
+#define VERSION "0.5.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -548,6 +550,40 @@ static void Mission(unsigned long long n, const char* line)
     MissionStart(n, war, session, words >= 2 ? atoi(a[0]) : -1, words >= 2 ? atoi(a[1]) : -1, words == 4 ? (float)atof(a[2]) : 0, words == 4 ? (float)atof(a[3]) : 0);
 }
 
+/* the game camera's place and forward (her unit's world +0x230920: a 4x4, forward in row 1, place in row 3) */
+static int Camera(float pos[3], float fwd[3])
+{
+    uint32_t unit = MyUnit(), slot = unit & 0x3FFFFF, id = 0;
+    uintptr_t registry = Pointer(exe + 0x1A100F0), objects = registry ? Pointer(registry + 0x88) : 0, object = unit && objects ? Pointer(objects + 8u * slot) : 0;
+    uintptr_t w = object && ReadAt(object + 8, &id, 4) && id == unit ? Pointer(object + 0x18) : 0;
+    float m[16];
+    if (!w || !ReadAt(w + 0x230920, m, 64) || fabsf(m[15] - 1) > 1e-3f) return 0;
+    float n = sqrtf(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]);
+    if (!(n > 0.5f)) return 0;
+    for (int k = 0; k < 3; k++) { fwd[k] = m[4 + k] / n; pos[k] = m[12 + k]; }
+    return 1;
+}
+/* "aim": the mouse moved each frame until the camera looks at an entity, and kept there */
+static struct { uint32_t e; float up; double until; } g_aim;
+static void AimFrame(void)
+{
+    uint8_t d[24];
+    float at[3], cam[3], fwd[3];
+    if (!g_aim.e) return;
+    if (g_clock > g_aim.until || GameWindow() != u_GetForegroundWindow() || !(DescriptorAsk(g_aim.e, d) || Descriptor(g_aim.e, d)) || !UnitNode(Word(d + 12), 0, at) || !Camera(cam, fwd)) { g_aim.e = 0; return; }
+    float v[3] = {at[0] - cam[0], at[1] - cam[1], at[2] + g_aim.up - cam[2]};
+    float yaw = atan2f(v[0], v[1]) - atan2f(fwd[0], fwd[1]), flat = sqrtf(v[0] * v[0] + v[1] * v[1]);
+    float pitch = atan2f(v[2], flat) - asinf(fwd[2]);
+    if (yaw > 3.14159265f) yaw -= 6.2831853f;
+    if (yaw < -3.14159265f) yaw += 6.2831853f;
+    BridgeInput in;
+    memset(&in, 0, sizeof in);
+    in.u.mi.dx = (int)(yaw * 57.29578f * 6);
+    in.u.mi.dy = (int)(-pitch * 57.29578f * 6);
+    in.u.mi.flags = 1;
+    if (in.u.mi.dx || in.u.mi.dy) u_SendInput(1, &in, sizeof in);
+}
+
 /* ---- an enemy in front of you, and what it is dealt --------------------------------------------------------------- */
 static volatile LONG g_hitsOn;
 static void HitLine(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -566,10 +602,48 @@ static void HitLine(const char* fmt, ...)   /* (damage comes on the game's threa
     FILE* f = fopen(path, "ab");
     if (f) { fputs(text, f); fclose(f); }
 }
+/* An entity's health record (Koleda's: the health manager at game+0x3326688, its open-addressed entity hash, 440-byte
+ * records with health at +20 and life at +412, 0 alive): its address, 0 unknown */
+static uintptr_t HealthRec(uint32_t entity)
+{
+    uintptr_t m = Pointer(game + 53634696u);
+    uint8_t h[88];
+    if (!entity || !m || !ReadAt(m + 4112, h, sizeof h)) return 0;
+    uint32_t live = Word(h + 16), cap = Word(h + 40), empty = Word(h + 44), mult = Word(h + 48);
+    uintptr_t buckets = (uintptr_t)Quad(h + 32), records = (uintptr_t)Quad(h + 72);
+    if (!buckets || !records || !cap || cap > 65536 || (cap & (cap - 1)) || live > 4096) return 0;
+    uint32_t start = entity * mult;
+    for (uint32_t k = 0; k < cap; k++)
+    {
+        uint8_t b[8];
+        if (!ReadAt(buckets + 8u * ((start + k) & (cap - 1)), b, 8)) return 0;
+        uint32_t key = Word(b), index = Word(b + 4);
+        if (key == empty) return 0;
+        if (key != entity) continue;
+        if (index >= live) return 0;
+        return records + 440u * index;
+    }
+    return 0;
+}
+static int HealthOf(uint32_t entity, int32_t* health, uint32_t* life)
+{
+    uintptr_t r = HealthRec(entity);
+    uint8_t b[416];
+    if (!r || !ReadAt(r, b, sizeof b)) return 0;
+    *health = (int32_t)Word(b + 20);
+    if (life) *life = Word(b + 412);
+    return 1;
+}
 static void OnDamage(HfMod* mod, const HfDamageEvent* d, void* user)
 {
-    if (g_hitsOn) HitLine("hit\ttarget %u%s\tkind %u\telement %u\tamount %d\tdealer %u owner %u\tat %.2f %.2f %.2f", d->target, d->target == (uint32_t)g_me ? " (me)" : "", d->kind, d->element,
-                          (int)d->amount, d->dealer, d->owner, (double)d->position[0], (double)d->position[1], (double)d->position[2]);
+    if (!g_hitsOn) return;
+    int32_t hp = -1;
+    uint32_t life = 0;
+    uint8_t id[24];
+    int known = HealthOf(d->target, &hp, &life);
+    uint64_t res = DescriptorAsk(d->target, id) || Descriptor(d->target, id) ? Quad(id) : 0;
+    if (g_hitsOn) HitLine("hit\ttarget %u%s %016llx\thealth before %d%s\tkind %u\telement %u\tamount %d\tdealer %u owner %u\tat %.2f %.2f %.2f", d->target, d->target == (uint32_t)g_me ? " (me)" : "",
+                          (unsigned long long)res, known ? (int)hp : -1, known && life ? " (dead)" : "", d->kind, d->element, (int)d->amount, d->dealer, d->owner, (double)d->position[0], (double)d->position[1], (double)d->position[2]);
 }
 static void OnExplosion(HfMod* mod, const HfExplosionEvent* x, void* user)
 {
@@ -578,6 +652,29 @@ static void OnExplosion(HfMod* mod, const HfExplosionEvent* x, void* user)
 static void OnKill(HfMod* mod, const HfKillEvent* k, void* user)
 {
     if (g_hitsOn) HitLine("kill\tvictim %u\tkind %u\tdealer %u", k->victim, k->kind, k->dealer);
+}
+/* The two packages the mission's loader asks for an enemy (game.dll+0x4F8AF0's lookup, read here and not called: a
+ * table of 316 slots {entity, index} at [[game+0x346BF98]+0xF126E0], its records 0x20 bytes from slot 0x9E on, the
+ * packages at +8 and +0x10). 1 when the enemy has a record. */
+static int EnemyPackages(uint64_t res, uint64_t pk[2])
+{
+    uintptr_t em = Pointer(game + 0x346BF98), tab = em ? Pointer(em + 0xF126E0) : 0;
+    pk[0] = pk[1] = 0;
+    if (!tab || !res) return 0;
+    for (uint32_t k = 0, b = (uint32_t)(res % 316); k < 316; k++, b = (b + 1) % 316)
+    {
+        uint8_t slot[16];
+        uint64_t key;
+        if (!ReadAt(tab + 16ull * b, slot, 16)) return 0;
+        memcpy(&key, slot, 8);
+        if (!key) return 0;
+        if (key != res) continue;
+        uint32_t idx;
+        memcpy(&idx, slot + 8, 4);
+        if (idx > 4096) return 0;
+        return ReadAt(tab + ((uintptr_t)idx + 0x9E) * 0x20 + 8, pk, 16) ? 1 : 0;
+    }
+    return 0;
 }
 static void Foe(unsigned long long n, uint64_t res, float ahead, float right)
 {
@@ -590,7 +687,12 @@ static void Foe(unsigned long long n, uint64_t res, float ahead, float right)
     uintptr_t rec = hf->component_record("UnitComponentData", res, &stride);
     if (!g_inMission || !me) { Answer(n, 0, "not in a mission, or your Helldiver was not found"); return; }
     if (!spawn || !can || !rec || !ReadAt(rec, &looks, 8) || !(can(UINT64_C(0xE0A48D0BE9A7453F), looks) & 1)) { Answer(n, 0, "this mission has not loaded %016llx", (unsigned long long)res); return; }
-    float fx = me[4], fy = me[5], l = sqrtf(fx * fx + fy * fy);   /* the unit's forward: its y axis */
+    float fx = me[4], fy = me[5];   /* the unit's forward: its y axis; aiming, the aim joint's x axis (her body lags behind a turn) */
+    const float* aim = (kb_offHas(unit, 0x17CC8A35u) & 1) ? kb_offWorldPose(unit, (int32_t)kb_offNode(unit, 0x17CC8A35u)) : NULL;
+    if (aim) { fx = aim[0]; fy = aim[1]; }
+    float cam[3], look[3];
+    if (Camera(cam, look)) { fx = look[0]; fy = look[1]; }
+    float l = sqrtf(fx * fx + fy * fy);
     if (!(l > 0.1f)) { Answer(n, 0, "your heading could not be read"); return; }
     fx /= l; fy /= l;
     struct { uint32_t one, network; float pose[16]; void* context; uint64_t pad; } info;
@@ -741,6 +843,42 @@ static void Do(unsigned long long n, char* line)
         if (words < 3) { Answer(n, 0, "foe <resource hex> <m ahead> [m right]"); return; }
         Foe(n, strtoull(a1, NULL, 16), (float)atof(a2), right);
     }
+    else if (!strcmp(cmd, "aim"))
+    {
+        float secs = 3;
+        sscanf(line, "%*s %*s %*s %f", &secs);
+        g_aim.e = words > 1 ? (uint32_t)strtoul(a1, NULL, 10) : 0;
+        g_aim.up = words > 2 ? (float)atof(a2) : 1;
+        g_aim.until = g_clock + (secs > 0 && secs < 60 ? secs : 3);
+        Answer(n, 1, "aiming at entity %u, %.1f m over its feet, for %.1f s", g_aim.e, (double)g_aim.up, (double)secs);
+    }
+    else if (!strcmp(cmd, "load"))
+    {
+        uint64_t pk[2];
+        HfFn_RequestPackages request = hf_fn_RequestPackages(self);
+        void* sys = hf_global_PackageSystem(self);
+        if (!request || !sys || !EnemyPackages(strtoull(a1, NULL, 16), pk)) { Answer(n, 0, "no packages known for %s", a1); return; }
+        for (int k = 0; k < 2; k++) if (pk[k]) request(sys, &pk[k], 1);
+        Answer(n, 1, "asked for %016llx %016llx (give it a few seconds)", (unsigned long long)pk[0], (unsigned long long)pk[1]);
+    }
+    else if (!strcmp(cmd, "boom"))
+    {
+        uint32_t e = (uint32_t)strtoul(a2, NULL, 10);
+        uint8_t id[24];
+        float up = 0, at[3];
+        sscanf(line, "%*s %*s %*s %f", &up);
+        if (words < 3 || !(DescriptorAsk(e, id) || Descriptor(e, id)) || !UnitNode(Word(id + 12), 0, at)) { Answer(n, 0, "boom <explosion type> <entity> [m over its feet]: no such entity"); return; }
+        at[2] += up;
+        int did = hf->spawn_explosion(self, (uint32_t)strtoul(a1, NULL, 10), at);
+        Answer(n, did != 0, "explosion %s at %.1f %.1f %.1f: %d", a1, (double)at[0], (double)at[1], (double)at[2], did);
+    }
+    else if (!strcmp(cmd, "hp"))
+    {
+        uint32_t e = (uint32_t)strtoul(a1, NULL, 10), life = 0;
+        int32_t hp = 0;
+        if (HealthOf(e, &hp, &life)) Answer(n, 1, "entity %u: health %d, life state %u (0 alive)", e, (int)hp, life);
+        else Answer(n, 0, "entity %u has no health record", e);
+    }
     else if (!strcmp(cmd, "hits"))
     {
         InterlockedExchange(&g_hitsOn, !strcmp(a1, "on"));
@@ -796,6 +934,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     static double pollAt, aliveAt;
     g_clock += dt > 0 && dt < 1 ? dt : 0;
     KeysFrame();
+    AimFrame();
     ShotFrame();
     TraceDrain();
     if (g_clock >= aliveAt) { aliveAt = g_clock + 2; Alive(); }
