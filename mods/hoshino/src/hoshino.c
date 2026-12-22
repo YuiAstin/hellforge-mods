@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.76"
+#define VERSION "0.5.77"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -3744,10 +3744,14 @@ static void FillGun(uint32_t w, const char* why)
 }
 /* a weapon unit's muzzle and the way it points: the node "muzzle" (the weapon record's fire_node), else
  * "attach_muzzle"; of its axes the one that runs from the unit's root to it (the barrel), so no axis is assumed */
-static int MuzzleLine(uint32_t unit, float at[3], float dir[3])
+static const float* MuzzlePose(uint32_t unit)
 {
     const float* m = unit ? TwoHand(unit, "muzzle") : NULL;
-    if (!m) m = unit ? TwoHand(unit, "attach_muzzle") : NULL;
+    return m || !unit ? m : TwoHand(unit, "attach_muzzle");
+}
+static int MuzzleLine(uint32_t unit, float at[3], float dir[3])
+{
+    const float* m = MuzzlePose(unit);
     const float* r = unit && m ? kb_offWorldPose(unit, 0) : NULL;
     if (!m || !r) return 0;
     float v[3] = {m[12] - r[12], m[13] - r[13], m[14] - r[14]};
@@ -3801,13 +3805,75 @@ static void EntitySound(uint32_t entity, uint32_t event)
     ((uint64_t (*)(void*, uint32_t, void*, uint64_t))api->post)((void*)world, event, object, 0);
     if (told++ < 2) Log("two guns: the left gun's sound %08x posted %s", event, at ? "at her" : "on the world's default source");
 }
-/* the left gun's muzzle: on its copy or a part of it */
-static int LeftMuzzle(float at[3])
+/* the left gun's muzzle: on its copy or a part of it; pose: that joint's, as it stands in the world */
+static int LeftMuzzle(float at[3], float pose[16])
 {
     float d[3];
-    if (g_two.root.unit && MuzzleLine(g_two.root.unit, at, d)) return 1;
-    for (int i = 0; i < g_two.parts; i++) if (g_two.part[i].unit && MuzzleLine(g_two.part[i].unit, at, d)) return 1;
-    return 0;
+    uint32_t unit = g_two.root.unit && MuzzleLine(g_two.root.unit, at, d) ? g_two.root.unit : 0;
+    for (int i = 0; i < g_two.parts && !unit; i++) if (g_two.part[i].unit && MuzzleLine(g_two.part[i].unit, at, d)) unit = g_two.part[i].unit;
+    const float* m = MuzzlePose(unit);
+    if (!m) return 0;
+    memcpy(pose, m, 16 * sizeof(float));
+    pose[3] = pose[7] = pose[11] = 0;
+    pose[15] = 1;
+    return 1;
+}
+/* A gun's own muzzle flash at a muzzle, seen here only: the engine's create_particles (docs/research/particle-freeze.md),
+ * as the game makes a projectile's own effects. A flash not loaded is left out. */
+static void MuzzleFlash(uint64_t effect, const float pose[16])
+{
+    uintptr_t world = Pointer(game + 0x346BFA0u), eng = Pointer(game + 0x3326308u), api = eng ? Pointer(eng + 8) : 0, make = api ? Pointer(api + 0x280) : 0;
+    HfFn_CanGetResource can = hf_fn_CanGetResource(self);
+    static unsigned told;
+    if (!effect) return;
+    if (!world || !make || !can || !can(UINT64_C(0xA8193123526FAD64) /* particles */, effect))
+    {
+        if (told++ < 3) Log("two guns: the left gun's muzzle flash %016llx is not loaded: none shown", (unsigned long long)effect);
+        return;
+    }
+    for (int i = 0; i < 16; i++) if (!isfinite(pose[i])) return;
+    ((uint32_t (*)(void*, uint64_t, const float*))make)((void*)world, effect, pose);
+}
+/* A carried gun's own round, fired as its Helldiver's. hf->spawn_projectile takes only the rounds whose packages
+ * HellForge has listed, a quarter of them: the Slugger's is not one, nor are most primaries'. A gun a Helldiver
+ * carries has its packages in, on every machine, so the game's own call is made for it. Solo or host. */
+static int FireGunRound(uint32_t helldiver, uint32_t round, const float from[3], const float dir[3])
+{
+    uintptr_t shots = Pointer(game + 0x347CEA8u);
+    uint8_t running = 0;
+    HfFn_FireProjectile fire = hf_fn_FireProjectile(self);
+    static unsigned told;
+    if (!shots || !ReadAt(shots + 0x28, &running, 1) || running != 1 || !fire || !helldiver)
+    {
+        if (told++ < 3) Log("two guns: the left gun's round %u could not be fired (the game's projectiles %s)", round, fire ? "are not running" : "are not the reviewed code");
+        return 0;
+    }
+    fire((void*)shots, round, from, dir, helldiver, 0, 0);
+    return 1;
+}
+/* a joiner's left gun: the host fires the round, if it is one of a gun that Helldiver carries */
+#define MSG_LEFTSHOT 0x4C534854u
+static void LeftShotMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    KbAskShot m;
+    uint32_t slots[3] = {0};
+    memcpy(&m, payload, sizeof m);
+    if (!KbFinite(m.at, 3) || !KbFinite(m.dir, 3) || !KbActAllowed(1, peer, caster, m.at)) return;
+    float n = sqrtf(m.dir[0] * m.dir[0] + m.dir[1] * m.dir[1] + m.dir[2] * m.dir[2]);
+    uintptr_t rec = InventoryRecord(caster);
+    int carried = 0;
+    if (!(n > 0.1f) || !m.type || !rec || !ReadAt(rec, slots, sizeof slots)) return;
+    for (int i = 0; i < 3; i++) if (slots[i] && RoundOf(ResOfWield(slots[i]), NULL) == m.type) carried = 1;
+    static unsigned told;
+    if (!carried) { if (told++ < 5) Log("co-op: a left gun's round %u refused: no gun that Helldiver carries fires it", m.type); return; }
+    for (int i = 0; i < 3; i++) m.dir[i] /= n;
+    FireGunRound(caster, m.type, m.at, m.dir);
+}
+static void LeftShot(uint32_t round, const float from[3], const float dir[3])
+{
+    if (!KbActJoiner()) { FireGunRound(atomic_load(&g_avatar), round, from, dir); return; }
+    KbAskShot a = {round, {from[0], from[1], from[2]}, {dir[0], dir[1], dir[2]}};
+    KbSend(HF_TO_HOST, MSG_LEFTSHOT, &a, sizeof a);
 }
 static void LeftGunFrame(uint32_t primary, uint32_t pistol)
 {
@@ -3835,6 +3901,7 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
 
     static uint64_t infoFor;
     static uint32_t round, pellets, sound;
+    static uint64_t flash;
     static float rpm;
     static double next;
     static unsigned shots, told;
@@ -3851,13 +3918,16 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
         memset(&lv, 0, sizeof lv);
         if (hf->get_live(self, res, &sf, &lv) && lv.now.number > 0) sound = (uint32_t)lv.now.number;
         const char* from = "";
+        uint32_t stride = 0;
+        const HfProjectileWeapon* gun = (const HfProjectileWeapon*)hf->component_record("ProjectileWeaponComponentData", res, &stride);
+        flash = gun && stride >= sizeof *gun ? gun->muzzle_flash : 0;
         round = RoundOf(res, &from);
         (void)pf; (void)rf;
         memset(&lv, 0, sizeof lv);
         if (hf->get_live(self, res, &rate, &lv) && lv.now.number > 0) rpm = (float)lv.now.number;
         memset(&lv, 0, sizeof lv);
         if (round && hf->get_live(self, (HfRef)round, &pc, &lv) && lv.now.number >= 1 && lv.now.number <= 32) pellets = (uint32_t)lv.now.number;
-        Log("two guns: the left gun fires %016llx's round %u (%s; %u a shot), %.0f rpm, sound %08x", (unsigned long long)res, round, from, pellets, (double)rpm, sound);
+        Log("two guns: the left gun fires %016llx's round %u (%s; %u a shot), %.0f rpm, sound %08x, muzzle flash %016llx", (unsigned long long)res, round, from, pellets, (double)rpm, sound, (unsigned long long)flash);
     }
     /* a click waits up to 0.4 s for her arm to come out (75 ms from her side: a quick click was over by then) */
     static double clickUntil;
@@ -3878,7 +3948,9 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
      * down her aim_weapon's line from her right hand: off target) */
     float from[3], d[3], pa[3];
     if (!MuzzleLine(pistolUnit, pa, d)) { static unsigned t2; if (t2++ < 3) Log("two guns: her pistol's muzzle was not found: the left gun waits"); return; }
-    if (!LeftMuzzle(from))
+    float muzzle[16];
+    int shown = LeftMuzzle(from, muzzle);
+    if (!shown)
     {
         const float* lh = TwoHand(g_solveArms ? g_solveArms : g_solveBody, "attach_hand_l");
         if (!lh) return;
@@ -3894,13 +3966,14 @@ static void LeftGunFrame(uint32_t primary, uint32_t pistol)
             float l = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
             for (int k = 0; k < 3; k++) dir[k] /= l;
         }
-        KbShot(round, from, dir);
+        LeftShot(round, from, dir);
     }
     /* the game's own spend (game.dll 0x744690), whatever holds its rounds; it looks the weapon up in the same map as
      * MagazineRounds, so a count read means it is there (AddMagazineRounds looks in the magazines' map, where her
      * shotgun was not: 0.5.57 crashed on its missing row; and below 1 it refills rather than takes) */
     if (spend && wm && have > 0) spend(wm, primary);
     EntitySound(atomic_load(&g_avatar), sound);
+    if (shown) MuzzleFlash(flash, muzzle);
     shots++;
     if (shots <= 20 || shots % 100 == 0) Log("two guns: the left gun has fired %u shots (magazine %d before this one)", shots, have);
     double every = 60.0 / (rpm > 30 ? rpm : 600);
@@ -4480,6 +4553,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     RosterJoin("hoshino", "Hoshino");
     KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
+    if (!KbMsgOn(MSG_LEFTSHOT, "left gun shot", sizeof(KbAskShot), sizeof(KbAskShot), LeftShotMessage)) Log("co-op: the left gun's shots could not be set up: a joiner's will not fire");
     kb_ini = "hoshino.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";
