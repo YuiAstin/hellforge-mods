@@ -21,6 +21,13 @@
  * her state machine has none yet. Her facing is now read from her own joints (boss_aim, 2 m ahead of boss), and the
  * brain walks her itself: her velocity toward the goal at 4 m/s (straight there: walls are not avoided yet).
  *
+ * 2.1.0, in the air (Yui: Hina flies, and holds still while she shoots, in her own game): with flight on (at the start)
+ * she hovers 4 m over the ground. She glides to a spot 14 to 22 m from her target that it can be seen from, stops,
+ * turns, fires one attack without moving, and glides on. No walk is needed. Her own entity starts on the idle behaviour
+ * and takes the Watcher's component 318 (the movement record without a ground mode); refused, she is the walking one
+ * lifted by the mod.
+ *   Ctrl+Alt+F  flight on or off, also while she is out
+ *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
  *               mask; none known: mask 2), taking a twentieth of every hit (a stand-in for boss health)
  *   Ctrl+Alt+G  spawn the boss on a side of its own (0.3.0): a faction bit neither yours nor the nearest enemy's, so
@@ -54,7 +61,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "2.0.3"
+#define VERSION "2.1.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -77,7 +84,11 @@ static void PickFired(uint32_t a, const char* how);
  * machine this mod's data builds for yui/hina-boss/rig */
 #define HINA_UNIT "yui/hina-boss/hina"
 static const HfEntityDef kHina = {.size = sizeof(HfEntityDef), .name = "yui/hina-boss/hina_entity", .base = SEAF, .unit = HINA_UNIT};
-static HfRef g_hinaRes;
+static const HfEntityPart kFlyParts[] = {{"#318", HF_ENTITY_WATCHER}, {0}};
+static const HfEntityDef kHinaFly = {.size = sizeof(HfEntityDef), .name = "yui/hina-boss/hina_flying", .base = SEAF, .unit = HINA_UNIT,
+                                     .behaviour_id = 22u, .parts = kFlyParts};
+static HfRef g_hinaRes, g_hinaFlyRes;
+static int g_flyOn = 1;
 static uint64_t g_bossRes = SEAF;   /* what the boss spawns as: Hina when her pack is in, else the SEAF */
 #define TOUGHNESS 0.05f                     /* the boss takes this share of every hit */
 
@@ -954,8 +965,51 @@ static volatile uint32_t g_slideEntity;
 static volatile float g_slideV[2];
 static double g_brainTurnAt, g_brainMovedAt;
 static float g_brainFrom[2];
+/* in the air: written by the frame, read by the motion job */
+static volatile LONG g_flying;
+static volatile float g_flyV[2], g_flyZ, g_flyYaw;
+static volatile LONG g_flyMode = -1, g_flyDriven, g_flySlid, g_flyTurned;
+static int g_inputsOk;   /* the motion input rows (+0x48C0) are the reviewed layout */
+static void FlyMove(uint8_t* mm, uint32_t index, float dt, uint64_t r9, uint64_t s5, uint64_t s6)
+{
+    float* row = (float*)(*(uint8_t**)(mm + 0x48D0) + (uintptr_t)index * 0xA4);
+    uint8_t* src = *(uint8_t**)(mm + 0x48D8) + (uintptr_t)index * 0x2C;
+    uint8_t* inputs = *(uint8_t**)(mm + 0x48C0);
+    int32_t mode;
+    float vx = g_flyV[0], vy = g_flyV[1];
+    memcpy(&mode, src + 0x1C, 4);
+    g_flyMode = mode;
+    /* a flying unit takes its travel from its input row, and the game stops it at walls; any other is slid */
+    int drive = g_inputsOk && inputs && mode == 4 && src[0x20] == 1 && !src[0x21];
+    if (drive)
+    {
+        float v[3] = {vx, vy, 0};
+        memcpy(inputs + (uintptr_t)index * 0x1C + 0x10, v, sizeof v);
+    }
+    s_move(mm, index, dt, r9, s5, s6);
+    if (drive) g_flyDriven++;
+    else { row[0] += vx * dt; row[1] += vy * dt; g_flySlid++; }
+    row[2] = g_flyZ;
+    if (*(const int32_t*)(*(uint8_t**)(mm + 0x48C8) + (uintptr_t)index * 0x84 + 0x3C) != -1) return;
+    memcpy(src, row, 12);
+    /* +0x0C: her turn, only if it reads as an upright quaternion */
+    float q[4], yaw = g_flyYaw;
+    memcpy(q, src + 0x0C, sizeof q);
+    if (fabsf(q[0]) < 0.1f && fabsf(q[1]) < 0.1f && fabsf(q[2] * q[2] + q[3] * q[3] - 1) < 0.05f)
+    {
+        float n[4] = {0, 0, sinf(yaw / 2), cosf(yaw / 2)};
+        memcpy(src + 0x0C, n, sizeof n);
+        g_flyTurned++;
+    }
+}
 static void MoveDetour(void* motion, uint32_t index, float dt, uint64_t r9, uint64_t s5, uint64_t s6)
 {
+    if (g_flying && g_boss.entity && motion && dt > 0 && dt <= 0.1f)
+    {
+        const uint8_t* const* all = *(const uint8_t* const**)((uint8_t*)motion + 0x48B8);
+        const uint8_t* mine = all ? all[index] : NULL;
+        if (mine && *(const uint32_t*)(mine + 8) == g_boss.entity) { FlyMove((uint8_t*)motion, index, dt, r9, s5, s6); return; }
+    }
     s_move(motion, index, dt, r9, s5, s6);
     uint32_t e = g_slideEntity;
     float vx = g_slideV[0], vy = g_slideV[1];
@@ -1031,11 +1085,181 @@ static float FacingErr(uint32_t unit, float dx, float dy)
     float c = (fx * dx + fy * dy) / (fn * n);
     return acosf(c < -1 ? -1 : c > 1 ? 1 : c) * 57.29578f;
 }
+/* ---- 2.1.0: in the air ---- */
+#define FLY_UP 4.0f        /* over the ground */
+#define FLY_SPEED 6.0f
+#define FLY_ACCEL 7.0f
+#define FLY_TURN 3.5f      /* radians a second */
+enum { FLY_GLIDE, FLY_HOLD, FLY_SHOOT };
+static struct
+{
+    int on, state;
+    double since, last, next, status;
+    float spot[3], z, yaw, v[2], from[3];
+    unsigned glides, late, shots, blind;
+    float drift, holdAt[2];   /* how far she moved while shooting: should be 0 */
+} g_fly;
+/* the ground under a point, looked for from `up` over it; `z` itself when nothing is met */
+static float GroundZ(const float at[3], float z, float up, uint32_t unit)
+{
+    uint32_t id;
+    float from[3] = {at[0], at[1], z + up}, down[3] = {0, 0, -1};
+    if (!WorldId(&id)) return z;
+    float d = FirstWall(id, from, down, 60, unit, 0, UnitOf(atomic_load(&g_avatar)), NULL);
+    return d <= 60 ? from[2] - d : z;
+}
+static int Clear(const float a[3], const float b[3], uint32_t unit, uint32_t target)
+{
+    uint32_t id;
+    float dir[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, n = sqrtf(Dist2(a, b));
+    if (n < 1.5f || !WorldId(&id)) return 1;
+    for (int i = 0; i < 3; i++) dir[i] /= n;
+    int hit = 0;
+    float d = FirstWall(id, a, dir, n, unit, UnitOf(target), 0, &hit);
+    return hit || d > n - 1.0f;
+}
+/* a spot around the target: reached in a straight line and seeing it, or the last one tried */
+static void FlySpot(const float p[3], const float t[3], uint32_t unit, uint32_t target)
+{
+    float base = atan2f(p[1] - t[1], p[0] - t[0]), side = rand() & 1 ? 1.0f : -1.0f;
+    int ok = 0;
+    for (int i = 0; i < 8 && !ok; i++)
+    {
+        float turn = (0.5f + 0.35f * (float)(i / 2) + 0.4f * (float)rand() / RAND_MAX) * (i & 1 ? -side : side);
+        float r = 14 + 8.0f * (float)rand() / RAND_MAX;
+        float s[3] = {t[0] + cosf(base + turn) * r, t[1] + sinf(base + turn) * r, t[2]};
+        s[2] = GroundZ(s, t[2], 12, unit) + FLY_UP;
+        if (s[2] < t[2] + 2.5f) s[2] = t[2] + 2.5f;
+        memcpy(g_fly.spot, s, sizeof s);
+        float chest[3] = {p[0], p[1], p[2] + 0.8f}, there[3] = {s[0], s[1], s[2] + 0.8f}, seen[3] = {t[0], t[1], t[2] + 1.2f};
+        ok = Clear(chest, there, unit, 0) && Clear(there, seen, unit, target);
+    }
+    if (!ok) g_fly.blind++;
+    g_fly.glides++;
+    memcpy(g_fly.from, p, sizeof g_fly.from);
+    Log("flight: glide %u to %.0f %.0f %.0f, %.0f m away%s", g_fly.glides, (double)g_fly.spot[0], (double)g_fly.spot[1], (double)g_fly.spot[2],
+        (double)sqrtf(Dist2(p, g_fly.spot)), ok ? "" : " (no clear one found)");
+}
+static void FlyState(int state) { g_fly.state = state; g_fly.since = g_now; }
+static void FlyStop(void)
+{
+    InterlockedExchange(&g_flying, 0);
+    if (g_fly.on) Log("flight: off after %u glides (%u late, %u without a clear way), %u attacks", g_fly.glides, g_fly.late, g_fly.blind, g_fly.shots);
+    memset(&g_fly, 0, sizeof g_fly);
+}
+static void FlyFrame(uint32_t unit, const float p[3], const float* t)
+{
+    float dt = (float)(g_now - g_fly.last);
+    if (!g_fly.on)
+    {
+        memset(&g_fly, 0, sizeof g_fly);
+        g_fly.on = 1;
+        g_fly.z = p[2];
+        g_fly.yaw = t ? atan2f(t[1] - p[1], t[0] - p[0]) - 1.5707963f : 0;
+        memcpy(g_fly.spot, p, sizeof g_fly.spot);
+        g_fly.spot[2] = GroundZ(p, p[2], 1.5f, unit) + FLY_UP;
+        g_fly.next = g_now + 2;   /* up first */
+        FlyState(FLY_HOLD);
+        dt = 0;
+        Log("flight: up from %.1f to %.1f (raycast %s)", (double)p[2], (double)g_fly.spot[2], g_raycast ? "ready" : "OFF: she does not see walls or ground");
+    }
+    g_fly.last = g_now;
+    if (dt > 0.1f) dt = 0.1f;
+    float dx = g_fly.spot[0] - p[0], dy = g_fly.spot[1] - p[1], left = sqrtf(dx * dx + dy * dy), want[2] = {0, 0};
+    float tx = t ? t[0] - p[0] : 0, ty = t ? t[1] - p[1] : 0, dist = sqrtf(tx * tx + ty * ty), err = 180;
+    if (g_fly.state == FLY_GLIDE)
+    {
+        float v = fminf(FLY_SPEED, 0.4f + 1.6f * left);
+        if (left > 0.01f) { want[0] = dx / left * v; want[1] = dy / left * v; }
+        int late = g_now - g_fly.since > 7;
+        if (left < 0.5f || late)
+        {
+            if (late) g_fly.late++;
+            Log("flight: %s after %.1f s, %.1f m gone, %.1f m short", late ? "LATE (blocked?), stops here" : "there", g_now - g_fly.since,
+                (double)sqrtf(Dist2(p, g_fly.from)), (double)left);
+            want[0] = want[1] = 0;
+            g_fly.next = g_now + 0.6;
+            FlyState(FLY_HOLD);
+        }
+    }
+    float ax = want[0] - g_fly.v[0], ay = want[1] - g_fly.v[1], a = sqrtf(ax * ax + ay * ay), step = FLY_ACCEL * dt;
+    if (g_fly.state != FLY_GLIDE) step *= 2;
+    if (a > step && a > 0) { ax *= step / a; ay *= step / a; }
+    g_fly.v[0] += ax; g_fly.v[1] += ay;
+    float dz = g_fly.spot[2] - g_fly.z, up = 2.5f * dt;
+    g_fly.z += dz > up ? up : dz < -up ? -up : dz;
+    if (t && dist > 0.5f)
+    {
+        float wantYaw = atan2f(ty, tx) - 1.5707963f, d = remainderf(wantYaw - g_fly.yaw, 6.2831853f), most = FLY_TURN * dt;
+        g_fly.yaw = remainderf(g_fly.yaw + (d > most ? most : d < -most ? -most : d), 6.2831853f);
+        err = FacingErr(unit, tx, ty);
+    }
+    g_flyV[0] = g_fly.v[0]; g_flyV[1] = g_fly.v[1];
+    /* a slow bob, held while she shoots */
+    static float bob;
+    if (g_fly.state != FLY_SHOOT) bob = 0.12f * sinf((float)fmod(g_now * 1.8, 6.2831853));
+    g_flyZ = g_fly.z + bob;
+    g_flyYaw = g_fly.yaw;
+    InterlockedExchange(&g_flying, 1);
+    HfFn_UnitTeleportLocalRotation turn = hf_fn_UnitTeleportLocalRotation(self);
+    if (turn) { float q[4] = {0, 0, sinf(g_fly.yaw / 2), cosf(g_fly.yaw / 2)}; turn(unit, 0, q); }
+
+    if (g_now >= g_fly.status)
+    {
+        g_fly.status = g_now + 2;
+        Log("flight: %s at %.1f %.1f %.1f (wanted height %.1f), %.1f m/s, target %u %.0f m, %.0f deg off; motion mode %ld, driven %ld, slid %ld, turned %ld",
+            g_fly.state == FLY_GLIDE ? "gliding" : g_fly.state == FLY_SHOOT ? "SHOOTING" : "holding", (double)p[0], (double)p[1], (double)p[2], (double)g_flyZ,
+            (double)sqrtf(g_fly.v[0] * g_fly.v[0] + g_fly.v[1] * g_fly.v[1]), g_brainTarget, (double)dist, (double)err, (long)g_flyMode, (long)g_flyDriven, (long)g_flySlid, (long)g_flyTurned);
+    }
+    if (g_fly.state == FLY_SHOOT)
+    {
+        float hx = p[0] - g_fly.holdAt[0], hy = p[1] - g_fly.holdAt[1], h = sqrtf(hx * hx + hy * hy);
+        if (h > g_fly.drift) g_fly.drift = h;
+        if (g_barrageLeft > 0 || g_now - g_fly.since < 1.2) return;
+        Log("flight: attack over, she moved %.2f m while shooting", (double)g_fly.drift);
+        g_fly.next = g_now + 0.5;
+        g_fly.shots++;
+        FlySpot(p, t ? t : p, unit, g_brainTarget);
+        FlyState(FLY_GLIDE);
+        return;
+    }
+    if (g_fly.state != FLY_HOLD || g_now < g_fly.next || !t) return;
+    if (dist > 45 || !g_aiOn) { FlySpot(p, t, unit, g_brainTarget); FlyState(FLY_GLIDE); return; }
+    if (err > 25)
+    {
+        if (g_now - g_fly.since < 5) return;
+        Log("flight: still %.0f deg off after 5 s: no attack from here", (double)err);
+        FlySpot(p, t, unit, g_brainTarget); FlyState(FLY_GLIDE);
+        return;
+    }
+    int fit[8], n = 0;
+    for (int i = 0; i < NMOVES; i++)
+        if (g_now >= g_moves[i].ready && dist >= g_moves[i].minM && dist <= g_moves[i].maxM) fit[n++] = i;
+    int i = n ? fit[rand() % n] : -1;
+    if (i < 0 || !g_moves[i].start())
+    {
+        if (g_now - g_fly.since > 3) { FlySpot(p, t, unit, g_brainTarget); FlyState(FLY_GLIDE); }
+        return;
+    }
+    g_barrageAi = 0;
+    g_moves[i].ready = g_now + g_moves[i].cooldown * 0.5;   /* the glides space them out already */
+    g_moves[i].used++;
+    g_fly.drift = 0;
+    g_fly.holdAt[0] = p[0]; g_fly.holdAt[1] = p[1];
+    FlyState(FLY_SHOOT);
+    Log("flight: holds and fires its %s at %s, %.0f m, %.0f deg off", g_moves[i].name, g_brainTarget == atomic_load(&g_avatar) ? "you" : "an enemy", (double)dist, (double)err);
+}
+static void KeyFly(void)
+{
+    g_flyOn = !g_flyOn;
+    Log("Ctrl+Alt+F: flight %s", g_flyOn ? "on" : "off: she comes down and walks");
+    if (!g_flyOn) FlyStop();
+}
 static void BrainFrame(void)
 {
     uint8_t d[24];
     float p[3], t[3];
-    if (!g_boss.entity || !g_brainOn || !s_state || !Alive(g_boss.entity) || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, p)) { g_slideEntity = 0; return; }
+    if (!g_boss.entity || !g_brainOn || !s_state || !Alive(g_boss.entity) || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, p)) { g_slideEntity = 0; if (g_fly.on) FlyStop(); return; }
     uint32_t unit = Word(d + 12);
     if (!g_brained)
     {
@@ -1056,7 +1280,14 @@ static void BrainFrame(void)
     }
     uint32_t me = atomic_load(&g_avatar);
     g_aim = g_brainTarget == me ? 0 : g_brainTarget;
-    if (!g_brainTarget || !PosOf(g_brainTarget, t)) { g_slideEntity = 0; return; }
+    int seen = g_brainTarget && PosOf(g_brainTarget, t);
+    if (g_flyOn && s_move)
+    {
+        g_slideEntity = 0;
+        FlyFrame(unit, p, seen ? t : NULL);
+        return;
+    }
+    if (!seen) { g_slideEntity = 0; return; }
     float dx = t[0] - p[0], dy = t[1] - p[1], dist = sqrtf(dx * dx + dy * dy);
     /* keep 12-20 m: walk to 16 m of it along the line between them */
     _Alignas(16) float goal[4] = {p[0], p[1], p[2], 0};
@@ -1234,7 +1465,12 @@ static void KeySpawn(int rogue)
     float me[3], aim[3];
     uint64_t res = 0;
     if (g_boss.entity) { Log("Ctrl+Alt+H: a boss is out already (Ctrl+Alt+J takes it away)"); return; }
-    g_bossRes = g_hinaRes && KbUnitLoaded(hf->resource_hash(HINA_UNIT)) ? g_hinaRes : SEAF;
+    int model = KbUnitLoaded(hf->resource_hash(HINA_UNIT));
+    uint32_t stride = 0;
+    /* its own behaviour record is there only if the game's entity data took the flying entity */
+    int flyer = g_flyOn && g_hinaFlyRes && hf->component_record && hf->component_record("BehaviorComponentData", g_hinaFlyRes, &stride);
+    g_bossRes = !g_hinaRes || !model ? SEAF : flyer ? g_hinaFlyRes : g_hinaRes;
+    Log("the boss will be: %s", g_bossRes == SEAF ? "a plain SEAF" : flyer ? "Hina with the Watcher's movement" : g_flyOn ? "Hina with the SEAF's movement, lifted (the flying entity is not there)" : "Hina on foot");
     if (g_bossRes == SEAF) Log("the boss: %s, so a plain SEAF", g_hinaRes ? "Hina's model is not loaded (is the Hina Boss Model pack on?)" : "Hina's entity copy was refused");
     if (!PlayerPose(me, aim)) { Log("Ctrl+Alt+H: you are not readable (fire a shot first)"); return; }
     g_pendingMask = 2;
@@ -1285,6 +1521,7 @@ static void SpawnFrame(void)
     uint32_t before = 0;
     char per[64];
     int had = MaskOf(e, &before);
+    FlyStop();
     memset(&g_boss, 0, sizeof g_boss);
     g_brained = 0;
     g_brainTarget = 0;
@@ -1306,6 +1543,7 @@ static void KeyRemove(void)
     if (!KbRemoveEntity(g_boss.entity, g_bossRes)) Log("Ctrl+Alt+J: boss %u could not be taken away", g_boss.entity);
     g_boss.entity = 0;
     g_brained = 0;
+    FlyStop();
 }
 
 /* ---- events ---- */
@@ -1357,7 +1595,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission)
     {
-        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); g_brained = 0; g_pending = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
+        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); FlyStop(); g_brained = 0; g_pending = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
         return;
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
@@ -1399,6 +1637,10 @@ static void Tick(HfMod* mod, float dt, void* user)
         int m = mods && (GetAsyncKeyState('M') & 0x8000);
         if (m && !mPrev) KeyBrain();
         mPrev = m;
+        static int fPrev;
+        int f = mods && (GetAsyncKeyState('F') & 0x8000);
+        if (f && !fPrev) KeyFly();
+        fPrev = f;
     }
     DrainAbilities();
     SpawnFrame();
@@ -1431,6 +1673,9 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HookReact();
     HookCalc();
     HookBrain();
+    g_inputsOk = hf->code_matches(game + 0x59FFBA, "49 6B F7 1C") && hf->code_matches(game + 0x5A00BD, "49 8B 84 24 C0 48 00 00") &&
+                 hf->code_matches(game + 0x5A00D7, "F3 44 0F 58 6C 06 10 F3 44 0F 58 74 06 14");
+    Log("flight: the motion input rows are %s", g_inputsOk ? "the reviewed layout" : "NOT the reviewed layout: she is slid");
     if (hf->code_matches(game + 0x8D61C0, "41 56 48 83 ec 20 3b 15 ?? ?? ?? ?? 45 8b f0 4c 8b 15 e2 0a a5 02") &&
         hf->code_matches(game + 0x8D625B, "ba bf 2c 08 d7 49 8b 82 78 20 01 00 44 89 34 88"))
         g_setMask = (SetMaskFn)(game + 0x8D61C0);
@@ -1442,7 +1687,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         else Log("StartAbility hooked (by address)");
     }
     Log("faction setter %s, perceiver sync %s", g_setMask ? "ready" : "off (not the reviewed code)", g_syncPerceiver ? "ready" : "off (not the reviewed code)");
-    Log("ready (Ctrl+Shift works in place of Ctrl+Alt): in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; "
+    Log("ready (Ctrl+Shift works in place of Ctrl+Alt): in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; Ctrl+Alt+F flight on or off; "
         "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start its own abilities in turn, Ctrl+Alt+V fires a barrage at you, Ctrl+Alt+B turns its AI's own attacks off and on, Ctrl+Alt+N its lock on you; Ctrl+Alt+P puts you on a side of your own");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -1453,6 +1698,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log("Boss Probe " VERSION ": Hina on the SEAF's legs and eyes, her own attacks and animations (research)");
     g_hinaRes = api->register_entity(mod, &kHina);
     Log(g_hinaRes ? "Hina's entity copy: 0x%016llX on " HINA_UNIT : "Hina's entity copy was refused (0x%016llX)", (unsigned long long)g_hinaRes);
+    g_hinaFlyRes = api->register_entity(mod, &kHinaFly);
+    Log(g_hinaFlyRes ? "Hina's flying copy: 0x%016llX" : "Hina's flying copy was refused (0x%016llX): the walking one is lifted", (unsigned long long)g_hinaFlyRes);
     if (hf_hook_StartAbility(mod, (HfFn_StartAbility)StartDetour, (HfFn_StartAbility*)&s_start, 0)) Log("StartAbility by name refused: hooked by address once the game loads");
     else { g_startByName = 1; Log("StartAbility hooked by name"); }
     if (hf_hook_ApplyStatus(mod, StatusDetour, &s_status, 0)) Log("ApplyStatus by name refused: it can still be stunned");
