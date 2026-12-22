@@ -156,23 +156,23 @@ Patchouli Knowledge Boss 1.1.1 (hatano kokoro, https://github.com/1813644081/Pat
 boss for this build. Its source was read as method: it has no licence, so none of its code or assets may be used. Its
 author played it solo to the end; co-op is not confirmed. All of it is their code's word: not tried by us.
 
-| Need | Their way | Boss Probe 0.9.1 |
+| Need | Their way | Boss Probe 2.1.0 (its flight not played) |
 |---|---|---|
-| No game AI | `BehaviorComponentData.behavior_id` = 0 on the boss's own entity. Our dispatch tables fit: they index id - 1, so 0 has no case. `StartAbility` is refused for the abilities left over (1733 to 1751) | Refuses the SEAF's reactions one by one |
-| Base | A copy of the Elevated Overseer with a unit of its own, and the Watcher's record of component 318 (no ground mode), so it hovers | SEAF trooper, on foot |
-| Animation | Joint rotations sampled from Blender clips, written after the engine's animation step (`helldivers2.exe+0x1B0670`), then `UpdateUnit`. Joint positions too, for a body shaped unlike the donor's | The SEAF's own (Hoshino's left arm uses this same step [played]) |
-| Moving | A horizontal velocity written to the MotionManager's input rows just before `MoveObject`: pointer at +0x48C0, 0x1C bytes each, the velocity at +0x10; only when the source row's mode (+0x1C) is 4. The game resolves walls. `SetVelocity` alone did not move it | The SEAF's AI |
-| Height | Its own hover height written to position and source after `MoveObject` | Not needed on foot |
-| Target | Nearest living player, with a bonus for the current one so that it does not flicker | The perceiver's target |
-| Attacks | A clock of its own for each phase; every round, blast and warning is spawned by the mod | Rows in the AI's menu |
+| No game AI | `BehaviorComponentData.behavior_id` = 0 on the boss's own entity. Our dispatch tables fit: they index id - 1, so 0 has no case. `StartAbility` is refused for the abilities left over (1733 to 1751) | `SetBehaviour` 22 (idle) and the AiEnemy update skipped for her alone; stuns, staggers, pushes and downs refused |
+| Base | A copy of the Elevated Overseer with a unit of its own, and the Watcher's record of component 318 (no ground mode), so it hovers | The SEAF trooper on Hina's own unit, with the same component 318 from the Watcher |
+| Animation | Joint rotations sampled from Blender clips, written after the engine's animation step (`helldivers2.exe+0x1B0670`), then `UpdateUnit`. Joint positions too, for a body shaped unlike the donor's | Her own rig and state machine from the mod's data (Hoshino's left arm uses this same step [played]) |
+| Moving | A horizontal velocity written to the MotionManager's input rows just before `MoveObject`: pointer at +0x48C0, 0x1C bytes each, the velocity at +0x10; only when the source row's mode (+0x1C) is 4. The game resolves walls. `SetVelocity` alone did not move it | The same input row in mode 4; otherwise her position is slid after `MoveObject` |
+| Height | Its own hover height written to position and source after `MoveObject` | The same, 4 m over the ground under her next spot (raycast) |
+| Target | Nearest living player, with a bonus for the current one so that it does not flicker | The nearest of the player and the enemies within 60 m |
+| Attacks | A clock of its own for each phase; every round, blast and warning is spawned by the mod | The mod: glide, hold still, one attack, glide on |
 | Taking hits | The donor's hit volumes kept. Zones of 16 times the boss's health, none fatal, each passing 0.7 to 1.0 to main health. `ApplyDamage` hooked for phases, invulnerable moments and the last stand | A twentieth of every hit |
 | Despawn | `RemoveEntity` and the budget's despawn refused while it lives | Not handled |
 | Spawning | `add_enemy` with a group of its own; a squad placed at a landmark | `RequestEntitySpawn` |
 | Banner | Its own line in the HUD's alert queue for phases | None |
 | Co-op | The host's pose, phase and height shared a few times a second (`share_set`); the others ease to it | Solo or host |
 
-**To try first:** Boss Probe's SEAF with behaviour 0. If it stands still, takes hits and does not cower, the clean slate
-is one setting. Then a walk: whether a ground unit takes the input row, as their boss only uses mode 4 (flying).
+**To try first:** Boss Probe 2.1.0. Its log says whether she took the flying entity (motion mode 4), whether the input row
+moves her, and how far she drifts while shooting.
 
 ## Other boss needs
 
