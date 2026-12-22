@@ -24,7 +24,7 @@
 #include "hellforge_functions.h"
 #include "kitbase/kb_core.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 #define BUILD "25480438"
 
 static double g_clock;

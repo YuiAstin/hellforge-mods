@@ -15,6 +15,7 @@
 #define WEATHER_CONTROL 0x33267D8u    /* *(game + this): the storm running now */
 #define HAZARDS 0x33265A8u            /* *(game + this): the hazards running now */
 #define SKIES 0x100FD20u              /* builds a planet's list of skies */
+#define GAME_CLOSE 0x4EE7F0u          /* the game's own closing down, on its main thread */
 #define STORM_SKY 0x7D5A11E3u         /* the storm's sky, a name of our own */
 #define SKY_DAY UINT64_C(0xBD4EB2B24E9080C6)     /* the game's "lightning overcast" weather, by day and by night */
 #define SKY_NIGHT UINT64_C(0x64DC87D1659467D8)
@@ -140,8 +141,29 @@ static void StormRecords(HfMod* mod, HfEvent event, void* user)
     g_recordsOk = 1;
     Log("the storm is in the game's weather: entity %016llx, brought by %016llx", (unsigned long long)g_storm, (unsigned long long)g_hazard);
 }
+/* The game frees the lists of its weathers and planets as it closes: given back first, as freeing ours crashed it. */
+static struct { uintptr_t set, rows; uint32_t n; } g_rowsWere;
+static int g_closing;
+static void PlanetsBack(void);
+typedef void (*CloseFn)(void);
+static CloseFn g_close;
+static void CloseDetour(void)
+{
+    g_closing = 1;
+    PlanetsBack();
+    if (g_rowsWere.set)
+    {
+        hf->write(g_rowsWere.set + 0x820, &g_rowsWere.rows, 8);
+        hf->write(g_rowsWere.set + 0x84C, &g_rowsWere.n, 4);
+    }
+    Log("the game is closing: its own weather lists are back");
+    g_close();
+}
 static void StormLoaded(void)
 {
+    if (!hf->code_matches(game + GAME_CLOSE, "48 89 5C 24 18 55 48 83 EC 50 48 89 74 24 60 E8 8C 95 5C 00") ||
+        hf->hook(self, game + GAME_CLOSE, (void*)CloseDetour, (void**)&g_close) || !g_close)
+    { Log("the game's closing down is not the reviewed code: no storm"); return; }
     if (!hf->code_matches(game + SKIES, "48 89 5C 24 18 55 56 57 48 83 EC 20 41 8B 41 28 49 8B F8 F3 0F 10 44 24 60") ||
         hf->hook(self, game + SKIES, (void*)SkiesDetour, (void**)&g_skies) || !g_skies)
         Log("the planets' skies are not the reviewed code: the storm comes without its sky");
@@ -197,6 +219,9 @@ static void RainRows(void)
         at = parts + 0x50 * 13;
     }
     uint32_t more = n + 2;
+    g_rowsWere.set = set;
+    g_rowsWere.rows = rows;
+    g_rowsWere.n = n;
     hf->write(set + 0x820, &list, 8);
     hf->write(set + 0x84C, &more, 4);
     g_rowsOk = 1;
@@ -206,7 +231,7 @@ static void RainRows(void)
 /* ---- the planets' lists --------------------------------------------------------------------------------------------
  * planet record +0x2C0: its hazards' resources, +0x2C8 how many. Two lists of our own for each: the game's with ours
  * added, and the same without the hazards that bring weather. */
-typedef struct Planet { uintptr_t record; uint32_t both, ours; uint64_t list[2][12]; } Planet;
+typedef struct Planet { uintptr_t record, was; uint32_t wasCount, both, ours; uint64_t list[2][12]; } Planet;
 static Planet* g_planets;
 static uint32_t g_planetCount;
 /* whether a hazard brings weather: what it brings has a weather record */
@@ -217,8 +242,17 @@ static int BringsWeather(uint64_t hazard)
     uint64_t what = 0;
     return slot && ReadAt(slot + 8, &index, 4) && ReadAt(table + 0x3A0 + 0x38ull * index + 0x10, &what, 8) && what && TableSlot(Table(TAB_WEATHER), 18, what);
 }
+static void PlanetsBack(void)
+{
+    for (uint32_t i = 0; i < g_planetCount; i++)
+    {
+        hf->write(g_planets[i].record + 0x2C0, &g_planets[i].was, 8);
+        hf->write(g_planets[i].record + 0x2C8, &g_planets[i].wasCount, 4);
+    }
+}
 static void PlanetsUse(int alone)
 {
+    if (g_closing) return;
     for (uint32_t i = 0; i < g_planetCount; i++)
     {
         Planet* p = &g_planets[i];
@@ -231,7 +265,7 @@ static void PlanetsUse(int alone)
 static void PlanetsFind(void)
 {
     static double next;
-    if (g_planets || !g_recordsOk || g_clock < next) return;
+    if (g_closing || g_planets || !g_recordsOk || g_clock < next) return;
     next = g_clock + 1;
     uintptr_t g = Pointer(game + 0x3326340), state = g ? Pointer(g + 0xAE288) : 0, all = state ? Pointer(state + 0x2D0) : 0, rows = all ? Pointer(all + 0x18) : 0;
     uint32_t n = 0, weather = 0;
@@ -245,6 +279,8 @@ static void PlanetsFind(void)
         if (!r || !ReadAt(r + 0x2C8, &count, 4) || count > 9 || (count && !list)) continue;
         Planet* p = &made[g_planetCount++];
         p->record = r;
+        p->was = list;
+        p->wasCount = count;
         for (uint32_t k = 0; k < count; k++)
         {
             uint64_t h = 0;
