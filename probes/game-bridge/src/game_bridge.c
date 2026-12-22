@@ -11,7 +11,10 @@
  * Commands: ping; where; key <name> [ms]; turn <right> <down> (moves the mouse, in counts); focus; shot [name] [width]; pose <unit hex> <joint>; kids <unit hex>;
  * note <text>; trace on|off (logs calls into the game's mission start to trace.txt); mission list|planet|strats|start;
  * foe <resource hex> <m ahead> [m right] (an enemy the mission has loaded, facing you); hits on|off (damage and kills to hits.txt); hp <entity>;
- * aim <entity> [m over its feet] [seconds]; load <resource hex> (an enemy's packages); boom <explosion type> <entity> [m over its feet]
+ * aim <entity> [m over its feet] [seconds]; load <resource hex> (an enemy's packages); boom <explosion type> <entity> [m over its feet];
+ * mem <name> <size hex> <rva hex> [offset hex ...] (game data to mem\<name>.bin: the address, then for each offset the
+ * pointer there plus it); find <value hex> (where memory holds a 64-bit value, to mem\find-<n>.txt); sky (the weather event's state);
+ * title (from the title screen to the ship)
  * (starts a mission without the war table or the Hellpods, alone in the session only). Only these: the file cannot make the game do anything else. Never shipped with a release. */
 #include <math.h>
 #include <stdarg.h>
@@ -23,7 +26,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.5.0"
+#define VERSION "0.6.6"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -50,6 +53,12 @@ static BOOL (WINAPI* u_AttachThreadInput)(DWORD, DWORD, BOOL);
 static BOOL (WINAPI* u_BringWindowToTop)(HWND);
 static BOOL (WINAPI* u_SetForegroundWindow)(HWND);
 static HWND (WINAPI* u_GetForegroundWindow)(void);
+static BOOL (WINAPI* u_ShowWindow)(HWND, int);
+static HWND (WINAPI* u_WindowFromPoint)(POINT);
+static BOOL (WINAPI* u_SetWindowPos)(HWND, HWND, int, int, int, int, UINT);
+static BOOL (WINAPI* u_SetCursorPos)(int, int);
+static BOOL (WINAPI* u_GetLastInputInfo)(LASTINPUTINFO*);
+static BOOL (WINAPI* k_QueryFullProcessImageNameA)(HANDLE, DWORD, char*, DWORD*);
 static HDC (WINAPI* g_CreateCompatibleDC)(HDC);
 static HBITMAP (WINAPI* g_CreateCompatibleBitmap)(HDC, int, int);
 static HGDIOBJ (WINAPI* g_SelectObject)(HDC, HGDIOBJ);
@@ -83,6 +92,12 @@ static void WindowsInstall(void)
     u_BringWindowToTop = Proc(u, "BringWindowToTop");
     u_SetForegroundWindow = Proc(u, "SetForegroundWindow");
     u_GetForegroundWindow = Proc(u, "GetForegroundWindow");
+    u_ShowWindow = Proc(u, "ShowWindowAsync");
+    u_SetWindowPos = Proc(u, "SetWindowPos");
+    u_WindowFromPoint = Proc(u, "WindowFromPoint");
+    u_SetCursorPos = Proc(u, "SetCursorPos");
+    u_GetLastInputInfo = Proc(u, "GetLastInputInfo");
+    k_QueryFullProcessImageNameA = Proc(GetModuleHandleA("kernel32.dll"), "QueryFullProcessImageNameA");
     g_CreateCompatibleDC = Proc(g, "CreateCompatibleDC");
     g_CreateCompatibleBitmap = Proc(g, "CreateCompatibleBitmap");
     g_SelectObject = Proc(g, "SelectObject");
@@ -129,6 +144,7 @@ static HWND GameWindow(void)
 }
 
 /* ---- answers ---------------------------------------------------------------------------------------------------- */
+static int32_t Int(uintptr_t at);
 static void Answer(unsigned long long n, int ok, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
 static void Answer(unsigned long long n, int ok, const char* fmt, ...)
 {
@@ -550,6 +566,22 @@ static void Mission(unsigned long long n, const char* line)
     MissionStart(n, war, session, words >= 2 ? atoi(a[0]) : -1, words >= 2 ? atoi(a[1]) : -1, words == 4 ? (float)atof(a[2]) : 0, words == 4 ? (float)atof(a[3]) : 0);
 }
 
+/* who is in front (the program's file name only) and how long nobody has touched the PC */
+static const char* Front(void)
+{
+    static char text[160];
+    char exe[MAX_PATH] = "";
+    DWORD pid = 0, len = sizeof exe;
+    HWND w = g_winOk ? u_GetForegroundWindow() : NULL;
+    if (w) u_GetWindowThreadProcessId(w, &pid);
+    HANDLE p = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : NULL;
+    if (p) { if (!k_QueryFullProcessImageNameA || !k_QueryFullProcessImageNameA(p, 0, exe, &len)) exe[0] = 0; CloseHandle(p); }
+    const char* base = strrchr(exe, '\\');
+    LASTINPUTINFO li = {sizeof li, 0};
+    unsigned idle = u_GetLastInputInfo && u_GetLastInputInfo(&li) ? (GetTickCount() - li.dwTime) / 1000 : 0;
+    snprintf(text, sizeof text, "in front: %s; PC untouched for %u s", !w ? "nothing (locked?)" : base ? base + 1 : exe[0] ? exe : "a program that cannot be named", idle);
+    return text;
+}
 /* the game camera's place and forward (her unit's world +0x230920: a 4x4, forward in row 1, place in row 3) */
 static int Camera(float pos[3], float fwd[3])
 {
@@ -709,6 +741,112 @@ static void Foe(unsigned long long n, uint64_t res, float ahead, float right)
     Answer(n, 1, "entity %u at %.1f %.1f %.1f; you at %.1f %.1f %.1f facing %.2f %.2f", out, (double)at[0], (double)at[1], (double)at[2], (double)me[12], (double)me[13], (double)me[14], (double)fx, (double)fy);
 }
 
+/* "mem": game data by a chain of offsets, for reading tables that exist only in the running game */
+static void Mem(unsigned long long n, const char* line)
+{
+    char name[64], path[MAX_PATH + 80], clean[64];
+    unsigned long long size, at0;
+    int used = 0, k = 0;
+    if (sscanf(line, "%*s %63s %llx %llx%n", name, &size, &at0, &used) != 3 || !size || size > 0x8000000) { Answer(n, 0, "mem <name> <size hex> <rva hex> [offset hex ...]"); return; }
+    for (const char* c = name; *c && k < 60; c++) if ((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '-') clean[k++] = *c;
+    clean[k] = 0;
+    uintptr_t at = at0 >= 0x100000000ull ? (uintptr_t)at0 : game + (uintptr_t)at0;   /* (a larger number is an address from "find") */
+    const char* p = line + used;
+    unsigned long long off;
+    int step;
+    while (sscanf(p, " %llx%n", &off, &step) == 1)
+    {
+        uintptr_t to = Pointer(at);
+        if (!to) { Answer(n, 0, "nothing at %llx", (unsigned long long)at); return; }
+        at = to + (uintptr_t)off;
+        p += step;
+    }
+    snprintf(path, sizeof path, "%s\\mem\\%s.bin", g_dir, clean);
+    FILE* f = k ? fopen(path, "wb") : NULL;
+    if (!f) { Answer(n, 0, "could not write mem\\%s.bin", clean); return; }
+    static uint8_t page[4096];
+    unsigned long long done = 0, bad = 0;
+    while (done < size)
+    {
+        size_t part = 4096 - (size_t)((at + done) & 4095);
+        if (part > size - done) part = (size_t)(size - done);
+        if (!ReadAt(at + (uintptr_t)done, page, part)) { memset(page, 0, part); bad += part; }
+        fwrite(page, 1, part, f);
+        done += part;
+    }
+    fclose(f);
+    Answer(n, 1, "%llx bytes from %llx (game+%llx), %llx unreadable", size, (unsigned long long)at, (unsigned long long)(at - game), bad);
+}
+/* "find": every place in this process's own memory holding a 64-bit value on a 4-byte boundary, on a thread */
+static struct { volatile LONG state; unsigned long long n; uint64_t want; int hits; } g_find;
+static DWORD WINAPI FindThread(LPVOID unused)
+{
+    char path[MAX_PATH + 80];
+    MEMORY_BASIC_INFORMATION m;
+    static uint8_t buf[1 << 20];
+    uint32_t low = (uint32_t)g_find.want;
+    snprintf(path, sizeof path, "%s\\mem\\find-%llu.txt", g_dir, g_find.n);
+    FILE* f = fopen(path, "wb");
+    g_find.hits = 0;
+    for (uintptr_t at = 0x10000; f && VirtualQuery((void*)at, &m, sizeof m); at = (uintptr_t)m.BaseAddress + m.RegionSize)
+    {
+        if (m.State != MEM_COMMIT || (m.Protect & (PAGE_GUARD | PAGE_NOACCESS | PAGE_WRITECOMBINE)) || m.RegionSize > 0x40000000u) continue;
+        for (size_t o = 0; o < m.RegionSize && g_find.hits < 400; o += sizeof buf)
+        {
+            size_t part = m.RegionSize - o < sizeof buf ? m.RegionSize - o : sizeof buf;
+            uintptr_t base = (uintptr_t)m.BaseAddress + o;
+            if (!ReadAt(base, buf, part)) continue;
+            for (size_t i = 0; i + 8 <= part && g_find.hits < 400; i += 4)
+            {
+                uint64_t v;
+                if (*(uint32_t*)(buf + i) != low) continue;
+                memcpy(&v, buf + i, 8);
+                if (v != g_find.want || base + i == (uintptr_t)&g_find.want) continue;
+                g_find.hits++;
+                fprintf(f, "%llx", (unsigned long long)(base + i));
+                size_t from = i >= 32 ? i - 32 : 0;
+                for (size_t j = from; j + 4 <= part && j < i + 64; j += 4) fprintf(f, "%s%08x", j == i ? " | " : " ", *(uint32_t*)(buf + j));
+                fprintf(f, "\n");
+            }
+        }
+    }
+    if (f) fclose(f);
+    InterlockedExchange(&g_find.state, 2);
+    return 0;
+}
+static void FindFrame(void)
+{
+    if (g_find.state != 2) return;
+    Answer(g_find.n, 1, "%d places hold %016llx: mem\\find-%llu.txt", g_find.hits, (unsigned long long)g_find.want, g_find.n);
+    InterlockedExchange(&g_find.state, 0);
+}
+/* "title": on to the ship with no key pressed: what the title screen's update (0xAD7CB0) does itself at a key press
+ * (0xAD6A90, for the first controller), called from inside that update */
+static volatile LONG g_title;
+static void (*g_titleOrig)(uint8_t* screen, float dt);
+static void TitleUpdate(uint8_t* screen, float dt)
+{
+    g_titleOrig(screen, dt);
+    if (!g_title || screen[0x11] || !screen[0x144]) return;
+    InterlockedExchange(&g_title, 0);
+    if (*(int32_t*)(screen + 0x140) == -1) *(int32_t*)(screen + 0x140) = 0;
+    ((void (*)(uint8_t*))(game + 0xAD6A90))(screen);
+}
+/* "sky": the native weather event running now (the game keeps at most one) */
+static void Sky(unsigned long long n)
+{
+    uintptr_t wc = Pointer(game + 0x33267D8), d = wc ? Pointer(wc + 0x38) : 0;
+    uint8_t id[24] = {0};
+    uint32_t v[7] = {0};
+    float p[2];
+    if (!wc || !ReadAt(wc + 0x40, v, sizeof v)) { Answer(n, 0, "no weather control"); return; }
+    if (d) ReadAt(d, id, sizeof id);
+    memcpy(p, &v[2], 4);
+    memcpy(p + 1, &v[5], 4);
+    Answer(n, 1, "weather events %d (host %d); entity %u resource %016llx; active %u progress %.3f last %u state %u time %.3f", Int(wc + 8), Int(wc + 0xC), d ? Word(id + 8) : 0,
+           (unsigned long long)Quad(id), v[1] & 255, (double)p[0], v[3], v[4], (double)p[1]);
+}
+
 static void Do(unsigned long long n, char* line)
 {
     char cmd[32] = "", a1[128] = "", a2[128] = "";
@@ -720,8 +858,8 @@ static void Do(unsigned long long n, char* line)
         memset(&s, 0, sizeof s);
         hf->session(self, &s);
         HWND win = GameWindow();
-        Answer(n, 1, "Game Bridge %s; game build %s; %s; game state %u; session role %u; the game's window %s", VERSION, hf->build_id(),
-               g_inMission ? "in a mission" : "not in a mission", State(), (unsigned)s.role, !win ? "not found" : win == u_GetForegroundWindow() ? "in front" : "not in front");
+        Answer(n, 1, "Game Bridge %s; game build %s; %s; game state %u; session role %u; the game's window %s; %s", VERSION, hf->build_id(),
+               g_inMission ? "in a mission" : "not in a mission", State(), (unsigned)s.role, !win ? "not found" : win == u_GetForegroundWindow() ? "in front" : "not in front", Front());
     }
     else if (!strcmp(cmd, "where"))
     {
@@ -775,7 +913,22 @@ static void Do(unsigned long long n, char* line)
         u_SetForegroundWindow(win);
         if (joined) u_AttachThreadInput(us, them, FALSE);
         int did = u_GetForegroundWindow() == win;
-        Answer(n, did, did ? "the game's window is in front" : "Windows refused to bring the game's window to the front (click it once)");
+        if (did && u_SetWindowPos) u_SetWindowPos(win, HWND_NOTOPMOST, 0, 0, 0, 0, 0x4013);
+        /* refused: the window laid over the others (asked, not waited for) and clicked, as a person would */
+        RECT r;
+        if (!did && u_SetWindowPos) u_SetWindowPos(win, HWND_TOPMOST, 0, 0, 0, 0, 0x4013);
+        if (!did && u_WindowFromPoint && u_SetCursorPos && u_ClientToScreen && u_GetClientRect(win, &r))
+            for (int i = 0; i < 63; i++)
+            {
+                POINT at = {r.right * (1 + i % 9) / 10, r.bottom * (1 + i / 9) / 8};
+                if (!u_ClientToScreen(win, &at) || u_WindowFromPoint(at) != win) continue;
+                u_SetCursorPos(at.x, at.y);
+                KeySend(VK_LBUTTON, 1, 1);
+                KeySend(VK_LBUTTON, 1, 0);
+                Answer(n, 1, "clicked the game's window at %ld %ld; ask again (%s)", at.x, at.y, Front());
+                return;
+            }
+        Answer(n, did, "%s (%s)", did ? "the game's window is in front" : "Windows refused to bring the game's window to the front", Front());
     }
     else if (!strcmp(cmd, "shot"))
     {
@@ -836,6 +989,24 @@ static void Do(unsigned long long n, char* line)
         Answer(n, 1, "trace %s (%d hooked); calls so far: %s", g_traceOn ? "on" : "off", g_traceHooked, len ? counts : "none");
     }
     else if (!strcmp(cmd, "mission")) Mission(n, line);
+    else if (!strcmp(cmd, "mem")) Mem(n, line);
+    else if (!strcmp(cmd, "sky")) Sky(n);
+    else if (!strcmp(cmd, "title"))
+    {
+        if (State() != HF_STATE_TITLE) { Answer(n, 0, "not on the title screen (game state %u)", State()); return; }
+        if (!g_titleOrig && hf->hook(self, game + 0xAD7CB0, (void*)TitleUpdate, (void**)&g_titleOrig)) { Answer(n, 0, "the title screen could not be hooked"); return; }
+        InterlockedExchange(&g_title, 1);
+        Answer(n, 1, "going on to the ship");
+    }
+    else if (!strcmp(cmd, "find"))
+    {
+        g_find.want = strtoull(a1, NULL, 16);
+        if (!g_find.want || InterlockedCompareExchange(&g_find.state, 1, 0)) { Answer(n, 0, "find <value hex>, one at a time"); return; }
+        g_find.n = n;
+        HANDLE th = CreateThread(NULL, 0, FindThread, NULL, 0, NULL);
+        if (!th) { InterlockedExchange(&g_find.state, 0); Answer(n, 0, "its thread could not start"); return; }
+        CloseHandle(th);
+    }
     else if (!strcmp(cmd, "foe"))
     {
         float right = 0;
@@ -936,6 +1107,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     KeysFrame();
     AimFrame();
     ShotFrame();
+    FindFrame();
     TraceDrain();
     if (g_clock >= aliveAt) { aliveAt = g_clock + 2; Alive(); }
     if (g_clock >= pollAt) { pollAt = g_clock + 0.2; Poll(); }
@@ -968,6 +1140,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     snprintf(g_dir, sizeof g_dir, "%s\\HellForgeMods\\bridge", local);
     CreateDirectoryA(g_dir, NULL);
     snprintf(path, sizeof path, "%s\\shots", g_dir);
+    CreateDirectoryA(path, NULL);
+    snprintf(path, sizeof path, "%s\\mem", g_dir);
     CreateDirectoryA(path, NULL);
     /* the commands done before this start are not done again */
     snprintf(path, sizeof path, "%s\\out.txt", g_dir);
