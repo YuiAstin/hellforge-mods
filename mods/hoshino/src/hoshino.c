@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.68"
+#define VERSION "0.5.69"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1069,8 +1069,27 @@ static void FnPressDetour(void* weapons, uint32_t weapon, uint32_t function)
         InterlockedExchange(&g_modeSaid, 1);
     }
 }
+/* the first slot's icon: her pistol's own round's icon (a game row, out of reach) is set on the menu's slot through
+ * the game's picture setter (game.dll 0x1450230: element, material, picture; Utility Belt sets its wheel's icons
+ * with it); while the two guns are out that icon is swapped for one cartridge as it is set */
+typedef void (*PictureSetFn)(uintptr_t element, uint64_t material, uint64_t picture, uint8_t zero);
+static PictureSetFn g_pictureOrig;
+static uint64_t g_turnsIcon;
+static void PictureDetour(uintptr_t element, uint64_t material, uint64_t picture, uint8_t zero)
+{
+    if (picture && picture == g_turnsIcon && g_twoOut)
+    {
+        static unsigned told;
+        if (!told++) Log("two guns: the first slot's icon %016llx shown as one cartridge", (unsigned long long)picture);
+        picture = ICON_SLUG;
+    }
+    g_pictureOrig(element, material, picture, zero);
+}
 static void TextInstall(void)
 {
+    if (game && hf->code_matches(game + 0x1450230, "48 89 5c 24 10 57 48 83 ec 30 49 8b"))
+        hf->hook(self, game + 0x1450230, (void*)PictureDetour, (void**)&g_pictureOrig);
+    else Log("two guns: the picture setter is not the reviewed code: the first slot has no icon");
     if (game && hf->code_matches(game + 0x7552D0, "48 89 5c 24 20 44 89 44 24 18 55 56 57 41 56 41 57 48 83 ec 30") &&
         !hf->hook(self, game + 0x7552D0, (void*)FnPressDetour, (void**)&g_fnPressOrig))
         g_fnPressHooked = 1;
@@ -1090,6 +1109,8 @@ static void SwitchRows(void)
     uint32_t was = 0, id = TXT_BOTH;
     uint64_t icon = ICON_BUCKSHOT;
     if (both && ReadAt(both + 0x0C, &was, 4) && was != TXT_BOTH) g_turnsText = was;
+    uint64_t wasIcon = 0;
+    if (both && ReadAt(both + 0x10, &wasIcon, 8) && wasIcon != ICON_BUCKSHOT) g_turnsIcon = wasIcon;
     int ok = both && !hf->write(both + 0x0C, &id, 4) && !hf->write(both + 0x10, &icon, 8);
     Log("two guns: round %u labelled BOTH%s; her pistol's own round's label %08x reads TURNS with the two guns out", g_bothRound, ok ? "" : ": NOT written", g_turnsText);
 }
