@@ -1,13 +1,15 @@
-/* Thunderstorm Weather (yui.thunderstorm-weather): some missions are fought in a thunderstorm. Build 25480438.
+/* Thunderstorm Weather (yui.thunderstorm-weather): a thunderstorm among the game's own weather. Build 25480438.
  *
- * At each mission start the storm comes with `chance` per cent (every mission with `force`). For the whole mission the
- * sky is near night (Orbital Thunderstorm's dark sky), and every `every_min` to `every_max` seconds a bolt strikes: a
- * share of them (`near`) within `near_radius` m of you, the rest out to `far_radius` m, players and enemies alike. A bolt
- * landing within `warn_radius` m of you shows first as a thin bolt for `warn` seconds, so it can be dodged.
+ * The game's weather (docs/research/weather.md, "How a storm comes"): a planet's record lists its hazards; each is an
+ * entity whose hazard record names what it brings, how soon and how often. A storm is an entity of its own: its weather
+ * record holds the five times (coming, building, full, clearing, gone) and which sky the planet turns to, its tag the
+ * line under the compass. All of it is the game's: this mod adds a storm entity and a hazard bringing it (storm.h),
+ * puts the hazard on every planet's list and the storm's sky into every planet's skies.
  *
- * The bolts, their blasts, chained arcs, thunder and the dark sky are Orbital Thunderstorm's (0.2.0) code, with the
- * stratagem and its call-in taken out; its notes on each part stand. Your position is your Helldiver's unit
- * (kitbase/kb_core.h). Bolts are host-only (spawn_projectile): solo or host. Settings in thunderstorm-weather.ini. */
+ * What the game has no part for is here: while the storm is on, bolts strike in bursts around the Helldivers. One
+ * landing near a Helldiver shows first as a thin bolt, so it can be dodged. The host rolls the storm and the bolts
+ * (net.h tells the others). The bolts, their blasts, chained arcs and thunder are Orbital Thunderstorm's (0.2.0).
+ * Settings in thunderstorm-weather.ini. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -22,7 +24,7 @@
 #include "hellforge_functions.h"
 #include "kitbase/kb_core.h"
 
-#define VERSION "0.1.7"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 
 static double g_clock;
@@ -33,15 +35,16 @@ static float Uniform(void) { return (float)rand() / RAND_MAX; }
 /* ---- settings ------------------------------------------------------------------------------------------------- */
 static int g_burstMin = 1, g_burstMax = 4;
 static float g_burstSpread = 2.5f;
-static float g_chance = 25, g_firstAfter = 20, g_everyMin = 3, g_everyMax = 16, g_bigShare = 25, g_near = 35;
+static float g_chance = 25, g_everyMin = 3, g_everyMax = 16, g_bigShare = 25, g_near = 35;
 static float g_nearRadius = 25, g_farRadius = 120, g_warn = 1.5f, g_warnRadius = 40, g_warnScale = 4;
 static int g_force = 0;
 static float g_height = 80, g_flash = 0.35f;
 static int g_bigDamage = 1500, g_smallDamage = 600, g_bigArc = 300, g_smallArc = 150;
-static float g_skyLight = 0.15f;
-static int g_sunOffOpt = 0;
-static float g_darkness = 0.05f, g_bigVolume = 1, g_smallVolume = 0.7f;
-static int g_darken = 1;
+static float g_bigVolume = 1, g_smallVolume = 0.7f;
+/* the storm's own times (seconds), as the game's storms have them, and its line under the compass */
+static float g_soonest = 180, g_latest = 720, g_coming = 30, g_building = 30, g_full = 120, g_clearing = 20;
+static int g_rain = 1;
+static char g_banner[96] = "Thunderstorm In Progress";
 static float g_bigBlast = 6, g_smallBlast = 4, g_bigReach = 20, g_smallReach = 12, g_bigScale = 60, g_smallScale = 30;
 
 static FILE* ReadUtf8(const char* path)
@@ -66,11 +69,23 @@ static void LoadSettings(void)
         for (char* e = eq - 1; e >= line && (*e == ' ' || *e == '\t'); e--) *e = 0;
         char* val = eq + 1;
         while (*val == ' ' || *val == '\t') val++;
+        if (!strcmp(line, "banner"))
+        {
+            size_t n = strcspn(val, "\r\n");
+            if (n && n < sizeof g_banner) { memcpy(g_banner, val, n); g_banner[n] = 0; }
+            continue;
+        }
         double v = strtod(val, NULL);
         if (!isfinite(v)) continue;
         if (!strcmp(line, "chance")) g_chance = Clamp(v, 0, 100);
         else if (!strcmp(line, "force")) g_force = v != 0;
-        else if (!strcmp(line, "first_after")) g_firstAfter = Clamp(v, 0, 600);
+        else if (!strcmp(line, "soonest")) g_soonest = Clamp(v, 1, 3600);
+        else if (!strcmp(line, "latest")) g_latest = Clamp(v, 1, 3600);
+        else if (!strcmp(line, "rain")) g_rain = v != 0;
+        else if (!strcmp(line, "coming")) g_coming = Clamp(v, 1, 300);
+        else if (!strcmp(line, "building")) g_building = Clamp(v, 1, 300);
+        else if (!strcmp(line, "full")) g_full = Clamp(v, 1, 3600);
+        else if (!strcmp(line, "clearing")) g_clearing = Clamp(v, 1, 300);
         else if (!strcmp(line, "every_min")) g_everyMin = Clamp(v, 0.5, 300);
         else if (!strcmp(line, "every_max")) g_everyMax = Clamp(v, 0.5, 300);
         else if (!strcmp(line, "burst_min")) g_burstMin = (int)Clamp(v, 1, 10);
@@ -95,15 +110,12 @@ static void LoadSettings(void)
         else if (!strcmp(line, "small_thickness")) g_smallScale = Clamp(v, 1, 200);
         else if (!strcmp(line, "flash")) g_flash = Clamp(v, 0.05, 3);
         else if (!strcmp(line, "drop_height")) g_height = Clamp(v, 10, 300);
-        else if (!strcmp(line, "darken")) g_darken = v != 0;
-        else if (!strcmp(line, "darkness")) g_darkness = Clamp(v, 0, 1);
-        else if (!strcmp(line, "sky_light")) g_skyLight = Clamp(v, 0, 1);
-        else if (!strcmp(line, "sun_off")) g_sunOffOpt = v != 0;
         else if (!strcmp(line, "big_thunder_volume")) g_bigVolume = Clamp(v, 0, 2);
         else if (!strcmp(line, "small_thunder_volume")) g_smallVolume = Clamp(v, 0, 2);
     }
     fclose(f);
     if (g_everyMax < g_everyMin) g_everyMax = g_everyMin;
+    if (g_latest < g_soonest) g_latest = g_soonest;
     if (g_farRadius < g_nearRadius) g_farRadius = g_nearRadius;
     if (g_burstMax < g_burstMin) g_burstMax = g_burstMin;
 }
@@ -183,13 +195,12 @@ static void RowsReady(HfMod* mod, HfEvent event, void* user)
 }
 
 /* ---- the storm ------------------------------------------------------------------------------------------------ */
-typedef struct Bolt { double at; int size; float pos[3]; int tries, struck; } Bolt;
+typedef struct Bolt { double at; int size; float pos[3]; int tries, struck, told; } Bolt;   /* told: the host's, only drawn here */
 static Bolt g_bolts[256];
 static int g_nbolts;
 static unsigned g_dropped, g_drawn, g_blastFails;
 
-static double g_darkFrom, g_darkUntil, g_flashUntil;
-static int g_stormy;             /* this mission has the storm */
+static double g_stormUntil;      /* the storm was on this frame or lately: its arcs are looked for till then */
 static double g_nextBolt;
 static unsigned g_near_n, g_far_n;
 typedef struct Warn { double from, until; float pos[3]; int drawn; } Warn;
@@ -199,17 +210,37 @@ static Warn g_warns[16];
 static uint32_t g_avatar;         /* its Helldiver as the spawn event names it: the blasts' owner */
 static uint32_t g_me;             /* its Helldiver's entity, from HF_ON_WEAPON (0.1.2: the spawn event's id is not one
                                    * the entity records answer to) */
-static int MyPosition(float out[3])
+/* every Helldiver in this machine's world (HF_ON_SPAWN names them, the other players' too) */
+static uint32_t g_divers[8];
+static int DiverPosition(uint32_t entity, float out[3])
 {
     uint8_t d[24];
-    return g_me && Descriptor(g_me, d) && Quad(d) == AVATAR && UnitNode(Word(d + 12), 0, out);
+    return entity && Descriptor(entity, d) && Quad(d) == AVATAR && UnitNode(Word(d + 12), 0, out);
+}
+static int Positions(float out[8][3])
+{
+    int n = 0, mine = 0;
+    for (int i = 0; i < 8; i++) if (DiverPosition(g_divers[i], out[n])) { mine |= g_divers[i] == g_me; n++; }
+    if (!mine && n < 8 && DiverPosition(g_me, out[n])) n++;
+    return n;
 }
 static void Strike(float pos[3]);
-/* the next bolt: a spot around you, the ground under it found now (the warning stands where the blast will), then the
- * bolt itself after the warning when it is near you */
-/* one bolt of a burst, `delay` seconds from now: a spot around you, the ground under it found now (the warning stands
- * where the blast will), struck after the delay, or after the warning when it is near you */
-static void OneBolt(const float me[3], double delay)
+/* one bolt of a burst, `delay` seconds from now: a spot around a Helldiver, the ground under it found now (the warning stands
+ * where the blast will), struck after the delay, or after the warning when it is near one */
+static void TellBolt(const Bolt* b, double delay, double warn);   /* net.h */
+static void AddWarn(const float pos[3], double from, double until)
+{
+    for (int i = 0; i < 16; i++)
+        if (g_warns[i].until <= g_clock)
+        {
+            g_warns[i].from = from;
+            g_warns[i].until = until;
+            memcpy(g_warns[i].pos, pos, 12);
+            g_warns[i].drawn = 0;
+            return;
+        }
+}
+static void OneBolt(float all[8][3], int divers, const float me[3], double delay)
 {
     static unsigned told;
     int isNear = Uniform() * 100 < g_near;
@@ -223,50 +254,34 @@ static void OneBolt(const float me[3], double delay)
     b->pos[2] = me[2];
     Strike(b->pos);
     b->struck = 1;
-    b->tries = 0;
-    int warned = g_warn > 0 && r <= g_warnRadius;
+    b->tries = b->told = 0;
+    float close = 1e9f;
+    for (int i = 0; i < divers; i++) { float d = Dist2(all[i], b->pos); if (d < close) close = d; }
+    int warned = g_warn > 0 && close <= g_warnRadius * g_warnRadius;
     b->at = g_clock + delay + (warned ? g_warn : 0);
     g_nbolts++;
     if (isNear) g_near_n++; else g_far_n++;
-    if (told++ < 20) Log("bolt %u: %s, %.0f m from you at (%.0f, %.0f, %.0f), in %.1f s%s", told, b->size == BIG ? "main" : "secondary", r, (double)b->pos[0],
+    if (told++ < 20) Log("bolt %u: %s, %.0f m from a Helldiver at (%.0f, %.0f, %.0f), in %.1f s%s", told, b->size == BIG ? "main" : "secondary", r, (double)b->pos[0],
         (double)b->pos[1], (double)b->pos[2], b->at - g_clock, warned ? ", warned first" : "");
-    if (warned)
-        for (int i = 0; i < 16; i++)
-            if (g_warns[i].until <= g_clock)
-            {
-                g_warns[i].from = g_clock + delay;
-                g_warns[i].until = b->at;
-                memcpy(g_warns[i].pos, b->pos, 12);
-                g_warns[i].drawn = 0;
-                break;
-            }
+    if (warned) AddWarn(b->pos, g_clock + delay, b->at);
+    TellBolt(b, delay, warned ? g_warn : 0);
 }
 /* the next burst: burst_min to burst_max bolts at random spots, each at a random moment within burst_spread seconds,
  * then a random pause of every_min to every_max seconds */
 static void NextBolt(void)
 {
-    float me[3];
+    float all[8][3];
     g_nextBolt = g_clock + g_everyMin + Uniform() * (g_everyMax - g_everyMin);
     static unsigned blind;
-    if (!MyPosition(me))
-    {
-        if (blind++ < 5) Log("a bolt is due but your position is not readable (your Helldiver %u%s)", g_me, g_me ? "" : ": not known yet, it is learned when you draw or switch a weapon");
-        return;
-    }
+    int divers = Positions(all);
+    if (!divers) { if (blind++ < 5) Log("a bolt is due but no Helldiver's position is readable"); return; }
     int n = g_burstMin + (int)(Uniform() * (g_burstMax - g_burstMin + 1));
     if (n > g_burstMax) n = g_burstMax;
-    for (int i = 0; i < n; i++) OneBolt(me, i ? Uniform() * g_burstSpread : 0);
-}
-static void WeatherStart(void)
-{
-    g_stormy = g_force || Uniform() * 100 < g_chance;
-    if (!g_stormy) { Log("mission start: no storm this time (chance %.0f%%)", (double)g_chance); return; }
-    g_nextBolt = g_clock + g_firstAfter;
-    g_darkFrom = g_clock;
-    g_darkUntil = 1e18;
-    Log("mission start: a thunderstorm%s: %d to %d bolts within %.1f s, then a pause of %.0f to %.0f s, from %.0f s on, %.0f%% within %.0f m of you, the rest out to %.0f m; "
-        "a warning %.1f s ahead within %.0f m", g_force ? " (force)" : "", g_burstMin, g_burstMax, (double)g_burstSpread, (double)g_everyMin, (double)g_everyMax, (double)g_firstAfter,
-        (double)g_near, (double)g_nearRadius, (double)g_farRadius, (double)g_warn, (double)g_warnRadius);
+    for (int i = 0; i < n; i++)
+    {
+        int who = (int)(Uniform() * divers);
+        OneBolt(all, divers, all[who < divers ? who : 0], i ? Uniform() * g_burstSpread : 0);
+    }
 }
 
 /* ---- the drawn bolt ------------------------------------------------------------------------------------------- */
@@ -329,7 +344,6 @@ static void Thunder(int size);
 static void Draw(const Flash* f)
 {
     Thunder(f->size);
-    if (f->size == BIG) g_flashUntil = g_clock + 0.12 + Uniform() * 0.1;
     void* world = World();
     if (!world || !g_drawOk) return;
     float k = f->size == BIG ? g_bigScale : g_smallScale, sway = f->size == BIG ? 14.0f : 9.0f;
@@ -383,125 +397,13 @@ static void Undraw(int all)
 }
 
 
-/* ---- the dark sky (Night Probe 0.1.1's way, docs/research/night-lighting.md on the night-research branch) -------- */
-#define SETTER 0x100A720u       /* SetShadingVar: (owner, value[4], count 1 or 3, handle, name id, world), every variable every frame */
-#define GAME_PTR 0x3326340u
-#define SUN_UNIT 0x78AE980u     /* Game+this: the light_source unit holding the sun/moon light */
-typedef void (*SetterFn)(void* owner, const float* value, uint32_t count, uint64_t handle, uint32_t name, void* world);
-typedef uint32_t (*NameIdFn)(const char* name);
-static SetterFn g_setter;
-static HfFn_LightSetEnabled g_lightSet;
-static HfFn_UnitNumLights g_numLights;
-static size_t g_exeSize;
-static volatile int g_dark;         /* 1: held down; 2: a main bolt's flash (the ambient light let through) */
-static void* g_sunOff;
-enum { K_SKY = 1, K_STARS, K_AMBIENT };
-typedef struct Var { const char* name; int kind; uint32_t id; } Var;
-static Var kVars[] = {
-    {"sun_light_color.rgb", K_SKY}, {"sun_light_color.intensity", K_SKY}, {"atmosphere_light_color.intensity", K_SKY},
-    {"high_altitude_atmosphere_light_color.intensity", K_SKY}, {"space_sun_light_color.intensity", K_SKY},
-    {"fake_space_light_color.intensity", K_SKY}, {"fog_sun_intensity", K_SKY}, {"atmosphere_minimum_light", K_SKY},
-    {"fog_light_pollution.intensity", K_SKY}, {"skybox_effect_intensity", K_SKY}, {"star_intensity", K_STARS},
-    {"ambient_diffuse_tint.intensity", K_AMBIENT}, {"ambient_diffuse_ground_bounce_tint.intensity", K_AMBIENT},
-    {"fog_ambient_tint.intensity", K_AMBIENT}, {"fog_ambient_ground_bounce_tint.intensity", K_AMBIENT},
-    {"fog_light_ambient_intensity", K_AMBIENT}, {"fog_ambient_during_transition_color_boost.intensity", K_AMBIENT},
-};
-#define NVARS (sizeof kVars / sizeof kVars[0])
-static int g_idsDone;
-/* the engine's own name-to-id function, as the sky writer (0x10185F0) calls it: [[game.dll+0x3326308]+0xC0]+0x28 */
-static void NameIds(void)
-{
-    g_idsDone = 1;
-    uintptr_t api = Pointer(game + 0x3326308), tab = api ? Pointer(api + 0xC0) : 0, fn = tab ? Pointer(tab + 0x28) : 0;
-    if (!fn || fn < exe || fn >= exe + g_exeSize) { Log("dark sky: the engine's name-to-id function is not there: the sky stays lit"); return; }
-    for (size_t i = 0; i < NVARS; i++) kVars[i].id = ((NameIdFn)fn)(kVars[i].name);
-}
-static void SetterDetour(void* owner, const float* value, uint32_t count, uint64_t handle, uint32_t name, void* world)
-{
-    int dark = g_dark;
-    if (dark && value && (count == 1 || count == 3) && name)
-        for (size_t i = 0; i < NVARS; i++)
-        {
-            if (kVars[i].id != name) continue;
-            float out[4] = {0, 0, 0, 0};
-            if (kVars[i].kind == K_STARS) { ReadAt((uintptr_t)value, out, 4); out[0] *= 0.1f; }
-            /* 0.1.5: the sky's light turned down (sky_light), not off. Off for a whole mission, with the sun light off
-             * too, the camera's exposure climbed until fires and the sun showed as red and blue bands (Yui's screenshot) */
-            else if (kVars[i].kind == K_SKY)
-            {
-                ReadAt((uintptr_t)value, out, 4u * count);
-                if (count == 1) out[0] *= g_skyLight;
-            }
-            else if (kVars[i].kind == K_AMBIENT)
-            {
-                if (dark == 2) break;   /* the flash: the ambient light as the game has it */
-                out[0] = out[1] = out[2] = g_darkness;
-            }
-            g_setter(owner, out, count, handle, name, world);
-            return;
-        }
-    g_setter(owner, value, count, handle, name, world);
-}
-static void* SunLight(void)
-{
-    uintptr_t g = Pointer(game + GAME_PTR), api = Pointer(game + 0x3326308), units = api ? Pointer(api + 0x18) : 0;
-    uint32_t unit = 0;
-    if (!g || !units || !ReadAt(g + SUN_UNIT, &unit, 4) || !unit) return NULL;
-    typedef void* (*LightFn)(uint32_t unit, uint32_t index);
-    LightFn light = (LightFn)Pointer(units + 0x590);
-    if (!light || (g_numLights && g_numLights(unit) == 0)) return NULL;
-    return light(unit, 0);
-}
-/* each frame: dark while a storm lasts, the sun/moon light off with it; a main bolt's flash lets the light through */
-/* the mission's world still running (the mission pool's flag, as the probes read it): 0.1.4, the storm darkens the whole
- * mission, so it was still on while the world was torn down, and the sun unit it asked about was gone (a crash in
- * UnitNumLights at mission end) */
+/* the mission's world still running (the mission pool's flag, as the probes read it): nothing is drawn or read in one
+ * being torn down */
 static int WorldRunning(void)
 {
     uintptr_t pool = Pointer(game + 0x347CEA8);
     uint8_t running = 0;
     return pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
-}
-static void SkyFrame(void)
-{
-    static int told;
-    if (g_inMission && (g_dark || g_sunOff) && !WorldRunning())
-    {
-        g_dark = 0;
-        g_sunOff = NULL;   /* the world and its light are going: nothing to give back */
-        g_darkUntil = 0;
-        if (told) { told = 0; Log("dark sky: off (the mission's world is ending)"); }
-        return;
-    }
-    int want = g_darken && g_setter && g_inMission && g_clock >= g_darkFrom && g_clock < g_darkUntil && WorldRunning();
-    if (want && !g_idsDone) NameIds();
-    int flash = want && g_clock < g_flashUntil;
-    g_dark = want ? (flash ? 2 : 1) : 0;
-    if (want && !told++) Log("dark sky: on for the storm (ambient light at %.2f)", (double)g_darkness);
-    if (!want && told) { told = 0; Log("dark sky: off"); }
-    void* light = g_lightSet && (want || g_sunOff) ? SunLight() : NULL;
-    if (!light) return;
-    uint32_t flags = 0;
-    ReadAt((uintptr_t)light + 0x60, &flags, 4);
-    int off = want && !flash && g_sunOffOpt;
-    if (off && !(flags & 2)) { g_lightSet(light, 0); g_sunOff = light; }
-    else if (!off && g_sunOff == light && (flags & 2)) { g_lightSet(light, 1); g_sunOff = NULL; }
-}
-static void SkyHook(void)
-{
-    size_t xs = 0;
-    exe = hf->module_base("helldivers2.exe", &xs);
-    g_exeSize = xs;
-    if (!exe || xs != 60719104u || !hf->code_matches(game + SETTER, "48 81 EC 88 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4"))
-    { Log("dark sky: the shading code is not the reviewed code: the sky stays lit"); return; }
-    if (hf->hook(self, game + SETTER, (void*)SetterDetour, (void**)&g_setter) || !g_setter) { g_setter = NULL; Log("dark sky: the shading setter could not be hooked"); return; }
-    g_lightSet = hf_fn_LightSetEnabled(self);
-    if (!g_lightSet && hf->code_matches(exe + 0x50BE10, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 83 61 60 FD 48 8B F9 0F B6 F2 8B C6 83 F0 01 03 C0"))
-        g_lightSet = (HfFn_LightSetEnabled)(exe + 0x50BE10);
-    g_numLights = hf_fn_UnitNumLights(self);
-    if (!g_numLights && hf->code_matches(exe + 0x204CF0, "48 83 EC 28 E8 ?? ?? ?? ?? 48 8B C8 48 8B 10 48 83 C4 28 48 FF A2 78 01 00 00"))
-        g_numLights = (HfFn_UnitNumLights)(exe + 0x204CF0);
-    if (!g_lightSet) Log("dark sky: LightSetEnabled not found: the sun/moon light stays on (the sky terms still go dark)");
 }
 
 /* ---- thunder: the mod's WAVs through Windows (waveOut, a few voices so thunder can overlap) ---------------------- */
@@ -765,7 +667,7 @@ static void PostDetour(void* sys)
     if (!world || !ReadAt(a + 0x30, active, sizeof active)) return;
     static uint8_t seen[SLOTS];
     static unsigned notes;
-    int storm = g_clock < g_darkUntil + 3;
+    int storm = g_clock < g_stormUntil + 3;
     for (int i = 0; i < SLOTS; i++)
     {
         uint32_t type = 0;
@@ -832,7 +734,7 @@ static void PostDetour(void* sys)
     /* the lingering visuals: ArcEnd copies a bolt into a V record (not necessarily of its own slot), whose start the
      * game takes from the shooter again while it lingers; a V record ending where one of the storm's arcs ended is
      * given that arc's start */
-    if (g_clock > g_darkUntil + 5 && g_clock > g_arcsUntil) return;
+    if (g_clock > g_stormUntil + 5 && g_clock > g_arcsUntil) return;
     for (int i = 0; i < SLOTS; i++)
     {
         uintptr_t v = a + 0x11930 + 0x38u * i;
@@ -1023,26 +925,54 @@ static int XqRequest(uint32_t type, const float at[3], uint32_t source, uint32_t
     g_xqRequest((void*)queue, at, type, source, owner, peer, 0, NULL, 1, 0, NULL, NULL, NULL, 0, 0);
     return 1;
 }
-static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
+/* The blast on the other machines: the game's own message for one (rpc_do_explosion), as kitbase's KbExplosion sends it:
+ * the request above is this machine's world alone. */
+static void TellBlast(uint32_t type, const float at[3])
+{
+    static unsigned told;
+    int32_t kind = (int32_t)type, none = 0x7FFF;
+    uint64_t peer = g_myPeer;
+    HfRpcArg a[6] = {{HF_RPC_KIND_VECTOR3, 12, at}, {1, 4, &kind}, {1, 4, &none}, {1, 4, &none}, {HF_RPC_KIND_U64, 8, &peer}, {1, 4, &none}};
+    if (hf->size < offsetof(HfApi, rpc_send) + sizeof hf->rpc_send || !hf->rpc_send) return;
+    if (hf->rpc_send(self, 0x24A7BFCBu, HF_TO_ALL, a, 6) && told++ < 3) Log("co-op: a blast was not sent to the others (HellForge's log says why)");
+}
+/* a bolt lands: drawn and thundered, once (the EMS blasts go off twice at the same spot, half a second apart, and the
+ * host's word of a bolt comes with its blast) */
+static void Land(int size, const float at[3])
 {
     static struct { float pos[3]; double at; } seen[16];
     static int next;
-    const HfExplosionEvent* e = (const HfExplosionEvent*)info;
-    int size = !e->type ? -1 : e->type == g_size[BIG].explosion ? BIG : e->type == g_size[SMALL].explosion ? SMALL : -1;
-    if (size < 0) return;
-    { static unsigned told; if (told++ < 5) Log("a %s bolt's blast went off: drawn and thundered", size == BIG ? "main" : "secondary"); }
-    Blast(e->position);
-    /* one bolt and thunder for a blast: the EMS blasts go off twice at the same spot, half a second apart (0.1.3's log) */
-    for (int i = 0; i < 16; i++) if (g_clock - seen[i].at < 1.2 && Dist(seen[i].pos, e->position) < 1.5f) return;
-    memcpy(seen[next].pos, e->position, 12);
+    for (int i = 0; i < 16; i++) if (g_clock - seen[i].at < 1.2 && Dist(seen[i].pos, at) < 1.5f) return;
+    memcpy(seen[next].pos, at, 12);
     seen[next].at = g_clock;
     next = (next + 1) % 16;
     LONG n = g_nflashes;
     if (n >= (LONG)(sizeof g_flashes / sizeof g_flashes[0])) return;
     g_flashes[n].size = size;
-    memcpy(g_flashes[n].pos, e->position, sizeof g_flashes[n].pos);
+    memcpy(g_flashes[n].pos, at, sizeof g_flashes[n].pos);
     g_nflashes = n + 1;
 }
+static void OnExplosion(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfExplosionEvent* e = (const HfExplosionEvent*)info;
+    int size = !e->type ? -1 : e->type == g_size[BIG].explosion ? BIG : e->type == g_size[SMALL].explosion ? SMALL : -1;
+    if (size < 0) return;
+    { static unsigned told; if (told++ < 5) Log("a %s bolt's blast went off: drawn and thundered", size == BIG ? "main" : "secondary"); }
+    Blast(e->position);
+    Land(size, e->position);
+}
+static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    static int next;
+    if (s->resource != AVATAR || !s->entity) return;
+    for (int i = 0; i < 8; i++) if (g_divers[i] == s->entity) return;
+    float at[3];
+    for (int i = 0; i < 8; i++) if (!DiverPosition(g_divers[i], at)) { g_divers[i] = s->entity; return; }
+    g_divers[next++ & 7] = s->entity;
+}
+#include "storm.h"
+#include "net.h"
 static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfPlayerEvent* p = (const HfPlayerEvent*)info;
@@ -1058,19 +988,21 @@ static void OnWeapon(HfMod* mod, const HfEventInfo* info, void* user)
 static void OnMission(HfMod* mod, const HfEventInfo* info, void* user)
 {
     int start = info->kind == HF_ON_MISSION_START;
-    if (!start && g_stormy) Log("mission end: the storm's bolts: %u near you, %u further; %u dropped, %u drawn, %u thunders (%u cut an older one short), %u arcs and %u lingering arcs drawn from their blast",
+    if (!start && g_drawn) Log("mission end: the storm's bolts: %u near a Helldiver, %u further; %u blasts, %u drawn, %u thunders (%u cut an older one short), %u arcs and %u lingering arcs drawn from their blast",
         g_near_n, g_far_n, g_dropped, g_drawn, g_thunders, g_thunderCut, g_arcsMoved, g_lingerMoved);
     g_inMission = start;
     g_nbolts = 0;
     g_nflashes = 0;
     Undraw(1);   /* the mission's world and its units are gone */
-    g_darkFrom = g_darkUntil = g_flashUntil = 0;
-    g_dark = 0;
-    g_sunOff = NULL;
+    g_stormUntil = 0;
     g_dropped = g_drawn = g_thunders = g_thunderCut = g_arcsMoved = g_lingerMoved = g_near_n = g_far_n = 0;
     memset(g_warns, 0, sizeof g_warns);
-    g_stormy = 0;
-    if (start) WeatherStart();
+    StormMission(start);
+}
+static void OnState(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfStateEvent* e = (const HfStateEvent*)info;
+    if (e->to == HF_STATE_PREPARE_MISSION) { memset(g_divers, 0, sizeof g_divers); StormRoll(); }
 }
 
 /* the packages the storm needs, held while in a mission (asked again each second until resident) */
@@ -1096,7 +1028,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 {
     g_clock += dt;
     Voices();
-    SkyFrame();
+    StormFrame();
     if (!g_inMission || !WorldRunning()) return;   /* (no bolts drawn into a world being torn down) */
     Packages();
     LONG n = g_nflashes;
@@ -1104,22 +1036,21 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_nflashes = 0;
     Undraw(0);
     for (int i = 0; i < 16; i++) if (g_warns[i].until > g_clock && g_clock >= g_warns[i].from && !g_warns[i].drawn) DrawWarn(&g_warns[i]);
-    if (g_stormy && g_clock >= g_nextBolt)
-    {
-        HfSession ss = {0};
-        if (hf->session) hf->session(self, &ss);
-        if (ss.role != HF_SESSION_JOINER) NextBolt();
-        else g_nextBolt = g_clock + 5;
-    }
+    uint32_t role = Role();
+    static int was;
+    int on = StormOn();
+    if (on) g_stormUntil = g_clock;
+    if (on && !was) g_nextBolt = g_clock + 2;
+    if (on != was) Log("the storm is %s", on ? "on: bolts from here" : "passing: no more bolts");
+    was = on;
+    if (on && role != HF_SESSION_JOINER && g_clock >= g_nextBolt) NextBolt();
     /* the bolts due: where the lightning meets something under its spot, a blast with no source; the host's alone
-     * (a joiner's storm only draws the host's blasts) */
-    HfSession session = {0};
-    if (hf->session) hf->session(self, &session);
+     * (a joiner draws the bolts the host tells it of) */
     for (int i = 0; i < g_nbolts; )
     {
         Bolt* b = &g_bolts[i];
         if (b->at > g_clock) { i++; continue; }
-        if (session.role == HF_SESSION_JOINER) { *b = g_bolts[--g_nbolts]; continue; }
+        if (b->told || role == HF_SESSION_JOINER) { Land(b->size, b->pos); *b = g_bolts[--g_nbolts]; continue; }
         if (!g_pkgReady && ++b->tries < 120) { b->at = g_clock + 0.1; i++; continue; }   /* the blasts' packages load */
         int r = XqRequest(g_size[b->size].explosion, b->pos, 0, g_avatar, g_myPeer) ? HF_ACT_REQUESTED : 0;
         if (!r)
@@ -1131,6 +1062,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         if (r == HF_ACT_WAITING && ++b->tries < 120) { b->at = g_clock + 0.1; i++; continue; }   /* its packages load */
         if (r && r != HF_ACT_WAITING) { if (g_dropped++ < 5) Log("a bolt's blast requested (%s)", r == HF_ACT_REQUESTED ? "the game's request" : "spawned"); }
         else if (g_blastFails++ < 3) Log("a bolt's blast was refused (%s)", hf->last_log ? hf->last_log(self) : "");
+        if (r && role == HF_SESSION_HOST) TellBlast(g_size[b->size].explosion, b->pos);
         *b = g_bolts[--g_nbolts];
     }
 }
@@ -1148,7 +1080,10 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         return;
     }
     game = g;
-    SkyHook();
+    size_t xs = 0;
+    exe = hf->module_base("helldivers2.exe", &xs);
+    if (xs != 60719104u) exe = 0;
+    StormLoaded();
     RayInstall();
     ArcHook();
 }
@@ -1164,15 +1099,20 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     int ok = AddSize(BIG, HF_EXPLOSION_ORBITAL_EMS_STRIKE_SHELL_IMPACT, g_bigBlast) &
              AddSize(SMALL, HF_EXPLOSION_AM23_EMS_MORTAR_SENTRY_IMPACT, g_smallBlast);
     if (!ok) return 1;
+    StormInit();
+    hf->on(self, HF_EVENT_ENTITIES_READY, StormRecords, NULL);
     hf->on(self, HF_EVENT_PROJECTILES_READY, RowsReady, NULL);
     hf->on(self, HF_EVENT_GAME_LOADED, Loaded, NULL);
 
     ok = hf->subscribe(self, HF_ON_EXPLOSION, OnExplosion, NULL, 0) &
          hf->subscribe(self, HF_ON_MISSION_START, OnMission, NULL, 0) & hf->subscribe(self, HF_ON_MISSION_END, OnMission, NULL, 0) &
-         hf->subscribe(self, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) & hf->subscribe(self, HF_ON_WEAPON, OnWeapon, NULL, 0);
+         hf->subscribe(self, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) & hf->subscribe(self, HF_ON_WEAPON, OnWeapon, NULL, 0) &
+         hf->subscribe(self, HF_ON_SPAWN, OnSpawn, NULL, 0) & hf->subscribe(self, HF_ON_STATE, OnState, NULL, 0);
+    if (hf->send) ok &= hf->subscribe(self, HF_ON_MESSAGE, OnMessage, NULL, 0);
     if (!ok || !hf->on_game_thread(self, Tick, NULL)) { Log("events or the game thread unavailable"); return 1; }
     g_inMission = hf->game_state(self) == HF_STATE_MISSION;
-    Log("Thunderstorm Weather " VERSION ": a storm in %.0f%% of missions%s; main bolts %d damage (%.0f%% of them), secondary %d; near night (ambient %.2f)",
-        (double)g_chance, g_force ? " (force: every mission)" : "", g_bigDamage, (double)g_bigShare, g_smallDamage, (double)g_darkness);
+    Log("Thunderstorm Weather " VERSION ": a storm in %.0f%% of missions%s, each %.0f to %.0f s after the last (or the landing): %.0f s coming, %.0f s building, %.0f s full, %.0f s clearing; main bolts %d damage (%.0f%% of them), secondary %d",
+        (double)g_chance, g_force ? " (force: every mission)" : "", (double)g_soonest, (double)g_latest, (double)g_coming, (double)g_building, (double)g_full, (double)g_clearing,
+        g_bigDamage, (double)g_bigShare, g_smallDamage);
     return 0;
 }
