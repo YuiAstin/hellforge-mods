@@ -8,7 +8,7 @@
  *   out.txt     one line per command done: "<number>\t<ok|error>\t<text>"
  *   alive.txt   rewritten every 2 s: the version, the time, in a mission or not, the last number done
  *   shots\      screenshots, <number>-<name>.jpg
- * Commands: ping; where; key <name> [ms]; focus; shot [name] [width]; pose <unit hex> <joint>; kids <unit hex>;
+ * Commands: ping; where; key <name> [ms]; turn <right> <down> (moves the mouse, in counts); focus; shot [name] [width]; pose <unit hex> <joint>; kids <unit hex>;
  * note <text>; trace on|off (logs calls into the game's mission start to trace.txt); mission list|planet|strats|start
  * (starts a mission without the war table or the Hellpods, alone in the session only). Only these: the file cannot make the game do anything else. Never shipped with a release. */
 #include <math.h>
@@ -19,7 +19,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -146,7 +146,7 @@ static int KeyOf(const char* name, int* mouse)
 {
     static const struct { const char* name; int vk, mouse; } k[] = {
         {"SPACE", VK_SPACE, 0}, {"TAB", VK_TAB, 0}, {"ESC", VK_ESCAPE, 0}, {"ENTER", VK_RETURN, 0}, {"SHIFT", VK_LSHIFT, 0}, {"CTRL", VK_LCONTROL, 0},
-        {"ALT", VK_LMENU, 0}, {"UP", VK_UP, 0}, {"DOWN", VK_DOWN, 0}, {"LEFT", VK_LEFT, 0}, {"RIGHT", VK_RIGHT, 0}, {"END", VK_END, 0},
+        {"ALT", VK_LMENU, 0}, {"UP", VK_UP, 0}, {"DOWN", VK_DOWN, 0}, {"LEFT", VK_LEFT, 0}, {"RIGHT", VK_RIGHT, 0}, {"END", VK_END, 0}, {"CAPS", VK_CAPITAL, 0},
         {"LMB", VK_LBUTTON, 1}, {"RMB", VK_RBUTTON, 2}, {"MMB", VK_MBUTTON, 3},
     };
     *mouse = 0;
@@ -570,7 +570,7 @@ static void Do(unsigned long long n, char* line)
     {
         int mouse = 0, vk = KeyOf(a1, &mouse), ms = words > 2 ? atoi(a2) : 80, slot = -1;
         if (!g_winOk) { Answer(n, 0, "Windows' input calls were not found"); return; }
-        if (!vk) { Answer(n, 0, "no such key: %s (a letter, a digit, F1 to F12, SPACE TAB ESC ENTER SHIFT CTRL ALT UP DOWN LEFT RIGHT END LMB RMB MMB)", a1); return; }
+        if (!vk) { Answer(n, 0, "no such key: %s (a letter, a digit, F1 to F12, SPACE TAB ESC ENTER SHIFT CTRL ALT UP DOWN LEFT RIGHT END CAPS LMB RMB MMB)", a1); return; }
         if (ms < 20) ms = 20;
         if (ms > 10000) ms = 10000;
         for (int i = 0; i < 8; i++) if (!g_held[i].vk) { slot = i; break; }
@@ -580,6 +580,21 @@ static void Do(unsigned long long n, char* line)
         g_held[slot].mouse = mouse;
         g_held[slot].upAt = g_clock + ms / 1000.0;
         Answer(n, 1, "%s down for %d ms; the game's window is %s", a1, ms, GameWindow() == u_GetForegroundWindow() ? "in front" : "NOT in front (the key goes to whatever is)");
+    }
+    else if (!strcmp(cmd, "turn"))
+    {
+        int dx = atoi(a1), dy = atoi(a2);
+        BridgeInput in;
+        if (!g_winOk) { Answer(n, 0, "Windows' input calls were not found"); return; }
+        if (words < 3 || dx < -5000 || dx > 5000 || dy < -5000 || dy > 5000) { Answer(n, 0, "turn <right> <down>, each -5000 to 5000"); return; }
+        if (GameWindow() != u_GetForegroundWindow()) { Answer(n, 0, "the game's window is not in front: not moved"); return; }
+        memset(&in, 0, sizeof in);
+        in.type = 0;
+        in.u.mi.dx = dx;
+        in.u.mi.dy = dy;
+        in.u.mi.flags = 1;
+        u_SendInput(1, &in, sizeof in);
+        Answer(n, 1, "mouse moved %d right, %d down", dx, dy);
     }
     else if (!strcmp(cmd, "focus"))
     {
