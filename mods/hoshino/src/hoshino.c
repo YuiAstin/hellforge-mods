@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.74"
+#define VERSION "0.5.75"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -133,7 +133,7 @@ fprintf(f, "; Hoshino %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse
                "plate_every = %g\nplate_hits = %d\nplate_cut = %g\nclose_combat = %g\ntactics_chance = %g\ntactics_more = %g\n"
                "tactics_seconds = %g\ntactics_every = %g\n"
                "; Assault (the shield stowed or not carried): Handgun Rapid Fire, emptying her magazine sets off a blast of\n"
-               "; rapid_fire_damage on her last target; Expanded Tactical Vision, vision_more more damage beyond vision_range m;\n"
+               "; rapid_fire_damage on her last target (dead: the enemy nearest it); Expanded Tactical Vision, vision_more more damage beyond vision_range m;\n"
                "; Suppression Attacks, suppress_more more damage and suppress_ap more armour penetration, and C reloads her at once.\n"
                "rapid_fire_damage = %g\nvision_range = %g\nvision_more = %g\nsuppress_more = %g\nsuppress_ap = %d\n"
                "; one_handed 1: every weapon held in one hand while she is the kit acting (so the shield comes up with any of them),\n"
@@ -2641,7 +2641,30 @@ static void BFrame(void)
     g_b = B_IDLE;
 }
 
-/* Handgun Rapid Fire (Assault): her magazine emptied sets off a blast on her last target (hit in the last 10 s). What she
+/* the last enemies killed: a corpse keeps its health record and still takes hits, so a stray round makes it her last target */
+#define KILLED 64
+static uint32_t g_killed[KILLED];
+static unsigned g_killedNext;
+static int Killed(uint32_t e) { for (int i = 0; i < KILLED; i++) if (g_killed[i] == e) return 1; return 0; }
+/* where Handgun Rapid Fire's blast goes: her last target's middle, or, when that one is dead (her last rounds often kill
+ * it), the living enemy nearest where she last hit, within 12 m. The enemy, 0 none. */
+static uint32_t RapidFireTarget(float p[3])
+{
+    if (g_lastTarget && !Killed(g_lastTarget) && Alive(g_lastTarget) && TargetPos(g_lastTarget, 0, p)) return g_lastTarget;
+    uint32_t found = 0;
+    float best = 12 * 12, q[3];
+    for (int k = 0; k < FOES; k++)
+    {
+        uint32_t e = g_foe[k];
+        if (!e || e == g_lastTarget || Killed(e) || !TargetPos(e, g_foeRes[k], q) || Dist2(q, g_lastPos) >= best || !FoeLiving(e)) continue;
+        best = Dist2(q, g_lastPos);
+        found = e;
+        memcpy(p, q, 12);
+    }
+    return found;
+}
+/* Handgun Rapid Fire (Assault): her magazine emptied (a reload's too: it throws the rest away) sets off a blast on the
+ * enemy above, when she hit one in the last 10 s. What she
  * holds is read from her inventory (the weapon event's entity goes stale after a grenade), its kind first, as a removed
  * gun's rounds read crashes. */
 static int g_lastMag = -1;
@@ -2658,15 +2681,15 @@ static void RapidFireFrame(void)
         static unsigned told;
         const char* no = g_defense ? "she is in Guard" : !g_hrfBlast ? "no blast made" : !g_lastTarget ? "no enemy hit yet"
                        : g_now - g_lastAt > 10 ? "no hit in the last 10 s" : NULL;
+        float p[3];
+        uint32_t on = no ? 0 : RapidFireTarget(p);
+        if (!no && !on) no = "her last target is dead and no other is near it";
         if (no) { if (told++ < 20) Log("Handgun Rapid Fire: her magazine is empty, no blast (%s)", no); }
         else
         {
-            float p[3];
-            if (!TargetPos(g_lastTarget, 0, p)) memcpy(p, g_lastPos, 12);
-            else p[2] += 1.0f;
             KbOwn(p);
             Act("Handgun Rapid Fire", KbBlast(g_hrfBlast, p));
-            if (told++ < 20) Log("Handgun Rapid Fire: her magazine is empty: a blast on enemy %u", g_lastTarget);
+            if (told++ < 60) Log("Handgun Rapid Fire: her magazine is empty: a blast on enemy %u%s", on, on == g_lastTarget ? "" : " (the nearest: her last target is dead)");
         }
     }
     g_lastMag = n;
@@ -2936,6 +2959,7 @@ static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    for (int i = 0; i < KILLED; i++) if (g_killed[i] == s->entity) g_killed[i] = 0;   /* (an entity id is used again) */
     if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
     if (!s->authority) return;
     g_spawnEntity[g_spawnNext % 8] = s->entity;
@@ -2949,7 +2973,7 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
     if (!g_inMission || !kb_kit_on) return;
     ChargeFoeDied(k->victim);
     DropFoe(k->victim);
-    if (k->victim == g_lastTarget) g_lastTarget = 0;
+    g_killed[g_killedNext++ % KILLED] = k->victim;
 }
 static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -4104,6 +4128,7 @@ static void Reset(const char* why)
     XAbort(why);
     CAbort(why);
     memset(g_charge, 0, sizeof g_charge);
+    memset(g_killed, 0, sizeof g_killed);
     ChargeCount();
     g_ngren = 0;
     memset(g_prevOk, 0, sizeof g_prevOk);
@@ -4359,7 +4384,7 @@ static const KbOpSkill kSkills[] = {
     {-1, "GUARD: CLOSE-RANGED COMBAT SYSTEM", "She deals {close_combat%} more damage and takes less."},
     {-1, "GUARD: EFFECTIVE TACTICS", "Her hits have a {tactics_chance%} chance to mark an enemy for {tactics_seconds} s: it takes "
         "{tactics_more%} more damage from her."},
-    {-1, "ASSAULT: HANDGUN RAPID FIRE", "Emptying her magazine sets off a blast of {rapid_fire_damage} on her last target."},
+    {-1, "ASSAULT: HANDGUN RAPID FIRE", "Emptying her magazine sets off a blast of {rapid_fire_damage} on her last target, or on the enemy nearest it if that one is dead."},
     {-1, "ASSAULT: EXPANDED TACTICAL VISION", "Her hits beyond {vision_range} m deal {vision_more%} more damage."},
     {-1, "ASSAULT: SUPPRESSION ATTACKS", "Her hits deal {suppress_more%} more damage and pierce {suppress_ap} more armour. "
         "Concentrated Breakthrough reloads her at once, and her next hit sets off a blast."},
