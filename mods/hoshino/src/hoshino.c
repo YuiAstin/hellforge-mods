@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.72"
+#define VERSION "0.5.73"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -1252,7 +1252,6 @@ static int Aiming(void)
 #define IN_FIRE 9u
 #define IN_FN_UP 29u
 #define IN_RELOAD 10u
-#define IN_FN_OPEN 38u   /* WeaponFunctionOpen: the weapon function menu is up (its click picks, it is not a shot) */
 static volatile LONG g_reloadPressed;
 typedef void (*InputStepFn)(void* input);
 static InputStepFn g_inputStep;
@@ -1283,6 +1282,24 @@ static uint8_t* InputEntry(uint32_t action)
     }
     return NULL;
 }
+/* The weapon function menu is up (its click picks, it is not a shot): byte 5 of her row in the inventory's own rows,
+ * which the menu sets as it opens (game.dll 0x1828950) and clears as it closes (0x1828A70). The menu's key says less:
+ * a player can bind it to open on a press, and it is then not held while the menu is up. */
+static int FnMenuUp(void)
+{
+    uint32_t me = atomic_load(&g_avatar), h[3];
+    uintptr_t m = game ? Pointer(game + 0x3326420u) : 0, buckets, rows;
+    uint8_t up = 0;
+    if (!me || !m || !ReadAt(m + 0x38, h, sizeof h) || !h[0] || (h[0] & (h[0] - 1)) || h[0] > (1u << 16) || !(buckets = Pointer(m + 0x30)) || !(rows = Pointer(m + 0x58))) return 0;
+    for (uint32_t k = 0; k < h[0]; k++)
+    {
+        uint32_t e[2];
+        if (!ReadAt(buckets + 8ull * ((k + h[2] * me) & (h[0] - 1)), e, 8)) return 0;
+        if (e[0] == me) return e[1] != UINT32_MAX && ReadAt(rows + 0x20ull * e[1] + 5, &up, 1) && up == 1;
+        if (e[0] == h[1]) return 0;
+    }
+    return 0;
+}
 static void InputStepDetour(void* input)
 {
     g_inputStep(input);
@@ -1309,8 +1326,11 @@ static void InputStepDetour(void* input)
         if (r && !wasR && g_twoOut && s_twoFire) InterlockedExchange(&g_reloadPressed, 1);
         wasR = r;
     }
-    uint8_t* menu = InputEntry(IN_FN_OPEN);
-    int down = fire[0] != 0 && !(menu && menu[0]);
+    /* a click that began in the menu is not a shot until it is let go, even if the menu closes first */
+    static int menuClick;
+    int held = fire[0] != 0;
+    menuClick = held && (menuClick || FnMenuUp());
+    int down = held && !menuClick;
     if (!g_twoOut || !s_twoFire) { wasDown = down; g_leftHeld = g_firing = 0; turn = 0; return; }
     if (down && !wasDown && !g_bothMode) turn = !turn;   /* the first click her pistol's */
     wasDown = down;
