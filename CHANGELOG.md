@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-22: Hoshino 0.5.79
+
+- New: two guns in Assault. With her pistol in hand and the Iron Horus stowed, her primary goes in her left hand and fires too: its own rounds, fire rate, sound and muzzle flash, from its own magazine. While she aims or fires, her left arm holds it out beside her pistol.
+- New: TURNS or BOTH on the weapon menu, with her pistol in hand. TURNS: the guns fire in turn, a click each, her pistol first. BOTH: both fire on every click.
+- Reloading her pistol, or Tactical Suppression (Z), fills both guns. Z's high explosive rounds cover both.
+- New: an "Assault: Two Guns" section on her options screen (F9): turn the second gun off, keep it from firing, or adjust how it sits in her hand.
+- Changed: Handgun Rapid Fire's blast goes off where her last hit landed and pierces heavier armour (penetration 6, was 4), so it hurts War Striders and Factory Striders. If her last target is dead, it goes to a living enemy near where she last hit.
+- Changed: she holds her pistol with a proper pistol grip.
+- Fixed: Concentrated Breakthrough (C) with a support weapon in hand now stows the Iron Horus.
+- Co-op is not yet tested with other players. The left gun in her hand, its sound and its flash show only on your own screen for now.
+
 ## 2026-12-20: every character kit but Lappland (Alva 0.2.14, Ascalon 0.7.11, Destroyer 0.2.19, Executor 0.3.10, Exusiai 0.3.11, Faelynn 0.4.11, Hina 0.1.7, Hoshino 0.5.37, Koleda 0.5.24, Lemuen 0.1.20, Lenna 0.3.10, Leva 0.6.9, Loreley 0.1.22, Mostima 0.3.15, Vector 0.2.12, Voymastina 0.4.12, W 0.9.4)
 
 - Co-op: a joining player's kit now gets its explosions, projectiles and stuns (the host makes them for that player), and every player sees a kit's explosions. Not yet tested with other players: please report what you see. Kills made this way count for the host.

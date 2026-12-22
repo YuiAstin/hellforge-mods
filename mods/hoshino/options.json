@@ -132,11 +132,84 @@
    {
     "step": 0.01
    }
+  ],
+  [
+   "two_guns",
+   "Assault: Two Guns",
+   "Primary In Her Left Hand",
+   "In Assault with her pistol in hand, her primary in her left hand."
+  ],
+  [
+   "two_guns_turn_x",
+   "Assault: Two Guns",
+   "Turn X",
+   "Degrees the left gun is turned about its own x axis.",
+   {
+    "step": 1
+   }
+  ],
+  [
+   "two_guns_turn_y",
+   "Assault: Two Guns",
+   "Turn Y",
+   "Degrees the left gun is turned about its own y axis.",
+   {
+    "step": 1
+   }
+  ],
+  [
+   "two_guns_turn_z",
+   "Assault: Two Guns",
+   "Turn Z",
+   "Degrees the left gun is turned about its own z axis.",
+   {
+    "step": 1
+   }
+  ],
+  [
+   "two_guns_x",
+   "Assault: Two Guns",
+   "Move X",
+   "Metres the left gun is moved along its own x axis.",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "two_guns_y",
+   "Assault: Two Guns",
+   "Move Y",
+   "Metres the left gun is moved along its own y axis.",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "two_guns_z",
+   "Assault: Two Guns",
+   "Move Z",
+   "Metres the left gun is moved along its own z axis.",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "two_guns_arm",
+   "Assault: Two Guns",
+   "Left Arm Holds It Out",
+   "Her left arm leaves her pistol and holds the left gun out while she aims or fires, parallel to her pistol."
+  ],
+  [
+   "two_guns_fire",
+   "Assault: Two Guns",
+   "Left Gun Fires",
+   "The left gun fires too, from her primary's magazine: in turns with her pistol, or both each click (the weapon menu's TURNS and BOTH)."
   ]
  ],
  "hidden": [
   "options_key",
   "swap_key",
-  "one_hand_grip"
+  "one_hand_grip",
+  "two_guns_fire_fn"
  ]
 }

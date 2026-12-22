@@ -1,16 +1,38 @@
 # Left-arm IK chain at runtime (build 25480438)
 
-## Outcome (played, Hoshino Pistol Probe 0.1.0 to 0.2.2)
+## Outcome (played)
 
-- **Third person works:** takeover mode (unbind chain 4, enable it, weights 1, pose the target each frame from the
-  left shoulder along the aim frame: forward row 0, right minus row 1, up row 2) holds her left hand out with a pistol
-  linked to `attach_hand_l`. The wrist turn is measured once after 10 frames and orthonormalized (measuring it every
-  frame crashed the game's IK). A target out of reach (from `aim_weapon`, 1.7 to 1.9 m off) stretches the arm straight.
+- **Both views work now (Hoshino 0.5.49 to 0.5.55):** no IK chain. A two-bone solve of her own poses the left arm
+  after the game's animation step, as Dual Pistols does (method below). Checked in game on 0.5.55.
+- **The IK chain takeover (Hoshino Pistol Probe 0.1.0 to 0.2.2) works in third person only:** unbind chain 4, enable
+  it, weights 1, pose the target each frame. The wrist turn has to be measured once and orthonormalized (measuring it
+  every frame crashed the game's IK). In first person the writes went to her body, which is hidden there.
 - **The engine unit table is filled after game load:** resolve the IK calls lazily, not at HF_EVENT_GAME_LOADED.
-- **First person aiming down sights is unsolved:** her own body with the head hidden; no separate arm or gun unit. Bone
-  writes (local poses recorded outside ADS and written during it, from WorldUpdateAnimations or EngineRenderStep) do
-  not show, and the third-person arm drifts left while aiming. The way forward is an arm pose of her own in the state
-  machine ([helldiver-state-machine.md](helldiver-state-machine.md), [hd2sdk-animation.md](hd2sdk-animation.md)).
+
+### The method that works (Hoshino 0.5.55)
+
+| Step | What |
+|---|---|
+| Hook | The animation step `helldivers2.exe+0x556350` (called at exe+0x1B1091, rcx = `[world+0x230050]`). Pose after the original, before the linked-units step (exe+0x1B1124), so guns hanging on the hand follow the same frame. |
+| Which unit | The unit the held pistol hangs on (weapon object +0x1D0): her body in third person, the first-person arms unit (`d0cf4d493ca08bed`) while aiming down the sight in first person. It changes as she aims. |
+| Joints | Body: `l_shoulder` 44, `l_elbow` 46, `l_hand` 47, `attach_hand_l` 48 (child of 47), `aim_weapon` 33. First-person arms: 10, 12, 13; `attach_hand_l` 6 hangs on node 5, outside the arm. Look them up by name. |
+| Target | From the right hand, along the body's `aim_weapon` frame (rows: forward, left, up). Third person 0.30 m left, 0.08 m down, 0.07 m back; first person 0.23 m left, 0.12 m down. Reach clamped to 96 % of the arm. |
+| Solve | Two-bone solve with a pole out, down and back. Hand rotation: the right hand's, mirrored. Write locals with `UnitSetLocalPose` and the world matrices of the whole subtree into the scene graph, in passes until every child is done (node order is not parent-first). |
+| First-person gun | `attach_hand_l` 6 is not under the arm, so carry it with the hand: set it to the hand's world pose times the body's hand-to-attach local. |
+| Blend | Only while aiming, eased in and out over 0.15 s; out of aiming the game's own animation is left alone (running, idle). |
+
+Scene graph per unit object (vtable +0xE8): +0x10 node count, +0x20 locals (16 floats: rotation rows, position,
+scale, pad), +0x28 world matrices (4 rows of 4, position at 12..14), +0x38 parents (u32: low 16 bits kind, 1 = own
+node; high 16 bits the node).
+
+### Checking it with the game bridge
+
+1. In a mission in Assault, press C (her pistol; key 2 draws the normal sidearm) and hold RMB.
+2. `pose <unit> l_hand` and `pose <unit> r_hand`, with her unit from the log line "her pistol is out ... her unit".
+   Project the difference on the `aim_weapon` rows: expect the spacing in the table above.
+3. First person: tap Alt while RMB is held (Alt alone does nothing). The pistol's unit becomes the arms unit (logged);
+   pose that unit's joints the same way. The log's aiming check gives the gun's distance to `attach_hand_l` (about
+   0.04 m when held).
 
 How to free one Helldiver's left arm from the weapon's IK chain at runtime, from a HellForge C mod.
 
@@ -180,6 +202,28 @@ Literal bytes as HDR and HellForge check them. `??` marks a rel32 call target, s
 The exe RVAs of UnitFromHandle, UnitLocalPose, UnitSetLocalRotation, UnitWorldPose, UnitHasNode and UnitNode match
 HellForge's mapping byte for byte, so HDR targets this build. The slot +0x268 and +0x270 functions are not known
 statically. Read them from the table and log their RVAs.
+
+## How Dual Pistols poses the arms (read from its source)
+
+Dual Pistols 1.0.1 (endeavourxj, Nexus 19716) ships its source. It was read as data: no code of it is used. Tags:
+[file] its source says so, not checked in the game here.
+
+| Question | Its answer | Tag |
+|---|---|---|
+| Which unit shows in first person? | A first-person arms unit of the Helldiver's rig, not her body. The held weapon hangs on it (the weapon object's +0x1D0). | [file] |
+| How is that unit found? | The unit the weapon hangs on, when it is not her body. Its bones are looked up by the body's bone names. | [file] |
+| When are bones written? | In a hook on the animation step (helldivers2.exe+0x556350), after the original, for the main world's animation system (world +0x230050). | [file] |
+| How? | `UnitSetLocalPose` on each bone, and the world poses written into the scene graph, since nothing recomputes them before the linked units step. | [file] |
+| Is the IK chain used? | No. Each arm reaches its pistol with a two-bone solve of its own. | [file] |
+| Clips? | Third person: none swapped any more; the arms are posed each frame. Its holster, draw and reload motions are baked from the game's clips into tables. | [file] |
+
+What this means for the first-person failure above:
+
+- Played (Hoshino 0.5.41): aiming down the sight in first person, her pistol hangs on another unit (resource
+  `d0cf4d493ca08bed`) that has `l_hand` and `attach_hand_l`; out of it, on her body (`4d1c334d294dfa97`). It changed
+  20 times in 100 s as Yui aimed. So the first-person arms are a unit of their own. [played]
+- The earlier bone writes went to her body, so they could not show in first person. [guess, strong]
+- A model for her left hand in first person hangs on that unit's `attach_hand_l` (Hoshino 0.5.42, not yet played).
 
 ## Unknown
 

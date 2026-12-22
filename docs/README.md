@@ -22,7 +22,7 @@
 | [research/stratagem-voice.md](research/stratagem-voice.md) | The four voice fields of a stratagem's row (Helldiver and announcer lines) and silencing them for one mod stratagem (Portals 0.1.21, Orbital Thunderstorm 0.2.0). |
 | [research/particles-format.md](research/particles-format.md) | The particle effect format (version 0x73): systems, initializers, the size, speed and lifetime channels used to enlarge an effect. |
 | [research/helldiver-state-machine.md](research/helldiver-state-machine.md) | The Helldiver's animation state machine: layers, events, variables, IK chain table, and how Gunslinger Protocol adds states. |
-| [research/left-arm-ik.md](research/left-arm-ik.md) | Freeing the left arm from the weapon's IK at runtime (Hoshino's pistol): works in third person, first person unsolved. |
+| [research/left-arm-ik.md](research/left-arm-ik.md) | Posing the left arm while aiming (Hoshino's two guns): her own two-bone solve after the animation step, both views; the IK chain takeover (third person only); checking it with the game bridge. |
 | [research/photomode.md](research/photomode.md) | How War Journalist (DBF_PhotoMode) poses the Helldiver (methods only; its code has no licence). |
 | [research/hd2sdk-animation.md](research/hd2sdk-animation.md) | HD2SDK's animation import and export, and a pipeline from a Blender clip to a Helldiver pose. |
 | [research/animation-system.md](research/animation-system.md) | The animation system: unit, bones, clips and state machine; the SEAF trooper's machine (layers, masks, IK chain, aim constraints, gait speeds); runtime calls; route A for the mobile turrets' own clips. |
