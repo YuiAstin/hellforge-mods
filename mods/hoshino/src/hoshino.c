@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.71"
+#define VERSION "0.5.72"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -840,7 +840,7 @@ static uint32_t RoundOf(uint64_t res, const char** from)
     if (from) *from = "none named";
     return 0;
 }
-static uint32_t g_bothRound, g_turnsText;
+static uint32_t g_bothRound;
 static void FillGun(uint32_t w, const char* why);
 static void ZPress(void)
 {
@@ -1061,7 +1061,7 @@ typedef const char* (*TextFn)(uint32_t id, void* a, void* b, void* c);
 static TextFn g_textOrig;
 static const char* TextDetour(uint32_t id, void* a, void* b, void* c)
 {
-    if (id == TXT_TURNS || (id == g_turnsText && g_turnsText && g_twoOut)) return "TURNS";
+    if (id == TXT_TURNS) return "TURNS";
     if (id == TXT_BOTH) return "BOTH";
     return g_textOrig(id, a, b, c);
 }
@@ -1079,80 +1079,8 @@ static void FnPressDetour(void* weapons, uint32_t weapon, uint32_t function)
         InterlockedExchange(&g_modeSaid, 1);
     }
 }
-/* the first slot's icon. Her pistol's own round's icon is the placeholder, which the game draws as nothing and does
- * not set (0.5.69 waited for it at the picture setter, which it never reached). The menu's slots are set through the
- * game's HUD setters (game.dll 0x1441720 a text, 0x1450230 a picture: element, material, picture; Utility Belt dresses
- * its wheel with them): BOTH's label and icon show how far a slot's icon element sits from its label element, and the
- * TURNS label's element, that far on, gets one cartridge. */
-typedef void (*PictureSetFn)(uintptr_t element, uint64_t material, uint64_t picture, uint8_t zero);
-typedef uintptr_t (*TextSetFn)(uintptr_t element, uintptr_t text, uintptr_t s3, uintptr_t s4);
-static PictureSetFn g_pictureOrig;
-static TextSetFn g_textSetOrig;
-static uint64_t g_turnsIcon, g_slotMaterial;
-static uintptr_t g_bothLabel, g_bothPicture, g_turnsLabel;
-static intptr_t g_slotIconAt;
-static volatile LONG g_menuUp;   /* the weapon function menu is held up (the input step) */
-static TextSetFn g_textNameOrig;
-static void HudSeen(const char* what, uintptr_t element, uint64_t v)
-{
-    static unsigned told;
-    if (g_menuUp && g_twoOut && told < 60) { told++; Log("two guns: menu up: %s element %llx value %016llx", what, (unsigned long long)element, (unsigned long long)v); }
-}   /* a slot's icon element from its label element, once BOTH's two are seen */
-static void TurnsIcon(void)
-{
-    if (!g_turnsLabel || !g_slotIconAt || !g_slotMaterial || !g_twoOut) return;
-    static unsigned told;
-    if (told++ < 2) Log("two guns: TURNS's icon: one cartridge on element %llx (its label %llx, %+lld)", (unsigned long long)(g_turnsLabel + g_slotIconAt),
-                        (unsigned long long)g_turnsLabel, (long long)g_slotIconAt);
-    g_pictureOrig(g_turnsLabel + g_slotIconAt, g_slotMaterial, ICON_SLUG, 0);
-}
-static void PictureDetour(uintptr_t element, uint64_t material, uint64_t picture, uint8_t zero)
-{
-    g_pictureOrig(element, material, picture, zero);
-    HudSeen("picture", element, picture);
-    if (picture == ICON_BUCKSHOT && g_twoOut)
-    {
-        static unsigned told;
-        if (!told++) Log("two guns: BOTH's icon set on element %llx (material %016llx)", (unsigned long long)element, (unsigned long long)material);
-        g_bothPicture = element;
-        g_slotMaterial = material;
-        if (g_bothLabel) g_slotIconAt = (intptr_t)(g_bothPicture - g_bothLabel);
-        TurnsIcon();
-    }
-}
-static uintptr_t TextSetDetour(uintptr_t element, uintptr_t text, uintptr_t s3, uintptr_t s4)
-{
-    uintptr_t r = g_textSetOrig(element, text, s3, s4);
-    HudSeen("text", element, text);
-    if (g_twoOut && (uint32_t)text == TXT_BOTH)
-    {
-        static unsigned told;
-        if (!told++) Log("two guns: BOTH's label set on element %llx", (unsigned long long)element);
-        g_bothLabel = element;
-        if (g_bothPicture) g_slotIconAt = (intptr_t)(g_bothPicture - g_bothLabel);
-    }
-    if (g_twoOut && g_turnsText && (uint32_t)text == g_turnsText)
-    {
-        static unsigned told;
-        if (!told++) Log("two guns: TURNS's label set on element %llx", (unsigned long long)element);
-        g_turnsLabel = element;
-        TurnsIcon();
-    }
-    return r;
-}
-static uintptr_t TextNameDetour(uintptr_t element, uintptr_t text, uintptr_t s3, uintptr_t s4)
-{
-    HudSeen("named text", element, text);
-    return g_textNameOrig(element, text, s3, s4);
-}
 static void TextInstall(void)
 {
-    if (game && hf->code_matches(game + 0x1441C20, "48 83 ec 28 4c 8b d1 48 81 c1 10 01 00 00 e8")) hf->hook(self, game + 0x1441C20, (void*)TextNameDetour, (void**)&g_textNameOrig);
-    if (game && hf->code_matches(game + 0x1450230, "48 89 5c 24 10 57 48 83 ec 30 49 8b") &&
-        hf->code_matches(game + 0x1441720, "48 83 ec 28 4c 8b d9 39 91 10 01 00 00 0f 84") &&
-        !hf->hook(self, game + 0x1450230, (void*)PictureDetour, (void**)&g_pictureOrig))
-        hf->hook(self, game + 0x1441720, (void*)TextSetDetour, (void**)&g_textSetOrig);
-    else Log("two guns: the HUD setters are not the reviewed code: the first slot has no icon");
     if (game && hf->code_matches(game + 0x7552D0, "48 89 5c 24 20 44 89 44 24 18 55 56 57 41 56 41 57 48 83 ec 30") &&
         !hf->hook(self, game + 0x7552D0, (void*)FnPressDetour, (void**)&g_fnPressOrig))
         g_fnPressHooked = 1;
@@ -1160,22 +1088,28 @@ static void TextInstall(void)
     if (!exe || !hf->code_matches(exe + 0x321DA0, "33 d2 e9 99 fe ff ff")) { Log("two guns: the text function is not the reviewed code: the switch shows no words"); return; }
     if (hf->hook(self, exe + 0x321DA0, (void*)TextDetour, (void**)&g_textOrig)) { Log("two guns: the text function could not be hooked: the switch shows no words"); return; }
 }
-/* the selector's two slots: her pistol's own round (the Defender's, a game row) TURNS, the copy BOTH (a row of this
- * mod). HellForge's set_live has no reviewed label field and projectile_row gives a mod's rows only, so the game's row
- * is found beside this mod's in the list HellForge moved (rows of 272 bytes, +0 the type), read before it is written. */
+/* the selector's two slots: her pistol's own round (the Defender's, a game row) TURNS, this mod's copy of it BOTH.
+ * The game's row comes from its own list, a pointer a type (game.dll 0x37C7670, the list HellForge copies its new
+ * rows' bases from); its +0 must name its type before it is written. */
+#define ROUND_LIST 0x37C7670u
+static int LabelRow(uintptr_t row, uint32_t type, uint32_t text, uint64_t icon, const char* word)
+{
+    uint32_t named = 0, wasText = 0;
+    uint64_t wasIcon = 0;
+    if (!row || !ReadAt(row, &named, 4) || named != type || !ReadAt(row + 0x0C, &wasText, 4) || !ReadAt(row + 0x10, &wasIcon, 8))
+    {
+        Log("two guns: round %u's row was not found (it names %u): no %s in the menu", type, named, word);
+        return 0;
+    }
+    int ok = !hf->write(row + 0x0C, &text, 4) && !hf->write(row + 0x10, &icon, 8);
+    Log("two guns: round %u reads %s%s (it had text %08x, icon %016llx)", type, word, ok ? "" : ": NOT written", wasText, (unsigned long long)wasIcon);
+    return ok;
+}
 static void SwitchRows(void)
 {
-    /* her pistol's own round is a game row past reach (set_live has no label field; projectile_row gives a mod's rows
-     * only; 0.5.66 and 0.5.67 did not find it in memory). Its label is a text id, the one this mod's copy was made
-     * with: the text function answers TURNS for it while her two guns are out, so the first slot reads TURNS */
-    uintptr_t both = g_bothRound && hf->projectile_row ? (uintptr_t)hf->projectile_row(g_bothRound) : 0;
-    uint32_t was = 0, id = TXT_BOTH;
-    uint64_t icon = ICON_BUCKSHOT;
-    if (both && ReadAt(both + 0x0C, &was, 4) && was != TXT_BOTH) g_turnsText = was;
-    uint64_t wasIcon = 0;
-    if (both && ReadAt(both + 0x10, &wasIcon, 8) && wasIcon != ICON_BUCKSHOT) g_turnsIcon = wasIcon;
-    int ok = both && !hf->write(both + 0x0C, &id, 4) && !hf->write(both + 0x10, &icon, 8);
-    Log("two guns: round %u labelled BOTH%s; her pistol's own round's label %08x reads TURNS with the two guns out", g_bothRound, ok ? "" : ": NOT written", g_turnsText);
+    if (!g_bothRound || !s_twoFire) return;
+    LabelRow(game ? Pointer(game + ROUND_LIST + 8u * HF_PROJECTILE_SMG37_DEFENDER) : 0, HF_PROJECTILE_SMG37_DEFENDER, TXT_TURNS, ICON_SLUG, "TURNS");
+    LabelRow(hf->projectile_row ? (uintptr_t)hf->projectile_row(g_bothRound) : 0, g_bothRound, TXT_BOTH, ICON_BUCKSHOT, "BOTH");
 }
 static void RowsReady(HfMod* mod, HfEvent event, void* user)
 {
@@ -1376,7 +1310,6 @@ static void InputStepDetour(void* input)
         wasR = r;
     }
     uint8_t* menu = InputEntry(IN_FN_OPEN);
-    g_menuUp = menu && menu[0];
     int down = fire[0] != 0 && !(menu && menu[0]);
     if (!g_twoOut || !s_twoFire) { wasDown = down; g_leftHeld = g_firing = 0; turn = 0; return; }
     if (down && !wasDown && !g_bothMode) turn = !turn;   /* the first click her pistol's */
