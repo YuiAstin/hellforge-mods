@@ -137,7 +137,7 @@
    "two_guns",
    "Assault: Two Guns",
    "Primary In Her Left Hand",
-   "In Assault with her pistol in hand, her primary's model in her left hand. A look only: it does not fire."
+   "In Assault with her pistol in hand, her primary in her left hand."
   ],
   [
    "two_guns_turn_x",
@@ -197,39 +197,19 @@
    "two_guns_arm",
    "Assault: Two Guns",
    "Left Arm Holds It Out",
-   "Her left arm leaves her pistol and holds the left gun out, parallel to her pistol."
+   "Her left arm leaves her pistol and holds the left gun out while she aims or fires, parallel to her pistol."
   ],
   [
-   "two_guns_reach_in",
+   "two_guns_fire",
    "Assault: Two Guns",
-   "Hand: In",
-   "Metres her left hand is toward her middle from her left shoulder.",
-   {
-    "step": 0.01
-   }
-  ],
-  [
-   "two_guns_reach_fwd",
-   "Assault: Two Guns",
-   "Hand: Forward",
-   "Metres her left hand is in front of her left shoulder, along her aim.",
-   {
-    "step": 0.01
-   }
-  ],
-  [
-   "two_guns_reach_up",
-   "Assault: Two Guns",
-   "Hand: Up",
-   "Metres her left hand is above her left shoulder (negative: below).",
-   {
-    "step": 0.01
-   }
+   "Left Gun Fires",
+   "The left gun fires too, from her primary's magazine: in turns with her pistol, or both each click (the weapon menu's TURNS and BOTH)."
   ]
  ],
  "hidden": [
   "options_key",
   "swap_key",
-  "one_hand_grip"
+  "one_hand_grip",
+  "two_guns_fire_fn"
  ]
 }
