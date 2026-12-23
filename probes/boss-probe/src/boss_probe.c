@@ -30,6 +30,8 @@
  * attacked. A unit off the ground in motion mode 4 has its input row zeroed and falls faster every frame: she is slid
  * instead and her falling speed cleared. Her turn goes through the game's rotation manager (0x61E440), which writes it
  * back each frame over a unit turned by hand.
+ * 2.1.2: shots went through her (Yui). The engine finds a unit's physics by the unit's name, and her model pack has
+ * none: this mod's data now puts the SEAF's body under her name. It is the SEAF's size, taller than she is.
  *   Ctrl+Alt+F  up in the air or down at the ground, also while she is out
  *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
@@ -65,7 +67,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "2.1.1"
+#define VERSION "2.1.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -1483,6 +1485,8 @@ static void KeySpawn(int rogue)
     /* its own behaviour record is there only if the game's entity data took the flying entity */
     int flyer = g_flyOn && g_hinaFlyRes && hf->component_record && hf->component_record("BehaviorComponentData", g_hinaFlyRes, &stride);
     g_bossRes = !g_hinaRes || !model ? SEAF : flyer ? g_hinaFlyRes : g_hinaRes;
+    HfFn_CanGetResource can = hf_fn_CanGetResource(self);
+    Log("her body for hits: %s", can && (can(UINT64_C(0x5F7203C8F280DAB8), hf->resource_hash(HINA_UNIT)) & 1) ? "loaded" : "NOT loaded: shots go through her");
     Log("the boss will be: %s", g_bossRes == SEAF ? "a plain SEAF" : flyer ? "Hina with the Watcher's movement" : g_flyOn ? "Hina with the SEAF's movement, lifted (the flying entity is not there)" : "Hina on foot");
     if (g_bossRes == SEAF) Log("the boss: %s, so a plain SEAF", g_hinaRes ? "Hina's model is not loaded (is the Hina Boss Model pack on?)" : "Hina's entity copy was refused");
     if (!PlayerPose(me, aim)) { Log("Ctrl+Alt+H: you are not readable (fire a shot first)"); return; }

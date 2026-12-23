@@ -6,6 +6,9 @@
       "load": "session",
       "resources": [
         { "type": "unit", "copy": "0x75F7E96AF7DCD303", "name": "yui/hina-boss/rig" },
+        { "type": "physics", "copy": "0x75F7E96AF7DCD303", "name": "yui/hina-boss/hina",
+          "expect": { "0x08": "0x75F7E96AF7DCD303", "0x38": "0x75F7E96AF7DCD303", "0x40": "0x75F7E96AF7DCD303" },
+          "replace": [{ "from": "0x75F7E96AF7DCD303", "to": "yui/hina-boss/hina", "at": ["0x08", "0x38", "0x40"] }] },
         { "animations": "animations/hina.json", "unit": "yui/hina-boss/rig" }
       ]
     }
