@@ -10,7 +10,8 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 | What | Value | State |
 |---|---|---|
 | Health | 40,000 | built |
-| Shield | 40,000; refills 300 a second after 300 s without damage | built |
+| Shield | 40,000; refills 300 a second after 300 s without damage, against kiting | built |
+| Enemies | their damage counts in full; none spawn while she is out | built |
 | Gun | the playable Hina's machine gun and stats, always in her hands, no reload, unlimited ammo | stats built; the gun in her hands open |
 | Movement | does not move while shooting | built |
 
@@ -18,7 +19,7 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 
 | Step | Design | State |
 |---|---|---|
-| Opening | floats down, then sweeps the field 3 times in a 30 degree arc for each target she sees, enemies before Helldivers | built |
+| Opening | floats down, then sweeps the field 3 times in a 30 degree arc for each target she sees, enemies before Helldivers, to clear the field | built |
 | Burst (repeats) | 5 shots with spread, then 10 s idle | built |
 | Dodge (while idle) | on a trigger pull her hurt box is off and she moves very fast in a direction with no obstacle | built for the local player's trigger |
 
@@ -38,7 +39,7 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 
 | Step | Design | State |
 |---|---|---|
-| Ishbosheth (opens, then repeats) | her ultimate; each hit 20% of max health | open |
+| Ishbosheth (opens, then repeats) | her ultimate; each hit 20% of max health | built |
 | Burst (repeats) | as phase 1, with her kit's Lock & Load passive (60 s cooldown) | burst built |
 | Skybound, both smokes | as phase 2 | open |
 
@@ -48,7 +49,7 @@ The players win at 25% health left.
 
 | Reward | Amount | State |
 |---|---|---|
-| EXP | not set yet | open |
+| EXP | 80,000 | open: needs a way to grant that is saved |
 | Requisition | 50,000 | open: needs a way to grant that is saved |
 | Samples | 50 common, 25 rare, 15 super | open: same |
 | Lock & Load | the passive as a permanent mod, not upgradable | open: Shared Mods |

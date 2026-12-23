@@ -1,8 +1,8 @@
 /* Yui's boss fight (3.0.0; docs/hina-boss-design.md): her health, shield and phases, and what she does in them.
- * Phase 1 is whole. Phases 2 and 3 switch and are shown, but still play phase 1's burst. */
-static int c_fight = 1, c_passes = 3, c_enemies = 5, c_shots = 5, c_ap = 5, c_damage = 90, c_durable = 53;
-static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share = 0.01f, c_at2 = 90, c_at3 = 50, c_win = 25, c_rpm = 1200, c_speed = 200,
-             c_drop = 14, c_arc = 30, c_sweepS = 1.2f, c_spread = 2, c_idle = 10, c_far = 8, c_dash = 26, c_rest;
+ * Phase 1 is whole. Phase 2 still plays phase 1's burst; phase 3 opens with Ishbosheth and repeats it between bursts. */
+static int c_fight = 1, c_passes = 3, c_enemies = 16, c_shots = 5, c_ap = 5, c_damage = 90, c_durable = 53;
+static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share = 1, c_at2 = 90, c_at3 = 50, c_win = 25, c_rpm = 1200, c_speed = 200,
+             c_drop = 14, c_arc = 30, c_sweepS = 1.2f, c_spread = 2, c_idle = 10, c_far = 8, c_dash = 26, c_rest, c_ishS = 10, c_ishCd = 30, c_ishCone = 30, c_ishRate = 10, c_ishHealth = 20, c_ishDamage = 572, c_ishFollow = 3;
 static const struct { const char* name; float* f; int* i; float lo, hi; } kConfig[] = {
     {"fight", NULL, &c_fight, 0, 1}, {"boss_hp", &c_hp, NULL, 100, 1e7f}, {"boss_shield", &c_shield, NULL, 0, 1e7f}, {"shield_rate", &c_rate, NULL, 0, 1e6f},
     {"shield_wait", &c_wait, NULL, 0, 3600}, {"enemy_share", &c_share, NULL, 0, 1}, {"phase2_at", &c_at2, NULL, 0, 100}, {"phase3_at", &c_at3, NULL, 0, 100},
@@ -10,7 +10,8 @@ static const struct { const char* name; float* f; int* i; float lo, hi; } kConfi
     {"gun_rpm", &c_rpm, NULL, 60, 6000}, {"gun_speed", &c_speed, NULL, 10, 2000}, {"drop_from", &c_drop, NULL, 0, 60}, {"sweep_passes", NULL, &c_passes, 1, 10},
     {"sweep_arc", &c_arc, NULL, 1, 180}, {"sweep_seconds", &c_sweepS, NULL, 0.2f, 10}, {"sweep_enemies", NULL, &c_enemies, 0, 16}, {"burst_shots", NULL, &c_shots, 1, 200},
     {"burst_spread", &c_spread, NULL, 0, 45}, {"burst_idle", &c_idle, NULL, 0, 120}, {"dodge_far", &c_far, NULL, 1, 30}, {"dodge_speed", &c_dash, NULL, 5, 60},
-    {"dodge_rest", &c_rest, NULL, 0, 60},
+    {"dodge_rest", &c_rest, NULL, 0, 60}, {"ish_seconds", &c_ishS, NULL, 1, 30}, {"ish_cooldown", &c_ishCd, NULL, 0, 600}, {"ish_cone", &c_ishCone, NULL, 1, 90},
+    {"ish_rate", &c_ishRate, NULL, 1, 20}, {"ish_health", &c_ishHealth, NULL, 0, 100}, {"ish_damage", &c_ishDamage, NULL, 0, 10000}, {"ish_follow", &c_ishFollow, NULL, 0, 30},
 };
 static void FightConfig(void)
 {
@@ -77,15 +78,15 @@ static void GunFrame(void)
 }
 
 /* ---- health, shield, phases ---- */
-enum { F_DROP, F_SWEEP, F_BURST, F_IDLE, F_WON };
+enum { F_DROP, F_SWEEP, F_BURST, F_IDLE, F_ISH, F_WON };
 static struct
 {
     int on, phase, step;
     float hp, shield, lost;
-    double since, hurtAt, dodgeUntil, dodgeReady, wonAt;
+    double since, hurtAt, dodgeUntil, dodgeReady, wonAt, ishReady, ishHurtsUntil;
     uint32_t todo[17];
-    int ntodo, next, firing, refilling, seenPulls;
-    unsigned dodges, dodgedHits, bursts, sweeps;
+    int ntodo, next, moved, firing, refilling, seenPulls;
+    unsigned dodges, dodgedHits, bursts, sweeps, ishes, ishHits;
     float dash[2], aimYaw;
 } g_fight;
 static volatile LONG g_pulls;   /* the local player's trigger pulls */
@@ -134,8 +135,23 @@ static void FightHealth(void)
         g_barrageLeft = 0;
         FightStep(F_WON);
         g_fight.wonAt = g_now;
-        Log("fight: WON: %.0f damage taken, %u sweeps, %u bursts, %u dodges (%u hits dodged)", (double)g_fight.lost, g_fight.sweeps, g_fight.bursts, g_fight.dodges, g_fight.dodgedHits);
+        Log("fight: WON: %.0f damage taken, %u sweeps, %u bursts, %u Ishbosheths (%u hits), %u dodges (%u hits dodged)", (double)g_fight.lost, g_fight.sweeps, g_fight.bursts, g_fight.ishes, g_fight.ishHits, g_fight.dodges, g_fight.dodgedHits);
     }
+}
+/* a Helldiver's full health, with what the kits do to it (125 when it cannot be read) */
+static float FullHealth(void)
+{
+    HfField f = HF_FIELD(Health, health);
+    HfLiveValue v;
+    memset(&v, 0, sizeof v);
+    return hf->get_live(self, AVATAR, &f, &v) && v.now.number >= 1 && v.now.number < 1e6 ? (float)v.now.number : 125;
+}
+/* A hit of Ishbosheth's: a share of a Helldiver's full health, rounded up; anything else takes its flat damage */
+static float FightDealt(uint32_t target, float amount)
+{
+    if (!g_fight.on || g_now > g_fight.ishHurtsUntil || amount <= 0) return amount;
+    g_fight.ishHits++;
+    return AvatarEntity(target) ? ceilf(FullHealth() * c_ishHealth / 100) : c_ishDamage;
 }
 /* who the opening sweeps go to: the nearest enemies she sees, then you */
 static void FightTargets(const float p[3], uint32_t unit)
@@ -161,9 +177,10 @@ static void FightTargets(const float p[3], uint32_t unit)
     if (me && Alive(me)) g_fight.todo[g_fight.ntodo++] = me;
     Log("fight: the opening: %d enemies seen, sweeps for %d targets", n, g_fight.ntodo);
 }
-/* the target now: the sweep's own, else 0 (the brain's nearest) */
+/* the target now: the sweep's own, a Helldiver for Ishbosheth, else 0 (the brain's nearest) */
 static uint32_t FightTarget(void)
 {
+    if (g_fight.on && g_fight.step == F_ISH) return atomic_load(&g_avatar);
     return g_fight.on && g_fight.step == F_SWEEP && g_fight.next < g_fight.ntodo ? g_fight.todo[g_fight.next] : 0;
 }
 /* A trigger pulled while she idles: she dashes the way that is free (sideways first) and nothing hurts her until she

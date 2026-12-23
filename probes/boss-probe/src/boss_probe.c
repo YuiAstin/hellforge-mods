@@ -64,7 +64,8 @@
  * 2.4.0 (Yui): 1.3 times the size (the boss joint's scale in animations/hina.json); the per-limb bodies fitted to her
  * own shape, all but wings and halo (the numbers in hellforge-data.json); hits on her show the hit marker (Credit).
  * 3.0.0, the fight Yui designed (fight.h, docs/hina-boss-design.md; numbers in boss-probe.ini): her health and shield,
- * phases, the opening sweeps, the burst with its idle time and her dodge, and a bar at the top. fight = 0: 2.4.0's loop. */
+ * phases, the opening sweeps, the burst with its idle time and her dodge, and a bar at the top. fight = 0: 2.4.0's loop.
+ * 3.1.0: enemies hurt her in full, the opening sweeps at every enemy she sees, and Ishbosheth in phase 3. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -78,7 +79,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.0.0"
+#define VERSION "3.1.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -467,6 +468,7 @@ static void BoltsFrame(void)
     if (st == HF_PACKAGE_RESIDENT) { g_boltsIn = 1; Log("her bolts' look is loaded"); }
 }
 static uint32_t GunRound(void);
+static float IshFollow(void);
 static int FireHers(const float at[3], const float dir[3], int bolt)
 {
     uint32_t gun = bolt == 2 ? GunRound() : 0;
@@ -512,7 +514,7 @@ static int BlastHers(const float at[3])
 }
 /* ---- 2.3.0: shooting patterns ----
  * LOCK keeps the aim it had at the start, TRACK aims each volley anew. To add one: a row here and a case below. */
-enum { P_BURST, P_FAN, P_SWEEP, P_RINGS, P_SPIRAL, P_CARPET, P_ARC, P_SHOTS };
+enum { P_BURST, P_FAN, P_SWEEP, P_RINGS, P_SPIRAL, P_CARPET, P_ARC, P_SHOTS, P_ISH };
 enum { GUN = 2 };   /* a bolt kind beside SLOW and FAST: her machine gun (fight.h) */
 enum { TRACK, LOCK };
 typedef struct { const char* name; int shape, volleys, shots; float gap; int bolt, aim; } Pattern;
@@ -544,6 +546,7 @@ static void PatternDir(const Pattern* p, int v, int k, const float from[3], cons
     case P_FAN: x = -35 + 70.0f * k / (p->shots - 1) + (v & 1 ? 35.0f / (p->shots - 1) : 0); break;   /* every other volley fills the gaps */
     case P_SWEEP: x = -40 + 80 * t; break;
     case P_ARC: { float w = fmodf(t * g_gunPasses, 2); x = g_gunWidth * ((w > 1 ? 2 - w : w) - 0.5f); break; }
+    case P_ISH: x = g_gunWidth * (((k / 2) + (float)rand() / RAND_MAX) * 2 / 3 - 1); y = ((float)rand() / RAND_MAX - 0.5f) * 3; break;   /* 2 rounds in each third of the fan */
     case P_SHOTS: x = ((float)rand() / RAND_MAX * 2 - 1) * g_gunWidth; y = ((float)rand() / RAND_MAX * 2 - 1) * g_gunWidth; break;
     case P_RINGS: { float r = 3 + 16 * t; x = r * cosf(a); y = r * sinf(a); break; }
     case P_SPIRAL: { float r = 2 + 20 * t, w = a + v * 0.35f; x = r * cosf(w); y = r * sinf(w); break; }
@@ -580,7 +583,8 @@ static int StartPattern(int which)
 static int StartGun(int shape, int shots, float width, int passes, float gap)
 {
     if (g_barrageLeft > 0) return 0;
-    g_gunPattern.name = shape == P_ARC ? "sweeps" : "burst of her gun";
+    g_gunPattern.name = shape == P_ARC ? "sweeps" : shape == P_ISH ? "Ishbosheth" : "burst of her gun";
+    g_gunPattern.shots = shape == P_ISH ? 6 : 1;
     g_gunPattern.shape = shape;
     g_gunPattern.volleys = g_barrageLeft = shots;
     g_gunPattern.gap = gap;
@@ -608,6 +612,12 @@ static void BarrageFrame(void)
         from[2] += 1.0f;   /* her hands: she stands 1.42 m */
         to[2] += 1.0f;
         if (p->aim == LOCK && g_pat.volley) memcpy(to, g_pat.at, sizeof to);
+        else if (p->shape == P_ISH && g_pat.volley)
+        {
+            /* her aim follows slower than a Helldiver runs */
+            float off[3] = {to[0] - g_pat.at[0], to[1] - g_pat.at[1], to[2] - g_pat.at[2]}, n = sqrtf(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]), most = IshFollow() * p->gap;
+            for (int i = 0; i < 3; i++) to[i] = g_pat.at[i] += n > most ? off[i] / n * most : off[i];
+        }
         else memcpy(g_pat.at, to, sizeof to);
         for (int k = 0; k < p->shots; k++)
         {
@@ -1340,7 +1350,9 @@ static void FlySpot(const float p[3], const float t[3], uint32_t unit, uint32_t 
     Log("flight: glide %u to %.0f %.0f %.0f, %.0f m away%s", g_fly.glides, (double)g_fly.spot[0], (double)g_fly.spot[1], (double)g_fly.spot[2],
         (double)sqrtf(Dist2(p, g_fly.spot)), ok ? "" : " (no clear one found)");
 }
+static int AvatarEntity(uint32_t e) { uint8_t d[24]; return Descriptor(e, d) && Quad(d) == AVATAR; }
 #include "fight.h"
+static float IshFollow(void) { return c_ishFollow; }
 static uint32_t GunRound(void) { return g_gunIn ? g_gunRound : 0; }
 static void FlyState(int state) { g_fly.state = state; g_fly.since = g_now; }
 static void FlyStop(void)
@@ -1395,7 +1407,32 @@ static void FightFlight(uint32_t unit, const float p[3], const float* t, float e
         g_fight.firing = StartGun(P_SHOTS, c_shots, c_spread, 1, gap);
         FlyState(FLY_SHOOT);
         return;
+    case F_ISH:
+        g_fight.ishHurtsUntil = g_fight.firing ? g_now + 0.6 : 0;
+        if (g_fight.firing)
+        {
+            if (g_barrageLeft > 0) return;
+            g_fight.ishes++;
+            g_fight.ishReady = g_now + c_ishCd;
+            g_fight.seenPulls = (int)g_pulls;
+            FightStep(F_IDLE);
+            FlySpot(p, t ? t : p, unit, g_brainTarget);
+            FlyState(FLY_GLIDE);
+            return;
+        }
+        if (!t || g_fly.state == FLY_GLIDE) return;
+        {
+            /* a clear line to them first: up to three moves for it */
+            float eye[3] = {p[0], p[1], p[2] + 1.2f}, seen[3] = {t[0], t[1], t[2] + 1.2f};
+            if (g_fight.moved < 3 && !Clear(eye, seen, unit, g_brainTarget)) { g_fight.moved++; FlySpot(p, t, unit, g_brainTarget); FlyState(FLY_GLIDE); return; }
+        }
+        if (err > 12 && t0 < 15) return;
+        g_fight.firing = StartGun(P_ISH, (int)(c_ishS * c_ishRate), c_ishCone, 1, 1 / c_ishRate);
+        if (g_fight.firing) Log("fight: ISHBOSHETH");
+        FlyState(FLY_SHOOT);
+        return;
     case F_IDLE:
+        if (g_fight.phase >= 3 && g_now >= g_fight.ishReady && g_fly.state != FLY_DASH) { FightStep(F_ISH); FlyState(FLY_HOLD); g_fight.moved = 0; g_brainTarget = 0; return; }
         if (g_fly.state == FLY_SHOOT) FlyState(FLY_HOLD);
         if (g_fly.state == FLY_DASH) return;
         if (FightDodge(p, t, unit)) { FlyState(FLY_DASH); return; }
@@ -1918,7 +1955,6 @@ static void KeyRemove(void)
 
 /* ---- events ---- */
 static uint32_t EntityOfNet(uint32_t net) { return NetOk(net) && hf->entity_of_network ? hf->entity_of_network(self, net) : 0; }
-static int AvatarEntity(uint32_t e) { uint8_t d[24]; return Descriptor(e, d) && Quad(d) == AVATAR; }
 static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
 {
     HfDamagePreEvent* e = (HfDamagePreEvent*)info;
@@ -1938,6 +1974,7 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
     else if (byBoss && d->target == g_boss.entity) { d->amount = 0; g_boss.own++; }
     else if (byBoss)
     {
+        d->amount = FightDealt(d->target, d->amount);
         if (d->target == me) { g_boss.toPlayer++; g_boss.dealt += d->amount; if (g_boss.toPlayer <= 24) Log("hit you: kind %u, %.0f damage", d->kind, (double)d->amount); } else g_boss.toOthers++;
     }
 }

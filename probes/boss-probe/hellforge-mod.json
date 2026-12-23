@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.boss-probe",
   "name": "Boss Probe (research)",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Research only: a Hina boss driven by the mod. With the local Hina Boss Model pack on, the boss is Hina on her own model and bones (a plain SEAF without it). In a mission, fire a shot, then Ctrl+Alt+H spawns her 20 m ahead and puts you on a side of your own for the fight; Ctrl+Alt+G spawns her on a side of her own; Ctrl+Alt+J takes her away. Her own AI is off: she hovers, glides to a spot around the nearest of you and the enemies, holds still, fires one of six patterns or her grenade, and glides on. Ctrl+Alt+F brings her down to the ground or back up. She cannot be stunned, staggered, pushed or downed, and no enemies spawn while she is out. Ctrl+Alt+M switches the mod's brain off for the old hybrid (next spawn), Ctrl+Alt+B her attacks. Ctrl+Shift works in place of Ctrl+Alt. Solo or host. Turn off when done.",
   "gameplay": false,
   "code": {
