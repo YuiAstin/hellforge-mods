@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.currency-probe",
+  "name": "Currency Probe (research)",
+  "version": "0.1.2",
+  "description": "Research only, for the Shared Mods shop: can a mod spend your requisition and common samples so that it stays spent? Buys leftover catalogue items through the game's own store request, on a command from a file, and logs your balances. Does nothing by itself. Turn off when done.",
+  "gameplay": false,
+  "code": {
+    "dll": "currency_probe.dll",
+    "sdk": 17
+  }
+}
