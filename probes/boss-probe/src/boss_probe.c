@@ -31,7 +31,9 @@
  * instead and her falling speed cleared. Her turn goes through the game's rotation manager (0x61E440), which writes it
  * back each frame over a unit turned by hand.
  * 2.1.2: shots went through her (Yui). The engine finds a unit's physics by the unit's name, and her model pack has
- * none: this mod's data now puts the SEAF's body under her name. It is the SEAF's size, taller than she is.
+ * none: this mod's data now puts the SEAF's body under her name,
+ * in the archive her model is in (2.1.3).
+ * 2.1.7: that body only carries her; shots meet the per-limb bodies of the ragdoll profile, found by the same name. It is the SEAF's size, taller than she is.
  *   Ctrl+Alt+F  up in the air or down at the ground, also while she is out
  *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
@@ -67,7 +69,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "2.1.2"
+#define VERSION "2.1.8"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -89,10 +91,12 @@ static void PickFired(uint32_t a, const char* how);
 /* Hina's entity copy: the SEAF's records on her unit (the pack's), whose header points at the bones and state
  * machine this mod's data builds for yui/hina-boss/rig */
 #define HINA_UNIT "yui/hina-boss/hina"
-static const HfEntityDef kHina = {.size = sizeof(HfEntityDef), .name = "yui/hina-boss/hina_entity", .base = SEAF, .unit = HINA_UNIT};
+/* a boss's health: a trooper's 150 went to one grenade. With TOUGHNESS, worth 40,000 damage */
+static const HfSet kHealthSet[] = {{HF_FIELD(Health, health), HF_I32(2000)}, {0}};
+static const HfEntityDef kHina = {.size = sizeof(HfEntityDef), .name = "yui/hina-boss/hina_entity", .base = SEAF, .unit = HINA_UNIT, .set = kHealthSet};
 static const HfEntityPart kFlyParts[] = {{"#318", HF_ENTITY_WATCHER}, {0}};
 static const HfEntityDef kHinaFly = {.size = sizeof(HfEntityDef), .name = "yui/hina-boss/hina_flying", .base = SEAF, .unit = HINA_UNIT,
-                                     .behaviour_id = 22u, .parts = kFlyParts};
+                                     .behaviour_id = 22u, .parts = kFlyParts, .set = kHealthSet};
 static HfRef g_hinaRes, g_hinaFlyRes;
 static int g_flyOn = 1;
 static uint64_t g_bossRes = SEAF;   /* what the boss spawns as: Hina when her pack is in, else the SEAF */
@@ -739,10 +743,12 @@ static uint64_t ReactDetour(void* mgr, uint32_t entity, void* dir, uint32_t stag
 typedef uintptr_t (*CalcFn)(uintptr_t a, void* out, const void* hit);
 static CalcFn s_calc;
 static volatile LONG g_pushesRefused;
+static volatile LONG g_calcHits;
 static uintptr_t CalcDetour(uintptr_t a, void* out, const void* hit)
 {
     uintptr_t r = s_calc(a, out, hit);
     uint32_t target = 0;
+    if (hit && g_boss.entity && ReadAt((uintptr_t)hit + 0x20, &target, 4) && target == g_boss.entity) InterlockedIncrement(&g_calcHits);
     if (g_stunProof && out && hit && g_boss.entity && ReadAt((uintptr_t)hit + 0x20, &target, 4) && target == g_boss.entity)
     {
         uint8_t* o = (uint8_t*)out;
@@ -760,6 +766,12 @@ typedef void (*BlastFn2)(uintptr_t a, void* out, const void* hit);
 typedef uintptr_t (*EmitFn2)(uintptr_t a, void* result, const void* hit, uint32_t mode);
 static BlastFn2 s_blast;
 static EmitFn2 s_emit;
+static volatile LONG g_blastHits, g_emitHits;   /* hits on the boss that reach each step */
+static int OnBoss(const void* hit)
+{
+    uint32_t t = 0;
+    return hit && g_boss.entity && ReadAt((uintptr_t)hit + 0x20, &t, 4) && t == g_boss.entity;
+}
 static void ClearPush(void* out, const void* hit)
 {
     uint32_t target = 0;
@@ -771,8 +783,8 @@ static void ClearPush(void* out, const void* hit)
     o[0x1E] = 0;
     o[0x1F] = 0;
 }
-static void BlastDetour(uintptr_t a, void* out, const void* hit) { s_blast(a, out, hit); ClearPush(out, hit); }
-static uintptr_t EmitDetour(uintptr_t a, void* result, const void* hit, uint32_t mode) { ClearPush(result, hit); return s_emit(a, result, hit, mode); }
+static void BlastDetour(uintptr_t a, void* out, const void* hit) { if (OnBoss(hit)) InterlockedIncrement(&g_blastHits); s_blast(a, out, hit); ClearPush(out, hit); }
+static uintptr_t EmitDetour(uintptr_t a, void* result, const void* hit, uint32_t mode) { if (OnBoss(hit)) InterlockedIncrement(&g_emitHits); ClearPush(result, hit); return s_emit(a, result, hit, mode); }
 
 /* 0.9.1: Yui: hold off the enemy spawns during the fight. DirectorSpawnAllowed (game.dll+0x952EB0, -> al) is the gate
  * every director spawn asks (squads, patrols, breaches, drops, fabricators; game-director.md): it answers no while a
@@ -1393,6 +1405,74 @@ static void KeyAi(void)
 }
 
 /* ---- the boss ---- */
+/* 2.1.4: her body beside a plain SEAF's: where it is, its filter, its engine record and physics body */
+static uint32_t g_bodySeaf;
+static double g_bodyNext;
+static unsigned g_bodyTold;
+static void BodyLog(uint32_t e, const char* what)
+{
+    uint8_t d[24], header[56], rec[64], body[160];
+    float p[3] = {0}, a[3] = {0};
+    uint32_t index = 0;
+    HfFn_UnitActorByName by = hf_fn_UnitActorByName(self);
+    if (!e || !by || !Descriptor(e, d) || !UnitNode(Word(d + 12), 0, p)) return;
+    uint32_t unit = Word(d + 12), id = by(unit, 0x645BE750u, &index);
+    if (id == ~0u) { Log("body of %s %u: none", what, e); return; }
+    float me[3], aim[3];
+    uint32_t wid;
+    if (PlayerPose(me, aim) && WorldId(&wid))
+    {
+        for (int k = 0; k < 4; k++)
+        {
+            float from[3] = {me[0], me[1], me[2] + 1.6f}, dir[3] = {p[0] - me[0], p[1] - me[1], p[2] + 0.3f + 0.5f * k - from[2]};
+            float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+            if (len < 1) break;
+            for (int i = 0; i < 3; i++) dir[i] /= len;
+            uint8_t hits[16 * 44];
+            memset(hits, 0, sizeof hits);
+            uint32_t n = g_raycast(wid, from, dir, len + 3, 2, 1, 0, 0x80000009u, UnitOf(atomic_load(&g_avatar)), hits, 16), on = 0;
+            for (uint32_t i = 0; i < n && i < 16; i++) if (Word(hits + 44u * i + 28) == unit) on = 1;
+            char l[600] = "";
+            for (uint32_t i = 0; i < n && i < 16 && k == 1; i++)
+            {
+                float hd;
+                memcpy(&hd, hits + 44u * i + 24, 4);
+                uint32_t hu = Word(hits + 44u * i + 28), ha = Word(hits + 44u * i + 32);
+                uintptr_t o = hu ? UnitObject(hu) : 0;
+                (void)o;
+                if (fabsf(hd - len) < 2.0f && strlen(l) < 520) snprintf(l + strlen(l), sizeof l - strlen(l), " [%.2f unit %08X actor %08X filter %08X]", (double)(hd - len), hu, ha, ActorFilter(ha, hu));
+            }
+            if (k == 1) Log("  within 2 m of %s:%s", what, l);
+            Log("  a ray from you at %.1f m up %s %s: %u hits, %s", 0.3 + 0.5 * k, what, on ? "MEETS it" : "misses it", n, on ? "yes" : "no");
+        }
+    }
+    Log("  hits on the boss: calculated %ld, blasts dispatched %ld, emitted %ld", (long)g_calcHits, (long)g_blastHits, (long)g_emitHits);
+    uintptr_t api = Pointer(game + 0x3326338);
+    typedef void (*PosFn)(uint32_t actor, float* out);
+    PosFn pos = api ? (PosFn)Pointer(api + 0x50) : NULL;
+    if (pos) pos(id, a);
+    Log("body of %s %u (unit %08X at %.1f %.1f %.1f): actor %08X at %.1f %.1f %.1f, filter %08X", what, e, unit, (double)p[0], (double)p[1], (double)p[2], id, (double)a[0], (double)a[1], (double)a[2], ActorFilter(id, unit));
+    uint32_t world = id >> 30, layout, stride, data;
+    uintptr_t pool = exe + 0x2369B00 + 64u * ((id >> 28 & 3) + 10 * world);
+    if (!ReadAt(pool, header, 56)) return;
+    layout = Word(header + 28); stride = layout & 65535; data = layout >> 24;
+    if (!ReadAt((uintptr_t)Quad(header) + (uintptr_t)(id & Word(header + 40)) * stride + data, rec, 64)) return;
+    char t[700] = "";
+    for (int i = 0; i < 16; i++) snprintf(t + strlen(t), sizeof t - strlen(t), " %08X", Word(rec + 4 * i));
+    Log("  record:%s", t);
+    uintptr_t physics = Pointer(exe + 0x27BA8A8 + 176u * world), bodies = physics ? Pointer(physics + 24) : 0;
+    if (!bodies || !ReadAt(bodies + 160u * (Word(rec + 20) & 0xFFFFFF), body, 160)) return;
+    t[0] = 0;
+    for (int i = 0; i < 40; i++) snprintf(t + strlen(t), sizeof t - strlen(t), " %08X", Word(body + 4 * i));
+    Log("  physics body:%s", t);
+}
+static void BodyFrame(void)
+{
+    if (g_now < g_bodyNext || g_bodyTold > 40) return;
+    g_bodyNext = g_now + 3;
+    if (g_boss.entity) { BodyLog(g_boss.entity, "the boss"); g_bodyTold++; }
+    if (g_bodySeaf) { BodyLog(g_bodySeaf, "a plain SEAF"); if (!Alive(g_bodySeaf)) g_bodySeaf = 0; g_bodyTold++; }
+}
 static void Report(const char* why)
 {
     uint8_t d[24];
@@ -1549,6 +1629,12 @@ static void SpawnFrame(void)
     memcpy(g_boss.start, g_pendingAt, sizeof g_boss.start);
     int ok = SetSide(e, g_pendingMask);
     PerceiverText(e, per, sizeof per);
+    {
+        uint8_t bd[24];
+        HfFn_UnitActorByName actor = hf_fn_UnitActorByName(self);
+        uint32_t index = 0, a = actor && Descriptor(e, bd) ? actor(Word(bd + 12), 0x645BE750u, &index) : ~0u;
+        Log("her body in the world: %s (actor %08X)", a == ~0u ? "NONE" : "there", a);
+    }
     Log("boss %u spawned at %.1f %.1f %.1f: mask %s%u -> %u (%s), %s", e, g_pendingAt[0], g_pendingAt[1], g_pendingAt[2],
         had ? "" : "(not yet in the faction map) ", before, g_pendingMask, ok ? "written" : "NOT written: retried every 0.5 s", per);
 }
@@ -1594,6 +1680,7 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    if (s->resource == SEAF) g_bodySeaf = s->entity;
     if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
     if (!s->authority) return;
     g_spawnEntity[g_spawnNext % 8] = s->entity;
@@ -1666,6 +1753,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     DrainAbilities();
     SpawnFrame();
     BossFrame();
+    BodyFrame();
     SideFrame();
     LockFrame();
     AnimWatch();

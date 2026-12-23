@@ -2,13 +2,21 @@
   "format": 1,
   "patches": [
     {
+      "archives": ["9ba626afa44a3aa3"],
+      "resources": [
+        { "type": "physics", "copy": "0x75F7E96AF7DCD303", "name": "yui/hina-boss/hina",
+          "expect": { "0x08": "0x75F7E96AF7DCD303", "0x38": "0x75F7E96AF7DCD303", "0x40": "0x75F7E96AF7DCD303" },
+          "replace": [{ "from": "0x75F7E96AF7DCD303", "to": "yui/hina-boss/hina", "at": ["0x08", "0x38", "0x40"] }] },
+        { "type": "0x1D59BD6687DB6B33", "copy": "0x75F7E96AF7DCD303", "name": "yui/hina-boss/hina",
+          "expect": { "0x08": "0x75F7E96AF7DCD303", "0x28": "0x75F7E96AF7DCD303" },
+          "replace": [{ "from": "0x75F7E96AF7DCD303", "to": "yui/hina-boss/hina" }] }
+      ]
+    },
+    {
       "package": "yui/hina-boss/package",
       "load": "session",
       "resources": [
         { "type": "unit", "copy": "0x75F7E96AF7DCD303", "name": "yui/hina-boss/rig" },
-        { "type": "physics", "copy": "0x75F7E96AF7DCD303", "name": "yui/hina-boss/hina",
-          "expect": { "0x08": "0x75F7E96AF7DCD303", "0x38": "0x75F7E96AF7DCD303", "0x40": "0x75F7E96AF7DCD303" },
-          "replace": [{ "from": "0x75F7E96AF7DCD303", "to": "yui/hina-boss/hina", "at": ["0x08", "0x38", "0x40"] }] },
         { "animations": "animations/hina.json", "unit": "yui/hina-boss/rig" }
       ]
     }
