@@ -34,6 +34,8 @@
  * none: this mod's data now puts the SEAF's body under her name,
  * in the archive her model is in (2.1.3).
  * 2.1.7: that body only carries her; shots meet the per-limb bodies of the ragdoll profile, found by the same name. It is the SEAF's size, taller than she is.
+ * 2.2.0: her rounds and grenade are hers. hf->spawn_projectile fires as the local Helldiver, whose own rounds never
+ * hurt him: the game's own calls take the shooter, so she is given there. She takes nothing from her own fire.
  *   Ctrl+Alt+F  up in the air or down at the ground, also while she is out
  *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
@@ -69,7 +71,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "2.1.8"
+#define VERSION "2.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -109,10 +111,10 @@ static SyncPerceiverFn g_syncPerceiver;
 
 static struct
 {
-    uint32_t entity, mask, rewrites, toPlayer, toOthers, fromPlayer, fromOthers, foes;
+    uint32_t entity, mask, rewrites, toPlayer, toOthers, own, fromPlayer, fromOthers, foes;
     double until, next, nextCheck;
     float start[3];
-    double taken;
+    double taken, dealt;
     int rogue;
 } g_boss;
 static int g_pending;
@@ -314,7 +316,6 @@ static void KeyOwnAbility(void)
 #define BARRAGE_ROUND 7u   /* a rifle round, as Ascalon's strikes fly */
 /* 0.8.4: its rifle rounds looked like its rifle (Yui saw nothing new): plasma bolts (the Loyalist's), rifle rounds when
  * the Loyalist's are not loaded in the mission */
-#define BARRAGE_PLASMA BARRAGE_ROUND   /* 0.8.6: the plasma bolts were not seen (not loaded): rifle rounds again */
 static int g_barrageLeft;
 static double g_barrageNext;
 static unsigned g_barrageFired, g_barrageFailed;
@@ -418,6 +419,50 @@ static int AimAt(float out[3])
     if (g_aim && g_aim != me && Descriptor(g_aim, d) && (BodyCentre(Word(d + 12), out) || UnitNode(Word(d + 12), 0, out))) return 1;
     return PlayerPose(out, NULL);
 }
+#define GRENADE_BLAST 257u   /* the G-6 Frag's ExplosionSettings row */
+/* One of her rounds. The helper's first call of a mission loads the round's packages (and fires it as yours); the rest
+ * go through the game's own call, which names her as the shooter. */
+static int g_roundIn, g_blastIn;
+static unsigned g_firedAsHer, g_firedAsYou;
+static int FireHers(const float at[3], const float dir[3])
+{
+    if (g_roundIn)
+    {
+        uintptr_t shots = Pointer(game + 0x347CEA8);
+        uint8_t running = 0;
+        HfFn_FireProjectile fire = hf_fn_FireProjectile(self);
+        float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]), d[3] = {dir[0] / n, dir[1] / n, dir[2] / n};
+        if (fire && shots && ReadAt(shots + 0x28, &running, 1) && running == 1)
+        {
+            fire((void*)shots, BARRAGE_ROUND, at, d, g_boss.entity, 0, 0);
+            g_firedAsHer++;
+            return 1;
+        }
+    }
+    int r = hf->spawn_projectile(self, BARRAGE_ROUND, at, dir);
+    if (!r || r == HF_ACT_WAITING) return 0;
+    g_roundIn = 1;
+    g_firedAsYou++;
+    return 1;
+}
+static int BlastHers(const float at[3])
+{
+    if (g_blastIn)
+    {
+        uintptr_t queue = Pointer(game + 0x346D558);
+        uint8_t n[4];
+        HfFn_RequestExplosion blast = hf_fn_RequestExplosion(self);
+        if (blast && queue && ReadAt(queue + 0x20, n, 4) && Word(n) < 256)
+        {
+            blast((void*)queue, at, GRENADE_BLAST, g_boss.entity, g_boss.entity, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0);
+            return 1;
+        }
+    }
+    int r = hf->spawn_explosion(self, GRENADE_BLAST, at);
+    if (!r || r == HF_ACT_WAITING) return 0;
+    g_blastIn = 1;
+    return 2;
+}
 static void BarrageFrame(void)
 {
     if (g_barrageLeft <= 0 || g_now < g_barrageNext) return;
@@ -427,24 +472,22 @@ static void BarrageFrame(void)
     uint8_t d[24];
     float from[3], me[3];
     if (!g_boss.entity || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, from) || !AimAt(me)) { g_barrageLeft = 0; Log("barrage stopped: the boss or its target is not readable"); return; }
-    from[2] += 1.4f;
+    from[2] += 1.0f;   /* her hands: she stands 1.42 m */
     float v[3] = {me[0] - from[0], me[1] - from[1], me[2] + 1.0f - from[2]};
     float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
     if (!(n > 0.5f)) return;
     for (int i = 0; i < 3; i++) v[i] = v[i] / n + ((float)rand() / RAND_MAX - 0.5f) * 0.06f;
     /* start a metre out of its body, so the round does not hit the boss itself */
     float at[3] = {from[0] + v[0], from[1] + v[1], from[2] + v[2]};
-    int r = hf->spawn_projectile(self, BARRAGE_PLASMA, at, v);
-    if (r == HF_ACT_WAITING || !r) r = hf->spawn_projectile(self, BARRAGE_ROUND, at, v);
-    if (r == HF_ACT_WAITING || !r) g_barrageFailed++; else g_barrageFired++;
-    if (!g_barrageLeft) Log("barrage done: %u rounds fired, %u refused", g_barrageFired, g_barrageFailed);
+    if (FireHers(at, v)) g_barrageFired++; else g_barrageFailed++;
+    if (!g_barrageLeft) Log("barrage done: %u rounds fired, %u refused; so far %u as hers, %u as yours; your hits taken from her %u (%.0f damage), others' %u", g_barrageFired,
+                            g_barrageFailed, g_firedAsHer, g_firedAsYou, g_boss.toPlayer, (double)g_boss.dealt, g_boss.toOthers);
 }
 
 /* ---- its own abilities, set off by its AI ----
  * A SEAF has no boss attacks, and the game refuses its other abilities from a mod, so the boss's are the mod's: when
  * its AI opens fire (a cue above) it picks one that is ready and fits how far you are. They aim at you whoever the AI
  * shoots at, so the fight stays yours. Quiet for QUIET s with you in reach: it picks one anyway. */
-#define GRENADE_BLAST 257u   /* the G-6 Frag's ExplosionSettings row */
 #define QUIET 12.0
 static float g_grenAt[3];
 static double g_grenWhen;
@@ -475,8 +518,9 @@ static void GrenadeFrame(void)
 {
     if (!g_grenWhen || g_now < g_grenWhen) return;
     g_grenWhen = 0;
-    int r = hf->spawn_explosion(self, GRENADE_BLAST, g_grenAt);
-    Log(r && r != HF_ACT_WAITING ? "its grenade goes off by you" : "its grenade could not go off (%d)", r);
+    if (!g_boss.entity) return;
+    int r = BlastHers(g_grenAt);
+    Log("%s", r == 1 ? "its grenade goes off, as hers" : r ? "its grenade goes off, as yours (the first of a mission)" : "its grenade could not go off");
 }
 static struct { const char* name; int (*start)(void); double cooldown; float minM, maxM; double ready; unsigned used; } g_moves[] = {
     {"barrage", StartBarrage, 10.0, 0.0f, 45.0f},
@@ -1666,9 +1710,10 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
         d->amount *= byMe || !g_boss.rogue ? TOUGHNESS : 0.01f;
         g_boss.taken += d->amount;
     }
-    else if (byBoss && d->target != g_boss.entity)
+    else if (byBoss && d->target == g_boss.entity) { d->amount = 0; g_boss.own++; }
+    else if (byBoss)
     {
-        if (d->target == me) g_boss.toPlayer++; else g_boss.toOthers++;
+        if (d->target == me) { g_boss.toPlayer++; g_boss.dealt += d->amount; if (g_boss.toPlayer <= 24) Log("hit you: kind %u, %.0f damage", d->kind, (double)d->amount); } else g_boss.toOthers++;
     }
 }
 static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
@@ -1699,7 +1744,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission)
     {
-        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); FlyStop(); g_brained = 0; g_pending = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
+        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); FlyStop(); g_brained = 0; g_pending = 0; g_roundIn = g_blastIn = 0; g_grenWhen = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
         return;
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
