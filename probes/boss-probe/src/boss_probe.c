@@ -65,7 +65,8 @@
  * own shape, all but wings and halo (the numbers in hellforge-data.json); hits on her show the hit marker (Credit).
  * 3.0.0, the fight Yui designed (fight.h, docs/hina-boss-design.md; numbers in boss-probe.ini): her health and shield,
  * phases, the opening sweeps, the burst with its idle time and her dodge, and a bar at the top. fight = 0: 2.4.0's loop.
- * 3.1.0: enemies hurt her in full, the opening sweeps at every enemy she sees, and Ishbosheth in phase 3. */
+ * 3.1.0: enemies hurt her in full, the opening sweeps at every enemy she sees, and Ishbosheth in phase 3.
+ * 3.2.0: Skybound (Yui: ragdoll the player, then a push up like a jump). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -79,7 +80,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.1.0"
+#define VERSION "3.2.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -1299,7 +1300,7 @@ static volatile LONG g_myShots;
 #define FLY_SPEED 6.0f
 #define FLY_ACCEL 7.0f
 #define FLY_TURN 3.5f      /* radians a second */
-enum { FLY_GLIDE, FLY_HOLD, FLY_SHOOT, FLY_DASH };
+enum { FLY_GLIDE, FLY_HOLD, FLY_SHOOT, FLY_DASH, FLY_LUNGE };
 static struct
 {
     int on, state;
@@ -1360,6 +1361,82 @@ static void FlyStop(void)
     InterlockedExchange(&g_flying, 0);
     if (g_fly.on) Log("flight: off after %u glides (%u late, %u without a clear way), %u attacks", g_fly.glides, g_fly.late, g_fly.blind, g_fly.shots);
     memset(&g_fly, 0, sizeof g_fly);
+}
+static void SkyStart(void)
+{
+    g_fight.skyDue = 0;
+    g_fight.skies++;
+    g_fight.skyAt = 0;
+    g_fight.dash[0] = g_fight.dash[1] = 0;
+    g_brainTarget = 0;
+    FightStep(F_SKY);
+    FlyState(FLY_LUNGE);
+    Log("fight: SKYBOUND");
+}
+static void SkyOver(const float p[3], const float* t, uint32_t unit, int step)
+{
+    g_fight.skyReady = g_now + c_skyCd;
+    g_fight.seenPulls = (int)g_pulls;
+    FightStep(step);
+    FlySpot(p, t ? t : p, unit, g_brainTarget);
+    FlyState(FLY_GLIDE);
+}
+/* Skybound: the rush, the strike, the throw and its shots */
+static void SkyFrame(uint32_t unit, const float p[3], const float* t)
+{
+    uint32_t me = atomic_load(&g_avatar);
+    double t0 = g_now - g_fight.since;
+    if (!me || !Alive(me)) { SkyOver(p, t, unit, F_IDLE); return; }
+    if (!t || g_brainTarget != me) return;
+    float dx = t[0] - p[0], dy = t[1] - p[1], dist = sqrtf(dx * dx + dy * dy);
+    if (g_fight.step == F_SKY)
+    {
+        g_fly.spot[0] = p[0]; g_fly.spot[1] = p[1]; g_fly.spot[2] = t[2] + 0.2f;
+        int there = dist < 1.8f && fabsf(p[2] - t[2]) < 1.5f, late = t0 > c_skyChase;
+        if (!g_fight.skyAt)
+        {
+            float v = there || late ? 0 : fminf(c_skySpeed, 2 + 6 * dist);
+            g_fight.dash[0] = dist > 0.05f && dist > 1.2f ? dx / dist * v : 0;
+            g_fight.dash[1] = dist > 0.05f && dist > 1.2f ? dy / dist * v : 0;
+            if (there || late) g_fight.skyAt = g_now + (late ? 0 : c_skyWind);
+            return;
+        }
+        if (g_now < g_fight.skyAt) return;
+        float up[3] = {0, 0, c_skyUp};
+        if (dist <= c_skyReach && fabsf(p[2] - t[2]) < 2.5f && Throw(me, up))
+        {
+            Log("fight: Skybound LANDS, %.1f m away: thrown up", (double)dist);
+            g_fight.apex = g_fight.from = t[2];
+            g_fight.skyShots = 0;
+            g_fight.skyAt = g_now + 0.45;
+            FightStep(F_THROW);
+            FlyState(FLY_HOLD);
+            return;
+        }
+        Log("fight: Skybound misses, %.1f m away: smoke and back off", (double)dist);
+        Smoke(p);
+        SkyOver(p, t, unit, F_SMOKE);
+        return;
+    }
+    /* thrown: a shot at the head at a time */
+    float head[3];
+    if (!UnitNode(UnitOf(me), NODE_HEAD, head)) return;
+    if (head[2] > g_fight.apex) g_fight.apex = head[2];
+    if (g_fight.skyShots < c_skyShots)
+    {
+        if (g_now < g_fight.skyAt) return;
+        float hand[3] = {p[0], p[1], p[2] + 1}, way[3] = {head[0] - hand[0], head[1] - hand[1], head[2] - hand[2]};
+        float n = sqrtf(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+        for (int i = 0; i < 3 && n > 0.1f; i++) hand[i] += 0.6f * way[i] / n;
+        FireHers(hand, way, GUN);
+        g_fight.skyShots++;
+        g_fight.skyAt = g_now + 0.35;
+        g_fight.skyHurtsUntil = g_now + 0.3;
+        return;
+    }
+    if (g_now < g_fight.skyAt + 0.4) return;
+    Log("fight: Skybound over: thrown %.1f m up, %u of its shots landed so far", (double)(g_fight.apex - g_fight.from), g_fight.skyHits);
+    SkyOver(p, t, unit, F_IDLE);
 }
 /* The fight's steps, each frame she is up */
 static void FightFlight(uint32_t unit, const float p[3], const float* t, float err)
@@ -1435,8 +1512,41 @@ static void FightFlight(uint32_t unit, const float p[3], const float* t, float e
         if (g_fight.phase >= 3 && g_now >= g_fight.ishReady && g_fly.state != FLY_DASH) { FightStep(F_ISH); FlyState(FLY_HOLD); g_fight.moved = 0; g_brainTarget = 0; return; }
         if (g_fly.state == FLY_SHOOT) FlyState(FLY_HOLD);
         if (g_fly.state == FLY_DASH) return;
+        if (g_fight.phase >= 2)
+        {
+            float me[3], near2 = c_skyRange * c_skyRange;
+            uint32_t you = atomic_load(&g_avatar);
+            int close = you && Alive(you) && PosOf(you, me) && (me[0] - p[0]) * (me[0] - p[0]) + (me[1] - p[1]) * (me[1] - p[1]) < near2;
+            if (g_fight.skyDue || (close && g_now >= g_fight.skyReady)) { SkyStart(); return; }
+        }
         if (FightDodge(p, t, unit)) { FlyState(FLY_DASH); return; }
         if (t0 >= c_idle && g_fly.state == FLY_HOLD && t) FightStep(F_BURST);
+        return;
+    case F_SKY:
+    case F_THROW:
+        SkyFrame(unit, p, t);
+        return;
+    case F_SMOKE:
+        if (t0 < c_skyWait || g_fly.state == FLY_GLIDE) return;
+        FightStep(F_SPRAY);
+        return;
+    case F_SPRAY:
+        if (g_fight.firing)
+        {
+            if (g_barrageLeft > 0) return;
+            FightStep(F_TIRED);
+            g_fight.tiredFor = c_tired0 + (c_tired1 > c_tired0 ? c_tired1 - c_tired0 : 0) * rand() / RAND_MAX;
+            Log("fight: tired for %.1f s", g_fight.tiredFor);
+            FlyState(FLY_HOLD);
+            return;
+        }
+        if (!t || (err > 12 && t0 < 3)) return;
+        g_fight.firing = StartGun(P_SHOTS, c_spray, c_spraySpread, 1, gap);
+        FlyState(FLY_SHOOT);
+        return;
+    case F_TIRED:
+        g_fight.seenPulls = (int)g_pulls;
+        if (t0 >= g_fight.tiredFor) FightStep(F_IDLE);
         return;
     case F_WON:
         if (g_fly.state != FLY_HOLD) FlyState(FLY_HOLD);
@@ -1489,13 +1599,14 @@ static void FlyFrame(uint32_t unit, const float p[3], const float* t)
     if (g_fly.state != FLY_GLIDE) step *= 2;
     if (a > step && a > 0) { ax *= step / a; ay *= step / a; }
     g_fly.v[0] += ax; g_fly.v[1] += ay;
+    if (g_fly.state == FLY_LUNGE) memcpy(g_fly.v, g_fight.dash, sizeof g_fly.v);
     if (g_fly.state == FLY_DASH)
     {
         int over = g_now >= g_fight.dodgeUntil;
         for (int i = 0; i < 2; i++) g_fly.v[i] = over ? 0 : g_fight.dash[i];
         if (over) { memcpy(g_fly.spot, p, 8); g_fly.spot[2] = GroundZ(p, p[2], 1.5f, unit) + FLY_UP; FlyState(FLY_HOLD); }
     }
-    float dz = g_fly.spot[2] - g_fly.z, up = (g_fight.on && g_fight.step == F_DROP ? 4.5f : 2.5f) * dt;
+    float dz = g_fly.spot[2] - g_fly.z, up = (g_fight.on && g_fight.step == F_DROP ? 4.5f : g_fly.state == FLY_LUNGE ? 9.0f : 2.5f) * dt;
     g_fly.z += dz > up ? up : dz < -up ? -up : dz;
     if (t && dist > 0.5f)
     {
@@ -1531,7 +1642,7 @@ static void FlyFrame(uint32_t unit, const float p[3], const float* t)
     {
         g_fly.status = g_now + 2;
         Log("flight: %s at %.1f %.1f %.1f (wanted height %.1f), %.1f m/s, target %u %.0f m, %.0f deg off; motion mode %ld, slid %ld, turned %d; trigger pulls since the last line %ld, your hits on her so far %u",
-            g_fly.state == FLY_GLIDE ? "gliding" : g_fly.state == FLY_SHOOT ? "SHOOTING" : g_fly.state == FLY_DASH ? "dodging" : "holding", (double)p[0], (double)p[1], (double)p[2], (double)g_flyZ,
+            g_fly.state == FLY_GLIDE ? "gliding" : g_fly.state == FLY_SHOOT ? "SHOOTING" : g_fly.state == FLY_DASH ? "dodging" : g_fly.state == FLY_LUNGE ? "RUSHING" : "holding", (double)p[0], (double)p[1], (double)p[2], (double)g_flyZ,
             (double)sqrtf(g_fly.v[0] * g_fly.v[0] + g_fly.v[1] * g_fly.v[1]), g_brainTarget, (double)dist, (double)err, (long)g_flyMode, (long)g_flySlid, g_fly.turned,
             (long)InterlockedExchange(&g_myShots, 0), g_boss.fromPlayer);
     }
@@ -2093,6 +2204,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     GunFrame();
     FightHealth();
     if (g_fight.step == F_WON && g_fight.on && g_boss.entity && g_now - g_fight.wonAt > 4) { Log("fight: she leaves"); KeyRemove(); }
+    SmokeFrame();
     BarFrame();
     BarrageFrame();
     GrenadeFrame();
@@ -2115,6 +2227,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HookReact();
     HookCalc();
     HookBrain();
+    ThrowInit();
     if (hf->code_matches(game + 0x61E440, "48 8B C4 53 55 48 81 EC B8 00 00 00 3B 15 ?? ?? ?? ?? 49 8B E8 48 8B D9 0F 84")) s_setRot = (SetRotFn)(game + 0x61E440);
     Log("flight: the rotation setter is %s", s_setRot ? "ready" : "NOT the reviewed code: she will not turn");
     if (hf->code_matches(game + 0x8D61C0, "41 56 48 83 ec 20 3b 15 ?? ?? ?? ?? 45 8b f0 4c 8b 15 e2 0a a5 02") &&

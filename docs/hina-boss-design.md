@@ -27,11 +27,11 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 
 | Step | Design | State |
 |---|---|---|
-| Skybound (once, on entry) | tries to melee the player, invulnerable | open |
-| ... it lands | throws the player into the sky and shoots them in the head; each shot 20% of max health or 25, whichever is greater, rounded up | open |
-| ... it misses | smoke bomb at her feet, backs off; after 10 s fires 250 shots with spread, then idles 4 to 8 s without dodging | open |
+| Skybound (once, on entry) | tries to melee the player, invulnerable | built |
+| ... it lands | throws the player into the sky and shoots them in the head; each shot 20% of max health or 25, whichever is greater, rounded up | built, with 3 shots |
+| ... it misses | smoke bomb at her feet, backs off; after 10 s fires 250 shots with spread, then idles 4 to 8 s without dodging | built |
 | Burst (repeats) | as phase 1 | built |
-| Skybound (repeats) | when a player is in her melee range | open |
+| Skybound (repeats) | when a player is in her melee range | built: within 4 m, at most every 15 s |
 | Smoke at her feet (repeats) | teleports behind the player and fires with perfect accuracy; tracks only a standing or crouching player, so lying down dodges it | open |
 | Smoke at the player (repeats) | comes at the player from a random direction and uses Skybound | open |
 
@@ -41,7 +41,8 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 |---|---|---|
 | Ishbosheth (opens, then repeats) | her ultimate; each hit 20% of max health | built |
 | Burst (repeats) | as phase 1, with her kit's Lock & Load passive (60 s cooldown) | burst built |
-| Skybound, both smokes | as phase 2 | open |
+| Skybound | as phase 2 | built |
+| Both smokes | as phase 2 | open |
 
 ## End
 

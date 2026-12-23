@@ -1,8 +1,12 @@
 /* Yui's boss fight (3.0.0; docs/hina-boss-design.md): her health, shield and phases, and what she does in them.
- * Phase 1 is whole. Phase 2 still plays phase 1's burst; phase 3 opens with Ishbosheth and repeats it between bursts. */
+ * Phase 1 is whole. Phase 2 opens with Skybound and uses it again up close; phase 3 opens
+ * with Ishbosheth and repeats it. Both play phase 1's burst between. */
 static int c_fight = 1, c_passes = 3, c_enemies = 16, c_shots = 5, c_ap = 5, c_damage = 90, c_durable = 53;
 static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share = 1, c_at2 = 90, c_at3 = 50, c_win = 25, c_rpm = 1200, c_speed = 200,
-             c_drop = 14, c_arc = 30, c_sweepS = 1.2f, c_spread = 2, c_idle = 10, c_far = 8, c_dash = 26, c_rest, c_ishS = 10, c_ishCd = 30, c_ishCone = 30, c_ishRate = 10, c_ishHealth = 20, c_ishDamage = 572, c_ishFollow = 3;
+             c_drop = 14, c_arc = 30, c_sweepS = 1.2f, c_spread = 2, c_idle = 10, c_far = 8, c_dash = 26, c_rest, c_ishS = 10, c_ishCd = 30, c_ishCone = 30, c_ishRate = 10, c_ishHealth = 20, c_ishDamage = 572, c_ishFollow = 3,
+             c_skyRange = 4, c_skyCd = 15, c_skySpeed = 14, c_skyChase = 4, c_skyWind = 0.35f, c_skyReach = 3, c_skyUp = 13, c_skyHealth = 20, c_skyLeast = 25,
+             c_skyWait = 10, c_spraySpread = 4, c_tired0 = 4, c_tired1 = 8;
+static int c_skyShots = 3, c_spray = 250;
 static const struct { const char* name; float* f; int* i; float lo, hi; } kConfig[] = {
     {"fight", NULL, &c_fight, 0, 1}, {"boss_hp", &c_hp, NULL, 100, 1e7f}, {"boss_shield", &c_shield, NULL, 0, 1e7f}, {"shield_rate", &c_rate, NULL, 0, 1e6f},
     {"shield_wait", &c_wait, NULL, 0, 3600}, {"enemy_share", &c_share, NULL, 0, 1}, {"phase2_at", &c_at2, NULL, 0, 100}, {"phase3_at", &c_at3, NULL, 0, 100},
@@ -12,6 +16,10 @@ static const struct { const char* name; float* f; int* i; float lo, hi; } kConfi
     {"burst_spread", &c_spread, NULL, 0, 45}, {"burst_idle", &c_idle, NULL, 0, 120}, {"dodge_far", &c_far, NULL, 1, 30}, {"dodge_speed", &c_dash, NULL, 5, 60},
     {"dodge_rest", &c_rest, NULL, 0, 60}, {"ish_seconds", &c_ishS, NULL, 1, 30}, {"ish_cooldown", &c_ishCd, NULL, 0, 600}, {"ish_cone", &c_ishCone, NULL, 1, 90},
     {"ish_rate", &c_ishRate, NULL, 1, 20}, {"ish_health", &c_ishHealth, NULL, 0, 100}, {"ish_damage", &c_ishDamage, NULL, 0, 10000}, {"ish_follow", &c_ishFollow, NULL, 0, 30},
+    {"sky_range", &c_skyRange, NULL, 0, 30}, {"sky_cooldown", &c_skyCd, NULL, 0, 600}, {"sky_speed", &c_skySpeed, NULL, 1, 60}, {"sky_chase", &c_skyChase, NULL, 0.5f, 20},
+    {"sky_windup", &c_skyWind, NULL, 0, 3}, {"sky_reach", &c_skyReach, NULL, 1, 10}, {"sky_up", &c_skyUp, NULL, 1, 40}, {"sky_shots", NULL, &c_skyShots, 0, 20},
+    {"sky_health", &c_skyHealth, NULL, 0, 100}, {"sky_least", &c_skyLeast, NULL, 0, 10000}, {"sky_wait", &c_skyWait, NULL, 0, 60}, {"spray_shots", NULL, &c_spray, 1, 2000},
+    {"spray_spread", &c_spraySpread, NULL, 0, 45}, {"tired_least", &c_tired0, NULL, 0, 60}, {"tired_most", &c_tired1, NULL, 0, 60},
 };
 static void FightConfig(void)
 {
@@ -78,15 +86,17 @@ static void GunFrame(void)
 }
 
 /* ---- health, shield, phases ---- */
-enum { F_DROP, F_SWEEP, F_BURST, F_IDLE, F_ISH, F_WON };
+enum { F_DROP, F_SWEEP, F_BURST, F_IDLE, F_ISH, F_SKY, F_THROW, F_SMOKE, F_SPRAY, F_TIRED, F_WON };
 static struct
 {
     int on, phase, step;
     float hp, shield, lost;
-    double since, hurtAt, dodgeUntil, dodgeReady, wonAt, ishReady, ishHurtsUntil;
+    double since, hurtAt, dodgeUntil, dodgeReady, wonAt, ishReady, ishHurtsUntil, skyReady, skyHurtsUntil, skyAt, tiredFor;
     uint32_t todo[17];
     int ntodo, next, moved, firing, refilling, seenPulls;
-    unsigned dodges, dodgedHits, bursts, sweeps, ishes, ishHits;
+    unsigned dodges, dodgedHits, bursts, sweeps, ishes, ishHits, skies, skyHits;
+    int skyDue, skyShots, smokeDue;
+    float smokeAt[3], apex, from;
     float dash[2], aimYaw;
 } g_fight;
 static volatile LONG g_pulls;   /* the local player's trigger pulls */
@@ -108,7 +118,7 @@ static void FightStart(void)
 static float FightHurt(float amount, int players)
 {
     if (g_fight.step == F_WON) return 0;
-    if (g_now < g_fight.dodgeUntil) { g_fight.dodgedHits++; return 0; }
+    if (g_now < g_fight.dodgeUntil || g_fight.step == F_SKY || g_fight.step == F_THROW) { g_fight.dodgedHits++; return 0; }
     if (amount <= 0) return 0;
     if (!players) amount *= c_share;
     g_fight.hurtAt = g_now;
@@ -129,13 +139,13 @@ static void FightHealth(void)
     if (refill != g_fight.refilling) { g_fight.refilling = refill; Log("fight: her shield %s at %.0f", refill ? "refills" : "stops refilling", (double)g_fight.shield); }
     float pct = g_fight.hp / c_hp * 100;
     int phase = pct <= c_at3 ? 3 : pct <= c_at2 ? 2 : 1;
-    if (phase > g_fight.phase) { g_fight.phase = phase; Log("fight: PHASE %d at %.0f%% health", phase, (double)pct); }
+    if (phase > g_fight.phase) { if (g_fight.phase < 2) g_fight.skyDue = 1; g_fight.phase = phase; Log("fight: PHASE %d at %.0f%% health", phase, (double)pct); }
     if (pct <= c_win)
     {
         g_barrageLeft = 0;
         FightStep(F_WON);
         g_fight.wonAt = g_now;
-        Log("fight: WON: %.0f damage taken, %u sweeps, %u bursts, %u Ishbosheths (%u hits), %u dodges (%u hits dodged)", (double)g_fight.lost, g_fight.sweeps, g_fight.bursts, g_fight.ishes, g_fight.ishHits, g_fight.dodges, g_fight.dodgedHits);
+        Log("fight: WON: %.0f damage taken, %u sweeps, %u bursts, %u Ishbosheths (%u hits), %u Skybounds (%u shots landed), %u dodges (%u hits dodged)", (double)g_fight.lost, g_fight.sweeps, g_fight.bursts, g_fight.ishes, g_fight.ishHits, g_fight.skies, g_fight.skyHits, g_fight.dodges, g_fight.dodgedHits);
     }
 }
 /* a Helldiver's full health, with what the kits do to it (125 when it cannot be read) */
@@ -146,9 +156,14 @@ static float FullHealth(void)
     memset(&v, 0, sizeof v);
     return hf->get_live(self, AVATAR, &f, &v) && v.now.number >= 1 && v.now.number < 1e6 ? (float)v.now.number : 125;
 }
-/* A hit of Ishbosheth's: a share of a Helldiver's full health, rounded up; anything else takes its flat damage */
+/* A hit of Ishbosheth's or Skybound's: a share of a Helldiver's full health, rounded up; anything else takes its flat damage */
 static float FightDealt(uint32_t target, float amount)
 {
+    if (g_fight.on && g_now <= g_fight.skyHurtsUntil && amount > 0 && AvatarEntity(target))
+    {
+        g_fight.skyHits++;
+        return ceilf(fmaxf(FullHealth() * c_skyHealth / 100, c_skyLeast));
+    }
     if (!g_fight.on || g_now > g_fight.ishHurtsUntil || amount <= 0) return amount;
     g_fight.ishHits++;
     return AvatarEntity(target) ? ceilf(FullHealth() * c_ishHealth / 100) : c_ishDamage;
@@ -180,7 +195,7 @@ static void FightTargets(const float p[3], uint32_t unit)
 /* the target now: the sweep's own, a Helldiver for Ishbosheth, else 0 (the brain's nearest) */
 static uint32_t FightTarget(void)
 {
-    if (g_fight.on && g_fight.step == F_ISH) return atomic_load(&g_avatar);
+    if (g_fight.on && g_fight.step >= F_ISH && g_fight.step <= F_SPRAY) return atomic_load(&g_avatar);
     return g_fight.on && g_fight.step == F_SWEEP && g_fight.next < g_fight.ntodo ? g_fight.todo[g_fight.next] : 0;
 }
 /* A trigger pulled while she idles: she dashes the way that is free (sideways first) and nothing hurts her until she
@@ -205,6 +220,52 @@ static int FightDodge(const float p[3], const float* t, uint32_t unit)
     }
     return 0;
 }
+
+/* ---- Skybound ----
+ * The throw is the game's own: action 100 (0xA747D0 on a Helldiver's ragdoll controller) lets the body go limp, as an
+ * enemy that lets go of a Helldiver does, and rpc_ragdoll_set_velocity (0xBEE440) gives it its speed on every machine.
+ * It is not a knockdown, so nothing that stops knockdowns stops it. Only a Helldiver of this machine can be thrown. */
+#define AVATARS 0x3326D20
+typedef uint8_t (*RagdollFn)(uintptr_t controller, const void* why);
+typedef void (*RagdollSpeedFn)(void* unused, uint32_t entity, const float* v);
+static RagdollFn g_ragdoll;
+static RagdollSpeedFn g_ragdollSpeed;
+static uint32_t g_ragdollAt, g_avatarStride;   /* read from the game's own call, since HellForge can move them */
+static void ThrowInit(void)
+{
+    uint8_t b[24];
+    if (hf->code_matches(game + 0xA747D0, "48 89 5c 24 08 57 48 83 ec 20 48 8b fa 48 8b d9 e8 1b ff ff ff 84 c0 75 24 48 8b cb e8 5f 00 00 00 84 c0 74 18") &&
+        hf->code_matches(game + 0xBEE440, "40 53 48 83 ec 40 8b ca 49 8b d8 e8 ?? ?? ?? ?? 41 b9 02 00 00 00 c7 44 24 20 01 00 00 00") &&
+        hf->code_matches(game + 0x63BB19, "8b c7 49 81 c1 ?? ?? ?? ?? 48 69 c8 ?? ?? ?? ?? 33 d2 49 03 c9 e8") && ReadAt(game + 0x63BB19, b, sizeof b))
+    {
+        g_ragdollAt = Word(b + 5);
+        g_avatarStride = Word(b + 12);
+        g_ragdoll = (RagdollFn)(game + 0xA747D0);
+        g_ragdollSpeed = (RagdollSpeedFn)(game + 0xBEE440);
+    }
+    Log("Skybound: the throw is %s (controller +0x%X, stride 0x%X)", g_ragdoll ? "ready" : "OFF: not the reviewed code, so it only strikes", g_ragdollAt, g_avatarStride);
+}
+static int Throw(uint32_t e, const float v[3])
+{
+    uintptr_t avatars = Pointer(game + AVATARS);
+    uint32_t i, owner = 0;
+    if (!g_ragdoll || !avatars || !Lookup(avatars + 0xF8, e, 1u << 16, &i) || i > 64) return 0;
+    uintptr_t c = avatars + g_ragdollAt + (uintptr_t)i * g_avatarStride;
+    if (!ReadAt(c + 0x398, &owner, 4) || owner != e) { Log("Skybound: the ragdoll controller is not where it should be"); return 0; }
+    if (!g_ragdoll(c, NULL)) { Log("Skybound: the game refused the throw (seated, down, or already limp)"); return 0; }
+    g_ragdollSpeed(NULL, e, v);
+    return 1;
+}
+#define SMOKE_BLAST 28u   /* the G-3 Smoke's */
+static void SmokeFrame(void)
+{
+    if (!g_fight.smokeDue || !g_boss.entity) return;
+    int r = hf->spawn_explosion(self, SMOKE_BLAST, g_fight.smokeAt);
+    if (r == HF_ACT_WAITING) return;
+    g_fight.smokeDue = 0;
+    Log("fight: her smoke %s", r ? "goes off" : "was refused");
+}
+static void Smoke(const float at[3]) { memcpy(g_fight.smokeAt, at, sizeof g_fight.smokeAt); g_fight.smokeAt[2] += 0.2f; g_fight.smokeDue = 1; }
 
 /* ---- the bar at the top: her shield over her health, with the phases' marks ---- */
 static int g_barScreen, g_barOpen;

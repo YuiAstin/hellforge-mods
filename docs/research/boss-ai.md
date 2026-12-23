@@ -208,6 +208,17 @@ What Boss Probe 2.2 to 2.4 established on top of the table above. All [played] u
 - Slow straight rounds of the mod's own (22 to 50 m/s) can be seen and dodged; a rifle's cannot.
 - A boss's own rounds hurt players only when `FireProjectile` names the boss as the shooter.
 
+### Throwing a Helldiver
+
+- **Limp:** `0xA747D0(controller, NULL)` starts action 100, the game's ragdoll. The controller is `[0x3326D20]` +
+  0x53DD48 + index x 0x1238; its +0x398 is the Helldiver's entity. It answers 0 when seated, down or already limp.
+- **Thrown:** `0xBEE440(unused, entity, velocity)` sends `rpc_ragdoll_set_velocity` to every machine. 13 m/s up is 9.1 m.
+- The Helldiver lands, gets up and is controllable again by itself.
+- It is not a knockdown: the hit result's +0x1E is not involved, so what stops knockdowns does not stop it.
+- HellForge can move the controller, so read its offset and stride from the game's own call at 0x63BB19.
+- Only a Helldiver of the same machine: in co-op each player's own machine has to start theirs. [code]
+- `rpc_set_ragdoll_enabled` is not this. It turns the movement body on or off, for seats. [code]
+
 ### Testing without a person
 
 - The Game Bridge's command file is read only up to 16 KB: empty it before it grows past that.
