@@ -15,6 +15,7 @@
  *   left (abandoned, quit, disconnected). The game's own exit from a mission (StateGame on_exit, game.dll+0xACDF50) says
  *   which: its bytes +0x12 (the mission came to a result) and +0x13 (that result a success), as the game's mission-end
  *   telemetry reads them (+0xACE84A).
+ *   Shop. On the ship, a copy can be bought with the player's own requisition and common samples (pay.h).
  *   Ranks. A second copy of a mod ranks it up: rank r needs 1 + r(r+1)/2 copies (rank 5: 16). Each rank adds to it.
  *   Fitting. F9: the kits' options screen, hosted by Shared Mods (its id sorts first, so it starts before every kit;
  *   each kit joins with its own rows), with a SHARED MODS tab. Four slots and a capacity for the Helldiver, and for the
@@ -39,11 +40,12 @@
 
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_roster.h"
+#include "pay.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_extras.h"
 #include "kitbase/kb_options.h"            /* the screen itself: Shared Mods hosts it (KbOptionsHost) */
 
-#define VERSION "0.4.0"
+#define VERSION "0.5.0"
 #define BUILD "25480438"
 #define SLOTS 4
 #define RANK_MAX 5
@@ -204,6 +206,8 @@ static int Cost(int m, int rank) { return 2 + 2 * kMods[m].rarity + (rank < 0 ? 
 static float s_dropChance = 0.006f, s_heavyChance = 0.06f, s_heavyHealth = 1200;
 static float s_odds[2][3] = {{0.70f, 0.22f, 0.08f}, {0.40f, 0.35f, 0.25f}};   /* common, uncommon, rare: a kill, a heavy */
 static int s_capacity = 30, s_kitCapacity = 30;
+/* what a copy costs in the shop: requisition, common samples (both 0: that rarity isn't sold) */
+static int s_price[3][2] = {{3000, 0}, {7000, 0}, {13000, 100}};
 
 /* ---- the collection (g_lock: the game thread finds, the screen fits) ----------------------------------------------- */
 #define KITS 32
@@ -212,6 +216,7 @@ typedef struct Loadout { char id[32]; int8_t slot[SLOTS]; } Loadout;   /* -1 emp
 static SRWLOCK g_lock = SRWLOCK_INIT;
 static int g_copies[MODS_MAX];      /* kept */
 static int g_pending[MODS_MAX];     /* found this mission, kept if it ends well */
+static int g_paid[MODS_MAX][2];     /* paid towards the next copy (requisition, samples): a purchase cut short goes on */
 static Loadout g_hd[HD_LOADOUTS];   /* the Helldiver's ("helldiver.<n>" in the save) */
 static int g_hdActive;              /* the one worn (always 0 until there are more) */
 static Loadout g_kit[KITS];         /* each kit's ("kit.<id>") */
@@ -336,6 +341,8 @@ static void Load(void)
         *eq = 0;
         char *k = Trim(t), *v = Trim(eq + 1);
         int m = strncmp(k, "copies.", 7) ? -1 : ModByKey(k + 7);
+        int pm = strncmp(k, "paid.", 5) ? -1 : ModByKey(k + 5), a = 0, b = 0;
+        if (pm >= 0 && sscanf(v, "%d , %d", &a, &b) == 2 && a >= 0 && b >= 0) { g_paid[pm][0] = a; g_paid[pm][1] = b; }
         if (m >= 0) { int c = atoi(v) < 0 ? 0 : atoi(v); g_copies[m] = g_copies[m] + c > 9999 ? 9999 : g_copies[m] + c; }
     }
     rewind(f);
@@ -377,6 +384,7 @@ static void Save(void)
     fprintf(o, "; Shared Mods %s: the mods found (copies; rank r needs 1 + r(r+1)/2), the Helldiver's loadouts and each kit's.\n"
                "; Written by the mod at a mission's end and when the screen closes. Delete it to start over.\n", VERSION);
     for (int m = 0; m < M_N; m++) fprintf(o, "copies.%s = %d\n", kMods[m].key, g_copies[m]);
+    for (int m = 0; m < M_N; m++) if (g_paid[m][0] || g_paid[m][1]) fprintf(o, "paid.%s = %d, %d\n", kMods[m].key, g_paid[m][0], g_paid[m][1]);
     fprintf(o, "helldiver.active = %d\n", g_hdActive);
     fprintf(o, "helldiver.last_types = %x\n", g_lastCats);
     for (int i = 0; i < HD_LOADOUTS; i++) { char k[24]; snprintf(k, sizeof k, "helldiver.%d", i); WriteSlots(o, k, &g_hd[i]); }
@@ -410,6 +418,12 @@ static void ReadIni(const char* path)
         else if (!strcmp(k, "heavy_health") && d >= 1) s_heavyHealth = (float)d;
         else if (!strcmp(k, "capacity") && d >= 1 && d <= 200) s_capacity = (int)d;
         else if (!strcmp(k, "kit_capacity") && d >= 1 && d <= 200) s_kitCapacity = (int)d;
+        else if (!strcmp(k, "price_common") || !strcmp(k, "price_uncommon") || !strcmp(k, "price_rare"))
+        {
+            int q = 0, c = 0, *price = s_price[k[6] == 'c' ? R_COMMON : k[6] == 'u' ? R_UNCOMMON : R_RARE];
+            if (sscanf(v, "%d , %d", &q, &c) >= 1 && q >= 0 && q <= 50000 && c >= 0 && c <= 500) { price[0] = (q + 9) / 10 * 10; price[1] = (c + 9) / 10 * 10; }
+            else Log("shared-mods.ini: %s = %s not understood (requisition up to 50000, common samples up to 500)", k, v);
+        }
         else if (!strcmp(k, "odds") || !strcmp(k, "heavy_odds"))
         {
             float c = 0, u = 0, r = 0;
@@ -920,6 +934,108 @@ static void MissionStart(void)
         g_kits ? "; kit " : "; no kit installed", g_kits ? (g_acting[0] ? g_acting : "none acting") : "", g_kits && g_acting[0] ? ": " : "", g_kits && g_acting[0] ? kit : "");
 }
 
+/* ---- the shop: a copy bought with the game's own currencies ------------------------------------------------------------
+ * A price is paid in parts (pay.h: at most 5,000 requisition at once), one at a time; each part paid is saved, and the
+ * copy is given with the last. A part refused stops it: what was paid stays towards that mod. On the ship only. */
+static atomic_int g_buyAsk;             /* mod + 1: the screen's click, taken by the game thread */
+static atomic_int g_buying;             /* mod + 1 while its payments run */
+static atomic_int g_shopOpen;           /* on the ship, with the balances read */
+static atomic_llong g_haveReq, g_haveCommon;
+static int g_part, g_partAmount;        /* the payment out: which currency (0, 1), how much */
+static char g_shopSay[120];             /* for the screen, under g_lock */
+static atomic_int g_shopSaid;
+static void ShopSay(const char* fmt, ...)
+{
+    char b[120];
+    va_list a;
+    va_start(a, fmt);
+    vsnprintf(b, sizeof b, fmt, a);
+    va_end(a);
+    Log("shop: %s", b);
+    AcquireSRWLockExclusive(&g_lock);
+    memcpy(g_shopSay, b, sizeof g_shopSay);
+    ReleaseSRWLockExclusive(&g_lock);
+    atomic_store(&g_shopSaid, 1);
+}
+static int Left(int m, int currency) { int l = s_price[kMods[m].rarity][currency] - g_paid[m][currency]; return l > 0 ? l : 0; }
+static int Sold(int m) { return s_price[kMods[m].rarity][0] || s_price[kMods[m].rarity][1]; }
+static void ShopNext(int m)
+{
+    int samples = Left(m, 1), requisition = Left(m, 0);
+    if (!samples && !requisition)
+    {
+        AcquireSRWLockExclusive(&g_lock);
+        g_paid[m][0] = g_paid[m][1] = 0;
+        if (g_copies[m] < 9999) g_copies[m]++;
+        int copies = g_copies[m];
+        Publish();
+        ReleaseSRWLockExclusive(&g_lock);
+        atomic_store(&g_buying, 0);
+        atomic_store(&g_dirty, 1);
+        ShopSay("Bought: %s (%d cop%s, rank %d).", kMods[m].name, copies, copies == 1 ? "y" : "ies", RankOf(copies));
+        return;
+    }
+    g_part = samples ? 1 : 0;
+    g_partAmount = (int)PaySend(g_part ? PAY_COMMON : PAY_REQUISITION, (uint32_t)(samples ? samples : requisition));
+    if (g_partAmount) return;
+    atomic_store(&g_buying, 0);
+    ShopSay("The payment could not be sent. Nothing more was taken.");
+}
+static void ShopTick(void)
+{
+    static double nextLook;
+    int ship = g_payOn && hf->game_state(self) == HF_STATE_SHIP;
+    if (g_now >= nextLook || !ship)
+    {
+        nextLook = g_now + 0.25;
+        int64_t q = ship ? PayRequisition() : -1, c = ship ? PayCommon() : -1;
+        atomic_store(&g_haveReq, q);
+        atomic_store(&g_haveCommon, c);
+        atomic_store(&g_shopOpen, q >= 0 && c >= 0);
+    }
+    int m = atomic_load(&g_buying) - 1, answer = PayAnswer();
+    if (answer && m >= 0)
+    {
+        if (answer > 0)
+        {
+            AcquireSRWLockExclusive(&g_lock);
+            g_paid[m][g_part] += g_partAmount;
+            ReleaseSRWLockExclusive(&g_lock);
+            Log("shop: %s: %d %s paid, %d requisition and %d common samples to go", kMods[m].name, g_partAmount, g_part ? "common samples" : "requisition", Left(m, 0), Left(m, 1));
+            Save();
+            ShopNext(m);
+        }
+        else
+        {
+            atomic_store(&g_buying, 0);
+            ShopSay("The payment was refused%s.", g_paid[m][0] || g_paid[m][1] ? ": what you paid stays towards this mod" : ": nothing was taken");
+        }
+    }
+    int ask = atomic_exchange(&g_buyAsk, 0) - 1;
+    if (ask < 0 || ask >= M_N || atomic_load(&g_buying)) return;
+    if (!ship) { ShopSay("The shop is open on your ship only."); return; }
+    if (!Sold(ask) || RankOf(g_copies[ask]) >= RANK_MAX) return;
+    if (PayRequisition() < Left(ask, 0)) { ShopSay("Not enough requisition: it costs %d.", Left(ask, 0)); return; }
+    if (PayCommon() < Left(ask, 1)) { ShopSay("Not enough common samples: it costs %d.", Left(ask, 1)); return; }
+    atomic_store(&g_buying, ask + 1);
+    ShopNext(ask);
+}
+/* 13000 -> "13,000" */
+static const char* Thousands(long long v, char out[24])
+{
+    if (v >= 1000) snprintf(out, 24, "%lld,%03lld", v / 1000, v % 1000);
+    else snprintf(out, 24, "%lld", v);
+    return out;
+}
+static void PriceText(int m, char* out, size_t size)
+{
+    char q[24];
+    int r = Left(m, 0), c = Left(m, 1);
+    if (r && c) snprintf(out, size, "%s REQ + %d SAMPLES", Thousands(r, q), c);
+    else if (c) snprintf(out, size, "%d SAMPLES", c);
+    else snprintf(out, size, "%s REQ", Thousands(r, q));
+}
+
 /* ---- the screen: the SHARED MODS tab of the kits' options screen (kb_extras.h), or Shared Mods' own -------------- */
 static int g_filter = -1;           /* the gear type the list shows (-1: all) */
 static float g_gridScroll;
@@ -927,6 +1043,8 @@ static int g_sel = -1;              /* the slot chosen: section x SLOTS + slot (
 static LONG g_seenOpens = -1, g_seenCloses = -1;
 static double g_msgUntil, g_clock;
 static char g_msg[120];
+static int g_confirm = -1;          /* the mod whose BUY was clicked once */
+static double g_confirmUntil;
 static int In(const HfInput* in, float x0, float y0, float x1, float y1) { return in->x >= x0 && in->x < x1 && in->y >= y0 && in->y < y1; }
 static void Say(const char* m) { snprintf(g_msg, sizeof g_msg, "%s", m); g_msgUntil = g_clock + 3; }
 static void Pips(const HfDraw* d, float x, float y, int rank, HfColour on, HfColour off)
@@ -978,7 +1096,7 @@ static int Slots(Ui* u, Loadout* l, int section, const char* label, int capacity
 static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* box, const char* kit, const char* kitName)
 {
     KbExtras* x = kb_extras;
-    if (x && x->opens != g_seenOpens) { g_seenOpens = x->opens; g_sel = -1; g_msgUntil = 0; }
+    if (x && x->opens != g_seenOpens) { g_seenOpens = x->opens; g_sel = -1; g_msgUntil = 0; g_confirm = -1; }
     g_clock += dt;
     const float a = box->alpha;
     const uint32_t A = (uint32_t)(a * 255);
@@ -993,6 +1111,9 @@ static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox*
     d->text(x1 - 28, y0 + 32, kits ? (kit[0] ? (kitName[0] ? kitName : kit) : "NO KIT PICKED") : "HELLDIVER", 22, HF_FACE_TITLE, HF_ALIGN_RIGHT, u.ink);
 
     AcquireSRWLockExclusive(&g_lock);
+    if (atomic_exchange(&g_shopSaid, 0)) Say(g_shopSay);
+    if (g_confirm >= 0 && g_clock > g_confirmUntil) g_confirm = -1;
+    const int buying = atomic_load(&g_buying) - 1, shop = atomic_load(&g_shopOpen);
     Loadout* hd = Hd();
     Loadout* kl = kits && kit[0] ? KitOf(kit, 0) : NULL;
     Loadout blank;                  /* a kit not fitted yet: its slots shown empty, made on its first mod */
@@ -1007,7 +1128,13 @@ static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox*
     }
 
     /* every mod: found (its copies and rank), carried this mission, or not found yet; kit mods only with a kit installed */
-    d->text(x0 + 28, gy0, "FOUND", 20, HF_FACE_TITLE, HF_ALIGN_LEFT, u.yellow);
+    d->text(x0 + 28, gy0, "MODS", 20, HF_FACE_TITLE, HF_ALIGN_LEFT, u.yellow);
+    if (shop)
+    {
+        char q[24], bal[96];
+        snprintf(bal, sizeof bal, "REQUISITION %s   |   COMMON SAMPLES %lld", Thousands(atomic_load(&g_haveReq), q), (long long)atomic_load(&g_haveCommon));
+        d->text(x1 - 28, gy0, bal, 18, HF_FACE_TITLE, HF_ALIGN_RIGHT, u.white);
+    }
     d->rect(x0 + 28, gy0 + 14, x1 - 28, gy0 + 16, HF_RGBA(255, 232, 0, (uint32_t)(70 * a)), 0, 0);
     gy0 += 28;
     /* 0.4.0: a chip a gear type (ALL first), wrapping; the list below shows the chosen type's mods */
@@ -1031,7 +1158,7 @@ static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox*
         gy0 = cy + 42;
     }
     const int cols = W > 1000 ? 4 : 3;
-    const float gap = 14, gw = (W - 56 - gap * (cols - 1)) / cols, gh = 126;
+    const float gap = 14, gw = (W - 56 - gap * (cols - 1)) / cols, gh = 164;
     int shown = 0;
     const float gridTop = gy0, gridBottom = y1 - 70;
     if (in->x >= x0 && in->x < x1 && in->y >= gridTop && in->y < gridBottom) g_gridScroll -= in->wheel * (gh + gap);
@@ -1058,16 +1185,45 @@ static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox*
         snprintf(tag, sizeof tag, "%s  %s", kRarity[kMods[m].rarity], kMods[m].scope == SCOPE_KIT ? "KIT" : kCatName[kMods[m].cat]);
         d->text(cx0 + 14, cy0 + 26, tag, 15, HF_FACE_TITLE, HF_ALIGN_LEFT, have ? rc : u.grey);
         if (fittedAt >= 0) d->text(cx1 - 14, cy0 + 26, "FITTED", 15, HF_FACE_TITLE, HF_ALIGN_RIGHT, u.yellow);
-        d->text(cx0 + 14, cy0 + 52, kMods[m].name, 22, HF_FACE_TITLE, HF_ALIGN_LEFT, have ? u.white : u.grey);
+        d->text(cx0 + 14, cy0 + 52, kMods[m].name, strlen(kMods[m].name) > 20 ? 19.0f : 22.0f, HF_FACE_TITLE, HF_ALIGN_LEFT, have ? u.white : u.grey);
         snprintf(e, sizeof e, kMods[m].what, (double)Shown(m, rank < 0 ? 0 : rank));
         d->text(cx0 + 14, cy0 + 78, e, 17, HF_FACE_BODY, HF_ALIGN_LEFT, have ? u.white : u.grey);
         if (g_pending[m]) snprintf(p, sizeof p, "+%d carried: extract to keep", g_pending[m]);
         else if (!have) snprintf(p, sizeof p, "not found yet");
-        else if (rank < RANK_MAX) snprintf(p, sizeof p, "%d / %d copies to rank %d  |  costs %d", copies, CopiesFor(rank + 1), rank + 1, Cost(m, rank));
-        else snprintf(p, sizeof p, "max rank (%d copies)  |  costs %d", copies, Cost(m, rank));
-        if (have && Inactive(m)) snprintf(p, sizeof p, "not in your last loadout  |  costs %d", Cost(m, rank));
+        else if (rank < RANK_MAX) snprintf(p, sizeof p, "%d / %d copies  |  cost %d", copies, CopiesFor(rank + 1), Cost(m, rank));
+        else snprintf(p, sizeof p, "%d copies  |  cost %d", copies, Cost(m, rank));
+        if (have && Inactive(m)) snprintf(p, sizeof p, "not in loadout  |  cost %d", Cost(m, rank));
         if (have) Pips(d, cx0 + 14, cy0 + 104, rank, rc, u.dim);
         d->text(cx0 + (have ? 104 : 14), cy0 + 104, p, 15, HF_FACE_BODY, HF_ALIGN_LEFT, g_pending[m] ? u.yellow : u.grey);
+        /* the BUY row: two clicks, so a slip buys nothing */
+        if (Sold(m))
+        {
+            const float by0 = cy0 + 124, by1 = cy0 + 154;
+            const int most_ = rank >= RANK_MAX, can = shop && !most_ && buying < 0, overBuy = In(in, cx0 + 14, by0, cx1 - 14, by1);
+            const int poor = shop && (atomic_load(&g_haveReq) < Left(m, 0) || atomic_load(&g_haveCommon) < Left(m, 1));
+            char price[48], label[72];
+            PriceText(m, price, sizeof price);
+            if (most_) snprintf(label, sizeof label, "MAX RANK");
+            else if (buying == m) snprintf(label, sizeof label, "BUYING...");
+            else if (!shop) snprintf(label, sizeof label, "BUY ON YOUR SHIP");
+            else if (g_confirm == m) snprintf(label, sizeof label, "CLICK AGAIN TO BUY");
+            else snprintf(label, sizeof label, "%s %s", g_paid[m][0] || g_paid[m][1] ? "FINISH:" : "BUY:", price);
+            const int hot = can && !poor;
+            d->rect(cx0 + 14, by0, cx1 - 14, by1, g_confirm == m && hot ? u.yellow : HF_RGBA(34, 37, 40, A), hot ? (overBuy ? u.white : u.yellow) : u.dim, 2);
+            d->text((cx0 + cx1) / 2, (by0 + by1) / 2, label, 15, HF_FACE_TITLE, HF_ALIGN_CENTRE, g_confirm == m && hot ? u.ink : hot ? u.white : poor && can ? u.red : u.grey);
+            if (overBuy)
+            {
+                u.tip = most_ ? "All its copies found: nothing left to buy." : !shop ? "The shop is open on your ship only."
+                      : poor ? "Not enough requisition or common samples for it."
+                             : "Buys one copy with your own requisition and common samples. Click twice.";
+                if (u.click && hot)
+                {
+                    if (g_confirm == m) { g_confirm = -1; atomic_store(&g_buyAsk, m + 1); }
+                    else { g_confirm = m; g_confirmUntil = g_clock + 4; }
+                }
+                continue;
+            }
+        }
         if (!over) continue;
         u.tip = !have ? (kMods[m].rarity == R_RARE ? "A rare drop from kills (heavies drop more): kept as soon as it drops."
                                                    : "A drop from kills (heavies drop more): carried until the mission ends, kept if it ends well.")
@@ -1106,6 +1262,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     KbOptionsTick();                   /* the screen's pick and kits.ini, as the host */
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
     if (inMission) { MyItems(); SeeLoadout(); }
+    if (game) ShopTick();
     if (inMission != g_inMission)
     {
         g_inMission = inMission;
@@ -1143,6 +1300,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         !hf->hook(self, at, (void*)OnExitHook, (void**)&OnExitReal))
         Log("the mission's end is read from the game's own exit (StateGame on_exit)");
     else Log("the mission's end can't be read (StateGame on_exit is not the reviewed code): carried mods are kept at every end");
+    if (PayInit()) Log("the shop is open on the ship: a copy costs %d requisition (common), %d (uncommon), %d and %d common samples (rare)", s_price[0][0], s_price[1][0], s_price[2][0], s_price[2][1]);
+    else Log("the shop is closed: the game's purchase code is not the reviewed one");
     kb_hit_before = HitBefore;
     if (!HitsInstall("Armor Piercing")) Log("the hit hook is not in: the Piercing mods do nothing this session");
 }

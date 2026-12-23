@@ -56,6 +56,23 @@ the real list is 3 to 5 per type.
   back on a kill, cluster bomblets, longer status effects.
 - **Companion and Utility:** to be designed.
 
+## The shop
+
+On the ship, a copy of any mod can be bought with the player's own currencies. Drops stay the main way to rank up: rank
+5 takes 16 copies.
+
+| Rarity | A copy | All 16 |
+|---|---|---|
+| Common | 3,000 requisition | 48,000 |
+| Uncommon | 7,000 requisition | 112,000 |
+| Rare | 13,000 requisition and 100 common samples | 208,000 and 1,600 samples |
+
+The prices follow the game's weapon attachments (3,000 to 25,000). Rare samples should join the rare price once HellForge
+has its own spend call: today's way (`src/pay.h`) reaches requisition and common samples only.
+
+A price is paid in parts of at most 5,000 requisition. Each part is saved, so a purchase cut short goes on where it
+stopped.
+
 ## How the effects are applied
 
 - **Per hit** (works in co-op as it is: only this machine's hits change): damage, armour penetration, status. A hit's
