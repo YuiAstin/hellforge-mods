@@ -1,12 +1,11 @@
 /* Spawner (yui.spawner-probe): a test tool, no gameplay purpose. Spawns enemies on demand from a screen over the game
  * (End), so other mods can be tested against them without waiting for the director.
  *
- * An enemy is safe to spawn when the mission itself loaded it. A mission loads the packages of its faction's roster
- * rows that fit it, so the mod adds a row for every listed enemy (add_enemy, HF_ENEMY_ALWAYS_LOADED, in a group no
- * squad draws): each mission of a faction then has all of that faction's listed enemies, and none spawns by itself.
- * Every spawn first asks the engine (CanGetResource) whether the unit can be had, and refuses when not. A package of
- * the mod's own brought tanks and the Vox Engine in until 0.1.12; spawning from it came to crash in the renderer
- * (helldivers2.exe+0x6E2267) one frame later, with the unit reported as loaded.
+ * Any listed enemy can be spawned in any mission. A mission loads two packages for its own faction (its shared
+ * effects, sounds and materials) and up to two for each enemy it means to use. For an enemy the mission lacks the mod
+ * asks the game's package system for the same ones: without the faction's two, the enemy comes but fires, smokes and
+ * dies without its effects. Every spawn then asks the engine (CanGetResource) whether the unit can be had, and refuses
+ * when not. A mission's end unloads the shared ones, and the next mission's first spawn asks for them again.
  *
  * "Pause director" is Boss Probe 0.9.1's hold: DirectorSpawnAllowed (game.dll+0x952EB0) is the gate every director
  * spawn asks, and it answers no while the pause is on. Enemies already out stay.
@@ -26,7 +25,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.2.7"
+#define VERSION "0.3.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -345,7 +344,7 @@ static void Finish(void)
 }
 /* The two packages the mission's loader asks for an enemy (game.dll+0x4F8AF0's lookup, read here and not called: a
  * table of 316 slots {entity, index} at [[game+0x346BF98]+0xF126E0], its records 0x20 bytes from slot 0x9E on, the
- * packages at +8 and +0x10). 1 when the enemy has a record. 0.2.3: a row brought the Vox Engine in and not the tanks. */
+ * packages at +8 and +0x10). 1 when the enemy has a record. */
 static int EnemyPackages(uint64_t res, uint64_t pk[2])
 {
     uintptr_t em = Pointer(game + 0x346BF98), tab = em ? Pointer(em + 0xF126E0) : 0;
@@ -366,9 +365,95 @@ static int EnemyPackages(uint64_t res, uint64_t pk[2])
     }
     return 0;
 }
+/* What the engine has of a package: -2 no list to read, -1 not in its list, else its parts still loading (0: all here).
+ * The list and the offsets are the ones HellForge's packages.c reads. */
+static int PackageLeft(uint64_t id)
+{
+    uintptr_t engine = Pointer(exe + 0x1A10208), manager = engine ? Pointer(engine + 0x400) : 0, resources = manager ? Pointer(manager + 0x208) : 0;
+    uintptr_t list = resources ? Pointer(resources + 0x88) : 0;
+    uint32_t count = 0;
+    if (!list || !ReadAt(resources + 0x80, &count, 4) || count > 8192) return -2;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        uintptr_t package = Pointer(list + i * 8u), parts = package ? Pointer(package + 0x20) : 0;
+        uint64_t pid = 0;
+        uint32_t n = 0;
+        int left = 0;
+        if (!package || !ReadAt(package + 0x10, &pid, 8) || pid != id) continue;
+        if (!parts || !ReadAt(package + 0x18, &n, 4) || !n || n > 64) return 64;
+        for (uint32_t p = 0; p < n; p++)
+        {
+            uintptr_t part = Pointer(parts + p * 8u);
+            uint32_t state = 0;
+            left += !part || !ReadAt(part + 0x1C, &state, 4) || state != 4;
+        }
+        return left;
+    }
+    return -1;
+}
+/* How often the package system counts a package as asked for (its map: entries {id, count} at +0, capacity +8, the
+ * hash's factor +0x18). */
+static uint64_t AskedCount(uintptr_t sys, uint64_t package)
+{
+    uintptr_t entries = Pointer(sys);
+    uint32_t capacity = 0, factor = 0;
+    if (!entries || !ReadAt(sys + 8, &capacity, 4) || !ReadAt(sys + 0x18, &factor, 4) || capacity < 16 || capacity > 65536) return 0;
+    for (uint32_t i = 0; i < capacity; i++)
+    {
+        uint64_t e[2];
+        if (!ReadAt(entries + ((i + (uint64_t)factor * package) & (capacity - 1)) * 16, e, 16)) return 0;
+        if (e[0] == package) return e[1];
+    }
+    return 0;
+}
+/* The packages asked for this mission. */
+static uint64_t g_asked[256];
+static int g_nasked;
+/* Asks the game's package system for a package once a mission. 1 when it was asked for just now. */
+static int AskPackage(uint64_t package, const char* who)
+{
+    HfFn_RequestPackages request = hf_fn_RequestPackages(self);
+    void* sys = hf_global_PackageSystem(self);
+    if (!request || !sys || !package) return 0;
+    for (int i = 0; i < g_nasked; i++) if (g_asked[i] == package) return 0;
+    if (g_nasked >= (int)(sizeof g_asked / sizeof *g_asked)) { Log("%s: package %016llX not asked for: too many are held", who, (unsigned long long)package); return 0; }
+    g_asked[g_nasked++] = package;
+    /* A mission's end unloads every faction's shared packages past the package system, whose count stays: a package it
+     * counts and the engine does not have loads again only once the count is back at 0. */
+    HfFn_ReleasePackages release = hf_fn_ReleasePackages(self);
+    if (release && PackageLeft(package) == -1)
+        for (int i = 0; i < 16 && AskedCount((uintptr_t)sys, package); i++) release(sys, &package, 1);
+    request(sys, &package, 1);
+    Log("%s: package %016llX asked of the game's package system", who, (unsigned long long)package);
+    return 1;
+}
+/* Asks for a package the engine does not have yet; 1 while it is still loading. */
+static int Bring(uint64_t package, const char* who)
+{
+    if (!package || !PackageLeft(package)) return 0;
+    AskPackage(package, who);
+    return 1;
+}
+/* A faction's shared packages (packages/content/<faction> and effects_<faction>), as the mission's loader asks for
+ * them by its enemy faction (game.dll+0xABCB30). */
+static const uint64_t kShared[FACTIONS][2] = {
+    {0x89DE9C3D26D2ADC1ull, 0x7BB9ECF8AC258C77ull},
+    {0xFDF011DAECF24312ull, 0xC82197FE7045AD5Eull},
+    {0x046D4441A6DAE0A9ull, 0x8801ED6613674D22ull},
+};
+/* 1 while any package the enemy needs is still loading */
+static int BringPackages(const Enemy* en)
+{
+    uint64_t pk[2];
+    int waiting = Bring(kShared[en->faction][0], kFaction[en->faction]) | Bring(kShared[en->faction][1], kFaction[en->faction]);
+    if (EnemyPackages(en->res, pk)) waiting |= Bring(pk[0], en->name) | Bring(pk[1], en->name);
+    return waiting;
+}
 /* every listed enemy's unit, once per mission, for the table above */
 static void LogUnits(void)
 {
+    for (int f = 0; f < FACTIONS; f++)
+        Log("shared packages of the %s: parts left %d and %d (0 loaded, -1 not asked for)", kFaction[f], PackageLeft(kShared[f][0]), PackageLeft(kShared[f][1]));
     for (int i = 0; i < NENEMIES; i++)
     {
         uint64_t unit = 0;
@@ -396,45 +481,25 @@ static void JobFrame(void)
         g_jobAsked = -1;
         return;
     }
-    g_jobAsked = -1;
     if (r != HF_PACKAGE_RESIDENT)
     {
+        g_jobAsked = -1;
         Log("refused: %s: load_package refused its package %016llX (%s)", en->name, (unsigned long long)pkg, hf->last_log ? hf->last_log(self) : "");
         DropJobsOf(jb->enemy);
         return;
     }
     uint64_t unit = 0;
     int ready = UnitReady(en->res, &unit);
-    /* An Automaton: the packages the mission's loader would ask for it (EnemyPackages), asked of the game's own
-     * package system (RequestPackages, once each; this is the game thread), and the spawn a second after the ask.
-     * Asked for whether or not its unit reads as loaded: the three tanks share a hull and each has a package of its
-     * own for its turrets (0.2.6 asked only while the hull was missing: the Shredder came whole, and the Annihilator
-     * and the Barrager after it came without their turrets). hf->load_package refuses these packages, as no
-     * catalogue of HellForge's names them; a roster row brought the Vox Engine in and not the tanks. */
-    if (unit && en->faction == AUTOMATONS)
+    /* The packages the mission's loader would ask for, asked of the game's own package system on this, the game thread;
+     * hf->load_package refuses them, as no catalogue of HellForge's names them. An enemy's own are asked for whether
+     * or not its unit reads as loaded: the three tanks share a hull, and each has a package of its own for its turrets. */
+    if (unit)
     {
-        static uint64_t asked[64];
-        static int nasked;
-        static double holdUntil;
-        HfFn_RequestPackages request = hf_fn_RequestPackages(self);
-        void* sys = hf_global_PackageSystem(self);
-        uint64_t pk[2];
-        if (request && sys && EnemyPackages(en->res, pk))
-            for (int k = 0; k < 2; k++)
-            {
-                int had = 0;
-                if (!pk[k]) continue;
-                for (int i = 0; i < nasked; i++) had |= asked[i] == pk[k];
-                if (had || nasked >= 64) continue;
-                asked[nasked++] = pk[k];
-                request(sys, &pk[k], 1);
-                holdUntil = g_now + 1.0;
-                Log("%s: the game's package %016llX asked of its package system (its unit read %s)", en->name, (unsigned long long)pk[k], ready == 1 ? "loaded" : "not loaded");
-            }
-        if (g_now < holdUntil) { if (g_jobAsked < 0) { g_jobAsked = g_now; Say("Loading the %s's packages...", en->name); } return; }
+        int waiting = BringPackages(en);
+        if (waiting && g_jobAsked < 0) { g_jobAsked = g_now; Say("Loading the %s...", en->name); }
         ready = UnitReady(en->res, &unit);
-        if (ready == 0 && g_jobAsked >= 0 && g_now - g_jobAsked < 30) return;
-        if (ready == 0) Log("refused: %s: its unit did not load", en->name);
+        if ((waiting || ready == 0) && g_jobAsked >= 0 && g_now - g_jobAsked < 30) return;
+        if (waiting) Log("%s: its packages did not all load in 30 s: it may lack effects or parts", en->name);
         g_jobAsked = -1;
     }
     if (ready == 0)
@@ -494,6 +559,47 @@ static int Refuse(void)
     return 0;
 }
 
+static void Ask(const Request* q);
+/* For scripted tests: the last line of %LOCALAPPDATA%\\HellForgeMods\\bridge\\spawn.txt (the Game Bridge probe's
+ * folder), "<number> <count> <place 0-3> <enemy>", is a request once each time its number changes; what the file holds
+ * when the mod starts is not one. "<number> clear" is Clear spawned. */
+static void PollFile(void)
+{
+    static double next;
+    static long last = -1;
+    char path[MAX_PATH], tail[256], *line = tail;
+    if (g_now < next) return;
+    next = g_now + 0.5;
+    const char* local = getenv("LOCALAPPDATA");
+    if (!local) return;
+    snprintf(path, sizeof path, "%s\\HellForgeMods\\bridge\\spawn.txt", local);
+    FILE* f = fopen(path, "rb");
+    if (!f) { if (last < 0) last = 0; return; }
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, size > 255 ? size - 255 : 0, SEEK_SET);
+    tail[fread(tail, 1, 255, f)] = 0;
+    fclose(f);
+    size_t n = strlen(tail);
+    while (n && (tail[n - 1] == '\n' || tail[n - 1] == '\r')) tail[--n] = 0;
+    for (char* c = tail; *c; c++) if (*c == '\n') line = c + 1;
+    char* end;
+    long number = strtol(line, &end, 10);
+    int first = last < 0;
+    if (number == last) return;
+    last = number;
+    if (first) return;
+    if (!strcmp(end, " clear")) { atomic_store(&g_clearAsked, 1); return; }
+    long count = strtol(end, &end, 10), place = strtol(end, &end, 10);
+    int e = *end == ' ' ? EnemyByName(end + 1) : -1;
+    if (e < 0 || count < 1 || count > 20 || place < 0 || place >= PLACES) { Log("spawn.txt: not understood: %s", line); return; }
+    Request q = {.n = 1, .place = (int)place};
+    q.enemy[0] = e;
+    q.count[0] = (int)count;
+    snprintf(q.label, sizeof q.label, "%ld x %s", count, kEnemies[e].name);
+    Ask(&q);
+}
+
 static void Tick(HfMod* mod, float dt, void* user)
 {
     static int wasPaused;
@@ -510,6 +616,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         atomic_store(&g_tracked, 0);
         atomic_store(&g_seen, 0);
         g_jobHead = g_jobTail = 0;
+        g_nasked = 0;
         atomic_store(&g_busy, 0);
         Log("%s", g_inMission ? "mission started" : "mission over: spawns forgotten");
         unitsAt = g_inMission ? g_now + 20 : -1;
@@ -522,6 +629,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         if (paused) Log("director paused: its spawns are refused");
         else Log("director resumed: %ld of its spawns were refused while paused", (long)InterlockedExchange(&g_held, 0));
     }
+    PollFile();
     Request q;
     int have = 0;
     EnterCriticalSection(&g_lock);
