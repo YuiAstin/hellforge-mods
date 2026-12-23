@@ -1,5 +1,12 @@
 /* Shared Mods: mods found on the battlefield, fitted to your Helldiver and (with a character kit installed) to each kit.
  *
+ *   0.4.0 (DESIGN.md, Yui 2026-12-21): every Helldiver mod has a gear type (Diver, the armoury's weapon types, Support Gun,
+ *   Launcher, Beam, Spray, Throwable, Companion, Utility) and works only on gear of that type; the four slots are shared
+ *   by them all. A hit's type is its dealer's (the arsenal's entity, kGear below; shared-mods.ini category.<entity> lines
+ *   over it). The placeholders: Damage for every type that deals damage, Piercing (+1 AP, rare) for the projectile guns,
+ *   Resistance for the Diver. 0.3.x's Gun Damage and Armor Piercing became the Assault Rifle's. A mod whose type was
+ *   not in the last mission's loadout shows as inactive.
+ *
  *   Two kinds. Helldiver mods fit any Helldiver, kit or not (one loadout for now: g_hd has room for more). Kit mods fit
  *   a character kit (each kit its own loadout) and are only dropped and shown while a kit is installed.
  *   Drops. A kill credited to this machine's player can drop a mod (drop_chance; heavies, enemies with at least
@@ -36,7 +43,7 @@
 #include "kitbase/kb_extras.h"
 #include "kitbase/kb_options.h"            /* the screen itself: Shared Mods hosts it (KbOptionsHost) */
 
-#define VERSION "0.3.3"
+#define VERSION "0.4.0"
 #define BUILD "25480438"
 #define SLOTS 4
 #define RANK_MAX 5
@@ -45,25 +52,143 @@
 enum { R_COMMON, R_UNCOMMON, R_RARE };
 static const char* const kRarity[3] = {"COMMON", "UNCOMMON", "RARE"};
 enum { SCOPE_HD, SCOPE_KIT };          /* fits a Helldiver, or a character kit */
-enum { M_GUN, M_RESIST, M_AP, M_COOLDOWN, M_DURATION, M_DAMAGE, M_N };
+/* 0.4.0 (DESIGN.md): every mod has a type and works only on gear of that type; the four slots are shared by them all */
+enum { C_DIVER, C_AR, C_MARKSMAN, C_SMG, C_SHOTGUN, C_EXPLOSIVE, C_ENERGY, C_SPECIAL, C_PISTOL, C_MELEE, C_THROWABLE,
+       C_SUPPORT_GUN, C_LAUNCHER, C_BEAM, C_SPRAY, C_COMPANION, C_UTILITY, C_ABILITY, C_N };
+static const char* const kCatName[C_N] = {"Diver", "Assault Rifle", "Marksman Rifle", "Submachine Gun", "Shotgun", "Explosive",
+    "Energy-Based", "Special", "Pistol", "Melee", "Throwable", "Support Gun", "Launcher", "Beam", "Spray", "Companion", "Utility", "Ability"};
+static const char* const kCatKey[C_N] = {"diver", "assault_rifle", "marksman", "smg", "shotgun", "explosive", "energy", "special",
+    "pistol", "melee", "throwable", "support_gun", "launcher", "beam", "spray", "companion", "utility", "ability"};
+static int CatByKey(const char* k) { for (int c = 0; c < C_N; c++) if (!_stricmp(kCatKey[c], k)) return c; return -1; }
+#define MODS_MAX 64
 typedef struct ModDef
 {
-    const char* key;    /* in the save file */
-    const char* name;
-    int scope, rarity;
+    char key[40];       /* in the save file */
+    char name[40];
+    int scope, rarity, cat;
     float per;          /* what each rank gives (rank 0 once, rank 5 six times); 0: a flat effect, flat */
     float flat;
-    const char* what;   /* printf of the percentage (or of flat) */
+    char what[48];      /* printf of the percentage (or of flat) */
+    int kind;           /* K_... */
 } ModDef;
-/* placeholders until the mod designs: one generic effect each */
-static const ModDef kMods[M_N] = {
-    {"gun_damage", "Gun Damage", SCOPE_HD, R_COMMON, 0.10f, 0, "Gun damage +%.0f%%"},
-    {"resistance", "Resistance", SCOPE_HD, R_COMMON, 0.04f, 0, "Damage taken -%.0f%%"},
-    {"armor_piercing", "Armor Piercing", SCOPE_HD, R_RARE, 0, 1, "Armor penetration +%.0f"},
-    {"cooldown", "Cooldown", SCOPE_KIT, R_COMMON, 0.05f, 0, "Skill cooldowns -%.0f%%"},
-    {"duration", "Duration", SCOPE_KIT, R_UNCOMMON, 0.08f, 0, "Skill durations +%.0f%%"},
-    {"skill_damage", "Skill Damage", SCOPE_KIT, R_RARE, 0.10f, 0, "Skill damage +%.0f%%"},
+enum { K_DAMAGE, K_PIERCE, K_RESIST, K_COOLDOWN, K_DURATION, K_SKILL_DAMAGE };
+static ModDef g_mods[MODS_MAX];
+static int g_nmod;
+#define kMods g_mods
+#define M_N g_nmod
+static int M_COOLDOWN = -1, M_DURATION = -1, M_DAMAGE = -1;
+static int AddMod(const char* key, const char* name, int scope, int rarity, int cat, int kind, float per, float flat, const char* what)
+{
+    if (g_nmod >= MODS_MAX) return -1;
+    ModDef* d = &g_mods[g_nmod];
+    snprintf(d->key, sizeof d->key, "%s", key); snprintf(d->name, sizeof d->name, "%s", name); snprintf(d->what, sizeof d->what, "%s", what);
+    d->scope = scope; d->rarity = rarity; d->cat = cat; d->kind = kind; d->per = per; d->flat = flat;
+    return g_nmod++;
+}
+/* placeholders until the real designs (3 to 5 a type, DESIGN.md): a damage mod for every gear type that deals damage,
+ * +1 armour penetration (rare) for the projectile guns, Resistance for the Diver, and the kits' three */
+static void BuildMods(void)
+{
+    char key[40], name[40], what[48];
+    AddMod("resistance", "Resistance", SCOPE_HD, R_COMMON, C_DIVER, K_RESIST, 0.04f, 0, "Damage taken -%.0f%%");
+    for (int c = C_AR; c <= C_COMPANION; c++)
+    {
+        snprintf(key, sizeof key, "%s_damage", kCatKey[c]);
+        snprintf(name, sizeof name, "%s Damage", kCatName[c]);
+        snprintf(what, sizeof what, "%s damage +%%.0f%%%%", c == C_COMPANION ? "Dog" : "Its");
+        AddMod(key, name, SCOPE_HD, R_COMMON, c, K_DAMAGE, 0.10f, 0, what);
+    }
+    static const int pierce[] = {C_AR, C_MARKSMAN, C_SMG, C_SHOTGUN, C_ENERGY, C_SPECIAL, C_PISTOL, C_SUPPORT_GUN};
+    for (size_t i = 0; i < sizeof pierce / sizeof pierce[0]; i++)
+    {
+        int c = pierce[i];
+        snprintf(key, sizeof key, "%s_piercing", kCatKey[c]);
+        snprintf(name, sizeof name, "%s Piercing", kCatName[c]);
+        AddMod(key, name, SCOPE_HD, R_RARE, c, K_PIERCE, 0, 1, "Armor penetration +%.0f");
+    }
+    M_COOLDOWN = AddMod("cooldown", "Cooldown", SCOPE_KIT, R_COMMON, C_ABILITY, K_COOLDOWN, 0.05f, 0, "Skill cooldowns -%.0f%%");
+    M_DURATION = AddMod("duration", "Duration", SCOPE_KIT, R_UNCOMMON, C_ABILITY, K_DURATION, 0.08f, 0, "Skill durations +%.0f%%");
+    M_DAMAGE = AddMod("skill_damage", "Skill Damage", SCOPE_KIT, R_RARE, C_ABILITY, K_SKILL_DAMAGE, 0.10f, 0, "Skill damage +%.0f%%");
+}
+
+/* ---- what type a piece of gear is: by its entity resource (the arsenal's), the table below, then shared-mods.ini's
+ * category.<resource> = <type> lines over it. Kept as the armoury types them, with lasers as Beam and the weapons with no
+ * projectile as Spray (DESIGN.md). A guess where the armoury was not checked: shared-mods.ini fixes it. */
+typedef struct GearCat { uint64_t res; int8_t cat; } GearCat;
+static const GearCat kGear[] = {
+    /* primaries */
+    {0x968211c0033dce64ull, C_AR}, {0x43cb1033961a2276ull, C_AR}, {0xcf5f176e0e322be1ull, C_AR}, {0xa7ee1ebf58fcdf1full, C_AR},
+    {0xcdf28be026bb7d84ull, C_AR}, {0xce063aa33d95a812ull, C_AR}, {0x84354339522c932dull, C_AR}, {0x708ea298c82093d0ull, C_AR},
+    {0xbc29613666df696bull, C_AR}, {0x5fecab819f96a3e8ull, C_AR}, {0xa8a91eb54892b6b2ull, C_AR}, {0xa955c4ea6f6d4203ull, C_AR},
+    {0xf992ce97577c8a7full, C_AR},
+    {0x03e67a19b07c6523ull, C_MARKSMAN}, {0x4c786785c79d44e7ull, C_MARKSMAN}, {0xe6d932be83729076ull, C_MARKSMAN},
+    {0x7b75e5132ffd4ca6ull, C_MARKSMAN}, {0xf0338468dcdb6a6cull, C_MARKSMAN}, {0x0f83639ab8c86165ull, C_MARKSMAN},
+    {0xe5796355a8fd67e0ull, C_MARKSMAN}, {0x1abbff60d26ba391ull, C_MARKSMAN},
+    {0x4e4a613eb9bf5c24ull, C_SMG}, {0x4ba41b6f9f405cc2ull, C_SMG}, {0x0807aea5217e4767ull, C_SMG}, {0x94bd931b5fb4ee95ull, C_SMG},
+    {0x9571ca51f0daf35bull, C_SMG}, {0x186ea95de7306b1aull, C_SMG},
+    {0x46183b50961d1328ull, C_SHOTGUN}, {0xc12a34f375bd5a87ull, C_SHOTGUN}, {0x5ebaea70c0d060b9ull, C_SHOTGUN},
+    {0xd323de60855898acull, C_SHOTGUN}, {0x41eac4a03987faa0ull, C_SHOTGUN}, {0x4f749e2ee26f532dull, C_SHOTGUN},
+    {0x4e310b1fe4c52b52ull, C_SHOTGUN}, {0x90ddc374f4e3d756ull, C_SHOTGUN}, {0xdcd1c835407ef7baull, C_SHOTGUN},
+    {0x72170a55a1f37ff1ull, C_SHOTGUN}, {0xbcc2177439d231beull, C_SHOTGUN},
+    {0xb6aff2195568767full, C_EXPLOSIVE}, {0xf49227a0630a3f7full, C_EXPLOSIVE}, {0x80f1a156d9fa1e36ull, C_EXPLOSIVE},
+    {0x006e44327bb953feull, C_EXPLOSIVE},
+    {0xeea5e3cef1e12c14ull, C_ENERGY}, {0xfb3a19078694708aull, C_ENERGY}, {0x30061f91af477f5eull, C_ENERGY},
+    {0x05d8d8c073b9d502ull, C_ENERGY}, {0xd279077de9d2ca75ull, C_ENERGY},
+    {0x27ee1ed8f6fb6356ull, C_BEAM}, {0x8645f167b3c813a2ull, C_BEAM}, {0x295beb26dc4f8ff1ull, C_BEAM}, {0xc85f576d5e086147ull, C_BEAM},
+    {0x7e3145a5baa4b948ull, C_BEAM}, {0x3c86e871923f3970ull, C_BEAM},
+    {0x4fb0f8c02f55c82bull, C_SPRAY}, {0x8a307bd1811a5fe9ull, C_SPRAY}, {0x076dd5d4f4360204ull, C_SPRAY},
+    /* secondaries */
+    {0xdbb6c961c59fadc1ull, C_PISTOL}, {0xe91f569c2ad8af01ull, C_PISTOL}, {0xaa69a60d74a3ec54ull, C_PISTOL}, {0x14d5d4506056c7a4ull, C_PISTOL},
+    {0xbde1f2534280300dull, C_PISTOL}, {0x05e4e5c2db6e44a2ull, C_PISTOL}, {0x4d58c77087b774c5ull, C_PISTOL}, {0x0b882808c6f498e8ull, C_PISTOL},
+    {0x3575aabc5f1f9326ull, C_PISTOL}, {0x8d3d52a3b2f19402ull, C_PISTOL}, {0xd6b1fb05b9109353ull, C_PISTOL}, {0x1a437158e1b8d2a1ull, C_PISTOL},
+    {0xc780bcd79547da0full, C_PISTOL}, {0xcf8934ff6567a42dull, C_PISTOL},
+    {0x2b28e17ffed05f7cull, C_SPECIAL}, {0x52e4334e6a128caful, C_SPECIAL}, {0x9eb160830321bfd6ull, C_SPECIAL},
+    {0x3f92ba65ef65cca9ull, C_SPRAY}, {0x7b06196e90154c88ull, C_BEAM},
+    {0xfcd8a6e67eac635aull, C_MELEE}, {0x605cb07fa7e25badull, C_MELEE}, {0x7e1f76163c667e4bull, C_MELEE}, {0xe3b6aedd07fcb464ull, C_MELEE},
+    {0x49e5e458a8838afdull, C_MELEE},
+    /* support weapons */
+    {0x89c5493e08ca4207ull, C_SUPPORT_GUN}, {0xb16c9d490aa59b77ull, C_SUPPORT_GUN}, {0x2152d5147b0ac418ull, C_SUPPORT_GUN},
+    {0x11c27d3babb38956ull, C_SUPPORT_GUN}, {0x43a58cb89cfa197cull, C_SUPPORT_GUN}, {0x2e9d0bdc48b09e60ull, C_SUPPORT_GUN},
+    {0xa6a735accb4a327full, C_SUPPORT_GUN}, {0xa3eab550f78d19a2ull, C_SUPPORT_GUN}, {0x52071f49263415e4ull, C_SUPPORT_GUN},
+    {0x3828e2051aa9e897ull, C_SUPPORT_GUN}, {0xf3656459bd657ebaull, C_SUPPORT_GUN}, {0xc9cfd24acf8258b8ull, C_SUPPORT_GUN},
+    {0x26e40437ea275296ull, C_LAUNCHER}, {0xa8cffb316f0b5c5full, C_LAUNCHER}, {0x88c2d09ad85a7c9full, C_LAUNCHER},
+    {0x5990123d142b16cbull, C_LAUNCHER}, {0xfe3b29b2cfa63f9bull, C_LAUNCHER}, {0xe8d5f49ad7780e54ull, C_LAUNCHER},
+    {0x80932fa0ed6901d3ull, C_LAUNCHER}, {0xb2b5e0d185605f9eull, C_LAUNCHER}, {0x02eecd0b1fa49630ull, C_LAUNCHER},
+    {0x7617642765ac38c7ull, C_LAUNCHER}, {0xc53fa97d1df4fa96ull, C_LAUNCHER}, {0x35a61296619cc47eull, C_LAUNCHER},
+    {0x9f80d67a12a7e40full, C_LAUNCHER}, {0x25aa2fd4643cf4eeull, C_LAUNCHER}, {0xcc786f6491fe7e65ull, C_LAUNCHER},
+    {0x9b75217d8312dd67ull, C_LAUNCHER}, {0xa40c3e18dbb23028ull, C_LAUNCHER}, {0x71871765c84cf4c5ull, C_LAUNCHER},
+    {0x96de9cd50f7306e6ull, C_SPRAY}, {0x39ab99895147a3bfull, C_SPRAY}, {0x88f61afff48ac8a4ull, C_SPRAY}, {0x78a8185f63a70795ull, C_SPRAY},
+    {0xd54b9505c0f72873ull, C_BEAM}, {0x6cfcc7f8801a0266ull, C_BEAM},
+    {0x5f3ec9bda2bd8553ull, C_MELEE}, {0xbf4cfd2aeabfb5a4ull, C_MELEE}, {0xe85e623f93f96fb3ull, C_MELEE}, {0xb0f1b354ba1d38d8ull, C_MELEE},
+    /* throwables */
+    {0x14368dc8784220b0ull, C_THROWABLE}, {0x8e325c933e55bf62ull, C_THROWABLE}, {0xdb922a7afc42894bull, C_THROWABLE},
+    {0x2968deba6d6c2f09ull, C_THROWABLE}, {0x4ce9eab785a79b7bull, C_THROWABLE}, {0x0416984f4922757bull, C_THROWABLE},
+    {0x46333fc9e3d4bd34ull, C_THROWABLE}, {0x6b11fc757618c57eull, C_THROWABLE}, {0x7f7ae7334028eb15ull, C_THROWABLE},
+    {0x5c14f27759dd3be0ull, C_THROWABLE}, {0x7686544f539bb9b7ull, C_THROWABLE}, {0x04653ab33f3ffb44ull, C_THROWABLE},
+    {0xeb725c39fc38b87cull, C_THROWABLE}, {0xa20683199dfc19e8ull, C_THROWABLE}, {0xee4c107b941ab7f4ull, C_THROWABLE},
+    {0x075b19b068fb1045ull, C_THROWABLE}, {0x03f31caf3a7d8f4eull, C_THROWABLE}, {0x2d398d1ec35e0838ull, C_THROWABLE},
+    {0x1b9ac59697006337ull, C_THROWABLE}, {0xb5d30e4bd0b60379ull, C_THROWABLE}, {0x5de8fd02a05b4b0aull, C_THROWABLE},
+    {0xdab81b0d80b511c7ull, C_THROWABLE}, {0x1b19099361cbfb23ull, C_THROWABLE}, {0x0080869506299773ull, C_THROWABLE},
+    {0xc5c05fcb5747c799ull, C_THROWABLE}, {0xf7b35a9c5ae340b6ull, C_THROWABLE}, {0x3fa94f58f596bc0bull, C_THROWABLE},
+    /* backpacks: the dogs, then the rest */
+    {0xbffcb4cd971a8edaull, C_COMPANION}, {0xdfc8b9519169b67aull, C_COMPANION}, {0x255ebc5767d7ceecull, C_COMPANION},
+    {0xe88a5aa58abb9d81ull, C_COMPANION}, {0x3015626aa69f8d4dull, C_COMPANION}, {0xc28da712b12e3dfaull, C_COMPANION},
+    {0xaf9b683ccb6ddc02ull, C_COMPANION},
+    {0x5ec80f4f1cdb66cfull, C_UTILITY}, {0x967ed15e0bae363bull, C_UTILITY}, {0x2a18f81c44a26771ull, C_UTILITY}, {0xa4e796f84801b40aull, C_UTILITY},
+    {0x26bdd85a77b73c51ull, C_UTILITY}, {0x59c5ca839449b379ull, C_UTILITY}, {0x0a55e504092b981dull, C_UTILITY}, {0x9ace8638421abc8eull, C_UTILITY},
+    {0x12c8d71ac3897a5cull, C_UTILITY}, {0x4ef9a47109239a58ull, C_UTILITY}, {0xb49756795d9b0e68ull, C_UTILITY},
 };
+#define GEAR_OVERRIDES 64
+static GearCat g_gearOver[GEAR_OVERRIDES];
+static int g_ngearOver;
+static int CatOfRes(uint64_t res)
+{
+    if (!res) return -1;
+    for (int i = 0; i < g_ngearOver; i++) if (g_gearOver[i].res == res) return g_gearOver[i].cat;
+    for (size_t i = 0; i < sizeof kGear / sizeof kGear[0]; i++) if (kGear[i].res == res) return kGear[i].cat;
+    return -1;
+}
+
 static int CopiesFor(int rank) { return 1 + rank * (rank + 1) / 2; }
 static int RankOf(int copies)
 {
@@ -85,14 +210,15 @@ static int s_capacity = 30, s_kitCapacity = 30;
 #define HD_LOADOUTS 1                  /* the Helldiver's loadouts: one for now (stub: more to come, picked by g_hdActive) */
 typedef struct Loadout { char id[32]; int8_t slot[SLOTS]; } Loadout;   /* -1 empty */
 static SRWLOCK g_lock = SRWLOCK_INIT;
-static int g_copies[M_N];           /* kept */
-static int g_pending[M_N];          /* found this mission, kept if it ends well */
+static int g_copies[MODS_MAX];      /* kept */
+static int g_pending[MODS_MAX];     /* found this mission, kept if it ends well */
 static Loadout g_hd[HD_LOADOUTS];   /* the Helldiver's ("helldiver.<n>" in the save) */
 static int g_hdActive;              /* the one worn (always 0 until there are more) */
 static Loadout g_kit[KITS];         /* each kit's ("kit.<id>") */
 static int g_nkit;
 static char g_save[MAX_PATH * 2];
 static atomic_int g_dirty;          /* a change to save */
+static uint32_t g_seenCats, g_lastCats;   /* gear types in her loadout this mission, and in the last one (bits; saved) */
 static unsigned g_found[3], g_kept, g_lost;
 
 static void Empty(Loadout* l, const char* id)
@@ -162,6 +288,9 @@ static void Publish(void)
 /* ---- the save file ------------------------------------------------------------------------------------------------- */
 static int ModByKey(const char* k)
 {
+    /* 0.3.x's Gun Damage and Armor Piercing (every gun) became the assault rifle's (0.4.0: every mod a type) */
+    if (!strcmp(k, "gun_damage")) k = "assault_rifle_damage";
+    else if (!strcmp(k, "armor_piercing")) k = "assault_rifle_piercing";
     for (int m = 0; m < M_N; m++) if (!strcmp(kMods[m].key, k)) return m;
     return -1;
 }
@@ -207,7 +336,7 @@ static void Load(void)
         *eq = 0;
         char *k = Trim(t), *v = Trim(eq + 1);
         int m = strncmp(k, "copies.", 7) ? -1 : ModByKey(k + 7);
-        if (m >= 0) g_copies[m] = atoi(v) < 0 ? 0 : atoi(v) > 9999 ? 9999 : atoi(v);
+        if (m >= 0) { int c = atoi(v) < 0 ? 0 : atoi(v); g_copies[m] = g_copies[m] + c > 9999 ? 9999 : g_copies[m] + c; }
     }
     rewind(f);
     while (fgets(line, sizeof line, f))
@@ -218,6 +347,7 @@ static void Load(void)
         *eq = 0;
         char *k = Trim(t), *v = Trim(eq + 1);
         if (!strncmp(k, "kit.", 4)) ReadSlots(KitOf(k + 4, 1), v, SCOPE_KIT);
+        else if (!strcmp(k, "helldiver.last_types")) g_lastCats = (uint32_t)strtoul(v, NULL, 16);
         else if (!strcmp(k, "helldiver.active")) g_hdActive = atoi(v) >= 0 && atoi(v) < HD_LOADOUTS ? atoi(v) : 0;
         else if (!strncmp(k, "helldiver.", 10) && k[10] >= '0' && k[10] <= '9')
         {
@@ -248,6 +378,7 @@ static void Save(void)
                "; Written by the mod at a mission's end and when the screen closes. Delete it to start over.\n", VERSION);
     for (int m = 0; m < M_N; m++) fprintf(o, "copies.%s = %d\n", kMods[m].key, g_copies[m]);
     fprintf(o, "helldiver.active = %d\n", g_hdActive);
+    fprintf(o, "helldiver.last_types = %x\n", g_lastCats);
     for (int i = 0; i < HD_LOADOUTS; i++) { char k[24]; snprintf(k, sizeof k, "helldiver.%d", i); WriteSlots(o, k, &g_hd[i]); }
     for (int i = 0; i < g_nkit; i++) { char k[48]; snprintf(k, sizeof k, "kit.%s", g_kit[i].id); WriteSlots(o, k, &g_kit[i]); }
     fclose(o);
@@ -266,6 +397,14 @@ static void ReadIni(const char* path)
         *eq = 0;
         char *k = Trim(t), *v = Trim(eq + 1);
         double d = atof(v);
+        if (!strncmp(k, "category.", 9))
+        {
+            uint64_t res = strtoull(k + 9, NULL, 16);
+            int c = CatByKey(v);
+            if (res && c >= 0 && c != C_ABILITY && c != C_DIVER && g_ngearOver < GEAR_OVERRIDES) { g_gearOver[g_ngearOver].res = res; g_gearOver[g_ngearOver].cat = (int8_t)c; g_ngearOver++; }
+            else Log("shared-mods.ini: %s = %s not understood (a resource in hex, and a type: assault_rifle, marksman, smg, shotgun, explosive, energy, special, pistol, melee, throwable, support_gun, launcher, beam, spray, companion, utility)", k, v);
+            continue;
+        }
         if (!strcmp(k, "drop_chance") && d >= 0 && d <= 1) s_dropChance = (float)d;
         else if (!strcmp(k, "heavy_chance") && d >= 0 && d <= 1) s_heavyChance = (float)d;
         else if (!strcmp(k, "heavy_health") && d >= 1) s_heavyHealth = (float)d;
@@ -326,10 +465,15 @@ static void Notice(int rarity, const char* title, const char* line)
 static uint64_t g_peer;             /* this machine's player */
 static int g_kits;                  /* a kit installed, this mission */
 /* the Helldiver's loadout this mission (read at its start) */
-static float g_gun = 1, g_taken = 1, g_ap;
+static float g_taken = 1;
+static float g_dmg[C_N], g_ap[C_N];          /* this mission's: damage x and armour penetration + by gear type */
+static int g_anyDmg, g_anyAp;
+static unsigned g_catHits[C_N], g_catPierced[C_N];
+static double g_catExtra[C_N];
+static uint64_t g_heldRes;                   /* what her Helldiver holds now (weapon events) */
 static char g_acting[32];
-static unsigned g_kills, g_heavies, g_resisted, g_gunHits, g_pierced, g_gunByLookup, g_gunByHook, g_gunOwnedNot;
-static double g_resistedDamage, g_gunExtra;
+static unsigned g_kills, g_heavies, g_resisted, g_pierced;
+static double g_resistedDamage;
 static int g_settled;               /* this mission's carried mods were kept or lost */
 static int g_endWait;               /* game updates left to wait for the exit hook after a mission */
 static uint64_t g_rng = 0x9E3779B97F4A7C15ull;
@@ -381,8 +525,16 @@ static void Settle(int keep, const char* why)
     ReleaseSRWLockExclusive(&g_lock);
     if (keep) g_kept += (unsigned)carried; else g_lost += (unsigned)carried;
     Log("mission over (%s): %s%s; %u kills credited here (%u heavies)", why, carried ? (keep ? "kept " : "lost ") : "no mods carried", list, g_kills, g_heavies);
-    Log("this mission's Helldiver mods: Gun Damage %u hits (+%.0f damage; %u known by the dealer, %u by the hit hook; %u gun-kind hits she owns not counted), Armor Piercing %u hits, Resistance %u hits "
-        "(-%.0f damage)", g_gunHits, g_gunExtra, g_gunByLookup, g_gunByHook, g_gunOwnedNot, g_pierced, g_resisted, g_resistedDamage);
+    char by[512] = "";
+    for (int c = 0; c < C_N; c++)
+        if (g_catHits[c] || g_catPierced[c])
+        {
+            size_t n = strlen(by);
+            snprintf(by + n, sizeof by - n, "%s%s %u hits +%.0f damage, %u pierced", n ? "; " : "", kCatName[c], g_catHits[c], g_catExtra[c], g_catPierced[c]);
+        }
+    char types[256] = "";
+    for (int c = 0; c < C_N; c++) if (g_seenCats >> c & 1) { size_t n = strlen(types); snprintf(types + n, sizeof types - n, "%s%s", n ? ", " : "", kCatName[c]); }
+    Log("this mission's Helldiver mods: %s; Resistance %u hits (-%.0f damage); her gear's types: %s", by[0] ? by : "no hit changed", g_resisted, g_resistedDamage, types[0] ? types : "none seen");
     if (carried) atomic_store(&g_dirty, 1);
     if (carried) Notice(keep ? R_UNCOMMON : R_COMMON, keep ? "MODS EXTRACTED" : "MODS LOST", list);
 }
@@ -427,7 +579,7 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
     double roll = Random();
     int rarity = roll < odds[0] ? R_COMMON : roll < odds[0] + odds[1] ? R_UNCOMMON : R_RARE;
     /* the mods of that rarity this game has room for (kit mods with a kit installed); none: the next rarity down */
-    int pool[M_N], n = 0;
+    int pool[MODS_MAX], n = 0;
     for (; rarity >= 0 && !n; rarity -= n ? 0 : 1)
         for (int m = 0; m < M_N; m++) if (kMods[m].rarity == rarity && (kMods[m].scope == SCOPE_HD || g_kits)) pool[n++] = m;
     if (!n) return;
@@ -456,6 +608,34 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
     if (p->peer && p->peer != g_peer) { g_peer = p->peer; Log("this machine's player: peer %016llx", (unsigned long long)g_peer); }
     if (p->entity && p->entity != atomic_load(&g_avatar)) { atomic_store(&g_avatar, p->entity); g_avatarNet = 0; LearnNet(); }
 }
+/* what she holds (kitbase's OnWeapon keeps the three weapons by selection; this keeps the one in hand too) */
+static void OnWeaponSm(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    OnWeapon(mod, info, user);
+    const HfWeaponEvent* w = (const HfWeaponEvent*)info;
+    if (w->avatar && w->avatar == atomic_load(&g_avatar)) g_heldRes = w->entity ? w->resource : 0;
+}
+/* the gear types in her loadout this mission: her three weapons, what she holds, her items (backpack, support), each
+ * second; a piece of gear with no type is logged once */
+static void SeeGear(uint64_t res)
+{
+    if (!res) return;
+    int c = CatOfRes(res);
+    if (c >= 0) { g_seenCats |= 1u << c; return; }
+    static uint64_t told[24];
+    static int ntold;
+    for (int i = 0; i < ntold; i++) if (told[i] == res) return;
+    if (ntold < 24) { told[ntold++] = res; Log("her gear %016llx has no type (shared-mods.ini category.%016llx = <type> gives it one)", (unsigned long long)res, (unsigned long long)res); }
+}
+static void SeeLoadout(void)
+{
+    static double next;
+    if (g_now < next) return;
+    next = g_now + 1;
+    for (int k = 1; k <= 3; k++) SeeGear(g_weaponRes[k]);
+    SeeGear(g_heldRes);
+    for (int k = 0; k < 4; k++) { uint8_t d[24]; uint32_t e = atomic_load(&g_myItems[k]); if (e && Descriptor(e, d)) SeeGear(Quad(d)); }
+}
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
@@ -466,37 +646,57 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
     LearnNet();
 }
 
-/* A gun hit of hers: projectile, ricochet or beam (kinds 0, 1, 3) dealt by her Helldiver or a weapon she holds or carries.
- * The damage event names its dealer by network id: the entity it is now (entity_of_network), then who holds it (Mine:
- * a sentry or a dog holds itself, so theirs are not hers). Each dealer's answer is kept 2 s (a weapon dropped or picked
- * up changes it). 0.2.0 asked kb_player's MineHit, which knew her guns only through the hit hook's last target within a
- * quarter of a second: with several enemies hit at once most hits were missed (1,326 counted, 6,092 pierced). */
-static int GunHit(const HfDamageEvent* d)
+/* 0.4.0: the gear type of a hit of hers, or -1. Hers: dealt by her Helldiver, by something she holds or carries, or
+ * owned by her (a grenade's, a launcher's, a dog's blast names her as its owner). Its type: the dealer's resource
+ * (kGear); dealt by her Helldiver itself, what she holds now. Each dealer's answer is kept 2 s. Hits of hers whose
+ * dealer has no type are logged, a dozen kinds of them, to fill the table. */
+static int TypeOfEntity(uint32_t e)
 {
-    if (!(d->kind == 0 || d->kind == 1 || d->kind == 3)) return 0;
+    uint8_t d[24];
+    return e && Descriptor(e, d) ? CatOfRes(Quad(d)) : -1;
+}
+static int HitCat(const HfDamageEvent* d)
+{
     uint32_t me = atomic_load(&g_avatar);
-    if (NetOk(g_avatarNet) && d->dealer == g_avatarNet) { g_gunByLookup++; return 1; }
-    static struct { uint32_t net; int hers; unsigned long long ms; } cache[16];
+    if (!me) return -1;
+    if (!NetOk(g_avatarNet)) MineHit(d);   /* how her Helldiver's network id is learned (the hit hook's word) */
+    int ownedByMe = NetOk(g_avatarNet) && d->owner == g_avatarNet;
+    if (NetOk(g_avatarNet) && d->dealer == g_avatarNet) return CatOfRes(g_heldRes);
+    if (!NetOk(d->dealer) || hf->size < offsetof(HfApi, entity_of_network) + sizeof hf->entity_of_network) return ownedByMe ? CatOfRes(g_heldRes) : -1;
+    static struct { uint32_t net; int cat; unsigned long long ms; } cache[32];
     static unsigned next;
     const unsigned long long now = GetTickCount64();
-    int hers = -1;
-    if (NetOk(d->dealer) && hf->size >= offsetof(HfApi, entity_of_network) + sizeof hf->entity_of_network)
+    for (int i = 0; i < 32; i++) if (cache[i].net == d->dealer && now - cache[i].ms < 2000) return cache[i].cat;
+    uint32_t e = hf->entity_of_network(self, d->dealer);
+    int cat = -1;
+    if (e != 0xFFFFFFFFu && e)
     {
-        for (int i = 0; i < 16 && hers < 0; i++) if (cache[i].net == d->dealer && now - cache[i].ms < 2000) hers = cache[i].hers;
-        if (hers < 0)
+        int hers = e == me || Mine(e) || ownedByMe;
+        if (hers) cat = e == me ? CatOfRes(g_heldRes) : TypeOfEntity(e);
+        uint32_t by = 0;
+        if (hers && cat < 0 && WielderOf(e, &by) && by && by != e && by != me) cat = TypeOfEntity(by);   /* a part of a weapon she holds */
+        if (hers && cat < 0)
         {
-            uint32_t e = hf->entity_of_network(self, d->dealer);
-            hers = e != 0xFFFFFFFFu && e && (e == me || Mine(e));
-            unsigned at = next++ & 15;
-            cache[at].net = d->dealer; cache[at].hers = hers; cache[at].ms = now;
+            static struct { uint64_t res; uint32_t kind; } told[12];
+            static int ntold;
+            uint8_t dd[24];
+            uint64_t res = Descriptor(e, dd) ? Quad(dd) : 0;
+            int known = 0;
+            for (int i = 0; i < ntold; i++) known |= told[i].res == res && told[i].kind == d->kind;
+            if (!known && ntold < 12)
+            {
+                told[ntold].res = res; told[ntold].kind = d->kind; ntold++;
+                Log("a hit of hers with no gear type: kind %u, dealer entity %u, resource %016llx (holding %016llx): shared-mods.ini category.%016llx = <type> would type it",
+                    d->kind, e, (unsigned long long)res, (unsigned long long)g_heldRes, (unsigned long long)res);
+            }
         }
-        if (hers) { g_gunByLookup++; return 1; }
     }
-    if (MineHit(d)) { g_gunByHook++; return 1; }   /* the hook's word (and how her Helldiver's network id is learned) */
-    return 0;
+    unsigned at = next++ & 31;
+    cache[at].net = d->dealer; cache[at].cat = cat; cache[at].ms = now;
+    return cat;
 }
 
-/* gun damage (her guns' hits) and damage taken */
+/* gear damage (her hits, by their gear's type) and damage taken */
 static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
 {
     HfDamagePreEvent* e = (HfDamagePreEvent*)(void*)info;
@@ -513,48 +713,40 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
         d->amount = a < 1 ? 1 : (int32_t)a;
         return;
     }
-    if (g_gun <= 1) return;
-    if (!GunHit(d))
-    {
-        /* a gun-kind hit her Helldiver owns, not counted as hers (a sentry's, a dog's, or one missed): how many, and the first few */
-        if ((d->kind == 0 || d->kind == 1 || d->kind == 3) && NetOk(g_avatarNet) && d->owner == g_avatarNet)
-        {
-            g_gunOwnedNot++;
-            if (g_gunOwnedNot <= 6)
-            {
-                uint32_t e = hf->entity_of_network(self, d->dealer), by = 0;
-                int held = e != 0xFFFFFFFFu && WielderOf(e, &by);
-                Log("an owned gun-kind hit not counted: kind %u, dealer network %u (entity %u, %s %u), %d damage", d->kind, d->dealer, e,
-                    held ? "held by" : "held by nothing", by, d->amount);
-            }
-        }
-        return;
-    }
-    double a = floor(d->amount * (double)g_gun + 0.5);
-    g_gunHits++;
-    g_gunExtra += a - d->amount;
+    if (!g_anyDmg) return;
+    int cat = HitCat(d);
+    if (cat < 0 || g_dmg[cat] == 1) return;
+    double a = floor(d->amount * (double)g_dmg[cat] + 0.5);
+    g_catHits[cat]++;
+    g_catExtra[cat] += a - d->amount;
     d->amount = a > 2147483000.0 ? 2147483000 : (int32_t)a;
 }
 
 /* armour penetration: her projectiles' hits (the game's hit calculation, kb_hits.h), each of the hit's three values up */
 static void HitBefore(KbHitCall* c)
 {
-    if (c->kind != KB_HIT_CALC || g_ap <= 0 || !g_inMission) return;
+    if (c->kind != KB_HIT_CALC || !g_anyAp || !g_inMission) return;
     uint32_t me = atomic_load(&g_avatar);
     uint8_t h[HIT_SIZE];
     if (!me || !ReadAt((uintptr_t)c->hit, h, sizeof h)) return;
     uint32_t kind = Word(h), target = Word(h + 0x20), dealer = Word(h + 0x80), owner = Word(h + 0x100);
     if (kind != 0 || !target || target == me) return;
     if (!(dealer == me || (owner == me && (!dealer || Mine(dealer))))) return;
+    int cat = dealer == me || !dealer ? CatOfRes(g_heldRes) : TypeOfEntity(dealer);
+    float ap = cat >= 0 ? g_ap[cat] : 0;
+    if (ap <= 0) return;
     memcpy(c->saved, h + 0x9C, 12);
     for (int k = 0; k < 3; k++) if (!(c->saved[k] >= 0 && c->saved[k] <= 12)) return;   /* not the reviewed layout */
     float up[3];
-    for (int k = 0; k < 3; k++) up[k] = c->saved[k] + g_ap > 10 ? (c->saved[k] > 10 ? c->saved[k] : 10) : c->saved[k] + g_ap;
+    for (int k = 0; k < 3; k++) up[k] = c->saved[k] + ap > 10 ? (c->saved[k] > 10 ? c->saved[k] : 10) : c->saved[k] + ap;
     memcpy((uint8_t*)c->hit + 0x9C, up, 12);
     c->restore = 1;
     g_pierced++;
+    g_catPierced[cat]++;
 }
 
+/* a mod whose gear type was not in her last mission's loadout (only once a mission has shown her loadout) */
+static int Inactive(int m) { int c = kMods[m].cat; return g_lastCats && c != C_DIVER && c != C_ABILITY && !(g_lastCats >> c & 1); }
 static void Fitted(const Loadout* l, char* out, size_t size)
 {
     out[0] = 0;
@@ -699,14 +891,16 @@ static void MissionStart(void)
     if (g_picks || g_dispatches) Log("reinforcement log: %u picks, %u dispatches last mission", g_picks, g_dispatches);
     g_picks = g_dispatches = g_triggers = 0;
     g_missionAt = g_now;
-    g_kills = g_heavies = g_resisted = g_gunHits = g_pierced = g_gunByLookup = g_gunByHook = g_gunOwnedNot = 0;
-    g_resistedDamage = g_gunExtra = 0;
+    g_kills = g_heavies = g_resisted = g_pierced = 0;
+    g_resistedDamage = 0;
     g_settled = 0;
     memset(g_found, 0, sizeof g_found);
     g_kits = KitsInstalled();
     ActingKit(g_acting);
-    g_gun = g_taken = 1;
-    g_ap = 0;
+    g_taken = 1;
+    for (int c = 0; c < C_N; c++) { g_dmg[c] = 1; g_ap[c] = 0; g_catHits[c] = g_catPierced[c] = 0; g_catExtra[c] = 0; }
+    g_anyDmg = g_anyAp = 0;
+    g_seenCats = 0;
     char hd[128], kit[128];
     AcquireSRWLockShared(&g_lock);
     const Loadout* l = Hd();
@@ -715,18 +909,20 @@ static void MissionStart(void)
         int m = l->slot[s];
         if (m < 0) continue;
         float e = Effect(m, RankOf(g_copies[m]));
-        if (m == M_GUN) g_gun *= 1 + e;
-        if (m == M_RESIST) g_taken *= 1 - e;
-        if (m == M_AP) g_ap += e;
+        if (kMods[m].kind == K_DAMAGE) { g_dmg[kMods[m].cat] *= 1 + e; g_anyDmg = 1; }
+        if (kMods[m].kind == K_RESIST) g_taken *= 1 - e;
+        if (kMods[m].kind == K_PIERCE) { g_ap[kMods[m].cat] += e; g_anyAp = 1; }
     }
     Fitted(l, hd, sizeof hd);
     Fitted(KitOf(g_acting, 0), kit, sizeof kit);
     ReleaseSRWLockShared(&g_lock);
-    Log("mission start: Helldiver %s (gun damage x%.2f, damage taken x%.2f, armor penetration +%.0f)%s%s%s%s", hd, (double)g_gun, (double)g_taken, (double)g_ap,
+    Log("mission start: Helldiver %s (damage taken x%.2f)%s%s%s%s", hd, (double)g_taken,
         g_kits ? "; kit " : "; no kit installed", g_kits ? (g_acting[0] ? g_acting : "none acting") : "", g_kits && g_acting[0] ? ": " : "", g_kits && g_acting[0] ? kit : "");
 }
 
 /* ---- the screen: the SHARED MODS tab of the kits' options screen (kb_extras.h), or Shared Mods' own -------------- */
+static int g_filter = -1;           /* the gear type the list shows (-1: all) */
+static float g_gridScroll;
 static int g_sel = -1;              /* the slot chosen: section x SLOTS + slot (-1: a pick goes to the first empty one) */
 static LONG g_seenOpens = -1, g_seenCloses = -1;
 static double g_msgUntil, g_clock;
@@ -766,6 +962,7 @@ static int Slots(Ui* u, Loadout* l, int section, const char* label, int capacity
             d->text(cx0 + 14, sy0 + 30, kMods[m].name, 22, HF_FACE_TITLE, HF_ALIGN_LEFT, u->white);
             d->text(cx1 - 14, sy0 + 30, c, 20, HF_FACE_TITLE, HF_ALIGN_RIGHT, u->grey);
             d->text(cx0 + 14, sy0 + 62, e, 18, HF_FACE_BODY, HF_ALIGN_LEFT, u->white);
+            d->text(cx1 - 14, sy0 + 88, Inactive(m) ? "NOT IN LAST LOADOUT" : kCatName[kMods[m].cat], 14, HF_FACE_TITLE, HF_ALIGN_RIGHT, Inactive(m) ? u->red : u->grey);
             Pips(d, cx0 + 14, sy0 + 88, rank, u->rar[kMods[m].rarity], u->dim);
         }
         else d->text((cx0 + cx1) / 2, (sy0 + cy1) / 2, sel ? "PICK A MOD BELOW" : "EMPTY", 18, HF_FACE_TITLE, HF_ALIGN_CENTRE, sel ? u->yellow : u->grey);
@@ -813,15 +1010,43 @@ static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox*
     d->text(x0 + 28, gy0, "FOUND", 20, HF_FACE_TITLE, HF_ALIGN_LEFT, u.yellow);
     d->rect(x0 + 28, gy0 + 14, x1 - 28, gy0 + 16, HF_RGBA(255, 232, 0, (uint32_t)(70 * a)), 0, 0);
     gy0 += 28;
+    /* 0.4.0: a chip a gear type (ALL first), wrapping; the list below shows the chosen type's mods */
+    {
+        float cx = x0 + 28, cy = gy0;
+        for (int c = -1; c < C_N; c++)
+        {
+            int any = c < 0;
+            for (int m = 0; m < M_N && !any; m++) any = kMods[m].cat == c && (kMods[m].scope == SCOPE_HD || kits);
+            if (!any) continue;
+            const char* label = c < 0 ? "ALL" : kCatName[c];
+            float w = 22 + 9.5f * (float)strlen(label);
+            if (cx + w > x1 - 28) { cx = x0 + 28; cy += 34; }
+            int on = g_filter == c, over = In(in, cx, cy, cx + w, cy + 28);
+            int dim = c >= 0 && g_lastCats && c != C_DIVER && c != C_ABILITY && !(g_lastCats >> c & 1);
+            d->rect(cx, cy, cx + w, cy + 28, on ? u.yellow : HF_RGBA(24, 26, 28, A), on ? u.yellow : over ? u.white : u.dim, 2);
+            d->text(cx + w / 2, cy + 14, label, 15, HF_FACE_TITLE, HF_ALIGN_CENTRE, on ? u.ink : dim ? u.grey : u.white);
+            if (over) { u.tip = c < 0 ? "Every mod." : "This type's mods only (a mod works only on gear of its type)."; if (u.click) { g_filter = c; g_gridScroll = 0; } }
+            cx += w + 8;
+        }
+        gy0 = cy + 42;
+    }
     const int cols = W > 1000 ? 4 : 3;
     const float gap = 14, gw = (W - 56 - gap * (cols - 1)) / cols, gh = 126;
     int shown = 0;
+    const float gridTop = gy0, gridBottom = y1 - 70;
+    if (in->x >= x0 && in->x < x1 && in->y >= gridTop && in->y < gridBottom) g_gridScroll -= in->wheel * (gh + gap);
+    int listed = 0;
+    for (int m = 0; m < M_N; m++) listed += !(kMods[m].scope == SCOPE_KIT && !kits) && (g_filter < 0 || kMods[m].cat == g_filter);
+    float most = ((listed + cols - 1) / cols) * (gh + gap) - (gridBottom - gridTop);
+    if (g_gridScroll > most) g_gridScroll = most;
+    if (g_gridScroll < 0) g_gridScroll = 0;
     for (int m = 0; m < M_N; m++)
     {
         if (kMods[m].scope == SCOPE_KIT && !kits) continue;
-        float cx0 = x0 + 28 + (shown % cols) * (gw + gap), cy0 = gy0 + (shown / cols) * (gh + gap), cx1 = cx0 + gw, cy1 = cy0 + gh;
+        if (g_filter >= 0 && kMods[m].cat != g_filter) continue;
+        float cx0 = x0 + 28 + (shown % cols) * (gw + gap), cy0 = gy0 + (shown / cols) * (gh + gap) - g_gridScroll, cx1 = cx0 + gw, cy1 = cy0 + gh;
         shown++;
-        if (cy1 > y1 - 70) break;
+        if (cy0 < gridTop - 1 || cy1 > gridBottom) continue;
         int copies = g_copies[m], rank = RankOf(copies), have = copies > 0, over = In(in, cx0, cy0, cx1, cy1);
         Loadout* l = kMods[m].scope == SCOPE_HD ? hd : kl;
         int fittedAt = -1;
@@ -830,7 +1055,7 @@ static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox*
         d->rect(cx0, cy0, cx1, cy1, HF_RGBA(24, 26, 28, A), over && have ? u.white : fittedAt >= 0 ? u.yellow : have ? rc : u.dim, fittedAt >= 0 ? 3 : 2);
         d->rect(cx0, cy0, cx1, cy0 + 6, have ? rc : u.dim, 0, 0);
         char tag[40], e[64], p[64];
-        snprintf(tag, sizeof tag, "%s  %s", kRarity[kMods[m].rarity], kMods[m].scope == SCOPE_KIT ? "KIT" : "HELLDIVER");
+        snprintf(tag, sizeof tag, "%s  %s", kRarity[kMods[m].rarity], kMods[m].scope == SCOPE_KIT ? "KIT" : kCatName[kMods[m].cat]);
         d->text(cx0 + 14, cy0 + 26, tag, 15, HF_FACE_TITLE, HF_ALIGN_LEFT, have ? rc : u.grey);
         if (fittedAt >= 0) d->text(cx1 - 14, cy0 + 26, "FITTED", 15, HF_FACE_TITLE, HF_ALIGN_RIGHT, u.yellow);
         d->text(cx0 + 14, cy0 + 52, kMods[m].name, 22, HF_FACE_TITLE, HF_ALIGN_LEFT, have ? u.white : u.grey);
@@ -840,6 +1065,7 @@ static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox*
         else if (!have) snprintf(p, sizeof p, "not found yet");
         else if (rank < RANK_MAX) snprintf(p, sizeof p, "%d / %d copies to rank %d  |  costs %d", copies, CopiesFor(rank + 1), rank + 1, Cost(m, rank));
         else snprintf(p, sizeof p, "max rank (%d copies)  |  costs %d", copies, Cost(m, rank));
+        if (have && Inactive(m)) snprintf(p, sizeof p, "not in your last loadout  |  costs %d", Cost(m, rank));
         if (have) Pips(d, cx0 + 14, cy0 + 104, rank, rc, u.dim);
         d->text(cx0 + (have ? 104 : 14), cy0 + 104, p, 15, HF_FACE_BODY, HF_ALIGN_LEFT, g_pending[m] ? u.yellow : u.grey);
         if (!over) continue;
@@ -879,7 +1105,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_now += dt;
     KbOptionsTick();                   /* the screen's pick and kits.ini, as the host */
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
-    if (inMission) MyItems();
+    if (inMission) { MyItems(); SeeLoadout(); }
     if (inMission != g_inMission)
     {
         g_inMission = inMission;
@@ -887,6 +1113,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         else
         {
             g_endWait = 600;   /* the exit hook may come a little after the state changed */
+            if (g_seenCats) { g_lastCats = g_seenCats; atomic_store(&g_dirty, 1); }
             Log("reinforcement log: %u picks, %u dispatches this mission", g_picks, g_dispatches);
             Log("this mission: %u common, %u uncommon, %u rare dropped; %u kept, %u lost so far this session", g_found[0], g_found[1], g_found[2], g_kept, g_lost);
         }
@@ -917,7 +1144,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         Log("the mission's end is read from the game's own exit (StateGame on_exit)");
     else Log("the mission's end can't be read (StateGame on_exit is not the reviewed code): carried mods are kept at every end");
     kb_hit_before = HitBefore;
-    if (!HitsInstall("Armor Piercing")) g_ap = 0;
+    if (!HitsInstall("Armor Piercing")) Log("the hit hook is not in: the Piercing mods do nothing this session");
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
@@ -930,6 +1157,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         return 1;
     }
     g_rng ^= (uint64_t)GetTickCount64() * 0x2545F4914F6CDD1Dull;
+    BuildMods();
     char path[MAX_PATH * 2];
     snprintf(path, sizeof path, "%s\\shared-mods.ini", api->mod_folder(mod));
     ReadIni(path);
@@ -954,7 +1182,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
              (double)(s_heavyChance * 100), (double)s_heavyHealth, s_capacity, s_kitCapacity, g_save);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) api->log(mod, "no game-loaded event: no drops");
     int ok = api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) &&
-             api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) &&
+             api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeaponSm, NULL, 0) &&
              api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, -10) && api->on_game_thread(mod, Tick, NULL);
     if (!ok) api->log(mod, "events or the game thread are unavailable: no drops");
     return 0;
