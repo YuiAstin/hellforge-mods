@@ -1,11 +1,11 @@
 // Hina's skeleton: the SEAF's joints moved onto hers (hina_fit_seaf.py in Blender), rotations kept as the SEAF's.
-// `hop` lifts her 0.25 m and bends both elbows.
+// `hop` lifts her 0.25 m and bends both elbows. Her size is `boss`'s scale, 1.3, and its position is scaled with it.
 {
   "bones": ["attach_hand_l", "attach_hand_r", "boss", "chest", "head", "l_ball", "l_clavicle", "l_elbow", "l_foot", "l_hand", "l_hand_twist", "l_index_finger1", "l_index_finger2", "l_index_finger3", "l_knee", "l_middle_finger1", "l_middle_finger2", "l_middle_finger3", "l_pinky_finger1", "l_pinky_finger2", "l_pinky_finger3", "l_ring_finger1", "l_ring_finger2", "l_ring_finger3", "l_shoulder", "l_thigh", "l_thumb_finger1", "l_thumb_finger2", "l_thumb_finger3", "l_toe", "neck", "r_ball", "r_clavicle", "r_elbow", "r_foot", "r_hand", "r_hand_twist", "r_index_finger1", "r_index_finger2", "r_index_finger3", "r_knee", "r_middle_finger1", "r_middle_finger2", "r_middle_finger3", "r_pinky_finger1", "r_pinky_finger2", "r_pinky_finger3", "r_ring_finger1", "r_ring_finger2", "r_ring_finger3", "r_shoulder", "r_thigh", "r_thumb_finger1", "r_thumb_finger2", "r_thumb_finger3", "r_toe", "spine2", "weapon_aim_l", "weapon_aim_r"],
   "rest": {
     "attach_hand_l": {"position": [0.04823, -0.0016, -0.03813], "rotation": [-0.38655, -0.48773, 0.62213, -0.47502], "scale": [1, 1, 1]},
     "attach_hand_r": {"position": [0.04173, -0.0051, -0.04527], "rotation": [-0.57937, -0.43732, -0.44205, 0.52694], "scale": [1, 1, 1]},
-    "boss": {"position": [0.0, 0.07019, 0.45651], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1, 1, 1]},
+    "boss": {"position": [0.0, 0.09125, 0.59346], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.3, 1.3, 1.3]},
     "chest": {"position": [0.08711, 0.0, 0.01433], "rotation": [0.0, -0.08286, 0.0, 0.99656], "scale": [1, 1, 1]},
     "head": {"position": [0.06219, 0.0, 0.00777], "rotation": [0.0, -0.05295, 0.0, 0.9986], "scale": [1, 1, 1]},
     "l_ball": {"position": [0.05632, -0.00391, -0.00153], "rotation": [0.0, -0.36626, 0.0, 0.93051], "scale": [1, 1, 1]},
@@ -66,7 +66,7 @@
   "clips": {
     "idle": {"length": 1},
     "hop": {"length": 1.2, "keys": {
-      "boss": {"position": [[0.3, 0.0, 0.07019, 0.70651], [0.6, 0.0, 0.07019, 0.45651]]},
+      "boss": {"position": [[0.3, 0.0, 0.09125, 0.84346], [0.6, 0.0, 0.09125, 0.59346]]},
       "r_elbow": {"rotation": [[0.3, 0.09359, -0.03686, 0.81377, 0.57242], [0.6, 0.0884, 0.048, 0.08458, 0.99133], [0.9, 0.09781, 0.02349, 0.33827, 0.93566]]},
       "l_elbow": {"rotation": [[0.3, -0.02442, 0.01541, 0.26158, 0.96475], [0.6, -0.0275, -0.0088, -0.5709, 0.82051], [0.9, -0.02884, -0.00138, -0.33908, 0.94031]]}
     }}

@@ -60,7 +60,9 @@
  * game.dll 0x8D61C0 writes and sends a mask, 0x886070 copies it into the perceiver). An enemy targets what shares no
  * bit with it. The boss's mask is checked every 0.5 s and written again if the game changed it (the log counts it).
  * Every second for 2 minutes the log says where it is, its mask and perceiver, the hits it dealt to you and to others,
- * and the hits it took from you and from enemies. Solo or host. */
+ * and the hits it took from you and from enemies. Solo or host.
+ * 2.4.0 (Yui): 1.3 times the size (the boss joint's scale in animations/hina.json); the per-limb bodies fitted to her
+ * own shape, all but wings and halo (the numbers in hellforge-data.json); hits on her show the hit marker (Credit). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -74,7 +76,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "2.3.0"
+#define VERSION "2.4.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -1834,6 +1836,27 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
         if (d->target == me) { g_boss.toPlayer++; g_boss.dealt += d->amount; if (g_boss.toPlayer <= 24) Log("hit you: kind %u, %.0f damage", d->kind, (double)d->amount); } else g_boss.toOthers++;
     }
 }
+/* A hit on the boss that names no player shows no hit marker. This machine's player gets the credit for the hits that are
+ * theirs: the marker is drawn on their own machine only, so in co-op each machine does it for its own player. */
+#define PLAYER_LIST 0x3326468   /* game.dll: the avatars, this machine's first; +0x88 how many are its own, +0x2C8 their peers */
+static uint32_t g_credited;
+static void Credit(uint32_t* ev)
+{
+    uint32_t me = atomic_load(&g_avatar), own = 0;
+    uint64_t peer = 0;
+    if (!g_boss.entity || !me || ev[6] || ev[7] || ev[0] != g_boss.entity) return;
+    if (EntityOfNet(ev[5]) != me && EntityOfNet(ev[4]) != me && !Mine(ev[4])) return;
+    uintptr_t list = Pointer(game + PLAYER_LIST);
+    if (!list || !ReadAt(list + 0x88, &own, 4) || !own || !ReadAt(list + 0x2C8, &peer, 8) || !peer) return;
+    memcpy(ev + 6, &peer, 8);
+    if (!g_credited++) Log("a hit on the boss named no player: credited to you from now on");
+}
+static HfFn_ConsumeDamageEvent s_eat;
+static uint64_t EatDetour(void* sys, uint8_t* ev, uint64_t r8, uint64_t r9, uint64_t s5, uint64_t s6)
+{
+    Credit((uint32_t*)ev);
+    return s_eat(sys, ev, r8, r9, s5, s6);
+}
 static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
 {
     uint32_t v = ((const HfKillEvent*)info)->victim;
@@ -1979,6 +2002,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     else Log("stun-proof: ApplyStatus hooked by name");
     if (hf_hook_MoveObject(mod, MoveDetour, &s_move, 0)) { s_move = NULL; Log("MoveObject by name refused: the brain cannot walk her"); }
     else Log("walk: MoveObject hooked by name");
+    if (hf_hook_ConsumeDamageEvent(mod, EatDetour, &s_eat, 0)) Log("hit events could not be hooked: her hits may show no hit marker");
     if (hf_hook_SetLifeState(mod, LifeDetour, &s_life, 0)) Log("SetLifeState by name refused: she can still be downed");
     else Log("down-proof: SetLifeState hooked by name");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
