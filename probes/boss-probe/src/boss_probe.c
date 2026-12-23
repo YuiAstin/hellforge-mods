@@ -67,7 +67,8 @@
  * phases, the opening sweeps, the burst with its idle time and her dodge, and a bar at the top. fight = 0: 2.4.0's loop.
  * 3.1.0: enemies hurt her in full, the opening sweeps at every enemy she sees, and Ishbosheth in phase 3.
  * 3.2.0: Skybound (Yui: ragdoll the player, then a push up like a jump).
- * 3.3.0: the two smoke moves of phase 2, and Lock & Load in phase 3. */
+ * 3.3.0: the two smoke moves of phase 2, and Lock & Load in phase 3.
+ * 3.4.0: a win pays requisition and samples with the mission's report (reward.h). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -81,7 +82,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.3.0"
+#define VERSION "3.4.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -2334,6 +2335,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HookCalc();
     HookBrain();
     ThrowInit();
+    RewardInit(hf, self);
     if (hf->code_matches(game + 0x61E440, "48 8B C4 53 55 48 81 EC B8 00 00 00 3B 15 ?? ?? ?? ?? 49 8B E8 48 8B D9 0F 84")) s_setRot = (SetRotFn)(game + 0x61E440);
     Log("flight: the rotation setter is %s", s_setRot ? "ready" : "NOT the reviewed code: she will not turn");
     if (hf->code_matches(game + 0x8D61C0, "41 56 48 83 ec 20 3b 15 ?? ?? ?? ?? 45 8b f0 4c 8b 15 e2 0a a5 02") &&

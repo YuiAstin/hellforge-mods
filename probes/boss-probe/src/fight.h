@@ -8,6 +8,7 @@ static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share
              c_skyWait = 10, c_spraySpread = 4, c_tired0 = 4, c_tired1 = 8,
              c_smokeCd = 20, c_hide = 1, c_behind = 7, c_pause = 0.8f, c_prone = 0.75f, c_ambush = 14, c_llCd = 60, c_llBuff = 0.21f, c_llS = 16;
 static int c_skyShots = 3, c_spray = 250, c_blinkShots = 20;
+#include "reward.h"
 static const struct { const char* name; float* f; int* i; float lo, hi; } kConfig[] = {
     {"fight", NULL, &c_fight, 0, 1}, {"boss_hp", &c_hp, NULL, 100, 1e7f}, {"boss_shield", &c_shield, NULL, 0, 1e7f}, {"shield_rate", &c_rate, NULL, 0, 1e6f},
     {"shield_wait", &c_wait, NULL, 0, 3600}, {"enemy_share", &c_share, NULL, 0, 1}, {"phase2_at", &c_at2, NULL, 0, 100}, {"phase3_at", &c_at3, NULL, 0, 100},
@@ -23,6 +24,7 @@ static const struct { const char* name; float* f; int* i; float lo, hi; } kConfi
     {"smoke_cooldown", &c_smokeCd, NULL, 0, 600}, {"smoke_hide", &c_hide, NULL, 0, 10}, {"blink_behind", &c_behind, NULL, 2, 30}, {"blink_pause", &c_pause, NULL, 0, 5},
     {"blink_shots", NULL, &c_blinkShots, 1, 500}, {"prone_head", &c_prone, NULL, 0, 2}, {"ambush_from", &c_ambush, NULL, 3, 40},
     {"ll_cooldown", &c_llCd, NULL, 0, 600}, {"ll_buff", &c_llBuff, NULL, 0, 5}, {"ll_seconds", &c_llS, NULL, 0, 120},
+    {"reward_requisition", NULL, &c_payReq, 0, 50000}, {"reward_common", NULL, &c_payCommon, 0, 500}, {"reward_rare", NULL, &c_payRare, 0, 250}, {"reward_super", NULL, &c_paySuper, 0, 100},
     {"spray_spread", &c_spraySpread, NULL, 0, 45}, {"tired_least", &c_tired0, NULL, 0, 60}, {"tired_most", &c_tired1, NULL, 0, 60},
 };
 static void FightConfig(void)
@@ -150,6 +152,7 @@ static void FightHealth(void)
         g_barrageLeft = 0;
         FightStep(F_WON);
         g_fight.wonAt = g_now;
+        InterlockedIncrement(&g_owed);
         Log("fight: WON: %.0f damage taken, %u sweeps, %u bursts, %u Ishbosheths (%u hits), %u Skybounds (%u shots landed), %u blinks, %u ambushes, %u Lock & Loads, %u dodges (%u hits dodged)", (double)g_fight.lost, g_fight.sweeps, g_fight.bursts, g_fight.ishes, g_fight.ishHits, g_fight.skies, g_fight.skyHits, g_fight.blinks, g_fight.ambushes, g_fight.lls, g_fight.dodges, g_fight.dodgedHits);
     }
 }

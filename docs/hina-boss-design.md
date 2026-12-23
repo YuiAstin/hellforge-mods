@@ -50,7 +50,7 @@ Between moves she idles 10 s. A smoke move takes a burst's place at most every 2
 
 - Her gun in her hands, and poses for the strike and the smoke throw.
 - Co-op: her moves and her throw are for the host's Helldiver only.
-- The rewards below.
+- The EXP and the Lock & Load mod below, and seeing the first payment.
 
 ## End
 
@@ -58,9 +58,14 @@ The players win at 25% health left.
 
 | Reward | Amount | State |
 |---|---|---|
-| EXP | 80,000 | open: needs a way to grant that is saved |
-| Requisition | 50,000 | open: needs a way to grant that is saved |
-| Samples | 50 common, 25 rare, 15 super | open: same |
+| EXP | 80,000 | open: the backend works EXP out itself |
+| Requisition | 50,000 | built, not yet seen paid |
+| Samples | 50 common, 25 rare, 15 super | built, not yet seen paid |
 | Lock & Load | the passive as a permanent mod, not upgradable | open: Shared Mods |
 
-Spending is proven (Currency Probe); granting is not. HellForge pull request #527 would add it.
+The reward rides on the mission's own report (`src/reward.h`): HellForge's backend saves every `lootedItems` list in it.
+
+- It is paid when a mission ends with a report. Leaving through the menu sends none, and the win waits for the next report.
+- An entry counts at most 10,000, so 50,000 requisition is five entries.
+- A profile holds at most 50,000 requisition, 500 common, 250 rare and 100 super samples. The rest is lost.
+- HellForge pull request #527 would allow paying at once, without a report.
