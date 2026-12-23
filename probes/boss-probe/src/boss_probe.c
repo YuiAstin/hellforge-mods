@@ -62,7 +62,9 @@
  * Every second for 2 minutes the log says where it is, its mask and perceiver, the hits it dealt to you and to others,
  * and the hits it took from you and from enemies. Solo or host.
  * 2.4.0 (Yui): 1.3 times the size (the boss joint's scale in animations/hina.json); the per-limb bodies fitted to her
- * own shape, all but wings and halo (the numbers in hellforge-data.json); hits on her show the hit marker (Credit). */
+ * own shape, all but wings and halo (the numbers in hellforge-data.json); hits on her show the hit marker (Credit).
+ * 3.0.0, the fight Yui designed (fight.h, docs/hina-boss-design.md; numbers in boss-probe.ini): her health and shield,
+ * phases, the opening sweeps, the burst with its idle time and her dodge, and a bar at the top. fight = 0: 2.4.0's loop. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -76,7 +78,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "2.4.0"
+#define VERSION "3.0.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -422,6 +424,7 @@ static const float kBoltSpeed[2] = {22, 50};
 static uint32_t g_bolt[2], g_boltHurt;
 static int g_boltsIn, g_boltRows, g_roundIn, g_blastIn;
 static unsigned g_firedAsHer, g_firedAsYou, g_firedBolts;
+static void GunRows(void);
 static void BoltRows(HfMod* mod, HfEvent event, void* user)
 {
     HfDamageInfo* d = g_boltHurt ? (HfDamageInfo*)hf->damage_row(g_boltHurt) : NULL;
@@ -437,6 +440,7 @@ static void BoltRows(HfMod* mod, HfEvent event, void* user)
         r->impact_explosion = r->expiry_explosion = 0;
         g_boltRows++;
     }
+    GunRows();
     Log("her bolts: %d of 2 ready, damage %s", g_boltRows, d ? "set" : "NOT found");
 }
 static void BoltsInit(const HfApi* api, HfMod* mod)
@@ -462,9 +466,12 @@ static void BoltsFrame(void)
     int st = hf->load_package(self, BOLT_LOOK);
     if (st == HF_PACKAGE_RESIDENT) { g_boltsIn = 1; Log("her bolts' look is loaded"); }
 }
+static uint32_t GunRound(void);
 static int FireHers(const float at[3], const float dir[3], int bolt)
 {
-    if (g_boltsIn || g_roundIn)
+    uint32_t gun = bolt == 2 ? GunRound() : 0;
+    if (bolt == 2) bolt = FAST;
+    if (gun || g_boltsIn || g_roundIn)
     {
         uintptr_t shots = Pointer(game + 0x347CEA8);
         uint8_t running = 0;
@@ -473,7 +480,7 @@ static int FireHers(const float at[3], const float dir[3], int bolt)
         if (n > 1e-4f && fire && shots && ReadAt(shots + 0x28, &running, 1) && running == 1)
         {
             float d[3] = {dir[0] / n, dir[1] / n, dir[2] / n};
-            fire((void*)shots, g_boltsIn ? g_bolt[bolt] : BARRAGE_ROUND, at, d, g_boss.entity, 0, 0);
+            fire((void*)shots, gun ? gun : g_boltsIn ? g_bolt[bolt] : BARRAGE_ROUND, at, d, g_boss.entity, 0, 0);
             g_firedAsHer++;
             g_firedBolts += g_boltsIn;
             return 1;
@@ -505,7 +512,8 @@ static int BlastHers(const float at[3])
 }
 /* ---- 2.3.0: shooting patterns ----
  * LOCK keeps the aim it had at the start, TRACK aims each volley anew. To add one: a row here and a case below. */
-enum { P_BURST, P_FAN, P_SWEEP, P_RINGS, P_SPIRAL, P_CARPET };
+enum { P_BURST, P_FAN, P_SWEEP, P_RINGS, P_SPIRAL, P_CARPET, P_ARC, P_SHOTS };
+enum { GUN = 2 };   /* a bolt kind beside SLOW and FAST: her machine gun (fight.h) */
 enum { TRACK, LOCK };
 typedef struct { const char* name; int shape, volleys, shots; float gap; int bolt, aim; } Pattern;
 static const Pattern kPatterns[] = {
@@ -516,6 +524,10 @@ static const Pattern kPatterns[] = {
     {"spiral",  P_SPIRAL, 60, 2,  0.045f, SLOW, LOCK},
     {"carpet",  P_CARPET, 10, 7,  0.16f,  SLOW, LOCK},
 };
+/* the fight's own, filled in by StartGun: arc passes over a target, and the burst */
+static Pattern g_gunPattern = {"gun", P_SHOTS, 5, 1, 0.05f, GUN, TRACK};
+static float g_gunWidth;   /* degrees: the arc's whole width, or the burst's spread each side */
+static int g_gunPasses;
 #define NPATTERNS (int)(sizeof kPatterns / sizeof kPatterns[0])
 static struct { const Pattern* p; int volley, last, next; float at[3]; uint32_t before; } g_pat;
 /* The way shot `k` of volley `v` goes, from her hands `from` to the target's body `to`: degrees off the line to it
@@ -531,6 +543,8 @@ static void PatternDir(const Pattern* p, int v, int k, const float from[3], cons
     case P_BURST: x = ((float)rand() / RAND_MAX - 0.5f) * 3.5f; y = ((float)rand() / RAND_MAX - 0.5f) * 3.5f; break;
     case P_FAN: x = -35 + 70.0f * k / (p->shots - 1) + (v & 1 ? 35.0f / (p->shots - 1) : 0); break;   /* every other volley fills the gaps */
     case P_SWEEP: x = -40 + 80 * t; break;
+    case P_ARC: { float w = fmodf(t * g_gunPasses, 2); x = g_gunWidth * ((w > 1 ? 2 - w : w) - 0.5f); break; }
+    case P_SHOTS: x = ((float)rand() / RAND_MAX * 2 - 1) * g_gunWidth; y = ((float)rand() / RAND_MAX * 2 - 1) * g_gunWidth; break;
     case P_RINGS: { float r = 3 + 16 * t; x = r * cosf(a); y = r * sinf(a); break; }
     case P_SPIRAL: { float r = 2 + 20 * t, w = a + v * 0.35f; x = r * cosf(w); y = r * sinf(w); break; }
     case P_CARPET:
@@ -561,6 +575,24 @@ static int StartPattern(int which)
     g_barrageNext = g_now + 0.4;   /* a moment to see it coming */
     g_barrageFired = g_barrageFailed = 0;
     Log("pattern %s: %d volleys of %d", g_pat.p->name, g_pat.p->volleys, g_pat.p->shots);
+    return 1;
+}
+static int StartGun(int shape, int shots, float width, int passes, float gap)
+{
+    if (g_barrageLeft > 0) return 0;
+    g_gunPattern.name = shape == P_ARC ? "sweeps" : "burst of her gun";
+    g_gunPattern.shape = shape;
+    g_gunPattern.volleys = g_barrageLeft = shots;
+    g_gunPattern.gap = gap;
+    g_gunPattern.aim = shape == P_ARC ? LOCK : TRACK;
+    g_gunWidth = width;
+    g_gunPasses = passes;
+    g_pat.p = &g_gunPattern;
+    g_pat.volley = 0;
+    g_pat.before = g_boss.toPlayer;
+    g_barrageAi = 0;
+    g_barrageNext = g_now + 0.4;
+    g_barrageFired = g_barrageFailed = 0;
     return 1;
 }
 static void BarrageFrame(void)
@@ -1222,8 +1254,11 @@ static int PosOf(uint32_t e, float out[3])
     return e && Descriptor(e, d) && UnitNode(Word(d + 12), 0, out);
 }
 /* the nearest of you and the enemies the mod has seen spawn, alive and within 60 m */
+static uint32_t FightTarget(void);
 static uint32_t PickTarget(const float at[3])
 {
+    uint32_t set = FightTarget();
+    if (set && Alive(set)) return set;
     uint32_t me = atomic_load(&g_avatar), best = 0;
     float bd = 60.0f * 60.0f, p[3];
     if (me && Alive(me) && PosOf(me, p) && Dist2(p, at) < bd) { best = me; bd = Dist2(p, at); }
@@ -1254,7 +1289,7 @@ static volatile LONG g_myShots;
 #define FLY_SPEED 6.0f
 #define FLY_ACCEL 7.0f
 #define FLY_TURN 3.5f      /* radians a second */
-enum { FLY_GLIDE, FLY_HOLD, FLY_SHOOT };
+enum { FLY_GLIDE, FLY_HOLD, FLY_SHOOT, FLY_DASH };
 static struct
 {
     int on, state;
@@ -1305,12 +1340,71 @@ static void FlySpot(const float p[3], const float t[3], uint32_t unit, uint32_t 
     Log("flight: glide %u to %.0f %.0f %.0f, %.0f m away%s", g_fly.glides, (double)g_fly.spot[0], (double)g_fly.spot[1], (double)g_fly.spot[2],
         (double)sqrtf(Dist2(p, g_fly.spot)), ok ? "" : " (no clear one found)");
 }
+#include "fight.h"
+static uint32_t GunRound(void) { return g_gunIn ? g_gunRound : 0; }
 static void FlyState(int state) { g_fly.state = state; g_fly.since = g_now; }
 static void FlyStop(void)
 {
     InterlockedExchange(&g_flying, 0);
     if (g_fly.on) Log("flight: off after %u glides (%u late, %u without a clear way), %u attacks", g_fly.glides, g_fly.late, g_fly.blind, g_fly.shots);
     memset(&g_fly, 0, sizeof g_fly);
+}
+/* The fight's steps, each frame she is up */
+static void FightFlight(uint32_t unit, const float p[3], const float* t, float err)
+{
+    double t0 = g_now - g_fight.since;
+    float gap = 60.0f / c_rpm;
+    switch (g_fight.step)
+    {
+    case F_DROP:
+        if (fabsf(g_fly.z - g_fly.spot[2]) > 0.3f && t0 < 15) return;
+        if (!g_gunIn && t0 < 15) return;
+        FightTargets(p, unit);
+        FightStep(F_SWEEP);
+        g_brainTarget = 0;
+        return;
+    case F_SWEEP:
+        if (g_fight.firing)
+        {
+            if (g_barrageLeft > 0) return;
+            g_fight.sweeps++;
+            g_fight.next++;
+            FightStep(F_SWEEP);
+            g_brainTarget = 0;
+            return;
+        }
+        if (g_fight.next >= g_fight.ntodo) { g_brainTarget = 0; FightStep(F_IDLE); g_fight.since = g_now - c_idle + 1.5; return; }
+        if (!Alive(g_fight.todo[g_fight.next]) || t0 > 4) { g_fight.next++; g_brainTarget = 0; g_fight.since = g_now; return; }
+        if (!t || g_brainTarget != g_fight.todo[g_fight.next] || err > 12 || t0 < 0.5) return;
+        g_fight.firing = StartGun(P_ARC, (int)(c_sweepS * c_passes / gap), c_arc, c_passes, gap);
+        FlyState(FLY_SHOOT);
+        return;
+    case F_BURST:
+        if (g_fight.firing)
+        {
+            if (g_barrageLeft > 0) return;
+            g_fight.bursts++;
+            g_fight.seenPulls = (int)g_pulls;
+            FightStep(F_IDLE);
+            FlySpot(p, t ? t : p, unit, g_brainTarget);
+            FlyState(FLY_GLIDE);
+            return;
+        }
+        if (g_fly.state != FLY_HOLD || !t) { if (g_fly.state == FLY_SHOOT) FlyState(FLY_HOLD); return; }
+        if (err > 12 && t0 < 3) return;
+        g_fight.firing = StartGun(P_SHOTS, c_shots, c_spread, 1, gap);
+        FlyState(FLY_SHOOT);
+        return;
+    case F_IDLE:
+        if (g_fly.state == FLY_SHOOT) FlyState(FLY_HOLD);
+        if (g_fly.state == FLY_DASH) return;
+        if (FightDodge(p, t, unit)) { FlyState(FLY_DASH); return; }
+        if (t0 >= c_idle && g_fly.state == FLY_HOLD && t) FightStep(F_BURST);
+        return;
+    case F_WON:
+        if (g_fly.state != FLY_HOLD) FlyState(FLY_HOLD);
+        return;
+    }
 }
 static void FlyFrame(uint32_t unit, const float p[3], const float* t)
 {
@@ -1325,6 +1419,7 @@ static void FlyFrame(uint32_t unit, const float p[3], const float* t)
         memcpy(g_fly.spot, p, sizeof g_fly.spot);
         g_fly.spot[2] = GroundZ(p, p[2], 1.5f, unit) + FLY_UP;
         g_fly.next = g_now + 2;   /* up first */
+        if (g_fight.on && g_fight.step == F_DROP) g_fly.z = g_fly.spot[2] + c_drop;
         FlyState(FLY_HOLD);
         dt = 0;
         Log("flight: up from %.1f to %.1f (raycast %s)", (double)p[2], (double)g_fly.spot[2], g_raycast ? "ready" : "OFF: she does not see walls or ground");
@@ -1357,7 +1452,13 @@ static void FlyFrame(uint32_t unit, const float p[3], const float* t)
     if (g_fly.state != FLY_GLIDE) step *= 2;
     if (a > step && a > 0) { ax *= step / a; ay *= step / a; }
     g_fly.v[0] += ax; g_fly.v[1] += ay;
-    float dz = g_fly.spot[2] - g_fly.z, up = 2.5f * dt;
+    if (g_fly.state == FLY_DASH)
+    {
+        int over = g_now >= g_fight.dodgeUntil;
+        for (int i = 0; i < 2; i++) g_fly.v[i] = over ? 0 : g_fight.dash[i];
+        if (over) { memcpy(g_fly.spot, p, 8); g_fly.spot[2] = GroundZ(p, p[2], 1.5f, unit) + FLY_UP; FlyState(FLY_HOLD); }
+    }
+    float dz = g_fly.spot[2] - g_fly.z, up = (g_fight.on && g_fight.step == F_DROP ? 4.5f : 2.5f) * dt;
     g_fly.z += dz > up ? up : dz < -up ? -up : dz;
     if (t && dist > 0.5f)
     {
@@ -1393,10 +1494,11 @@ static void FlyFrame(uint32_t unit, const float p[3], const float* t)
     {
         g_fly.status = g_now + 2;
         Log("flight: %s at %.1f %.1f %.1f (wanted height %.1f), %.1f m/s, target %u %.0f m, %.0f deg off; motion mode %ld, slid %ld, turned %d; trigger pulls since the last line %ld, your hits on her so far %u",
-            g_fly.state == FLY_GLIDE ? "gliding" : g_fly.state == FLY_SHOOT ? "SHOOTING" : "holding", (double)p[0], (double)p[1], (double)p[2], (double)g_flyZ,
+            g_fly.state == FLY_GLIDE ? "gliding" : g_fly.state == FLY_SHOOT ? "SHOOTING" : g_fly.state == FLY_DASH ? "dodging" : "holding", (double)p[0], (double)p[1], (double)p[2], (double)g_flyZ,
             (double)sqrtf(g_fly.v[0] * g_fly.v[0] + g_fly.v[1] * g_fly.v[1]), g_brainTarget, (double)dist, (double)err, (long)g_flyMode, (long)g_flySlid, g_fly.turned,
             (long)InterlockedExchange(&g_myShots, 0), g_boss.fromPlayer);
     }
+    if (g_fight.on) { FightFlight(unit, p, t, err); return; }
     if (g_barrageLeft > 0 && g_fly.state != FLY_SHOOT)   /* a pattern from the key: she stops for it too */
     {
         g_fly.drift = 0;
@@ -1790,6 +1892,7 @@ static void SpawnFrame(void)
     g_boss.mask = g_pendingMask;
     g_boss.rogue = g_pendingRogue;
     g_boss.until = g_now + 120;
+    FightStart();
     memcpy(g_boss.start, g_pendingAt, sizeof g_boss.start);
     int ok = SetSide(e, g_pendingMask);
     PerceiverText(e, per, sizeof per);
@@ -1815,6 +1918,7 @@ static void KeyRemove(void)
 
 /* ---- events ---- */
 static uint32_t EntityOfNet(uint32_t net) { return NetOk(net) && hf->entity_of_network ? hf->entity_of_network(self, net) : 0; }
+static int AvatarEntity(uint32_t e) { uint8_t d[24]; return Descriptor(e, d) && Quad(d) == AVATAR; }
 static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
 {
     HfDamagePreEvent* e = (HfDamagePreEvent*)info;
@@ -1827,7 +1931,8 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
     if (d->target == g_boss.entity && !byBoss)
     {
         if (byMe) g_boss.fromPlayer++; else g_boss.fromOthers++;
-        d->amount *= byMe || !g_boss.rogue ? TOUGHNESS : 0.01f;
+        if (g_fight.on) d->amount = FightHurt(d->amount, byMe || (owner && AvatarEntity(owner)));
+        else d->amount *= byMe || !g_boss.rogue ? TOUGHNESS : 0.01f;
         g_boss.taken += d->amount;
     }
     else if (byBoss && d->target == g_boss.entity) { d->amount = 0; g_boss.own++; }
@@ -1885,7 +1990,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission)
     {
-        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); FlyStop(); g_brained = 0; g_pending = 0; g_roundIn = g_blastIn = g_boltsIn = 0; g_grenWhen = 0; g_barrageLeft = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
+        if (was) { memset(&g_fight, 0, sizeof g_fight); g_gunIn = 0; BarFrame(); memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); FlyStop(); g_brained = 0; g_pending = 0; g_roundIn = g_blastIn = g_boltsIn = 0; g_grenWhen = 0; g_barrageLeft = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
         return;
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
@@ -1929,7 +2034,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         mPrev = m;
         static int lPrev;
         int l = focused && (GetAsyncKeyState(VK_LBUTTON) & 0x8000);
-        if (l && !lPrev && g_boss.entity) InterlockedIncrement(&g_myShots);
+        if (l && !lPrev && g_boss.entity) { InterlockedIncrement(&g_myShots); InterlockedIncrement(&g_pulls); }
         lPrev = l;
         static int fPrev;
         int f = mods && (GetAsyncKeyState('F') & 0x8000);
@@ -1948,6 +2053,10 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (!g_brainOn) AiFrame();
     BrainFrame();
     BoltsFrame();
+    GunFrame();
+    FightHealth();
+    if (g_fight.step == F_WON && g_fight.on && g_boss.entity && g_now - g_fight.wonAt > 4) { Log("fight: she leaves"); KeyRemove(); }
+    BarFrame();
     BarrageFrame();
     GrenadeFrame();
     if (g_meAuto && g_meAlone && !g_boss.entity && !g_pending)
@@ -1996,6 +2105,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     g_hinaFlyRes = api->register_entity(mod, &kHinaFly);
     Log(g_hinaFlyRes ? "Hina's flying copy: 0x%016llX" : "Hina's flying copy was refused (0x%016llX): the walking one is lifted", (unsigned long long)g_hinaFlyRes);
     BoltsInit(api, mod);
+    FightConfig();
+    GunInit(api, mod);
+    BarInit(api, mod);
     if (hf_hook_StartAbility(mod, (HfFn_StartAbility)StartDetour, (HfFn_StartAbility*)&s_start, 0)) Log("StartAbility by name refused: hooked by address once the game loads");
     else { g_startByName = 1; Log("StartAbility hooked by name"); }
     if (hf_hook_ApplyStatus(mod, StatusDetour, &s_status, 0)) Log("ApplyStatus by name refused: it can still be stunned");
