@@ -36,6 +36,9 @@
  * 2.1.7: that body only carries her; shots meet the per-limb bodies of the ragdoll profile, found by the same name. It is the SEAF's size, taller than she is.
  * 2.2.0: her rounds and grenade are hers. hf->spawn_projectile fires as the local Helldiver, whose own rounds never
  * hurt him: the game's own calls take the shooter, so she is given there. She takes nothing from her own fire.
+ * 2.3.0, shooting patterns: a row in kPatterns is a pattern (volleys, shots, time between, bolt, aim); its shape is
+ * a case in PatternDir. The bolts are the mod's own plasma bolts, slow enough to see and dodge.
+ *   Ctrl+Alt+V  fires the next pattern at you
  *   Ctrl+Alt+F  up in the air or down at the ground, also while she is out
  *
  *   Ctrl+Alt+H  spawn the boss 20 m ahead of you: a SEAF trooper put on the side of the nearest enemy (its faction
@@ -71,7 +74,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "2.2.0"
+#define VERSION "2.3.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -310,24 +313,12 @@ static void KeyOwnAbility(void)
     InterlockedExchange(&g_inOwn, 0);
     Log("Ctrl+Alt+L: StartAbility returned %llu", (unsigned long long)r);
 }
-/* V: a barrage of the mod's own, as Hina's machine gun: `BARRAGE` rounds from the boss's chest at you, a little spread,
- * one every 0.07 s (spawn_projectile, host only) */
-#define BARRAGE 16
-#define BARRAGE_ROUND 7u   /* a rifle round, as Ascalon's strikes fly */
-/* 0.8.4: its rifle rounds looked like its rifle (Yui saw nothing new): plasma bolts (the Loyalist's), rifle rounds when
- * the Loyalist's are not loaded in the mission */
-static int g_barrageLeft;
+/* Her shooting patterns (2.3.0, below); until her bolts' look has loaded, with rifle rounds */
+#define BARRAGE_ROUND 7u
+static int g_barrageLeft;   /* volleys still to fire */
 static double g_barrageNext;
 static unsigned g_barrageFired, g_barrageFailed;
-static void KeyBarrage(void)
-{
-    if (!g_boss.entity) { Log("Ctrl+Alt+V: no boss out"); return; }
-    g_barrageAi = 0;
-    g_barrageLeft = BARRAGE;
-    g_barrageNext = g_now;
-    g_barrageFired = g_barrageFailed = 0;
-    Log("Ctrl+Alt+V: the boss fires a barrage of %d rounds at you", BARRAGE);
-}
+static void KeyBarrage(void);
 /* ---- 0.7.1: it attacks only when it could ----
  * 0.7.0's attacks still came through Ascalon's stealth, while it was stunned by other enemies, and while it faced away
  * (Yui). Its own attacks now need all three: it perceives you now (your entry in its perceiver: sense bits, +0x4C, and
@@ -420,22 +411,69 @@ static int AimAt(float out[3])
     return PlayerPose(out, NULL);
 }
 #define GRENADE_BLAST 257u   /* the G-6 Frag's ExplosionSettings row */
-/* One of her rounds. The helper's first call of a mission loads the round's packages (and fires it as yours); the rest
- * go through the game's own call, which names her as the shooter. */
-static int g_roundIn, g_blastIn;
-static unsigned g_firedAsHer, g_firedAsYou;
-static int FireHers(const float at[3], const float dir[3])
+/* Her bolts: two copies of the Scorcher's, one slow and one fast, that fly straight. Until their look has loaded she
+ * fires rifle rounds, whose first of a mission goes through HellForge's helper to load them (and counts as yours). */
+#define BOLT_LOOK UINT64_C(0xC51F160470B34AE3)   /* packages/generated/loadout/plasma_rifle */
+#define BOLT_DAMAGE 20   /* a stand-in until the fight is designed */
+enum { SLOW, FAST };
+static const float kBoltSpeed[2] = {22, 50};
+static uint32_t g_bolt[2], g_boltHurt;
+static int g_boltsIn, g_boltRows, g_roundIn, g_blastIn;
+static unsigned g_firedAsHer, g_firedAsYou, g_firedBolts;
+static void BoltRows(HfMod* mod, HfEvent event, void* user)
 {
-    if (g_roundIn)
+    HfDamageInfo* d = g_boltHurt ? (HfDamageInfo*)hf->damage_row(g_boltHurt) : NULL;
+    if (d) d->standard_damage = d->durable_damage = BOLT_DAMAGE;
+    g_boltRows = 0;
+    for (int i = 0; i < 2; i++)
+    {
+        HfProjectileSettings* r = g_bolt[i] ? (HfProjectileSettings*)hf->projectile_row(g_bolt[i]) : NULL;
+        if (!r) continue;
+        r->velocity = kBoltSpeed[i];
+        r->drag = r->gravity = r->lifetime_variance = 0;
+        r->lifetime = 5;
+        r->impact_explosion = r->expiry_explosion = 0;
+        g_boltRows++;
+    }
+    Log("her bolts: %d of 2 ready, damage %s", g_boltRows, d ? "set" : "NOT found");
+}
+static void BoltsInit(const HfApi* api, HfMod* mod)
+{
+    HfDamage hurt = {sizeof hurt};
+    hurt.base = HF_DAMAGE_PLAS1_SCORCHER_AND_1_OTHER;
+    hurt.name = "yui/hina-boss/bolt_damage";
+    g_boltHurt = api->add_damage(mod, &hurt);
+    static const char* const names[2] = {"yui/hina-boss/bolt_slow", "yui/hina-boss/bolt_fast"};
+    for (int i = 0; i < 2; i++)
+    {
+        HfProjectile b = {sizeof b};
+        b.base = 142u;   /* the PLAS-1 Scorcher's bolt */
+        b.name = names[i];
+        b.damage = g_boltHurt;
+        g_bolt[i] = api->add_projectile(mod, &b);
+    }
+    api->on(mod, HF_EVENT_PROJECTILES_READY, BoltRows, NULL);
+}
+static void BoltsFrame(void)
+{
+    if (g_boltsIn || !g_boss.entity || g_boltRows != 2) return;
+    int st = hf->load_package(self, BOLT_LOOK);
+    if (st == HF_PACKAGE_RESIDENT) { g_boltsIn = 1; Log("her bolts' look is loaded"); }
+}
+static int FireHers(const float at[3], const float dir[3], int bolt)
+{
+    if (g_boltsIn || g_roundIn)
     {
         uintptr_t shots = Pointer(game + 0x347CEA8);
         uint8_t running = 0;
         HfFn_FireProjectile fire = hf_fn_FireProjectile(self);
-        float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]), d[3] = {dir[0] / n, dir[1] / n, dir[2] / n};
-        if (fire && shots && ReadAt(shots + 0x28, &running, 1) && running == 1)
+        float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        if (n > 1e-4f && fire && shots && ReadAt(shots + 0x28, &running, 1) && running == 1)
         {
-            fire((void*)shots, BARRAGE_ROUND, at, d, g_boss.entity, 0, 0);
+            float d[3] = {dir[0] / n, dir[1] / n, dir[2] / n};
+            fire((void*)shots, g_boltsIn ? g_bolt[bolt] : BARRAGE_ROUND, at, d, g_boss.entity, 0, 0);
             g_firedAsHer++;
+            g_firedBolts += g_boltsIn;
             return 1;
         }
     }
@@ -463,25 +501,93 @@ static int BlastHers(const float at[3])
     g_blastIn = 1;
     return 2;
 }
+/* ---- 2.3.0: shooting patterns ----
+ * LOCK keeps the aim it had at the start, TRACK aims each volley anew. To add one: a row here and a case below. */
+enum { P_BURST, P_FAN, P_SWEEP, P_RINGS, P_SPIRAL, P_CARPET };
+enum { TRACK, LOCK };
+typedef struct { const char* name; int shape, volleys, shots; float gap; int bolt, aim; } Pattern;
+static const Pattern kPatterns[] = {
+    {"burst",   P_BURST,  16, 1,  0.07f,  FAST, TRACK},
+    {"fan",     P_FAN,    5,  9,  0.45f,  SLOW, TRACK},
+    {"sweep",   P_SWEEP,  36, 1,  0.05f,  FAST, LOCK},
+    {"rings",   P_RINGS,  5,  14, 0.35f,  SLOW, TRACK},
+    {"spiral",  P_SPIRAL, 60, 2,  0.045f, SLOW, LOCK},
+    {"carpet",  P_CARPET, 10, 7,  0.16f,  SLOW, LOCK},
+};
+#define NPATTERNS (int)(sizeof kPatterns / sizeof kPatterns[0])
+static struct { const Pattern* p; int volley, last, next; float at[3]; uint32_t before; } g_pat;
+/* The way shot `k` of volley `v` goes, from her hands `from` to the target's body `to`: degrees off the line to it
+ * (right and up), or for the carpet a point on the ground. */
+static void PatternDir(const Pattern* p, int v, int k, const float from[3], const float to[3], float out[3])
+{
+    float f[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]}, flat = sqrtf(f[0] * f[0] + f[1] * f[1]);
+    if (flat < 0.1f) { f[0] = 0; f[1] = 0.1f; flat = 0.1f; }
+    float right[2] = {f[1] / flat, -f[0] / flat}, x = 0, y = 0, t = p->volleys > 1 ? (float)v / (p->volleys - 1) : 0;
+    float a = 6.2831853f * k / p->shots;
+    switch (p->shape)
+    {
+    case P_BURST: x = ((float)rand() / RAND_MAX - 0.5f) * 3.5f; y = ((float)rand() / RAND_MAX - 0.5f) * 3.5f; break;
+    case P_FAN: x = -35 + 70.0f * k / (p->shots - 1) + (v & 1 ? 35.0f / (p->shots - 1) : 0); break;   /* every other volley fills the gaps */
+    case P_SWEEP: x = -40 + 80 * t; break;
+    case P_RINGS: { float r = 3 + 16 * t; x = r * cosf(a); y = r * sinf(a); break; }
+    case P_SPIRAL: { float r = 2 + 20 * t, w = a + v * 0.35f; x = r * cosf(w); y = r * sinf(w); break; }
+    case P_CARPET:
+    {
+        /* rows of 12 m across the ground, from close under her to 8 m past the target */
+        float off = 4 + (flat + 4) * t, side = -6 + 12.0f * k / (p->shots - 1);
+        out[0] = f[0] / flat * off + right[0] * side;
+        out[1] = f[1] / flat * off + right[1] * side;
+        out[2] = to[2] - 1.0f - from[2];
+        return;
+    }
+    }
+    float yaw = -x * 0.01745329f, pitch = atan2f(f[2], flat) + y * 0.01745329f, c = cosf(yaw), sn = sinf(yaw);
+    out[0] = (f[0] * c - f[1] * sn) / flat * cosf(pitch);
+    out[1] = (f[0] * sn + f[1] * c) / flat * cosf(pitch);
+    out[2] = sinf(pitch);
+}
+/* `which`: a pattern, or -1 for any but the last one */
+static int StartPattern(int which)
+{
+    if (g_barrageLeft > 0) return 0;
+    if (which < 0) do which = rand() % NPATTERNS; while (which == g_pat.last && NPATTERNS > 1);
+    g_pat.p = &kPatterns[which];
+    g_pat.last = which;
+    g_pat.volley = 0;
+    g_pat.before = g_boss.toPlayer;
+    g_barrageLeft = g_pat.p->volleys;
+    g_barrageNext = g_now + 0.4;   /* a moment to see it coming */
+    g_barrageFired = g_barrageFailed = 0;
+    Log("pattern %s: %d volleys of %d", g_pat.p->name, g_pat.p->volleys, g_pat.p->shots);
+    return 1;
+}
 static void BarrageFrame(void)
 {
-    if (g_barrageLeft <= 0 || g_now < g_barrageNext) return;
-    g_barrageNext = g_now + 0.07;
-    if (g_barrageAi && !CanStrike()) { Log("barrage cut short (%u rounds left): it %s", g_barrageLeft, g_cantWhy); g_barrageLeft = 0; return; }
-    g_barrageLeft--;
-    uint8_t d[24];
-    float from[3], me[3];
-    if (!g_boss.entity || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, from) || !AimAt(me)) { g_barrageLeft = 0; Log("barrage stopped: the boss or its target is not readable"); return; }
-    from[2] += 1.0f;   /* her hands: she stands 1.42 m */
-    float v[3] = {me[0] - from[0], me[1] - from[1], me[2] + 1.0f - from[2]};
-    float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    if (!(n > 0.5f)) return;
-    for (int i = 0; i < 3; i++) v[i] = v[i] / n + ((float)rand() / RAND_MAX - 0.5f) * 0.06f;
-    /* start a metre out of its body, so the round does not hit the boss itself */
-    float at[3] = {from[0] + v[0], from[1] + v[1], from[2] + v[2]};
-    if (FireHers(at, v)) g_barrageFired++; else g_barrageFailed++;
-    if (!g_barrageLeft) Log("barrage done: %u rounds fired, %u refused; so far %u as hers, %u as yours; your hits taken from her %u (%.0f damage), others' %u", g_barrageFired,
-                            g_barrageFailed, g_firedAsHer, g_firedAsYou, g_boss.toPlayer, (double)g_boss.dealt, g_boss.toOthers);
+    for (int turn = 0; turn < 4 && g_barrageLeft > 0 && g_now >= g_barrageNext; turn++)
+    {
+        const Pattern* p = g_pat.p;
+        uint8_t d[24];
+        float from[3], to[3];
+        if (g_barrageAi && !CanStrike()) { Log("pattern cut short (%d volleys left): it %s", g_barrageLeft, g_cantWhy); g_barrageLeft = 0; return; }
+        if (!p || !g_boss.entity || !Descriptor(g_boss.entity, d) || !UnitNode(Word(d + 12), 0, from) || !AimAt(to)) { g_barrageLeft = 0; Log("pattern stopped: the boss or its target is not readable"); return; }
+        g_barrageNext += p->gap;
+        from[2] += 1.0f;   /* her hands: she stands 1.42 m */
+        to[2] += 1.0f;
+        if (p->aim == LOCK && g_pat.volley) memcpy(to, g_pat.at, sizeof to);
+        else memcpy(g_pat.at, to, sizeof to);
+        for (int k = 0; k < p->shots; k++)
+        {
+            float v[3];
+            PatternDir(p, g_pat.volley, k, from, to, v);
+            float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            float at[3] = {from[0] + 0.6f * v[0] / n, from[1] + 0.6f * v[1] / n, from[2] + 0.6f * v[2] / n};
+            if (FireHers(at, v, p->bolt)) g_barrageFired++; else g_barrageFailed++;
+        }
+        g_pat.volley++;
+        if (!--g_barrageLeft)
+            Log("pattern %s done: %u fired, %u refused; hit you %u times so far in it; in all %u bolts, %u as hers, %u as yours, %u hits on you (%.0f damage), %u on others", p->name,
+                g_barrageFired, g_barrageFailed, g_boss.toPlayer - g_pat.before, g_firedBolts, g_firedAsHer, g_firedAsYou, g_boss.toPlayer, (double)g_boss.dealt, g_boss.toOthers);
+    }
 }
 
 /* ---- its own abilities, set off by its AI ----
@@ -493,13 +599,19 @@ static float g_grenAt[3];
 static double g_grenWhen;
 static int g_aiOn = 1;
 static double g_aiLast;
+static void KeyBarrage(void)
+{
+    if (!g_boss.entity) { Log("Ctrl+Alt+V: no boss is out"); return; }
+    if (g_barrageLeft > 0) { Log("Ctrl+Alt+V: she is still firing"); return; }
+    g_barrageAi = 0;
+    g_aim = atomic_load(&g_avatar);
+    StartPattern(g_pat.next);
+    g_pat.next = (g_pat.next + 1) % NPATTERNS;
+}
 static int StartBarrage(void)
 {
-    if (g_barrageLeft > 0) return 0;
+    if (!StartPattern(-1)) return 0;
     g_barrageAi = 1;
-    g_barrageLeft = BARRAGE;
-    g_barrageNext = g_now + 0.4;   /* a moment to see it coming */
-    g_barrageFired = g_barrageFailed = 0;
     return 1;
 }
 static int StartGrenade(void)
@@ -523,7 +635,7 @@ static void GrenadeFrame(void)
     Log("%s", r == 1 ? "its grenade goes off, as hers" : r ? "its grenade goes off, as yours (the first of a mission)" : "its grenade could not go off");
 }
 static struct { const char* name; int (*start)(void); double cooldown; float minM, maxM; double ready; unsigned used; } g_moves[] = {
-    {"barrage", StartBarrage, 10.0, 0.0f, 45.0f},
+    {"pattern", StartBarrage, 4.0, 0.0f, 45.0f},
     {"grenade", StartGrenade, 14.0, 6.0f, 30.0f},
 };
 #define NMOVES (int)(sizeof g_moves / sizeof g_moves[0])
@@ -1283,6 +1395,12 @@ static void FlyFrame(uint32_t unit, const float p[3], const float* t)
             (double)sqrtf(g_fly.v[0] * g_fly.v[0] + g_fly.v[1] * g_fly.v[1]), g_brainTarget, (double)dist, (double)err, (long)g_flyMode, (long)g_flySlid, g_fly.turned,
             (long)InterlockedExchange(&g_myShots, 0), g_boss.fromPlayer);
     }
+    if (g_barrageLeft > 0 && g_fly.state != FLY_SHOOT)   /* a pattern from the key: she stops for it too */
+    {
+        g_fly.drift = 0;
+        g_fly.holdAt[0] = p[0]; g_fly.holdAt[1] = p[1];
+        FlyState(FLY_SHOOT);
+    }
     if (g_fly.state == FLY_SHOOT)
     {
         float hx = p[0] - g_fly.holdAt[0], hy = p[1] - g_fly.holdAt[1], h = sqrtf(hx * hx + hy * hy);
@@ -1744,7 +1862,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission)
     {
-        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); FlyStop(); g_brained = 0; g_pending = 0; g_roundIn = g_blastIn = 0; g_grenWhen = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
+        if (was) { memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); FlyStop(); g_brained = 0; g_pending = 0; g_roundIn = g_blastIn = g_boltsIn = 0; g_grenWhen = 0; g_barrageLeft = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
         return;
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
@@ -1806,6 +1924,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     MarkFrame();
     if (!g_brainOn) AiFrame();
     BrainFrame();
+    BoltsFrame();
     BarrageFrame();
     GrenadeFrame();
     if (g_meAuto && g_meAlone && !g_boss.entity && !g_pending)
@@ -1841,7 +1960,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     }
     Log("faction setter %s, perceiver sync %s", g_setMask ? "ready" : "off (not the reviewed code)", g_syncPerceiver ? "ready" : "off (not the reviewed code)");
     Log("ready (Ctrl+Shift works in place of Ctrl+Alt): in a mission, fire a shot, then Ctrl+Alt+H spawns the boss 20 m ahead, Ctrl+Alt+J takes it away; Ctrl+Alt+F flight on or off; "
-        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start its own abilities in turn, Ctrl+Alt+V fires a barrage at you, Ctrl+Alt+B turns its AI's own attacks off and on, Ctrl+Alt+N its lock on you; Ctrl+Alt+P puts you on a side of your own");
+        "Ctrl+Alt+G spawns it on a side of its own, Ctrl+Alt+K lists the abilities seen, Ctrl+Alt+L has the boss start its own abilities in turn, Ctrl+Alt+V fires the next pattern at you, Ctrl+Alt+B turns its AI's own attacks off and on, Ctrl+Alt+N its lock on you; Ctrl+Alt+P puts you on a side of your own");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
@@ -1853,6 +1972,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log(g_hinaRes ? "Hina's entity copy: 0x%016llX on " HINA_UNIT : "Hina's entity copy was refused (0x%016llX)", (unsigned long long)g_hinaRes);
     g_hinaFlyRes = api->register_entity(mod, &kHinaFly);
     Log(g_hinaFlyRes ? "Hina's flying copy: 0x%016llX" : "Hina's flying copy was refused (0x%016llX): the walking one is lifted", (unsigned long long)g_hinaFlyRes);
+    BoltsInit(api, mod);
     if (hf_hook_StartAbility(mod, (HfFn_StartAbility)StartDetour, (HfFn_StartAbility*)&s_start, 0)) Log("StartAbility by name refused: hooked by address once the game loads");
     else { g_startByName = 1; Log("StartAbility hooked by name"); }
     if (hf_hook_ApplyStatus(mod, StatusDetour, &s_status, 0)) Log("ApplyStatus by name refused: it can still be stunned");
