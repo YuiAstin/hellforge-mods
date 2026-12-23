@@ -32,17 +32,25 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 | ... it misses | smoke bomb at her feet, backs off; after 10 s fires 250 shots with spread, then idles 4 to 8 s without dodging | built |
 | Burst (repeats) | as phase 1 | built |
 | Skybound (repeats) | when a player is in her melee range | built: within 4 m, at most every 15 s |
-| Smoke at her feet (repeats) | teleports behind the player and fires with perfect accuracy; tracks only a standing or crouching player, so lying down dodges it | open |
-| Smoke at the player (repeats) | comes at the player from a random direction and uses Skybound | open |
+| Smoke at her feet (repeats) | teleports behind the player and fires with perfect accuracy; tracks only a standing or crouching player, so lying down dodges it | built: 20 shots, from 7 m |
+| Smoke at the player (repeats) | comes at the player from a random direction and uses Skybound | built |
 
 ## Phase 3: 50% health
 
 | Step | Design | State |
 |---|---|---|
 | Ishbosheth (opens, then repeats) | her ultimate; each hit 20% of max health | built |
-| Burst (repeats) | as phase 1, with her kit's Lock & Load passive (60 s cooldown) | burst built |
+| Burst (repeats) | as phase 1, with her kit's Lock & Load passive (60 s cooldown) | built: a second burst at once, then 21% more damage for 16 s |
 | Skybound | as phase 2 | built |
-| Both smokes | as phase 2 | open |
+| Both smokes | as phase 2 | built |
+
+Between moves she idles 10 s. A smoke move takes a burst's place at most every 20 s, the two in turn.
+
+## Open
+
+- Her gun in her hands, and poses for the strike and the smoke throw.
+- Co-op: her moves and her throw are for the host's Helldiver only.
+- The rewards below.
 
 ## End
 

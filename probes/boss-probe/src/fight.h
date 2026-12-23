@@ -5,8 +5,9 @@ static int c_fight = 1, c_passes = 3, c_enemies = 16, c_shots = 5, c_ap = 5, c_d
 static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share = 1, c_at2 = 90, c_at3 = 50, c_win = 25, c_rpm = 1200, c_speed = 200,
              c_drop = 14, c_arc = 30, c_sweepS = 1.2f, c_spread = 2, c_idle = 10, c_far = 8, c_dash = 26, c_rest, c_ishS = 10, c_ishCd = 30, c_ishCone = 30, c_ishRate = 10, c_ishHealth = 20, c_ishDamage = 572, c_ishFollow = 3,
              c_skyRange = 4, c_skyCd = 15, c_skySpeed = 14, c_skyChase = 4, c_skyWind = 0.35f, c_skyReach = 3, c_skyUp = 13, c_skyHealth = 20, c_skyLeast = 25,
-             c_skyWait = 10, c_spraySpread = 4, c_tired0 = 4, c_tired1 = 8;
-static int c_skyShots = 3, c_spray = 250;
+             c_skyWait = 10, c_spraySpread = 4, c_tired0 = 4, c_tired1 = 8,
+             c_smokeCd = 20, c_hide = 1, c_behind = 7, c_pause = 0.8f, c_prone = 0.75f, c_ambush = 14, c_llCd = 60, c_llBuff = 0.21f, c_llS = 16;
+static int c_skyShots = 3, c_spray = 250, c_blinkShots = 20;
 static const struct { const char* name; float* f; int* i; float lo, hi; } kConfig[] = {
     {"fight", NULL, &c_fight, 0, 1}, {"boss_hp", &c_hp, NULL, 100, 1e7f}, {"boss_shield", &c_shield, NULL, 0, 1e7f}, {"shield_rate", &c_rate, NULL, 0, 1e6f},
     {"shield_wait", &c_wait, NULL, 0, 3600}, {"enemy_share", &c_share, NULL, 0, 1}, {"phase2_at", &c_at2, NULL, 0, 100}, {"phase3_at", &c_at3, NULL, 0, 100},
@@ -19,6 +20,9 @@ static const struct { const char* name; float* f; int* i; float lo, hi; } kConfi
     {"sky_range", &c_skyRange, NULL, 0, 30}, {"sky_cooldown", &c_skyCd, NULL, 0, 600}, {"sky_speed", &c_skySpeed, NULL, 1, 60}, {"sky_chase", &c_skyChase, NULL, 0.5f, 20},
     {"sky_windup", &c_skyWind, NULL, 0, 3}, {"sky_reach", &c_skyReach, NULL, 1, 10}, {"sky_up", &c_skyUp, NULL, 1, 40}, {"sky_shots", NULL, &c_skyShots, 0, 20},
     {"sky_health", &c_skyHealth, NULL, 0, 100}, {"sky_least", &c_skyLeast, NULL, 0, 10000}, {"sky_wait", &c_skyWait, NULL, 0, 60}, {"spray_shots", NULL, &c_spray, 1, 2000},
+    {"smoke_cooldown", &c_smokeCd, NULL, 0, 600}, {"smoke_hide", &c_hide, NULL, 0, 10}, {"blink_behind", &c_behind, NULL, 2, 30}, {"blink_pause", &c_pause, NULL, 0, 5},
+    {"blink_shots", NULL, &c_blinkShots, 1, 500}, {"prone_head", &c_prone, NULL, 0, 2}, {"ambush_from", &c_ambush, NULL, 3, 40},
+    {"ll_cooldown", &c_llCd, NULL, 0, 600}, {"ll_buff", &c_llBuff, NULL, 0, 5}, {"ll_seconds", &c_llS, NULL, 0, 120},
     {"spray_spread", &c_spraySpread, NULL, 0, 45}, {"tired_least", &c_tired0, NULL, 0, 60}, {"tired_most", &c_tired1, NULL, 0, 60},
 };
 static void FightConfig(void)
@@ -86,16 +90,17 @@ static void GunFrame(void)
 }
 
 /* ---- health, shield, phases ---- */
-enum { F_DROP, F_SWEEP, F_BURST, F_IDLE, F_ISH, F_SKY, F_THROW, F_SMOKE, F_SPRAY, F_TIRED, F_WON };
+enum { F_DROP, F_SWEEP, F_BURST, F_IDLE, F_ISH, F_SKY, F_THROW, F_SMOKE, F_SPRAY, F_BLINK, F_AMBUSH, F_TIRED, F_WON };
 static struct
 {
     int on, phase, step;
     float hp, shield, lost;
-    double since, hurtAt, dodgeUntil, dodgeReady, wonAt, ishReady, ishHurtsUntil, skyReady, skyHurtsUntil, skyAt, tiredFor;
+    double since, hurtAt, dodgeUntil, dodgeReady, wonAt, ishReady, ishHurtsUntil, skyReady, skyHurtsUntil, skyAt, tiredFor, smokeReady, llReady, llUntil;
     uint32_t todo[17];
     int ntodo, next, moved, firing, refilling, seenPulls;
     unsigned dodges, dodgedHits, bursts, sweeps, ishes, ishHits, skies, skyHits;
-    int skyDue, skyShots, smokeDue;
+    int skyDue, skyShots, smokeDue, ambushNext, gone;
+    unsigned blinks, ambushes, lls;
     float smokeAt[3], apex, from;
     float dash[2], aimYaw;
 } g_fight;
@@ -145,7 +150,7 @@ static void FightHealth(void)
         g_barrageLeft = 0;
         FightStep(F_WON);
         g_fight.wonAt = g_now;
-        Log("fight: WON: %.0f damage taken, %u sweeps, %u bursts, %u Ishbosheths (%u hits), %u Skybounds (%u shots landed), %u dodges (%u hits dodged)", (double)g_fight.lost, g_fight.sweeps, g_fight.bursts, g_fight.ishes, g_fight.ishHits, g_fight.skies, g_fight.skyHits, g_fight.dodges, g_fight.dodgedHits);
+        Log("fight: WON: %.0f damage taken, %u sweeps, %u bursts, %u Ishbosheths (%u hits), %u Skybounds (%u shots landed), %u blinks, %u ambushes, %u Lock & Loads, %u dodges (%u hits dodged)", (double)g_fight.lost, g_fight.sweeps, g_fight.bursts, g_fight.ishes, g_fight.ishHits, g_fight.skies, g_fight.skyHits, g_fight.blinks, g_fight.ambushes, g_fight.lls, g_fight.dodges, g_fight.dodgedHits);
     }
 }
 /* a Helldiver's full health, with what the kits do to it (125 when it cannot be read) */
@@ -164,7 +169,8 @@ static float FightDealt(uint32_t target, float amount)
         g_fight.skyHits++;
         return ceilf(fmaxf(FullHealth() * c_skyHealth / 100, c_skyLeast));
     }
-    if (!g_fight.on || g_now > g_fight.ishHurtsUntil || amount <= 0) return amount;
+    if (!g_fight.on || amount <= 0) return amount;
+    if (g_now > g_fight.ishHurtsUntil) return g_now < g_fight.llUntil ? amount * (1 + c_llBuff) : amount;
     g_fight.ishHits++;
     return AvatarEntity(target) ? ceilf(FullHealth() * c_ishHealth / 100) : c_ishDamage;
 }
@@ -195,7 +201,7 @@ static void FightTargets(const float p[3], uint32_t unit)
 /* the target now: the sweep's own, a Helldiver for Ishbosheth, else 0 (the brain's nearest) */
 static uint32_t FightTarget(void)
 {
-    if (g_fight.on && g_fight.step >= F_ISH && g_fight.step <= F_SPRAY) return atomic_load(&g_avatar);
+    if (g_fight.on && g_fight.step >= F_ISH && g_fight.step <= F_AMBUSH) return atomic_load(&g_avatar);
     return g_fight.on && g_fight.step == F_SWEEP && g_fight.next < g_fight.ntodo ? g_fight.todo[g_fight.next] : 0;
 }
 /* A trigger pulled while she idles: she dashes the way that is free (sideways first) and nothing hurts her until she
@@ -264,6 +270,13 @@ static void SmokeFrame(void)
     if (r == HF_ACT_WAITING) return;
     g_fight.smokeDue = 0;
     Log("fight: her smoke %s", r ? "goes off" : "was refused");
+}
+/* Is the local player lying down: the head low over the feet (a dive too)? */
+static int LyingDown(void)
+{
+    float feet[3], head[3];
+    uint32_t u = UnitOf(atomic_load(&g_avatar));
+    return u && UnitNode(u, 0, feet) && UnitNode(u, NODE_HEAD, head) && head[2] - feet[2] < c_prone;
 }
 static void Smoke(const float at[3]) { memcpy(g_fight.smokeAt, at, sizeof g_fight.smokeAt); g_fight.smokeAt[2] += 0.2f; g_fight.smokeDue = 1; }
 

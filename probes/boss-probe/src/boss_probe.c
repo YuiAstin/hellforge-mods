@@ -66,7 +66,8 @@
  * 3.0.0, the fight Yui designed (fight.h, docs/hina-boss-design.md; numbers in boss-probe.ini): her health and shield,
  * phases, the opening sweeps, the burst with its idle time and her dodge, and a bar at the top. fight = 0: 2.4.0's loop.
  * 3.1.0: enemies hurt her in full, the opening sweeps at every enemy she sees, and Ishbosheth in phase 3.
- * 3.2.0: Skybound (Yui: ragdoll the player, then a push up like a jump). */
+ * 3.2.0: Skybound (Yui: ragdoll the player, then a push up like a jump).
+ * 3.3.0: the two smoke moves of phase 2, and Lock & Load in phase 3. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -80,7 +81,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.2.0"
+#define VERSION "3.3.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -470,6 +471,8 @@ static void BoltsFrame(void)
 }
 static uint32_t GunRound(void);
 static float IshFollow(void);
+static int LyingDown(void);
+static unsigned g_fightLost;   /* sure shots that did not follow someone lying down */
 static int FireHers(const float at[3], const float dir[3], int bolt)
 {
     uint32_t gun = bolt == 2 ? GunRound() : 0;
@@ -515,7 +518,7 @@ static int BlastHers(const float at[3])
 }
 /* ---- 2.3.0: shooting patterns ----
  * LOCK keeps the aim it had at the start, TRACK aims each volley anew. To add one: a row here and a case below. */
-enum { P_BURST, P_FAN, P_SWEEP, P_RINGS, P_SPIRAL, P_CARPET, P_ARC, P_SHOTS, P_ISH };
+enum { P_BURST, P_FAN, P_SWEEP, P_RINGS, P_SPIRAL, P_CARPET, P_ARC, P_SHOTS, P_ISH, P_SURE };
 enum { GUN = 2 };   /* a bolt kind beside SLOW and FAST: her machine gun (fight.h) */
 enum { TRACK, LOCK };
 typedef struct { const char* name; int shape, volleys, shots; float gap; int bolt, aim; } Pattern;
@@ -584,7 +587,7 @@ static int StartPattern(int which)
 static int StartGun(int shape, int shots, float width, int passes, float gap)
 {
     if (g_barrageLeft > 0) return 0;
-    g_gunPattern.name = shape == P_ARC ? "sweeps" : shape == P_ISH ? "Ishbosheth" : "burst of her gun";
+    g_gunPattern.name = shape == P_ARC ? "sweeps" : shape == P_ISH ? "Ishbosheth" : shape == P_SURE ? "sure shots" : "burst of her gun";
     g_gunPattern.shots = shape == P_ISH ? 6 : 1;
     g_gunPattern.shape = shape;
     g_gunPattern.volleys = g_barrageLeft = shots;
@@ -619,6 +622,7 @@ static void BarrageFrame(void)
             float off[3] = {to[0] - g_pat.at[0], to[1] - g_pat.at[1], to[2] - g_pat.at[2]}, n = sqrtf(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]), most = IshFollow() * p->gap;
             for (int i = 0; i < 3; i++) to[i] = g_pat.at[i] += n > most ? off[i] / n * most : off[i];
         }
+        else if (p->shape == P_SURE && g_pat.volley && LyingDown()) { memcpy(to, g_pat.at, sizeof to); g_fightLost++; }   /* lying down shakes her off */
         else memcpy(g_pat.at, to, sizeof to);
         for (int k = 0; k < p->shots; k++)
         {
@@ -1186,7 +1190,8 @@ static double g_brainTurnAt, g_brainMovedAt;
 static float g_brainFrom[2];
 /* in the air: written by the frame, read by the motion job */
 static volatile LONG g_flying;
-static volatile float g_flyV[2], g_flyZ;
+static volatile float g_flyV[2], g_flyZ, g_flyTo[2];
+static volatile LONG g_flyBlink;   /* 1: her next move is a jump to g_flyTo */
 static volatile LONG g_flyMode = -1, g_flySlid;
 typedef void (*SetRotFn)(uintptr_t rotations, uint32_t entity, const float* quat);
 static SetRotFn s_setRot;
@@ -1205,6 +1210,7 @@ static void FlyMove(uint8_t* mm, uint32_t index, float dt, uint64_t r9, uint64_t
     rec[0] = rec[1] = rec[2] = 0;
     if (*(const int32_t*)((uint8_t*)rec + 0x3C) != -1) return;   /* rides a parent */
     row[0] = src0[0] + g_flyV[0] * dt; row[1] = src0[1] + g_flyV[1] * dt; row[2] = g_flyZ;
+    if (InterlockedExchange(&g_flyBlink, 0)) { row[0] = g_flyTo[0]; row[1] = g_flyTo[1]; }
     memcpy(src, row, 12);
     g_flySlid++;
 }
@@ -1362,6 +1368,33 @@ static void FlyStop(void)
     if (g_fly.on) Log("flight: off after %u glides (%u late, %u without a clear way), %u attacks", g_fly.glides, g_fly.late, g_fly.blind, g_fly.shots);
     memset(&g_fly, 0, sizeof g_fly);
 }
+/* Gone from here and there at once, facing them */
+static void BlinkTo(const float at[3], const float* t)
+{
+    g_fly.v[0] = g_fly.v[1] = g_flyV[0] = g_flyV[1] = 0;
+    memcpy(g_fly.spot, at, sizeof g_fly.spot);
+    g_fly.z = g_flyZ = at[2];
+    g_flyTo[0] = at[0]; g_flyTo[1] = at[1];
+    InterlockedExchange(&g_flyBlink, 1);
+    if (t) g_fly.yaw = remainderf(atan2f(t[1] - at[1], t[0] - at[0]) - 1.5707963f, 6.2831853f);
+    FlyState(FLY_HOLD);
+}
+/* A place `reach` m from them, `way` radians round, with nothing between, 1.5 m up; nearer or further round if it must */
+static int PlaceBy(const float t[3], float way, float reach, float room, uint32_t unit, uint32_t target, float out[3])
+{
+    static const float kTurn[] = {0, 0.4f, -0.4f, 0.8f, -0.8f};
+    float seen[3] = {t[0], t[1], t[2] + 1.2f};
+    for (int i = 0; i < 10; i++)
+    {
+        float a = way + kTurn[i % 5] * room, r = i < 5 ? reach : reach * 0.6f;
+        float s[3] = {t[0] + cosf(a) * r, t[1] + sinf(a) * r, t[2]};
+        s[2] = GroundZ(s, t[2], 6, unit) + 1.5f;
+        if (fabsf(s[2] - t[2]) > 5) continue;
+        float eye[3] = {s[0], s[1], s[2] + 0.8f};
+        if (Clear(seen, eye, unit, target)) { memcpy(out, s, 12); return 1; }
+    }
+    return 0;
+}
 static void SkyStart(void)
 {
     g_fight.skyDue = 0;
@@ -1438,6 +1471,58 @@ static void SkyFrame(uint32_t unit, const float p[3], const float* t)
     Log("fight: Skybound over: thrown %.1f m up, %u of its shots landed so far", (double)(g_fight.apex - g_fight.from), g_fight.skyHits);
     SkyOver(p, t, unit, F_IDLE);
 }
+/* The two smoke moves: smoke, gone, then the sure shots from behind or a Skybound from any side */
+static void SmokeMove(int ambush, const float p[3])
+{
+    float me[3];
+    uint32_t you = atomic_load(&g_avatar);
+    if (!PosOf(you, me)) return;
+    g_fight.smokeReady = g_now + c_smokeCd;
+    g_fight.gone = 0;
+    g_brainTarget = 0;
+    Smoke(ambush ? me : p);
+    FightStep(ambush ? F_AMBUSH : F_BLINK);
+    FlyState(FLY_HOLD);
+    Log("fight: smoke at %s", ambush ? "you" : "her feet");
+}
+static void SmokeMoveFrame(uint32_t unit, const float p[3], const float* t)
+{
+    uint32_t you = atomic_load(&g_avatar);
+    double t0 = g_now - g_fight.since;
+    float at[3], me[3], aim[3];
+    if (!you || !Alive(you)) { SkyOver(p, t, unit, F_IDLE); return; }
+    if (!g_fight.gone)
+    {
+        if (t0 < c_hide || !t || g_brainTarget != you) return;
+        if (!PlayerPose(me, aim)) return;
+        int ambush = g_fight.step == F_AMBUSH;
+        float way = ambush ? 6.2831853f * rand() / RAND_MAX : atan2f(-aim[1], -aim[0]);
+        if (!PlaceBy(me, way, ambush ? c_ambush : c_behind, ambush ? 4 : 1, unit, you, at))
+        {
+            Log("fight: no free place %s: she stays", ambush ? "round you" : "behind you");
+            SkyOver(p, t, unit, F_IDLE);
+            return;
+        }
+        BlinkTo(at, me);
+        Log("fight: she is %s, %.1f m away", ambush ? "round you" : "behind you", (double)sqrtf(Dist2(at, me)));
+        if (ambush) { g_fight.ambushes++; SkyStart(); return; }
+        g_fight.blinks++;
+        g_fight.gone = 1;
+        g_fight.since = g_now;
+        return;
+    }
+    if (g_fight.firing)
+    {
+        if (g_barrageLeft > 0) return;
+        Log("fight: her sure shots over: %u of %d did not follow you lying down", g_fightLost, c_blinkShots);
+        SkyOver(p, t, unit, F_IDLE);
+        return;
+    }
+    if (t0 < c_pause) return;
+    g_fightLost = 0;
+    g_fight.firing = StartGun(P_SURE, c_blinkShots, 0, 1, 60.0f / c_rpm);
+    FlyState(FLY_SHOOT);
+}
 /* The fight's steps, each frame she is up */
 static void FightFlight(uint32_t unit, const float p[3], const float* t, float err)
 {
@@ -1473,6 +1558,16 @@ static void FightFlight(uint32_t unit, const float p[3], const float* t, float e
         {
             if (g_barrageLeft > 0) return;
             g_fight.bursts++;
+            if (g_fight.phase >= 3 && g_now >= g_fight.llReady)
+            {
+                g_fight.lls++;
+                g_fight.llReady = g_now + c_llCd;
+                g_fight.llUntil = g_now + c_llS;
+                Log("fight: Lock & Load: another burst at once");
+                FightStep(F_BURST);
+                FlyState(FLY_HOLD);
+                return;
+            }
             g_fight.seenPulls = (int)g_pulls;
             FightStep(F_IDLE);
             FlySpot(p, t ? t : p, unit, g_brainTarget);
@@ -1520,11 +1615,22 @@ static void FightFlight(uint32_t unit, const float p[3], const float* t, float e
             if (g_fight.skyDue || (close && g_now >= g_fight.skyReady)) { SkyStart(); return; }
         }
         if (FightDodge(p, t, unit)) { FlyState(FLY_DASH); return; }
-        if (t0 >= c_idle && g_fly.state == FLY_HOLD && t) FightStep(F_BURST);
+        if (t0 < c_idle || g_fly.state != FLY_HOLD || !t) return;
+        if (g_fight.phase >= 2 && g_now >= g_fight.smokeReady && atomic_load(&g_avatar) && Alive(atomic_load(&g_avatar)))
+        {
+            SmokeMove(g_fight.ambushNext, p);
+            g_fight.ambushNext = !g_fight.ambushNext;
+            return;
+        }
+        FightStep(F_BURST);
         return;
     case F_SKY:
     case F_THROW:
         SkyFrame(unit, p, t);
+        return;
+    case F_BLINK:
+    case F_AMBUSH:
+        SmokeMoveFrame(unit, p, t);
         return;
     case F_SMOKE:
         if (t0 < c_skyWait || g_fly.state == FLY_GLIDE) return;
