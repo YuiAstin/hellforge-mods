@@ -175,7 +175,7 @@ Boss Probe 2.1.8 also established [played]:
 
 - **Turning:** `0x61E440(rotations [0x33264A0], entity, quat)` sets a unit's turn and it holds. A turn written on the unit alone is undone.
 - **Hits on a model of your own:** two resources are found by the unit's name. `physics` is the body that carries it; `ragdoll_profile` (`0x1D59BD6687DB6B33`) holds the per-limb bodies that bullets and blasts meet. Copy both under the new name, in the archive the model is in. Without the second, rays meet the unit but nothing hurts it.
-- **Open:** rounds from `spawn_projectile` never hurt the player, though they hurt enemies.
+- **Open:** 64 rounds from `spawn_projectile` aimed at the player did no damage. That they count as the player's own is a guess.
 
 ## Other boss needs
 
