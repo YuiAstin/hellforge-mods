@@ -27,7 +27,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.7"
+#define VERSION "0.6.8"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -1141,13 +1141,18 @@ static void OnWeapon(HfMod* mod, const HfWeaponEvent* w, void* user)
     if (w && w->avatar) InterlockedExchange(&g_me, (LONG)w->avatar);
 }
 
+/* game.dll may load after the mods do */
+static void GameLoaded(HfMod* mod, HfEvent event, void* user)
+{
+    game = (uintptr_t)GetModuleHandleA("game.dll");
+    exe = (uintptr_t)GetModuleHandleA(NULL);
+    KbOffInstall();
+}
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
     self = mod;
     if (!api || api->version < 17 || api->size < offsetof(HfApi, session) + sizeof api->session || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
-    game = (uintptr_t)GetModuleHandleA("game.dll");
-    exe = (uintptr_t)GetModuleHandleA(NULL);
     char local[MAX_PATH - 64], path[MAX_PATH + 16];
     DWORD len = GetEnvironmentVariableA("LOCALAPPDATA", local, sizeof local);
     if (!len || len >= sizeof local) { Log("Game Bridge " VERSION ": no LOCALAPPDATA: off"); return 0; }
@@ -1170,7 +1175,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     }
     Log("Game Bridge " VERSION ": commands from %s\\cmd.txt (the last one done: %llu)", g_dir, g_done);
     WindowsInstall();
-    KbOffInstall();
+    if (api->on(mod, HF_EVENT_GAME_LOADED, GameLoaded, NULL)) Log("the game's start is not heard: most commands fail");
     hf_on_mission_start(mod, OnMission, (void*)1, 0);
     hf_on_mission_end(mod, OnMission, NULL, 0);
     hf_on_player_spawn(mod, OnPlayer, NULL, 0);

@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.game-bridge",
   "name": "Game Bridge (test tool)",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "description": "A test tool, never part of a release: does commands written to a file (press a key, take a screenshot of the game, say where your Helldiver is, read a unit, start a mission) and writes the answers to another, so a mod can be tested without a person watching. Files in HellForgeMods\\bridge. Turn off when not testing.",
   "gameplay": false,
   "code": {
