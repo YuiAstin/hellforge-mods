@@ -24,7 +24,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -54,17 +54,15 @@ static HfRef g_res;
 /* her, on every machine: entity 0 while she is not here; fight: this fight's number, the same for the whole lobby */
 static struct { uint32_t entity, unit, fight; double check, since; } g_boss;
 static uint32_t g_target;            /* whom she aims at */
-static volatile LONG g_pulls;        /* the players' trigger pulls */
 static int g_canLead;
 static struct { int due; double until; float at[3]; } g_come;
 /* the fight, on the machine that leads; phase 0: none */
 static struct
 {
     int phase, step, firing, moved, ntodo, nextTodo, skyDue, skyShots, ambushNext, gone, asked, thrown;
-    LONG seenPulls;
     float hp, shield, lost, byPlayers, skyTo[3], dash[2], tiredFor;
     double since, last, hurtAt, retarget, dodgeUntil, dodgeReady, ishReady, skyReady, skyAt, askedAt, smokeReady, llReady, llUntil, skipUntil;
-    uint32_t todo[32], skip, victim;
+    uint32_t todo[32], skip, victim, hits;   /* hits: players', since her last dodge */
     unsigned dodges, dodged, bursts, sweeps, ishes, skies, landed, blinks, ambushes, lls;
 } g_fight;
 #include "config.h"
@@ -172,8 +170,15 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
     d->amount = 0;
     if (hers) return;
     int mine = (me && (dealer == me || owner == me || Mine(d->dealer))) || (d->creditor && d->creditor == MyPeer());
-    if (mine) { if (g_lead) FightHurt(amount, 1); else if (amount > 0) g_hitOut += amount; }
-    else if (g_lead && !d->creditor && !AvatarEntity(owner)) FightHurt(amount, 0);
+    if (mine && amount > 0)
+    {
+        static double at;
+        uint32_t hit = d->kind != 2 && g_now != at;   /* one a frame: a shotgun's pellets are one hit. Burning (2) is none */
+        if (hit) at = g_now;
+        if (g_lead) FightHurt(amount, 1, hit);
+        else { g_hitOut.amount += amount; g_hitOut.hits += hit; }
+    }
+    else if (!mine && g_lead && !d->creditor && !AvatarEntity(owner)) FightHurt(amount, 0, 0);
 }
 /* A hit on her that names no player shows no hit marker: this machine's player gets the credit for theirs */
 static HfFn_ConsumeDamageEvent s_eat;
@@ -198,13 +203,12 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 /* ---- the frame ---- */
 static void Keys(void)
 {
-    static int shot, come, done;
+    static int come, done;
     int front = Focused(), mods = front && c_testKeys && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_MENU) & 0x8000);
-    int l = front && (GetAsyncKeyState(VK_LBUTTON) & 0x8000), h = mods && (GetAsyncKeyState('H') & 0x8000), o = mods && (GetAsyncKeyState('O') & 0x8000);
-    if (l && !shot) Pulled();
+    int h = mods && (GetAsyncKeyState('H') & 0x8000), o = mods && (GetAsyncKeyState('O') & 0x8000);
     if (h && !come) { if (g_boss.entity && g_lead) Leave("test key"); else Come(); }
     if (o && !done) g_planetSkip = 1;
-    shot = l; come = h; done = o;
+    come = h; done = o;
 }
 static void Forget(void)   /* the mission is over: the world and all in it went with it */
 {
@@ -220,7 +224,7 @@ static void Forget(void)   /* the mission is over: the world and all in it went 
     memset(g_foe, 0, sizeof g_foe);
     g_smoke.due = g_roundIn = 0;
     g_target = 0;
-    g_hitOut = 0;
+    memset(&g_hitOut, 0, sizeof g_hitOut);
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {

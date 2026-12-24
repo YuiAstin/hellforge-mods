@@ -69,7 +69,9 @@ ST const float* kb_offWorldPose(uint32_t u, int32_t n) { Thing* t = Of(u); if (!
 ST int KbOffLive(uint32_t u) { return Of(u) != NULL; }
 ST void (*kb_offShow)(uint32_t, uint8_t, uint8_t);
 typedef struct { uint32_t unit, owner; int32_t node; } KbOff;
-ST void KbOffLoose(KbOff* o) {} ST int KbOffPut(KbOff* o, uint64_t r, uint32_t w, const char* j, const float h[12]) { return 0; } ST void KbOffForget(KbOff* o, const char* w) {}
+ST void KbOffLoose(KbOff* o) {} typedef const float* (*KbOffPoseFn)(uint32_t, int32_t); typedef uint8_t (*KbOffHasFn)(uint32_t, uint32_t); typedef uint32_t (*KbOffNodeFn)(uint32_t, uint32_t); typedef void (*KbOffSetPoseFn)(uint32_t, int32_t, const float*);
+ST KbOffHasFn kb_offHas; ST KbOffNodeFn kb_offNode; ST KbOffSetPoseFn kb_offSetPose; ST uint32_t KbOffName(const char* s) { return 0; }
+ST int KbOffPut(KbOff* o, uint64_t r, uint32_t w, const char* j, const float h[12]) { return 0; } ST void KbOffForget(KbOff* o, const char* w) {}
 typedef struct { double shotAt; uint32_t looping; unsigned shots, heard, flashed; } KbGunFx;
 ST void KbGunFxShot(KbGunFx* x, uint32_t e, uint32_t u, const float a[3], const float d[3]) {} ST void KbGunFxFrame(KbGunFx* x, uint32_t e, float a) {} ST int KbGunFxReady(KbGunFx* x, uint64_t w) { return 1; }
 ST int KbReward(uint32_t m, int n) { if (m == KB_REQUISITION) S->rewards++; return 1; } ST int KbRewardInit(const char* n) { return 1; }
@@ -139,13 +141,12 @@ __attribute__((visibility("default"))) void NodeTick(float dt)
 __attribute__((visibility("default"))) void NodeMessage(uint64_t from, const void* d, uint32_t n) { HfMessageEvent e; memset(&e, 0, sizeof e); e.from = from; e.bytes = n; memcpy(e.data, d, n); OnMessage(self, &e.info, NULL); }
 __attribute__((visibility("default"))) int32_t NodeDamage(uint32_t target, uint32_t dealerNet, uint64_t creditor, int32_t amount) { HfDamagePreEvent e; memset(&e, 0, sizeof e); e.damage.target = target; e.damage.dealer = e.damage.owner = dealerNet; e.damage.creditor = creditor; e.damage.amount = amount; OnDamagePre(self, &e.damage.info, NULL); return e.damage.amount; }
 __attribute__((visibility("default"))) int NodeCome(void) { return Come(); }
-__attribute__((visibility("default"))) void NodeTrigger(void) { Pulled(); }
 __attribute__((visibility("default"))) void NodePeek(Peek* p)
 {
     memset(p, 0, sizeof *p);
     p->entity = g_boss.entity; p->fight = g_boss.fight; p->phase = g_fight.phase; p->step = g_fight.step; p->statePhase = g_state.phase; p->won = g_state.won; p->flying = g_flying; p->blink = InterlockedExchange(&g_flyBlink, 0);
     p->lead = g_lead; p->paid = g_paid; p->hp = g_fight.hp; p->shield = g_fight.shield; p->stateHp = g_state.hp; p->stateShield = g_state.shield; p->v[0] = g_flyV[0]; p->v[1] = g_flyV[1]; p->z = g_flyZ; p->to[0] = g_flyTo[0]; p->to[1] = g_flyTo[1];
-    p->target = g_target; p->volleyLeft = (uint32_t)(g_volley.left > 0 ? g_volley.left : 0); p->volleyLost = g_volley.lost; p->rng = g_volley.rng;
+    p->target = g_target; p->volleyLeft = (uint32_t)(g_volley.left > 0 ? g_volley.left : 0); p->volleyLost = g_volley.lost; p->rng = g_volley.rng; p->hits = g_fight.hits; p->dodges = g_fight.dodges;
 }
 __attribute__((visibility("default"))) void NodeYaw(float* yaw) { *yaw = g_fly.yaw; }
 __attribute__((visibility("default"))) void NodeSet(const char* k, float v) { for (size_t i = 0; i < sizeof kConfig / sizeof kConfig[0]; i++) if (!strcmp(kConfig[i].name, k)) { if (kConfig[i].f) *kConfig[i].f = v; else *kConfig[i].i = (int)v; } }

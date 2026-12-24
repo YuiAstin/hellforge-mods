@@ -35,7 +35,7 @@ She comes once a mission, and also if players leave optional objectives undone. 
 |---|---|---|
 | Opening | floats down, then sweeps the field 3 times in a 30 degree arc for each target she sees, enemies before Helldivers, to clear the field | built |
 | Burst (repeats) | 5 shots with spread, then 10 s idle | built |
-| Dodge (while idle) | on a trigger pull her hurt box is off and she moves very fast in a direction with no obstacle | built for every player's trigger; played solo |
+| Dodge (while idle) | every 5 hits by players her hurt box is off and she moves very fast in a direction with no obstacle | built. A shotgun blast is one hit, burning is none. Hits during a move count towards the dodge after it |
 
 ## Phase 2: 90% health
 
@@ -60,6 +60,14 @@ She comes once a mission, and also if players leave optional objectives undone. 
 
 Between moves she idles 10 s. A smoke move takes a burst's place at most every 20 s, the two in turn.
 
+## Her arms
+
+Her arms are bent by code to hold the gun wherever it points (`src/arms.h`), up to 70 degrees from straight ahead.
+
+- Both hands keep their places on the gun. The chest takes 35% of its turn and the head 70%.
+- Each shot kicks the gun back 3 cm.
+- `test/arms_test.c` checks the reach, the bone lengths and the hands over the whole range.
+
 ## Co-op
 
 Built, and tested in a simulated lobby only (`mods/hina-boss/test/lobby_test.c`). No real lobby has played it.
@@ -76,8 +84,7 @@ Built, and tested in a simulated lobby only (`mods/hina-boss/test/lobby_test.c`)
 
 ## Open
 
-- Poses for the strike and the smoke throw. The gun's hold is a stand-in in `animations/hina.json` until Yui animates her.
-- The gun turns about its grip to follow her aim; her arms stay in the hold.
+- Poses for the strike and the smoke throw, by Yui. `src/arms.h` writes her chest, neck, head and arms each frame, so an animation of those needs it to let go first.
 - Her health is the same for one player or four.
 
 ## End

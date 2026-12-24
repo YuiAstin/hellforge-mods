@@ -20,4 +20,4 @@ typedef struct Sim
     int blasts, rewards, throws, quiet;
     float lastThrow;
 } Sim;
-typedef struct { uint32_t entity, fight; int phase, step, statePhase, won, flying, blink, lead, paid; float hp, shield, stateHp, stateShield, v[2], z, to[2]; uint32_t target, volleyLeft, volleyLost, rng; } Peek;
+typedef struct { uint32_t entity, fight; int phase, step, statePhase, won, flying, blink, lead, paid; float hp, shield, stateHp, stateShield, v[2], z, to[2]; uint32_t target, volleyLeft, volleyLost, rng, hits, dodges; } Peek;

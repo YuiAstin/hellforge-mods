@@ -1,11 +1,11 @@
-/* The lobby's side of the fight: her state shared by the host, followed by the others; hits and trigger pulls sent back. */
+/* The lobby's side of the fight: her state shared by the host, followed by the others; hits sent back. */
 typedef struct { uint32_t magic, fight, net; uint8_t phase, step, won, pad; float hp, shield, hpMax, shieldMax, at2, at3, win; } State;
 _Static_assert(sizeof(State) <= HF_SHARE_VALUE_MAX, "a shared row holds 64 bytes");
 #define STATE_ROW 1
 static State g_state;      /* what the bar shows, on every machine; phase 0: no fight */
 static int g_rowOut, g_saw, g_paid;
-static double g_rowAt, g_poseOut, g_hitAt, g_pullAt;
-static float g_hitOut;
+static double g_rowAt, g_poseOut, g_hitAt;
+static NetHit g_hitOut;
 static struct { NetPose p; double when, offSince; int have, pull; float worst; unsigned pulls; } g_follow;
 
 /* a win, for this machine's player: each pays its own */
@@ -72,7 +72,7 @@ static void FollowEnd(void)
     memset(&g_volley, 0, sizeof g_volley);
     g_smoke.due = 0;
     g_target = 0;
-    g_hitOut = 0;
+    memset(&g_hitOut, 0, sizeof g_hitOut);
 }
 static void FollowFrame(void)
 {
@@ -95,11 +95,11 @@ static void FollowFrame(void)
     if (!s.won) g_saw = 1;
     else if (g_saw) Won();   /* not for who joins after it */
     if (g_boss.entity) { g_target = g_follow.have ? EntityOfNet(g_follow.p.target) : 0; FollowPose(); }
-    if (g_hitOut > 0 && g_now >= g_hitAt)
+    if (g_hitOut.amount > 0 && g_now >= g_hitAt)
     {
         g_hitAt = g_now + 0.2;
         Tell(HF_TO_HOST, M_HIT, &g_hitOut, sizeof g_hitOut);
-        g_hitOut = 0;
+        memset(&g_hitOut, 0, sizeof g_hitOut);
     }
 }
 /* The host left and this machine is the new one: the fight goes on from what was shared */
@@ -118,14 +118,6 @@ static void Adopt(void)
     Log("the host left: she is this game's now, phase %u, %.0f health, %.0f shield", s.phase, (double)s.hp, (double)s.shield);
 }
 
-/* the local player's trigger: what makes her dodge */
-static void Pulled(void)
-{
-    if (g_lead) { g_pulls++; return; }
-    if (!g_boss.entity || g_now < g_pullAt) return;
-    g_pullAt = g_now + 0.2;
-    Tell(HF_TO_HOST, M_PULL, NULL, 0);
-}
 static void OnMessage(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfMessageEvent* e = (const HfMessageEvent*)info;
@@ -137,8 +129,7 @@ static void OnMessage(HfMod* mod, const HfEventInfo* info, void* user)
     if (h.magic != NET_MAGIC || !g_boss.fight || h.fight != g_boss.fight || !g_inMission) return;
     if (g_lead)
     {
-        if (h.kind == M_PULL) g_pulls++;
-        else if (h.kind == M_HIT && n == 4) { float a; memcpy(&a, b, 4); if (isfinite(a) && a > 0 && a < 1e6f) FightHurt(a, 1); }
+        if (h.kind == M_HIT && n == sizeof(NetHit)) { NetHit a; memcpy(&a, b, sizeof a); if (isfinite(a.amount) && a.amount > 0 && a.amount < 1e6f && a.hits < 1000) FightHurt(a.amount, 1, a.hits); }
         else if (h.kind == M_THROWN && n == 4) { const Player* v = PlayerOf(g_fight.victim); int32_t r; memcpy(&r, b, 4); if (v && v->peer == e->from && g_fight.asked) g_fight.thrown = r != 0; }
         return;
     }

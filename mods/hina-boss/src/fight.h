@@ -74,11 +74,10 @@ static void FightStart(void)
     g_fight.hp = c_hp;
     g_fight.shield = c_shield;
     g_fight.hurtAt = g_fight.last = g_now;
-    g_fight.seenPulls = g_pulls;
     FightStep(F_DROP);
 }
 /* A hit on her, counted here: the shield first, then her health. The game itself takes nothing. */
-static void FightHurt(float amount, int players)
+static void FightHurt(float amount, int players, uint32_t hits)
 {
     if (!g_fight.phase || g_fight.step == F_WON || amount <= 0) return;
     if (g_now < g_fight.dodgeUntil || g_fight.step == F_SKY || g_fight.step == F_THROW) { g_fight.dodged++; return; }
@@ -88,7 +87,9 @@ static void FightHurt(float amount, int players)
     g_fight.shield -= s;
     g_fight.hp -= amount - s;
     g_fight.lost += amount;
-    if (players) g_fight.byPlayers += amount;
+    if (!players) return;
+    g_fight.byPlayers += amount;
+    g_fight.hits += hits;
 }
 static void FightHealth(void)
 {
@@ -145,13 +146,11 @@ static uint32_t PickTarget(const float at[3])
     for (int i = 0; i < FOES; i++) if (FoeAt(i, p) && Dist2(p, at) < bd) { best = g_foe[i]; bd = Dist2(p, at); }
     return best;
 }
-/* A trigger pulled while she idles: she dashes the way that is free (sideways first) and nothing hurts her until she stops */
+/* Every dodge_hits hits by players, once she idles: she dashes the way that is free (sideways first) and nothing hurts her until she stops */
 static int Dodge(const float p[3], const float* t, uint32_t unit)
 {
-    LONG pulls = g_pulls, pulled = pulls != g_fight.seenPulls;
     static const float kWays[] = {90, -90, 60, -60, 120, -120, 150, -150};
-    g_fight.seenPulls = pulls;
-    if (!pulled || g_now < g_fight.dodgeReady || !t) return 0;
+    if (!c_dodgeHits || g_fight.hits < (uint32_t)c_dodgeHits || g_now < g_fight.dodgeReady || !t) return 0;
     float ahead = atan2f(t[1] - p[1], t[0] - p[0]), side = rand() & 1 ? 1.0f : -1.0f, chest[3] = {p[0], p[1], p[2] + 0.8f};
     for (int i = 0; i < 8; i++)
     {
@@ -162,6 +161,8 @@ static int Dodge(const float p[3], const float* t, uint32_t unit)
         g_fight.dodgeUntil = g_now + c_far / c_dash;
         g_fight.dodgeReady = g_fight.dodgeUntil + c_rest;
         g_fight.dodges++;
+        Log("she dodges (%u hits)", g_fight.hits);
+        g_fight.hits = 0;
         return 1;
     }
     return 0;
@@ -170,7 +171,6 @@ static int Dodge(const float p[3], const float* t, uint32_t unit)
 /* ---- her moves ---- */
 static void Rest(const float p[3], const float* t, uint32_t unit, int step)   /* after a move: off to another spot */
 {
-    g_fight.seenPulls = g_pulls;
     FightStep(step);
     FlySpot(p, t ? t : p, unit, g_target);
     FlyState(FLY_GLIDE);
@@ -416,7 +416,7 @@ static void FightFrame(uint32_t unit, const float p[3], const float* t, float er
         FlyState(FLY_SHOOT);
         return;
     case F_TIRED:
-        g_fight.seenPulls = g_pulls;
+        g_fight.hits = 0;
         if (t0 >= g_fight.tiredFor) FightStep(F_IDLE);
         return;
     case F_WON:

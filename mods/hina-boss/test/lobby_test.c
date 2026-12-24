@@ -22,7 +22,7 @@ enum { SOLO, HOST, JOINER };
 typedef struct
 {
     Sim sim;
-    void (*init)(Sim*), (*tick)(float), (*message)(uint64_t, const void*, uint32_t), (*peek)(Peek*), (*trigger)(void), (*yaw)(float*), (*set)(const char*, float);
+    void (*init)(Sim*), (*tick)(float), (*message)(uint64_t, const void*, uint32_t), (*peek)(Peek*), (*yaw)(float*), (*set)(const char*, float);
     int32_t (*damage)(uint32_t, uint32_t, uint64_t, int32_t);
     int (*come)(void);
     int in, hurt, hits, rounds, sentNow, sentMost;
@@ -138,7 +138,7 @@ static Node* Join(const char* so, uint32_t role, float x, float y)
     void* h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     remove(path);
     if (!h) { puts(dlerror()); exit(1); }
-    n->init = dlsym(h, "NodeInit"); n->tick = dlsym(h, "NodeTick"); n->message = dlsym(h, "NodeMessage"); n->peek = dlsym(h, "NodePeek"); n->trigger = dlsym(h, "NodeTrigger");
+    n->init = dlsym(h, "NodeInit"); n->tick = dlsym(h, "NodeTick"); n->message = dlsym(h, "NodeMessage"); n->peek = dlsym(h, "NodePeek");
     n->yaw = dlsym(h, "NodeYaw"); n->set = dlsym(h, "NodeSet"); n->damage = dlsym(h, "NodeDamage"); n->come = dlsym(h, "NodeCome");
     Sim* s = &n->sim;
     s->id = i; s->peer = 7001 + (uint64_t)i; s->role = role; s->mission = 1; s->now = T; s->quiet = !getenv("LOUD");
@@ -195,6 +195,7 @@ int main(int argc, char** argv)
     printf("2 three players: rounds %d %d %d, hits %d %d %d, the same round at most %.2f degrees apart\n", N[0].rounds, N[1].rounds, N[2].rounds, N[0].hits, N[1].hits, N[2].hits, worst);
 
     /* 3: everyone's hits count once, wherever they were fired */
+    for (int i = 0; i < 3; i++) N[i].set("dodge_hits", 0);   /* nothing misses her here */
     while (P(0).step != 2 && P(0).step != 3) Step();
     float before = Total(0);
     for (int k = 0; k < 10; k++) { Shoot(0, 100); Shoot(1, 70); Shoot(2, 30); Run(0.05); }
@@ -224,12 +225,31 @@ int main(int argc, char** argv)
     CHECK(N[0].hurt > h[0] && N[1].hurt > h[1] && N[2].hurt > h[2], "phase 3 spared somebody: %d %d %d", N[0].hurt - h[0], N[1].hurt - h[1], N[2].hurt - h[2]);
     printf("  phase 3, 60 s: damage to the players %d %d %d\n", N[0].hurt - h[0], N[1].hurt - h[1], N[2].hurt - h[2]);
 
-    /* 5: a joined player's trigger makes her dodge */
+    /* 5: five hits by a joined player make her dodge, four do not */
     float a0[3];
     int dodged = 0;
-    for (int k = 0; k < 60 * 60 && !dodged; k++) { if (P(0).step == 3) { memcpy(a0, Boss(0)->at, 12); N[1].trigger(); for (int j = 0; j < 30; j++) Step(); float dx = Boss(0)->at[0] - a0[0], dy = Boss(0)->at[1] - a0[1]; dodged = dx * dx + dy * dy > 36; } else Step(); }
-    CHECK(dodged, "she did not dodge a joined player's trigger");
-    puts("5 a joined player's trigger: she dodges");
+    N[0].set("dodge_hits", 5);
+    for (int round = 0; round < 2; round++)
+    {
+        for (int k = 0; k < 60 * 90 && P(0).step != 10; k++) Step();
+        while (P(0).step != 3) Step();
+        uint32_t was = P(0).dodges;
+        Shoot(1, 1); Run(1.5);   /* whatever she had taken before is spent */
+        for (int k = 0; k < 60 * 60 && P(0).step != 3; k++) Step();
+        was = P(0).dodges;
+        uint32_t had = P(0).hits;
+        for (uint32_t k = had; k < 4; k++) { Shoot(1, 1); Shoot(1, 1); Run(0.1); }   /* two in one frame are one */
+        Run(0.5);
+        CHECK(P(0).dodges == was && P(0).hits == 4, "%u hits, %u dodges after 4", P(0).hits, P(0).dodges - was);
+        memcpy(a0, Boss(0)->at, 12);
+        Shoot(1, 1);
+        for (int j = 0; j < 60 * 30 && P(0).dodges == was; j++) Step();
+        Run(0.4);
+        float dx = Boss(0)->at[0] - a0[0], dy = Boss(0)->at[1] - a0[1];
+        dodged += P(0).dodges == was + 1 && dx * dx + dy * dy > 36;
+    }
+    CHECK(dodged == 2, "she dodged %d times of 2", dodged);
+    puts("5 a joined player's fifth hit: she dodges");
 
     /* 6: her body lags on a joined machine: the mod brings it back */
     g_track = 0;

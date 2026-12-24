@@ -111,7 +111,9 @@ static void VolleyFrame(void)
             float v[3];
             VolleyDir(p, g_volley.n, k, from, to, v);
             float ahead = held ? 0 : 0.6f, at[3] = {from[0] + ahead * v[0], from[1] + ahead * v[1], from[2] + ahead * v[2]};
-            if (RoundFire(at, v) && !k) GunFired(at, v);   /* one flash a volley */
+            if (!RoundFire(at, v) || k) continue;   /* one flash a volley */
+            float aim[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
+            GunFired(at, p->shape == V_ISH ? aim : v);   /* the fan leaves a gun held at its middle */
         }
         g_volley.n++;
         g_volley.left--;
