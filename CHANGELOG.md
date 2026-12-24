@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-24: No Resource Caps 0.2.0 (first release, for HellForge 0.5)
+
+- First release: hold up to 9,999,999 requisition, common, rare and super samples, and medals each. The game's own limits are 50,000, 500, 250, 100 and 250.
+- The limits are in no-resource-caps.ini, one a resource, up to 2,147,483,647 (the most the game can count).
+- The balances at the top of the menus make room for the bigger numbers, and samples show past 999. `wide_numbers = 0` turns that off.
+- Before you turn the mod off, spend down to the game's own limits: without it, whatever is over is lost the next time you earn or spend.
+- For your own profile only, so it works in co-op whether or not others have it (not yet tested with other players).
+
 ## 2026-12-22: Thunderstorm Weather 0.2.1 (first release, for HellForge 0.5)
 
 - First release: thunderstorms as part of the game's own weather. One mission in four gets one, on any planet. It comes in like a sandstorm or a blizzard: the sky darkens, rain sets in, "Thunderstorm In Progress" shows under the compass, and after a few minutes it clears, to return later.
