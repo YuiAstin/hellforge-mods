@@ -155,7 +155,7 @@ static void FightHealth(void)
         g_barrageLeft = 0;
         FightStep(F_WON);
         g_fight.wonAt = g_now;
-        InterlockedIncrement(&g_owed);
+        RewardWin();
         PileStart();
         GiveMod();
         Log("fight: WON: %.0f damage taken, %u sweeps, %u bursts, %u Ishbosheths (%u hits), %u Skybounds (%u shots landed), %u blinks, %u ambushes, %u Lock & Loads, %u dodges (%u hits dodged)", (double)g_fight.lost, g_fight.sweeps, g_fight.bursts, g_fight.ishes, g_fight.ishHits, g_fight.skies, g_fight.skyHits, g_fight.blinks, g_fight.ambushes, g_fight.lls, g_fight.dodges, g_fight.dodgedHits);

@@ -63,11 +63,11 @@ The players win at 25% health left.
 | Samples | 50 common, 25 rare, 15 super | built, paid in play |
 | Lock & Load | the passive as a permanent mod, not upgradable | built: Shared Mods 0.6.0 |
 
-The reward rides on the mission's own report (`src/reward.h`): HellForge's backend saves every `lootedItems` list in it.
+The reward rides on the mission's own report (`kitbase/kb_wallet.h`, amounts in `src/reward.h`): HellForge's backend saves every `lootedItems` list in it.
 
 - It is paid when a mission ends with a report, won or lost. Leaving through the menu sends none, and the win waits for the next report.
 - An entry counts at most 10,000, so 50,000 requisition is five entries.
-- A profile holds at most 50,000 requisition, 500 common, 250 rare and 100 super samples, 250 medals. The rest is lost.
+- A profile holds at most 50,000 requisition, 500 common, 250 rare and 100 super samples, 250 medals. The rest is lost. No Resource Caps raises these limits.
 - Forge Credits do not count in the report. She can drop real piles (`reward_piles`, off) and they can be picked up, but the game reports only piles that level generation placed, so they pay nothing.
 - EXP cannot be paid: the backend works it out itself.
 - HellForge pull request #527 would allow paying at once, without a report.

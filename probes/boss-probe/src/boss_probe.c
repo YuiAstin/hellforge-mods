@@ -73,7 +73,8 @@
  * clear line is looked for on enemies but not on Helldivers, so cover works.
  * 3.6.0: she can drop piles of Forge Credits when she loses (off: the game does not pay for them).
  * 3.7.0: beating her gives Lock & Load, a mod for the Helldiver in Shared Mods.
- * 3.8.0: medals with the rest of the reward. */
+ * 3.8.0: medals with the rest of the reward.
+ * 3.8.1: the reward through the shared kit code (kb_wallet.h). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -87,7 +88,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.8.0"
+#define VERSION "3.8.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -2373,7 +2374,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HookCalc();
     HookBrain();
     ThrowInit();
-    RewardInit(hf, self);
+    RewardInit();
     if (hf->code_matches(game + 0x61E440, "48 8B C4 53 55 48 81 EC B8 00 00 00 3B 15 ?? ?? ?? ?? 49 8B E8 48 8B D9 0F 84")) s_setRot = (SetRotFn)(game + 0x61E440);
     Log("flight: the rotation setter is %s", s_setRot ? "ready" : "NOT the reviewed code: she will not turn");
     if (hf->code_matches(game + 0x8D61C0, "41 56 48 83 ec 20 3b 15 ?? ?? ?? ?? 45 8b f0 4c 8b 15 e2 0a a5 02") &&
