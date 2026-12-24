@@ -51,7 +51,6 @@ Between moves she idles 10 s. A smoke move takes a burst's place at most every 2
 
 - Her gun in her hands, and poses for the strike and the smoke throw.
 - Co-op: her moves and her throw are for the host's Helldiver only.
-- The Lock & Load mod below.
 
 ## End
 
@@ -62,7 +61,7 @@ The players win at 25% health left.
 | Forge Credits, in place of EXP | amount open | not possible yet, see below |
 | Requisition | 50,000 | built, paid in play |
 | Samples | 50 common, 25 rare, 15 super | built, paid in play |
-| Lock & Load | the passive as a permanent mod, not upgradable | open: Shared Mods |
+| Lock & Load | the passive as a permanent mod, not upgradable | built: Shared Mods 0.6.0 |
 
 The reward rides on the mission's own report (`src/reward.h`): HellForge's backend saves every `lootedItems` list in it.
 
