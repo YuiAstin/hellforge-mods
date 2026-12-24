@@ -7,6 +7,6 @@
   "gameplay": false,
   "code": {
     "dll": "no_resource_caps.dll",
-    "sdk": 13
+    "sdk": 17
   }
 }
