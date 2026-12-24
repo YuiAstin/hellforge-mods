@@ -2,8 +2,8 @@
 
 <!-- diataxis: reference -->
 
-Yui's design for the Hina boss, and how far the mod is with it. The code is `probes/boss-probe` (`src/fight.h`); the
-numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md](research/boss-ai.md).
+Yui's design for the Hina boss, and how far the mod is with it. The code is `mods/hina-boss` (`src/hina_boss.c` says
+what is where); the numbers are in `hina-boss.ini`. Her model is a pack of its own: without it she does not come. What the game allows is in [research/boss-ai.md](research/boss-ai.md).
 
 ## Attributes
 
@@ -24,7 +24,7 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 | Her maps | always the same missions on the same maps, picked by `planet_seed` | built: the same 81 missions in several launches |
 | Her entrance | 8 s after the mission's main objectives are done, 20 m ahead of the host | built; the objectives were counted as done by a test key (Ctrl+Alt+O), not yet by playing |
 | After her | extract as usual; a win is paid with the mission | built, not seen with a played mission |
-| Co-op | everyone needs the mod to see the planet; the host's machine brings her in | not tested |
+| Co-op | everyone needs the mod to see the planet; the host's machine brings her in | not tested with players |
 
 She comes once a mission, and also if players leave optional objectives undone. A failed main objective keeps her away.
 
@@ -34,7 +34,7 @@ She comes once a mission, and also if players leave optional objectives undone. 
 |---|---|---|
 | Opening | floats down, then sweeps the field 3 times in a 30 degree arc for each target she sees, enemies before Helldivers, to clear the field | built |
 | Burst (repeats) | 5 shots with spread, then 10 s idle | built |
-| Dodge (while idle) | on a trigger pull her hurt box is off and she moves very fast in a direction with no obstacle | built for the local player's trigger |
+| Dodge (while idle) | on a trigger pull her hurt box is off and she moves very fast in a direction with no obstacle | built for every player's trigger; not seen in play |
 
 ## Phase 2: 90% health
 
@@ -59,11 +59,25 @@ She comes once a mission, and also if players leave optional objectives undone. 
 
 Between moves she idles 10 s. A smoke move takes a burst's place at most every 20 s, the two in turn.
 
+## Co-op
+
+Built, and tested in a simulated lobby only (`mods/hina-boss/test/lobby_test.c`). No real lobby has played it.
+
+| What | How |
+|---|---|
+| Who runs her | the host. If the host leaves, the next host goes on from the health and phase it last heard |
+| Her targets | every Helldiver, with all her moves |
+| Her shots | each machine fires the same volley from one shared seed; each player is hurt by their own machine's copy |
+| Hits on her | each machine counts its own player's and reports the sum to the host |
+| Skybound's throw | done on the machine of whoever she catches, which answers the host |
+| Health bar | a shared row, so a late joiner sees it too |
+| Reward | each machine pays its own player; nobody who joins after the win is paid |
+
 ## Open
 
 - Poses for the strike and the smoke throw. The gun's hold is a stand-in in `animations/hina.json` until Yui animates her.
 - The gun turns about its grip to follow her aim; her arms stay in the hold.
-- Co-op: her moves and her throw are for the host's Helldiver only. Her gun's sound and flash play on the host's machine only.
+- Her health is the same for one player or four.
 
 ## End
 
