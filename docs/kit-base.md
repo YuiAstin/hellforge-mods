@@ -56,6 +56,7 @@ kitbase/                 source of truth (header-only)
                          back; magazines and backpack ammunition (W's King of Hearts, Hina's gun)
   kb_offhand.h           layer 2: a model in her other hand, hung on one of her joints by the engine's unit link
   kb_guard.h             layer 2: a hit on her before it lands: a share of it, a leap's landing, a fatal hit
+  kb_wallet.h            layer 2: her player's balances, payments that stay spent, rewards that stay earned
   hud/bindings.lua       HUD: key bindings (Mod Bindings Menu) the always-show-cooldowns option and the roster picker
                          (both left off the Mod Options Menu when the options screen is there: its HUD row and character column)
   hud/list.lua           HUD: finding the open stratagem list to sit beside
@@ -357,6 +358,29 @@ A second sword or gun that is only a model: a unit with no physics and no entity
   hand in Assault with her pistol out. A look only: the copy does not fire. Played by Yui (0.5.41, 0.5.42): the gun is in
   her hand and physics does not pull it away; an AR-59 Suppressor's 3 attachments were copied with it; in first
   person it hangs on the first-person arms.
+
+## The wallet (kb_wallet.h)
+
+Requisition, samples and medals belong to HellForge's profile. A change made in the game alone is lost at the next reply
+from the session's backend. These calls go through requests it takes, so they stay.
+
+| Call | What it does |
+|---|---|
+| `KbWalletInit()` | Readies balances and payments. 0 on another build of the game. |
+| `KbBalance(mix, &at)`, `KbRequisition()`, `KbCommon()` | What the player holds, or -1 when it can't be read. |
+| `KbPaySend(currency, amount)` | Sends one payment and returns what it asks for. One at a time. |
+| `KbPayAnswer()` | 0 while waiting, 1 paid, -1 refused with nothing taken. |
+| `KbRewardInit("myModReward")` | Readies rewards, under a name of the mod's own. |
+| `KbReward(mix, amount)` | Owes an amount, paid with the next mission report. |
+| `KbRewardClear()` | Forgets what is owed. |
+
+- **Payments:** requisition in steps of 10 and common samples in steps of 10, at most 5,000 and 1,000 at once. On the game
+  thread only. A larger price is paid in parts: keep each paid part, as Shared Mods' shop does.
+- **Rewards:** any of the five currencies, up to the player's limit for each. Forge Credits and EXP can't be given.
+- **Co-op:** a payment is the local player's own. A reward is paid on the machine whose game builds the mission report.
+  Not yet tested with other players.
+- **When HellForge has its own calls for this,** change this header and not the mods.
+- **Users:** Shared Mods' shop (payments), the Hina boss (rewards).
 
 ## The shared hit hook
 
