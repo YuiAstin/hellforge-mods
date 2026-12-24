@@ -16,7 +16,7 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.2.0"
 #define MOST 2147483647u    /* the game keeps amounts as signed 32-bit numbers: one more reads as -2147483648 */
 #define REMOVE_ITEM 0x136F5E0u
 #define PROGRESSION 0x347CEF8u
@@ -40,6 +40,7 @@ static FILE* Open(const char* path, const wchar_t* mode)
     wchar_t w[MAX_PATH * 2];
     return MultiByteToWideChar(CP_UTF8, 0, path, -1, w, MAX_PATH * 2) ? _wfopen(w, mode) : NULL;
 }
+static int s_bar = 1;                   /* wallet_bar.h */
 static void ReadIni(void)
 {
     char path[MAX_PATH * 2], line[256], key[64];
@@ -49,8 +50,11 @@ static void ReadIni(void)
     if (!f) { Log("no-resource-caps.ini not found: the built-in limits"); return; }
     while (fgets(line, sizeof line, f))
         if (sscanf(line, " %63[a-z_] = %lf", key, &v) == 2)
+        {
+            if (!strcmp(key, "wide_numbers")) s_bar = v != 0;
             for (int i = 0; i < RES; i++)
                 if (!strcmp(key, g_res[i].key)) g_res[i].cap = v < 0 ? 0 : v > MOST ? MOST : (uint32_t)v;
+        }
     fclose(f);
 }
 
@@ -127,9 +131,18 @@ static int Get(uintptr_t at, void* out, size_t size) { return at && hf->read(at,
 /* The game's list. At login it is read first and the inventory after it, cut to the caps the list has by then: so the caps
  * go in as soon as the list is there. Looked at every update, for a second login from the title screen. Its places are as
  * RemoveItemAmount's code has them now (HellForge moves the list). */
+static uint32_t g_count, g_index, g_records, g_place[RES];
+/* how much of a resource the player holds, 0 when it can't be read */
+static int64_t Held(int i)
+{
+    uintptr_t p = 0;
+    uint32_t e[2];
+    int32_t n = 0;
+    return g_records && Get(game + PROGRESSION, &p, 8) && Get(p + g_index + g_place[i] * 24ull, e, 8) && e[1] == g_res[i].mix && Get(p + g_records + e[0] * 0xB8ull + 0xB0, &n, 4) ? n : 0;
+}
+#include "wallet_bar.h"
 static void Tick(HfMod* mod, float dt, void* user)
 {
-    static uint32_t count, index, records, place[RES];
     static int known, told, off;
     (void)mod; (void)dt; (void)user;
     if (off || !game) return;
@@ -138,7 +151,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (!known)
     {
         if (!Get(game + PROGRESSION, &p, 8) || !p) return;
-        if (!hf->code_matches(f, "85 d2 0f 84 91 00 00 00 53 48 83 ec 20 44 8b 91") || !Get(f + 0x10, &count, 4) || !Get(f + 0x25, &index, 4) || !Get(f + 0x59, &records, 4))
+        if (!hf->code_matches(f, "85 d2 0f 84 91 00 00 00 53 48 83 ec 20 44 8b 91") || !Get(f + 0x10, &g_count, 4) || !Get(f + 0x25, &g_index, 4) || !Get(f + 0x59, &g_records, 4))
         {
             off = 1;
             Log("the game's item list is not the reviewed one: more is saved, but the game does not show it");
@@ -146,15 +159,15 @@ static void Tick(HfMod* mod, float dt, void* user)
         }
         known = 1;
     }
-    if (!Get(game + PROGRESSION, &p, 8) || !p || !Get(p + count, &n, 4) || !n || n > 65536) return;
+    if (!Get(game + PROGRESSION, &p, 8) || !p || !Get(p + g_count, &n, 4) || !n || n > 65536) return;
     int all = 1;
     for (int i = 0; i < RES; i++)
     {
         uint32_t cap;
-        if (place[i] >= n || !Get(p + index + place[i] * 24ull, e, 8) || e[1] != g_res[i].mix)
-            for (place[i] = 0; place[i] < n; place[i]++) if (Get(p + index + place[i] * 24ull, e, 8) && e[1] == g_res[i].mix) break;
-        if (place[i] >= n) { all = 0; continue; }
-        uintptr_t at = p + records + e[0] * 0xB8ull + 0x18;
+        if (g_place[i] >= n || !Get(p + g_index + g_place[i] * 24ull, e, 8) || e[1] != g_res[i].mix)
+            for (g_place[i] = 0; g_place[i] < n; g_place[i]++) if (Get(p + g_index + g_place[i] * 24ull, e, 8) && e[1] == g_res[i].mix) break;
+        if (g_place[i] >= n) { all = 0; continue; }
+        uintptr_t at = p + g_records + e[0] * 0xB8ull + 0x18;
         if (Get(at, &cap, 4) && cap == g_res[i].was && cap != g_res[i].cap) *(uint32_t*)at = g_res[i].cap;
     }
     if (told || !all || hf->game_state(self) != HF_STATE_SHIP) return;
@@ -163,8 +176,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     {
         uint32_t cap = 0;
         int32_t held = 0;
-        if (!Get(p + index + place[i] * 24ull, e, 8)) continue;
-        uintptr_t r = p + records + e[0] * 0xB8ull;
+        if (!Get(p + g_index + g_place[i] * 24ull, e, 8)) continue;
+        uintptr_t r = p + g_records + e[0] * 0xB8ull;
         Get(r + 0x18, &cap, 4);
         Get(r + 0xB0, &held, 4);
         Log("%s: %d held, at most %u (the game's own %u)", g_res[i].key, held, cap, g_res[i].was);
@@ -175,7 +188,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     size_t size = 0;
     (void)mod; (void)event; (void)user;
     game = hf->module_base("game.dll", &size);
-    if (size != 74727424u) { game = 0; Log("game.dll is not build 25480438: the game does not show what is over its own caps"); }
+    if (size != 74727424u) { game = 0; Log("game.dll is not build 25480438: the game does not show what is over its own caps"); return; }
+    if (s_bar) BarInstall();
 }
 
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
