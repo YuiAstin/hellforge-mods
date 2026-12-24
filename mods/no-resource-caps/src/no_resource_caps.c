@@ -16,8 +16,8 @@
 #include <windows.h>
 #include "hellforge_mod.h"
 
-#define VERSION "0.1.0"
-#define MOST 999999999u     /* the game keeps amounts as signed 32-bit numbers */
+#define VERSION "0.1.1"
+#define MOST 2147483647u    /* the game keeps amounts as signed 32-bit numbers: one more reads as -2147483648 */
 #define REMOVE_ITEM 0x136F5E0u
 #define PROGRESSION 0x347CEF8u
 
