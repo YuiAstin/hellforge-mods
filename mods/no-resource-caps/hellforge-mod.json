@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.no-resource-caps",
+  "name": "No Resource Caps",
+  "version": "0.1.0",
+  "description": "Hold as much requisition, samples and medals as you like. The limits are in no-resource-caps.ini. Before you turn it off, spend down to the game's own limits (50,000 requisition, 500 / 250 / 100 samples, 250 medals): without the mod, whatever is over is lost the next time you earn or spend. Works in co-op, for your own profile.",
+  "gameplay": false,
+  "code": {
+    "dll": "no_resource_caps.dll",
+    "sdk": 13
+  }
+}
