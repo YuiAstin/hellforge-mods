@@ -75,7 +75,8 @@
  * 3.7.0: beating her gives Lock & Load, a mod for the Helldiver in Shared Mods.
  * 3.8.0: medals with the rest of the reward.
  * 3.8.1: the reward through the shared kit code (kb_wallet.h).
- * 3.9.0: her gun in her hands, with the MG-43's sounds and muzzle flash (gun.h). */
+ * 3.9.0: her gun in her hands, with the MG-43's sounds and muzzle flash (gun.h).
+ * 3.10.0: her own planet on the galactic map, where she comes down once the main objectives are done (planet.h). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -89,7 +90,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.9.0"
+#define VERSION "3.10.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -2203,6 +2204,8 @@ static void SpawnFrame(void)
         had ? "" : "(not yet in the faction map) ", before, g_pendingMask, ok ? "written" : "NOT written: retried every 0.5 s", per);
 }
 
+#include "planet.h"
+
 static void KeyRemove(void)
 {
     if (!g_boss.entity) { Log("Ctrl+Alt+J: no boss out"); return; }
@@ -2285,6 +2288,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     uint8_t running = 0;
     int was = g_inMission;
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
+    PlanetFrame();
     if (!g_inMission)
     {
         if (was) { memset(&g_fight, 0, sizeof g_fight); g_gunIn = 0; BarFrame(); memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); HeldForget(); FlyStop(); g_brained = 0; g_pending = 0; g_roundIn = g_blastIn = g_boltsIn = 0; g_grenWhen = 0; g_barrageLeft = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
@@ -2337,6 +2341,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         int f = mods && (GetAsyncKeyState('F') & 0x8000);
         if (f && !fPrev) KeyFly();
         fPrev = f;
+        if (mods && (GetAsyncKeyState('O') & 0x8000) && !g_planetSkip) { g_planetSkip = 1; Log("planet: Ctrl+Alt+O: the main objectives count as done"); }
     }
     DrainAbilities();
     SpawnFrame();
@@ -2381,6 +2386,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HookBrain();
     ThrowInit();
     RewardInit();
+    PlanetHook();
     if (hf->code_matches(game + 0x61E440, "48 8B C4 53 55 48 81 EC B8 00 00 00 3B 15 ?? ?? ?? ?? 49 8B E8 48 8B D9 0F 84")) s_setRot = (SetRotFn)(game + 0x61E440);
     Log("flight: the rotation setter is %s", s_setRot ? "ready" : "NOT the reviewed code: she will not turn");
     if (hf->code_matches(game + 0x8D61C0, "41 56 48 83 ec 20 3b 15 ?? ?? ?? ?? 45 8b f0 4c 8b 15 e2 0a a5 02") &&
@@ -2409,6 +2415,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log(g_hinaFlyRes ? "Hina's flying copy: 0x%016llX" : "Hina's flying copy was refused (0x%016llX): the walking one is lifted", (unsigned long long)g_hinaFlyRes);
     BoltsInit(api, mod);
     FightConfig();
+    PlanetInit(api, mod);
     GunInit(api, mod);
     BarInit(api, mod);
     if (hf_hook_StartAbility(mod, (HfFn_StartAbility)StartDetour, (HfFn_StartAbility*)&s_start, 0)) Log("StartAbility by name refused: hooked by address once the game loads");
