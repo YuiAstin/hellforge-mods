@@ -12,7 +12,8 @@ what is where); the numbers are in `hina-boss.ini`. Her model is a pack of its o
 | Health | 40,000 | built |
 | Shield | 40,000 more that count as health: phases and the win go by the two together (80,000); a phase never goes back. Refills 300 a second after 300 s without damage, against kiting | built |
 | Enemies | their damage counts in full; none spawn while she is out | built |
-| Gun | the playable Hina's machine gun and stats, but armour penetration 10; always in her hands, no reload, unlimited ammo | built: her own model's gun, held in both hands, with the MG-43's firing sound and muzzle flash (`src/gun.h`) |
+| Gun | the playable Hina's machine gun and stats, but armour penetration 10; always in her hands, no reload, unlimited ammo | built: her own model's gun, held in both hands, with the MG-43's bullets, firing sound and muzzle flash (`src/gun.h`) |
+| Side | an enemy to every character kit, and never an ally for their shields and buffs | built: her entity has no base, because the kits spare any copy of a SEAF |
 | Movement | does not move while shooting | built |
 | Cover | looks for a clear line to enemies before she fires, never to Helldivers | built |
 
@@ -22,8 +23,8 @@ what is where); the numbers are in `hina-boss.ini`. Her model is a pack of its o
 |---|---|---|
 | Planet | Gehenna, in the Xi Tauri sector: a volcanic world held by Automatons, always at war, with the game's own operations | built (`src/planet.h`); name and enemy are settings |
 | Her maps | always the same missions on the same maps, picked by `planet_seed` | built: the same 81 missions in several launches |
-| Her entrance | 8 s after the mission's main objectives are done, 20 m ahead of the host | built; the objectives were counted as done by a test key (Ctrl+Alt+O), not yet by playing |
-| After her | extract as usual; a win is paid with the mission | built, not seen with a played mission |
+| Her entrance | 8 s after the mission's main objectives are done, 20 m ahead of the host | built; played |
+| After her | extract as usual; a win is paid with the mission | built, played |
 | Co-op | everyone needs the mod to see the planet; the host's machine brings her in | not tested with players |
 
 She comes once a mission, and also if players leave optional objectives undone. A failed main objective keeps her away.
@@ -34,7 +35,7 @@ She comes once a mission, and also if players leave optional objectives undone. 
 |---|---|---|
 | Opening | floats down, then sweeps the field 3 times in a 30 degree arc for each target she sees, enemies before Helldivers, to clear the field | built |
 | Burst (repeats) | 5 shots with spread, then 10 s idle | built |
-| Dodge (while idle) | on a trigger pull her hurt box is off and she moves very fast in a direction with no obstacle | built for every player's trigger; not seen in play |
+| Dodge (while idle) | on a trigger pull her hurt box is off and she moves very fast in a direction with no obstacle | built for every player's trigger; played solo |
 
 ## Phase 2: 90% health
 
@@ -85,7 +86,7 @@ The players win at 25% health left.
 
 | Reward | Amount | State |
 |---|---|---|
-| Medals, in place of EXP and Forge Credits | 25 | built, not yet paid in play |
+| Medals, in place of EXP and Forge Credits | 25 | built, paid in play |
 | Requisition | 50,000 | built, paid in play |
 | Samples | 50 common, 25 rare, 15 super | built, paid in play |
 | Lock & Load | the passive as a permanent mod, not upgradable | built: Shared Mods 0.6.0 |

@@ -24,7 +24,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -37,8 +37,18 @@
 #define HINA_UNIT "yui/hina-boss/hina"
 #define HER_SIDE 16u   /* a side of her own: the enemies, the SEAF and the players' sentries all fight her */
 static const HfSet kHealthSet[] = {{HF_FIELD(Health, health), HF_I32(2000)}, {0}};
-static const HfEntityPart kFlyParts[] = {{"#318", HF_ENTITY_WATCHER}, {0}};
-static const HfEntityDef kHina = {.size = sizeof(HfEntityDef), .name = "yui/hina-boss/hina_flying", .base = TROOPER, .unit = HINA_UNIT, .behaviour_id = 22u, .parts = kFlyParts, .set = kHealthSet};
+/* Every component of the trooper, one by one, and no base: the character kits take a copy of a SEAF for a friend, and so
+ * would neither hit her nor count her as an enemy. 318, how it moves, is the flying Watcher's. */
+#define P(n) {"#" #n, TROOPER}
+static const HfEntityPart kParts[] = {
+    P(3), P(12), P(23), P(50), P(52), P(59), P(77), P(88), P(89), P(90),
+    P(104), P(107), P(121), P(122), P(129), P(137), P(146), P(152), P(158), P(159),
+    P(181), P(189), P(191), P(192), P(198), P(207), P(218), P(220), P(224), P(230),
+    P(234), P(235), P(241), P(244), P(257), P(262), P(263), P(273), P(275), P(280),
+    P(282), P(284), P(287), P(290), P(302), P(303), P(307), P(310), P(311), P(322),
+    {"#318", HF_ENTITY_WATCHER}, {0}};
+#undef P
+static const HfEntityDef kHina = {.size = sizeof(HfEntityDef), .name = "yui/hina-boss/hina_flying", .unit = HINA_UNIT, .behaviour_id = 22u, .parts = kParts, .set = kHealthSet};
 static HfRef g_res;
 
 /* her, on every machine: entity 0 while she is not here; fight: this fight's number, the same for the whole lobby */

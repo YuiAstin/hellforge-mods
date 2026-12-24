@@ -11,7 +11,7 @@ static void RoundInit(const HfApi* api, HfMod* mod)
     hurt.name = "yui/hina-boss/gun_damage";
     g_roundHurt = api->add_damage(mod, &hurt);
     HfProjectile p = {sizeof p};
-    p.base = 226u;   /* the APW-1's: a trail that can be seen coming */
+    p.base = HF_PROJECTILE_MG43_MACHINE_GUN;
     p.name = "yui/hina-boss/gun_round";
     p.damage = g_roundHurt;
     g_round = api->add_projectile(mod, &p);
@@ -32,7 +32,7 @@ static void RoundRows(HfMod* mod, HfEvent event, void* user)
 }
 static void RoundFrame(void)
 {
-    if (!g_roundIn && g_roundRow && g_boss.entity && KbLoadFor(HF_ENTITY_APW1_ANTIMATERIEL_RIFLE) == HF_PACKAGE_RESIDENT) g_roundIn = 1;
+    if (!g_roundIn && g_roundRow && g_boss.entity && KbLoadFor(HF_ENTITY_MG43_MACHINE_GUN) == HF_PACKAGE_RESIDENT) g_roundIn = 1;
 }
 static int RoundFire(const float at[3], const float dir[3])
 {

@@ -122,7 +122,7 @@ static void PlanetFrame(void)
     if (at[1] != (uint32_t)c_planetIndex) return;
     /* what every machine needs of her is loaded well before she comes */
     KbLoadFor(g_res);
-    KbLoadFor(HF_ENTITY_APW1_ANTIMATERIEL_RIFLE);
+    KbLoadFor(HF_ENTITY_MG43_MACHINE_GUN);
     KbLoadFor(HF_ENTITY_G3_SMOKE);
     if (!g_lead) return;
     if (!g_planet.here) { g_planet.here = 1; Log("planet: a mission on her planet"); }
