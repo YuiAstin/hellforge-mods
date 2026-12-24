@@ -24,7 +24,7 @@ static const struct { const char* name; float* f; int* i; float lo, hi; } kConfi
     {"smoke_cooldown", &c_smokeCd, NULL, 0, 600}, {"smoke_hide", &c_hide, NULL, 0, 10}, {"blink_behind", &c_behind, NULL, 2, 30}, {"blink_pause", &c_pause, NULL, 0, 5},
     {"blink_shots", NULL, &c_blinkShots, 1, 500}, {"prone_head", &c_prone, NULL, 0, 2}, {"ambush_from", &c_ambush, NULL, 3, 40},
     {"ll_cooldown", &c_llCd, NULL, 0, 600}, {"ll_buff", &c_llBuff, NULL, 0, 5}, {"ll_seconds", &c_llS, NULL, 0, 120},
-    {"reward_requisition", NULL, &c_payReq, 0, 50000}, {"reward_common", NULL, &c_payCommon, 0, 500}, {"reward_rare", NULL, &c_payRare, 0, 250}, {"reward_super", NULL, &c_paySuper, 0, 100},
+    {"reward_requisition", NULL, &c_payReq, 0, 50000}, {"reward_common", NULL, &c_payCommon, 0, 500}, {"reward_rare", NULL, &c_payRare, 0, 250}, {"reward_super", NULL, &c_paySuper, 0, 100}, {"reward_piles", NULL, &c_payPiles, 0, 40},
     {"spray_spread", &c_spraySpread, NULL, 0, 45}, {"tired_least", &c_tired0, NULL, 0, 60}, {"tired_most", &c_tired1, NULL, 0, 60},
 };
 static void FightConfig(void)
@@ -137,6 +137,7 @@ static float FightHurt(float amount, int players)
     g_fight.lost += amount;
     return 0.01f;
 }
+static void PileStart(void);
 static void FightHealth(void)
 {
     if (!g_fight.on || !g_boss.entity || g_fight.step == F_WON) return;
@@ -155,6 +156,7 @@ static void FightHealth(void)
         FightStep(F_WON);
         g_fight.wonAt = g_now;
         InterlockedIncrement(&g_owed);
+        PileStart();
         Log("fight: WON: %.0f damage taken, %u sweeps, %u bursts, %u Ishbosheths (%u hits), %u Skybounds (%u shots landed), %u blinks, %u ambushes, %u Lock & Loads, %u dodges (%u hits dodged)", (double)g_fight.lost, g_fight.sweeps, g_fight.bursts, g_fight.ishes, g_fight.ishHits, g_fight.skies, g_fight.skyHits, g_fight.blinks, g_fight.ambushes, g_fight.lls, g_fight.dodges, g_fight.dodgedHits);
     }
 }
@@ -284,6 +286,73 @@ static int LyingDown(void)
     return u && UnitNode(u, 0, feet) && UnitNode(u, NODE_HEAD, head) && head[2] - feet[2] < c_prone;
 }
 static void Smoke(const float at[3]) { memcpy(g_fight.smokeAt, at, sizeof g_fight.smokeAt); g_fight.smokeAt[2] += 0.2f; g_fight.smokeDue = 1; }
+
+/* ---- the Forge Credits she drops ----
+ * The game's own piles, on the ground round where she lost, or round the player when a wall, a fence or a drop is in
+ * between. Off by default: the game reports a pile (and so has it paid) only when
+ * its place is on the list level generation made (0x12E6CE0), and these are not on it. */
+static struct { int left, n, asked; float at[3]; uint32_t unit; double next, until; } g_piles;
+/* The piles' package is one the game loads only for a mission with such a pile in it, and hf->load_package does not know
+ * it: asked of the game itself, once a win. */
+static int PilePackage(void)
+{
+    uint64_t pkg = KbPackageOf(HF_ENTITY_SUPER_CREDITS);
+    HfFn_PackageHasLoaded loaded = hf_fn_PackageHasLoaded(self);
+    HfFn_RequestPackages request = hf_fn_RequestPackages(self);
+    HfPackageSystem* system = hf_global_PackageSystem(self);
+    if (!pkg) return HF_PACKAGE_RESIDENT;
+    if (!loaded || !request || !system) return 0;
+    if (loaded(pkg) == 1) return HF_PACKAGE_RESIDENT;
+    if (!g_piles.asked)
+    {
+        /* the game's list of held packages has no overflow path: ask only while a quarter of it is free */
+        uint32_t used = 0;
+        for (uint32_t i = 0; i < system->capacity && system->capacity <= 65536; i++)
+        {
+            uint64_t key = 0;
+            if (ReadAt((uintptr_t)system->map + 16 * (uintptr_t)i, &key, 8) && key) used++;
+        }
+        if (!used || used * 4 >= system->capacity * 3) return 0;
+        g_piles.asked = 1;
+        request(system, &pkg, 1);
+    }
+    return HF_PACKAGE_LOADING;
+}
+static void PileStart(void)
+{
+    float p[3], me[3];
+    uint32_t you = atomic_load(&g_avatar);
+    memset(&g_piles, 0, sizeof g_piles);
+    if (c_payPiles < 1 || !PosOf(g_boss.entity, p)) return;
+    g_piles.unit = UnitOf(g_boss.entity);
+    p[2] = GroundZ(p, p[2], 1.5f, g_piles.unit);
+    if (you && Alive(you) && PosOf(you, me))
+    {
+        float from[3] = {me[0], me[1], me[2] + 0.6f}, to[3] = {p[0], p[1], p[2] + 0.6f};
+        if (fabsf(p[2] - me[2]) > 5 || !Clear(from, to, UnitOf(you), 0)) memcpy(p, me, sizeof p);
+    }
+    memcpy(g_piles.at, p, sizeof p);
+    g_piles.left = c_payPiles;
+    g_piles.until = g_now + 20;
+}
+static void PileFrame(void)
+{
+    if (g_piles.left < 1 || g_now < g_piles.next) return;
+    if (!g_inMission || g_now > g_piles.until) { Log("reward: %d piles could not be dropped", g_piles.left); g_piles.left = 0; return; }
+    int r = PilePackage();
+    if (r == HF_PACKAGE_LOADING) return;
+    if (r != HF_PACKAGE_RESIDENT) { Log("reward: the piles' package did not load (%d)", r); g_piles.left = 0; return; }
+    /* a widening spiral: no two in one place */
+    float a = 2.4f * (float)g_piles.n, reach = 1.2f + 0.35f * (float)g_piles.n;
+    float s[3] = {g_piles.at[0] + cosf(a) * reach, g_piles.at[1] + sinf(a) * reach, g_piles.at[2]};
+    s[2] = GroundZ(s, s[2], 2, g_piles.unit) + 0.15f;
+    if (fabsf(s[2] - g_piles.at[2]) > 3) s[2] = g_piles.at[2] + 0.15f;
+    uint32_t e = KbSpawnEntity(HF_ENTITY_SUPER_CREDITS, s, "a pile of Forge Credits");
+    g_piles.n++;
+    g_piles.left--;
+    g_piles.next = g_now + 0.12;
+    if (!g_piles.left) Log("reward: %d piles of Forge Credits dropped at %.1f %.1f %.1f (the last is entity %u)", g_piles.n, (double)g_piles.at[0], (double)g_piles.at[1], (double)g_piles.at[2], e);
+}
 
 /* ---- the bar at the top: her health, then the shield as the part that grows back, with the phases' marks ---- */
 static int g_barScreen, g_barOpen;

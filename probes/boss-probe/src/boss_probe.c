@@ -70,7 +70,8 @@
  * 3.3.0: the two smoke moves of phase 2, and Lock & Load in phase 3.
  * 3.4.0: a win pays requisition and samples with the mission's report (reward.h).
  * 3.5.0, after Yui's first whole fight: Skybound goes for where you stood, the shield counts as health, AP 10, and a
- * clear line is looked for on enemies but not on Helldivers, so cover works. */
+ * clear line is looked for on enemies but not on Helldivers, so cover works.
+ * 3.6.0: she can drop piles of Forge Credits when she loses (off: the game does not pay for them). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -84,7 +85,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.5.0"
+#define VERSION "3.6.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -2346,6 +2347,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     FightHealth();
     if (g_fight.step == F_WON && g_fight.on && g_boss.entity && g_now - g_fight.wonAt > 4) { Log("fight: she leaves"); KeyRemove(); }
     SmokeFrame();
+    PileFrame();
     BarFrame();
     BarrageFrame();
     GrenadeFrame();
