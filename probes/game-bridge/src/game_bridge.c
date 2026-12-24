@@ -15,6 +15,8 @@
  * mem <name> <size hex> <rva hex> [offset hex ...] (game data to mem\<name>.bin: the address, then for each offset the
  * pointer there plus it); find <value hex> (where memory holds a 64-bit value, to mem\find-<n>.txt); sky (the weather event's state);
  * title (from the title screen to the ship)
+ * props [radius] (what stands near you, to props.txt); look (what you look at); place <unit resource> <m ahead> <m right> [up] [degrees];
+ * block <m ahead> <m right> <wide> <deep> [degrees] [material] (enemies path round it); unplace (all of them away); track <entity> <seconds> (to track.txt); go <entity> <m ahead> <m right> (sends it there);
  * menu <number> (opens a ship screen: 5 the armory, 8 ship management, 9 acquisitions, 22 weapon customization)
  * (starts a mission without the war table or the Hellpods, alone in the session only). Only these: the file cannot make the game do anything else. Never shipped with a release. */
 #include <math.h>
@@ -27,7 +29,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.8"
+#define VERSION "0.7.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -862,6 +864,8 @@ static void Sky(unsigned long long n)
            (unsigned long long)Quad(id), v[1] & 255, (double)p[0], v[3], v[4], (double)p[1]);
 }
 
+#include "map.h"
+
 static void Do(unsigned long long n, char* line)
 {
     char cmd[32] = "", a1[128] = "", a2[128] = "";
@@ -1003,6 +1007,7 @@ static void Do(unsigned long long n, char* line)
             if (g_traceCount[i]) len += snprintf(counts + len, sizeof counts - len, "%s%s %ld", len ? "; " : "", kTrace[i].name, (long)g_traceCount[i]);
         Answer(n, 1, "trace %s (%d hooked); calls so far: %s", g_traceOn ? "on" : "off", g_traceHooked, len ? counts : "none");
     }
+    else if (MapDo(n, cmd, a1, a2, line)) ;
     else if (!strcmp(cmd, "mission")) Mission(n, line);
     else if (!strcmp(cmd, "mem")) Mem(n, line);
     else if (!strcmp(cmd, "sky")) Sky(n);
@@ -1125,6 +1130,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     ShotFrame();
     FindFrame();
     TraceDrain();
+    MapFrame();
+    MapGoFrame();
     if (g_clock >= aliveAt) { aliveAt = g_clock + 2; Alive(); }
     if (g_clock >= pollAt) { pollAt = g_clock + 0.2; Poll(); }
 }
@@ -1147,6 +1154,7 @@ static void GameLoaded(HfMod* mod, HfEvent event, void* user)
     game = (uintptr_t)GetModuleHandleA("game.dll");
     exe = (uintptr_t)GetModuleHandleA(NULL);
     KbOffInstall();
+    MapInstall();
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
