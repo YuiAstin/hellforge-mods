@@ -5,6 +5,7 @@
  * parked; the game starts there without the planet too. Everyone in a lobby needs
  * the mod to see the planet; the host's machine brings her in. */
 #define PLANET_PARSE 0x1071A10     /* game.dll: (json, status, error) reads a war status; 1 when it is whole */
+#define PLANET_BOARD 0x11E3C10     /* game.dll: GenerateCampaignPlanetMissions (board, war, random) */
 #define PLANET_WAR 0x347CEE8       /* game.dll: the war's state */
 #define PLANET_CHOSEN 0x17A298     /* war: two planet indices, the ship's and the operation's */
 #define PLANET_OBJECTIVES 0x3326DA0 /* game.dll: ObjectiveManager; +0x24 count, +0x60 instances of 0x1078 */
@@ -72,6 +73,21 @@ static void PlanetName(void)
         hf->write(row + 0xD0, &text, 4);
     }
 }
+/* The missions on offer are drawn from one random state, made of the war's time and the planet: with a state of our own she
+ * always has the same missions on the same maps, for everyone. planet_seed picks the set; 0 lets the war choose. */
+static HfFn_GenerateCampaignPlanetMissions s_planetBoard;
+static void PlanetBoard(void* board, void* war, void* random)
+{
+    uint32_t planet = 0;
+    uint64_t was = 0, seed = (uint32_t)c_planetSeed * UINT64_C(0x9E3779B97F4A7C15);
+    if (c_planetSeed && random && ReadAt((uintptr_t)board + 0x2788, &planet, 4) && planet == (uint32_t)c_planetIndex)
+    {
+        memcpy(&was, random, 8);
+        memcpy(random, &seed, 8);
+        Log("planet: its missions are drawn from %d (the war's was %llX)", c_planetSeed, (unsigned long long)was);
+    }
+    s_planetBoard(board, war, random);
+}
 /* Main objectives (class 0) of the mission: how many there are, and how many are completed (state 2) */
 static int PlanetObjectives(int* done)
 {
@@ -131,6 +147,8 @@ static void PlanetInit(const HfApi* api, HfMod* mod)
 static void PlanetHook(void)
 {
     if (!c_planet) return;
+    if (!hf->code_matches(game + PLANET_BOARD, "40 55 53 41 54 41 55 41 56 41 57 48 8D 6C 24 E8 48 81 EC 18 01 00 00 48 8B 05 E2 83 45 01 48 33 C4 48 89 45") ||
+        hf->hook(self, game + PLANET_BOARD, (void*)PlanetBoard, (void**)&s_planetBoard)) Log("planet: its missions could not be fixed: they change with the war");
     if (!hf->code_matches(game + PLANET_PARSE, "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08 55 57 41 55 41 56 41 57 48 8b ec 48 83 ec 50 41 8b 98 04 05 00 00") ||
         hf->hook(self, game + PLANET_PARSE, (void*)PlanetParse, (void**)&s_planetParse)) { s_planetParse = NULL; Log("planet: OFF (the war status could not be hooked)"); }
 }

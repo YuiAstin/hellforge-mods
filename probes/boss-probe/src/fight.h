@@ -10,11 +10,11 @@ static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share
 static int c_skyShots = 3, c_spray = 250, c_blinkShots = 20;
 #include "reward.h"
 /* her planet (planet.h) */
-static int c_planet = 1, c_planetIndex = 264, c_planetOwner = 3;
+static int c_planet = 1, c_planetIndex = 264, c_planetOwner = 3, c_planetSeed = 1;
 static float c_planetX = -0.39f, c_planetY = -0.65f, c_planetWait = 8;
 static char c_planetName[48] = "GEHENNA";
 static const struct { const char* name; float* f; int* i; float lo, hi; } kConfig[] = {
-    {"planet", NULL, &c_planet, 0, 1}, {"planet_index", NULL, &c_planetIndex, 1, 500}, {"planet_owner", NULL, &c_planetOwner, 2, 4}, {"planet_x", &c_planetX, NULL, -1, 1},
+    {"planet", NULL, &c_planet, 0, 1}, {"planet_index", NULL, &c_planetIndex, 1, 500}, {"planet_seed", NULL, &c_planetSeed, 0, 999999}, {"planet_owner", NULL, &c_planetOwner, 2, 4}, {"planet_x", &c_planetX, NULL, -1, 1},
     {"planet_y", &c_planetY, NULL, -1, 1}, {"planet_wait", &c_planetWait, NULL, 0, 120},
     {"fight", NULL, &c_fight, 0, 1}, {"boss_hp", &c_hp, NULL, 100, 1e7f}, {"boss_shield", &c_shield, NULL, 0, 1e7f}, {"shield_rate", &c_rate, NULL, 0, 1e6f},
     {"shield_wait", &c_wait, NULL, 0, 3600}, {"enemy_share", &c_share, NULL, 0, 1}, {"phase2_at", &c_at2, NULL, 0, 100}, {"phase3_at", &c_at3, NULL, 0, 100},

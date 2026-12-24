@@ -76,7 +76,8 @@
  * 3.8.0: medals with the rest of the reward.
  * 3.8.1: the reward through the shared kit code (kb_wallet.h).
  * 3.9.0: her gun in her hands, with the MG-43's sounds and muzzle flash (gun.h).
- * 3.10.0: her own planet on the galactic map, where she comes down once the main objectives are done (planet.h). */
+ * 3.10.0: her own planet on the galactic map, where she comes down once the main objectives are done (planet.h).
+ * 3.11.0: her planet always has the same missions on the same maps (planet_seed). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -90,7 +91,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.10.0"
+#define VERSION "3.11.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
