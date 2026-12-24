@@ -379,6 +379,20 @@
      "copy": "0x75F7E96AF7DCD303",
      "name": "yui/hina-boss/rig"
     },
+    { "texture": "textures/gun_albedo.png", "name": "yui/hina-boss/gun_albedo", "format": "bc1" },
+    { "texture": "textures/flat_normal.png", "name": "yui/hina-boss/flat_normal", "format": "bc5" },
+    {
+     "type": "material",
+     "copy": "0x7CFCE6C5BD563D9A",
+     "name": "yui/hina-boss/m_gun",
+     "textures": { "color_map": "yui/hina-boss/gun_albedo", "normal_map": "yui/hina-boss/flat_normal" }
+    },
+    {
+     "model": "models/gun.glb",
+     "name": "yui/hina-boss/gun",
+     "materials": { "Gun": "yui/hina-boss/m_gun" },
+     "lods": [100]
+    },
     {
      "animations": "animations/hina.json",
      "unit": "yui/hina-boss/rig"

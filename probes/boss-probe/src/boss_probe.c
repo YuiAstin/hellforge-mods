@@ -74,7 +74,8 @@
  * 3.6.0: she can drop piles of Forge Credits when she loses (off: the game does not pay for them).
  * 3.7.0: beating her gives Lock & Load, a mod for the Helldiver in Shared Mods.
  * 3.8.0: medals with the rest of the reward.
- * 3.8.1: the reward through the shared kit code (kb_wallet.h). */
+ * 3.8.1: the reward through the shared kit code (kb_wallet.h).
+ * 3.9.0: her gun in her hands, with the MG-43's sounds and muzzle flash (gun.h). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -88,7 +89,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.8.1"
+#define VERSION "3.9.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -610,6 +611,7 @@ static int StartGun(int shape, int shots, float width, int passes, float gap)
     g_barrageFired = g_barrageFailed = 0;
     return 1;
 }
+#include "gun.h"
 static void BarrageFrame(void)
 {
     for (int turn = 0; turn < 4 && g_barrageLeft > 0 && g_now >= g_barrageNext; turn++)
@@ -631,13 +633,15 @@ static void BarrageFrame(void)
         }
         else if (p->shape == P_SURE && g_pat.volley && LyingDown()) { memcpy(to, g_pat.at, sizeof to); g_fightLost++; }   /* lying down shakes her off */
         else memcpy(g_pat.at, to, sizeof to);
+        int held = p->bolt == GUN && GunFrom(to, from);
         for (int k = 0; k < p->shots; k++)
         {
             float v[3];
             PatternDir(p, g_pat.volley, k, from, to, v);
             float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            float at[3] = {from[0] + 0.6f * v[0] / n, from[1] + 0.6f * v[1] / n, from[2] + 0.6f * v[2] / n};
+            float ahead = held ? 0 : 0.6f, at[3] = {from[0] + ahead * v[0] / n, from[1] + ahead * v[1] / n, from[2] + ahead * v[2] / n};
             if (FireHers(at, v, p->bolt)) g_barrageFired++; else g_barrageFailed++;
+            if (p->bolt == GUN && !k) GunFired(at, v);   /* one flash a volley */
         }
         g_pat.volley++;
         if (!--g_barrageLeft)
@@ -2283,7 +2287,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission)
     {
-        if (was) { memset(&g_fight, 0, sizeof g_fight); g_gunIn = 0; BarFrame(); memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); FlyStop(); g_brained = 0; g_pending = 0; g_roundIn = g_blastIn = g_boltsIn = 0; g_grenWhen = 0; g_barrageLeft = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
+        if (was) { memset(&g_fight, 0, sizeof g_fight); g_gunIn = 0; BarFrame(); memset(g_foe, 0, sizeof g_foe); memset(&g_boss, 0, sizeof g_boss); HeldForget(); FlyStop(); g_brained = 0; g_pending = 0; g_roundIn = g_blastIn = g_boltsIn = 0; g_grenWhen = 0; g_barrageLeft = 0; g_lastEnemyAbility = 0; g_meAlone = 0; g_meAuto = 0; }
         return;
     }
     /* No Ctrl+Alt press reached 0.3.1 in a mission: each letter's press is logged with what was held, so the next
@@ -2352,6 +2356,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     SmokeFrame();
     PileFrame();
     BarFrame();
+    HeldFrame(dt);
     BarrageFrame();
     GrenadeFrame();
     if (g_meAuto && g_meAlone && !g_boss.entity && !g_pending)
@@ -2369,6 +2374,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     KbWorldInstall();
+    KbOffInstall();
     HookRows();
     HookReact();
     HookCalc();

@@ -1,0 +1,6 @@
+gun.glb and textures/gun_albedo.png are based on "BlueArchive_Sorasaki Hina"
+(https://sketchfab.com/3d-models/bluearchive-sorasaki-hina-89f641d76db946c192a8a2340324147e)
+by srgm0215 (https://sketchfab.com/srgm0215), licensed under CC BY 4.0
+(http://creativecommons.org/licenses/by/4.0/).
+
+Changes: the weapon alone, scaled, turned to the game's axes with its grip at the origin; texture at 1024 x 1024.

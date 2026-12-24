@@ -53,6 +53,8 @@ kitbase/                 source of truth (header-only)
   kb_wield.h             layer 2: a weapon or backpack of the kit's own into her hands or onto her back, hers given
                          back; magazines and backpack ammunition (W's King of Hearts, Hina's gun)
   kb_guard.h             layer 2: a hit on her before it lands: a share of it, a leap's landing, a fatal hit
+  kb_offhand.h           layer 2: a model on a hand joint, hung as the game hangs a weapon's attachments
+  kb_gunfx.h             layer 2: a game weapon's firing sounds and muzzle flash, for a gun that is only a model
   kb_wallet.h            layer 2: her player's balances, payments that stay spent, rewards that stay earned
   hud/bindings.lua       HUD: key bindings (Mod Bindings Menu) the always-show-cooldowns option and the roster picker
                          (both left off the Mod Options Menu when the options screen is there: its HUD row and character column)

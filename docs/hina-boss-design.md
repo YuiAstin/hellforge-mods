@@ -12,7 +12,7 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 | Health | 40,000 | built |
 | Shield | 40,000 more that count as health: phases and the win go by the two together (80,000); a phase never goes back. Refills 300 a second after 300 s without damage, against kiting | built |
 | Enemies | their damage counts in full; none spawn while she is out | built |
-| Gun | the playable Hina's machine gun and stats, but armour penetration 10; always in her hands, no reload, unlimited ammo | stats built; the gun in her hands open |
+| Gun | the playable Hina's machine gun and stats, but armour penetration 10; always in her hands, no reload, unlimited ammo | built: her own model's gun, held in both hands, with the MG-43's firing sound and muzzle flash (`src/gun.h`) |
 | Movement | does not move while shooting | built |
 | Cover | looks for a clear line to enemies before she fires, never to Helldivers | built |
 
@@ -49,8 +49,9 @@ Between moves she idles 10 s. A smoke move takes a burst's place at most every 2
 
 ## Open
 
-- Her gun in her hands, and poses for the strike and the smoke throw.
-- Co-op: her moves and her throw are for the host's Helldiver only.
+- Poses for the strike and the smoke throw. The gun's hold is a stand-in in `animations/hina.json` until Yui animates her.
+- The gun turns about its grip to follow her aim; her arms stay in the hold.
+- Co-op: her moves and her throw are for the host's Helldiver only. Her gun's sound and flash play on the host's machine only.
 
 ## End
 
