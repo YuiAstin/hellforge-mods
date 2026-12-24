@@ -72,7 +72,8 @@
  * 3.5.0, after Yui's first whole fight: Skybound goes for where you stood, the shield counts as health, AP 10, and a
  * clear line is looked for on enemies but not on Helldivers, so cover works.
  * 3.6.0: she can drop piles of Forge Credits when she loses (off: the game does not pay for them).
- * 3.7.0: beating her gives Lock & Load, a mod for the Helldiver in Shared Mods. */
+ * 3.7.0: beating her gives Lock & Load, a mod for the Helldiver in Shared Mods.
+ * 3.8.0: medals with the rest of the reward. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -86,7 +87,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.7.0"
+#define VERSION "3.8.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
