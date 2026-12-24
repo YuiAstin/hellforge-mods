@@ -15,6 +15,7 @@
  * mem <name> <size hex> <rva hex> [offset hex ...] (game data to mem\<name>.bin: the address, then for each offset the
  * pointer there plus it); find <value hex> (where memory holds a 64-bit value, to mem\find-<n>.txt); sky (the weather event's state);
  * title (from the title screen to the ship)
+ * menu <number> (opens a ship screen: 5 the armory, 8 ship management, 9 acquisitions, 22 weapon customization)
  * (starts a mission without the war table or the Hellpods, alone in the session only). Only these: the file cannot make the game do anything else. Never shipped with a release. */
 #include <math.h>
 #include <stdarg.h>
@@ -26,7 +27,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.6.6"
+#define VERSION "0.6.7"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -820,6 +821,20 @@ static void FindFrame(void)
     Answer(g_find.n, 1, "%d places hold %016llx: mem\\find-%llu.txt", g_find.hits, (unsigned long long)g_find.want, g_find.n);
     InterlockedExchange(&g_find.state, 0);
 }
+/* "menu": a ship screen, as the ship's terminals open theirs (0x14C0350: the presenter manager, the screen's number, its
+ * argument: none here, so zeros). */
+static void Menu(unsigned long long n, int which)
+{
+    typedef void (*OpenFn)(uintptr_t manager, int32_t presenter, void* arg);
+    static uint64_t none[16];
+    uintptr_t ui = 0;
+    if (State() != HF_STATE_SHIP) { Answer(n, 0, "not on the ship (game state %u)", State()); return; }
+    if (which != 5 && which != 8 && which != 9 && which != 22) { Answer(n, 0, "menu 5 (armory), 8 (ship management), 9 (acquisitions) or 22 (weapon customization)"); return; }
+    if (hf->read(game + 0x347CE28, &ui, 8) || !ui || !hf->code_matches(game + 0x14C0350, "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 8b 41 28 49 8b f0 83 e8 01")) { Answer(n, 0, "the ship's screens were not found"); return; }
+    memset(none, 0, sizeof none);
+    ((OpenFn)(game + 0x14C0350))(ui + 0x4288, which, none);
+    Answer(n, 1, "screen %d asked for", which);
+}
 /* "title": on to the ship with no key pressed: what the title screen's update (0xAD7CB0) does itself at a key press
  * (0xAD6A90, for the first controller), called from inside that update */
 static volatile LONG g_title;
@@ -991,6 +1006,7 @@ static void Do(unsigned long long n, char* line)
     else if (!strcmp(cmd, "mission")) Mission(n, line);
     else if (!strcmp(cmd, "mem")) Mem(n, line);
     else if (!strcmp(cmd, "sky")) Sky(n);
+    else if (!strcmp(cmd, "menu")) Menu(n, atoi(a1));
     else if (!strcmp(cmd, "title"))
     {
         if (State() != HF_STATE_TITLE) { Answer(n, 0, "not on the title screen (game state %u)", State()); return; }
