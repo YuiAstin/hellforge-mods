@@ -1,7 +1,7 @@
 /* Yui's boss fight (3.0.0; docs/hina-boss-design.md): her health, shield and phases, and what she does in them.
  * Phase 1 is whole. Phase 2 opens with Skybound and uses it again up close; phase 3 opens
  * with Ishbosheth and repeats it. Both play phase 1's burst between. */
-static int c_fight = 1, c_passes = 3, c_enemies = 16, c_shots = 5, c_ap = 5, c_damage = 90, c_durable = 53;
+static int c_fight = 1, c_passes = 3, c_enemies = 16, c_shots = 5, c_ap = 10, c_damage = 90, c_durable = 53;
 static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share = 1, c_at2 = 90, c_at3 = 50, c_win = 25, c_rpm = 1200, c_speed = 200,
              c_drop = 14, c_arc = 30, c_sweepS = 1.2f, c_spread = 2, c_idle = 10, c_far = 8, c_dash = 26, c_rest, c_ishS = 10, c_ishCd = 30, c_ishCone = 30, c_ishRate = 10, c_ishHealth = 20, c_ishDamage = 572, c_ishFollow = 3,
              c_skyRange = 4, c_skyCd = 15, c_skySpeed = 14, c_skyChase = 4, c_skyWind = 0.35f, c_skyReach = 3, c_skyUp = 13, c_skyHealth = 20, c_skyLeast = 25,
@@ -79,7 +79,7 @@ static void GunRows(void)
     {
         d->standard_damage = c_damage;
         d->durable_damage = c_durable;
-        for (int a = 0; a < 4; a++) d->armor_penetration[a] = (uint32_t)(a < 3 ? c_ap : c_ap > 2 ? c_ap - 2 : c_ap);
+        for (int a = 0; a < 4; a++) d->armor_penetration[a] = (uint32_t)c_ap;
     }
     if (r) { r->velocity = c_speed; r->drag = r->gravity = 0; }
     g_gunRow = d && r;
@@ -103,11 +103,13 @@ static struct
     unsigned dodges, dodgedHits, bursts, sweeps, ishes, ishHits, skies, skyHits;
     int skyDue, skyShots, smokeDue, ambushNext, gone;
     unsigned blinks, ambushes, lls;
-    float smokeAt[3], apex, from;
+    float smokeAt[3], skyTo[3], apex, from;
+    uint32_t skip;       /* an enemy she found no clear line to, left alone until skipUntil */
+    double skipUntil;
     float dash[2], aimYaw;
 } g_fight;
 static volatile LONG g_pulls;   /* the local player's trigger pulls */
-static void FightStep(int step) { g_fight.step = step; g_fight.since = g_now; g_fight.firing = 0; }
+static void FightStep(int step) { g_fight.step = step; g_fight.since = g_now; g_fight.firing = g_fight.moved = 0; }
 static void FightStart(void)
 {
     memset(&g_fight, 0, sizeof g_fight);
@@ -144,7 +146,7 @@ static void FightHealth(void)
     int refill = g_now - g_fight.hurtAt >= c_wait && g_fight.shield < c_shield;
     if (refill && dt > 0 && dt < 1) g_fight.shield = fminf(c_shield, g_fight.shield + c_rate * dt);
     if (refill != g_fight.refilling) { g_fight.refilling = refill; Log("fight: her shield %s at %.0f", refill ? "refills" : "stops refilling", (double)g_fight.shield); }
-    float pct = g_fight.hp / c_hp * 100;
+    float pct = (g_fight.hp + g_fight.shield) / (c_hp + c_shield) * 100;   /* the shield is health that grows back */
     int phase = pct <= c_at3 ? 3 : pct <= c_at2 ? 2 : 1;
     if (phase > g_fight.phase) { if (g_fight.phase < 2) g_fight.skyDue = 1; g_fight.phase = phase; Log("fight: PHASE %d at %.0f%% health", phase, (double)pct); }
     if (pct <= c_win)
@@ -283,26 +285,26 @@ static int LyingDown(void)
 }
 static void Smoke(const float at[3]) { memcpy(g_fight.smokeAt, at, sizeof g_fight.smokeAt); g_fight.smokeAt[2] += 0.2f; g_fight.smokeDue = 1; }
 
-/* ---- the bar at the top: her shield over her health, with the phases' marks ---- */
+/* ---- the bar at the top: her health, then the shield as the part that grows back, with the phases' marks ---- */
 static int g_barScreen, g_barOpen;
 static int BarDraw(void* user, const HfDraw* d, const HfInput* input, float dt)
 {
     if (input->closing) return 0;
-    float w = 640, x = d->width / 2 - w / 2, y = 118, hp = g_fight.hp / c_hp, sh = c_shield > 0 ? g_fight.shield / c_shield : 0;
+    float w = 640, x = d->width / 2 - w / 2, y = 118, all = c_hp + c_shield, hp = g_fight.hp / all, sum = (g_fight.hp + g_fight.shield) / all;
     static float slow = 1;
     char text[64];
     if (hp < 0) hp = 0;
-    if (hp > slow) slow = hp; else slow += (hp - slow) * fminf(1, dt * 2);
+    if (sum < hp) sum = hp;
+    if (sum > slow) slow = sum; else slow += (sum - slow) * fminf(1, dt * 2);
     d->text(x, y - 16, "SORASAKI HINA", 20, HF_FACE_TITLE, HF_ALIGN_LEFT, HF_RGBA(235, 225, 245, 255));
     snprintf(text, sizeof text, g_fight.step == F_WON ? "DEFEATED" : "PHASE %d", g_fight.phase);
     d->text(x + w, y - 16, text, 16, HF_FACE_TITLE, HF_ALIGN_RIGHT, HF_RGBA(200, 170, 240, 255));
-    d->rect(x, y, x + w, y + 5, HF_RGBA(10, 10, 16, 190), 0, 0);
-    if (sh > 0) d->rect(x, y, x + w * sh, y + 5, HF_RGBA(120, 200, 255, 235), 0, 0);
-    d->rect(x, y + 7, x + w, y + 19, HF_RGBA(10, 10, 16, 190), 0, 0);
-    d->rect(x, y + 7, x + w * slow, y + 19, HF_RGBA(240, 235, 250, 150), 0, 0);
-    d->rect(x, y + 7, x + w * hp, y + 19, HF_RGBA(150, 70, 215, 245), 0, 0);
+    d->rect(x, y + 3, x + w, y + 17, HF_RGBA(10, 10, 16, 190), 0, 0);
+    d->rect(x, y + 3, x + w * slow, y + 17, HF_RGBA(240, 235, 250, 150), 0, 0);
+    if (sum > hp) d->rect(x + w * hp, y + 3, x + w * sum, y + 17, HF_RGBA(120, 200, 255, 235), 0, 0);
+    d->rect(x, y + 3, x + w * hp, y + 17, HF_RGBA(150, 70, 215, 245), 0, 0);
     const float marks[3] = {c_at2, c_at3, c_win};
-    for (int i = 0; i < 3; i++) d->rect(x + w * marks[i] / 100 - 1, y + 5, x + w * marks[i] / 100 + 1, y + 21, HF_RGBA(255, 255, 255, 200), 0, 0);
+    for (int i = 0; i < 3; i++) d->rect(x + w * marks[i] / 100 - 1, y + 1, x + w * marks[i] / 100 + 1, y + 19, HF_RGBA(255, 255, 255, 200), 0, 0);
     return 1;
 }
 static void BarInit(const HfApi* api, HfMod* mod)

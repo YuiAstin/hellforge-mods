@@ -68,7 +68,9 @@
  * 3.1.0: enemies hurt her in full, the opening sweeps at every enemy she sees, and Ishbosheth in phase 3.
  * 3.2.0: Skybound (Yui: ragdoll the player, then a push up like a jump).
  * 3.3.0: the two smoke moves of phase 2, and Lock & Load in phase 3.
- * 3.4.0: a win pays requisition and samples with the mission's report (reward.h). */
+ * 3.4.0: a win pays requisition and samples with the mission's report (reward.h).
+ * 3.5.0, after Yui's first whole fight: Skybound goes for where you stood, the shield counts as health, AP 10, and a
+ * clear line is looked for on enemies but not on Helldivers, so cover works. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -82,7 +84,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "3.4.0"
+#define VERSION "3.5.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -1273,6 +1275,7 @@ static int PosOf(uint32_t e, float out[3])
 }
 /* the nearest of you and the enemies the mod has seen spawn, alive and within 60 m */
 static uint32_t FightTarget(void);
+static int Skipped(uint32_t e);
 static uint32_t PickTarget(const float at[3])
 {
     uint32_t set = FightTarget();
@@ -1284,7 +1287,7 @@ static uint32_t PickTarget(const float at[3])
     {
         uint32_t e = g_foe[i];
         uint8_t d[24];
-        if (!e || !Descriptor(e, d) || Quad(d) != g_foeRes[i] || !Alive(e) || !PosOf(e, p)) continue;
+        if (!e || Skipped(e) || !Descriptor(e, d) || Quad(d) != g_foeRes[i] || !Alive(e) || !PosOf(e, p)) continue;
         float d2 = Dist2(p, at);
         if (d2 < bd) { best = e; bd = d2; }
     }
@@ -1337,6 +1340,7 @@ static int Clear(const float a[3], const float b[3], uint32_t unit, uint32_t tar
     return hit || d > n - 1.0f;
 }
 /* a spot around the target: reached in a straight line and seeing it, or the last one tried */
+static int AvatarEntity(uint32_t e) { uint8_t d[24]; return Descriptor(e, d) && Quad(d) == AVATAR; }
 static void FlySpot(const float p[3], const float t[3], uint32_t unit, uint32_t target)
 {
     float base = atan2f(p[1] - t[1], p[0] - t[0]), side = rand() & 1 ? 1.0f : -1.0f;
@@ -1350,7 +1354,7 @@ static void FlySpot(const float p[3], const float t[3], uint32_t unit, uint32_t 
         if (g_flyOn && s[2] < t[2] + 2.5f) s[2] = t[2] + 2.5f;
         memcpy(g_fly.spot, s, sizeof s);
         float chest[3] = {p[0], p[1], p[2] + 0.8f}, there[3] = {s[0], s[1], s[2] + 0.8f}, seen[3] = {t[0], t[1], t[2] + 1.2f};
-        ok = Clear(chest, there, unit, 0) && Clear(there, seen, unit, target);
+        ok = Clear(chest, there, unit, 0) && (AvatarEntity(target) || Clear(there, seen, unit, target));   /* a Helldiver may hide */
     }
     if (!ok) g_fly.blind++;
     g_fly.glides++;
@@ -1358,8 +1362,8 @@ static void FlySpot(const float p[3], const float t[3], uint32_t unit, uint32_t 
     Log("flight: glide %u to %.0f %.0f %.0f, %.0f m away%s", g_fly.glides, (double)g_fly.spot[0], (double)g_fly.spot[1], (double)g_fly.spot[2],
         (double)sqrtf(Dist2(p, g_fly.spot)), ok ? "" : " (no clear one found)");
 }
-static int AvatarEntity(uint32_t e) { uint8_t d[24]; return Descriptor(e, d) && Quad(d) == AVATAR; }
 #include "fight.h"
+static int Skipped(uint32_t e) { return e == g_fight.skip && g_now < g_fight.skipUntil; }
 static float IshFollow(void) { return c_ishFollow; }
 static uint32_t GunRound(void) { return g_gunIn ? g_gunRound : 0; }
 static void FlyState(int state) { g_fly.state = state; g_fly.since = g_now; }
@@ -1401,6 +1405,7 @@ static void SkyStart(void)
     g_fight.skyDue = 0;
     g_fight.skies++;
     g_fight.skyAt = 0;
+    g_fight.skyTo[0] = NAN;
     g_fight.dash[0] = g_fight.dash[1] = 0;
     g_brainTarget = 0;
     FightStep(F_SKY);
@@ -1422,11 +1427,14 @@ static void SkyFrame(uint32_t unit, const float p[3], const float* t)
     double t0 = g_now - g_fight.since;
     if (!me || !Alive(me)) { SkyOver(p, t, unit, F_IDLE); return; }
     if (!t || g_brainTarget != me) return;
-    float dx = t[0] - p[0], dy = t[1] - p[1], dist = sqrtf(dx * dx + dy * dy);
     if (g_fight.step == F_SKY)
     {
-        g_fly.spot[0] = p[0]; g_fly.spot[1] = p[1]; g_fly.spot[2] = t[2] + 0.2f;
-        int there = dist < 1.8f && fabsf(p[2] - t[2]) < 1.5f, late = t0 > c_skyChase;
+        /* she goes for where they stood as she set off, so moving away beats it (Yui) */
+        if (isnan(g_fight.skyTo[0])) memcpy(g_fight.skyTo, t, sizeof g_fight.skyTo);
+        const float* to = g_fight.skyTo;
+        float dx = to[0] - p[0], dy = to[1] - p[1], dist = sqrtf(dx * dx + dy * dy);
+        g_fly.spot[0] = p[0]; g_fly.spot[1] = p[1]; g_fly.spot[2] = to[2] + 0.2f;
+        int there = dist < 1.8f && fabsf(p[2] - to[2]) < 1.5f, late = t0 > c_skyChase;
         if (!g_fight.skyAt)
         {
             float v = there || late ? 0 : fminf(c_skySpeed, 2 + 6 * dist);
@@ -1437,6 +1445,8 @@ static void SkyFrame(uint32_t unit, const float p[3], const float* t)
         }
         if (g_now < g_fight.skyAt) return;
         float up[3] = {0, 0, c_skyUp};
+        dx = t[0] - p[0]; dy = t[1] - p[1];
+        dist = sqrtf(dx * dx + dy * dy);
         if (dist <= c_skyReach && fabsf(p[2] - t[2]) < 2.5f && Throw(me, up))
         {
             Log("fight: Skybound LANDS, %.1f m away: thrown up", (double)dist);
@@ -1524,6 +1534,19 @@ static void SmokeMoveFrame(uint32_t unit, const float p[3], const float* t)
     g_fight.firing = StartGun(P_SURE, c_blinkShots, 0, 1, 60.0f / c_rpm);
     FlyState(FLY_SHOOT);
 }
+/* A clear line to an enemy before she fires: 1 yes (always for a Helldiver: they may take cover), 0 she moves for one,
+ * -1 none found after `most` moves */
+static int FindLine(uint32_t unit, const float p[3], const float* t, int most)
+{
+    float eye[3] = {p[0], p[1], p[2] + 1.0f}, seen[3] = {t[0], t[1], t[2] + 1.0f};
+    if (g_fly.state == FLY_GLIDE) return 0;
+    if (AvatarEntity(g_brainTarget) || Clear(eye, seen, unit, g_brainTarget)) return 1;
+    if (g_fight.moved >= most) return -1;
+    g_fight.moved++;
+    FlySpot(p, t, unit, g_brainTarget);
+    FlyState(FLY_GLIDE);
+    return 0;
+}
 /* The fight's steps, each frame she is up */
 static void FightFlight(uint32_t unit, const float p[3], const float* t, float err)
 {
@@ -1549,8 +1572,13 @@ static void FightFlight(uint32_t unit, const float p[3], const float* t, float e
             return;
         }
         if (g_fight.next >= g_fight.ntodo) { g_brainTarget = 0; FightStep(F_IDLE); g_fight.since = g_now - c_idle + 1.5; return; }
-        if (!Alive(g_fight.todo[g_fight.next]) || t0 > 4) { g_fight.next++; g_brainTarget = 0; g_fight.since = g_now; return; }
+        if (!Alive(g_fight.todo[g_fight.next]) || (t0 > 4 + 7 * g_fight.moved && g_fly.state != FLY_GLIDE)) { g_fight.next++; g_brainTarget = 0; g_fight.since = g_now; return; }
         if (!t || g_brainTarget != g_fight.todo[g_fight.next] || err > 12 || t0 < 0.5) return;
+        switch (FindLine(unit, p, t, 2))
+        {
+        case 0: return;
+        case -1: g_fight.next++; g_brainTarget = 0; FightStep(F_SWEEP); return;
+        }
         g_fight.firing = StartGun(P_ARC, (int)(c_sweepS * c_passes / gap), c_arc, c_passes, gap);
         FlyState(FLY_SHOOT);
         return;
@@ -1577,6 +1605,17 @@ static void FightFlight(uint32_t unit, const float p[3], const float* t, float e
         }
         if (g_fly.state != FLY_HOLD || !t) { if (g_fly.state == FLY_SHOOT) FlyState(FLY_HOLD); return; }
         if (err > 12 && t0 < 3) return;
+        switch (FindLine(unit, p, t, 3))
+        {
+        case 0: return;
+        case -1:
+            g_fight.skip = g_brainTarget;
+            g_fight.skipUntil = g_now + 15;
+            Log("fight: no clear line to enemy %u: left alone for 15 s", g_brainTarget);
+            g_brainTarget = 0;
+            FightStep(F_BURST);
+            return;
+        }
         g_fight.firing = StartGun(P_SHOTS, c_shots, c_spread, 1, gap);
         FlyState(FLY_SHOOT);
         return;
@@ -1594,18 +1633,13 @@ static void FightFlight(uint32_t unit, const float p[3], const float* t, float e
             return;
         }
         if (!t || g_fly.state == FLY_GLIDE) return;
-        {
-            /* a clear line to them first: up to three moves for it */
-            float eye[3] = {p[0], p[1], p[2] + 1.2f}, seen[3] = {t[0], t[1], t[2] + 1.2f};
-            if (g_fight.moved < 3 && !Clear(eye, seen, unit, g_brainTarget)) { g_fight.moved++; FlySpot(p, t, unit, g_brainTarget); FlyState(FLY_GLIDE); return; }
-        }
         if (err > 12 && t0 < 15) return;
         g_fight.firing = StartGun(P_ISH, (int)(c_ishS * c_ishRate), c_ishCone, 1, 1 / c_ishRate);
         if (g_fight.firing) Log("fight: ISHBOSHETH");
         FlyState(FLY_SHOOT);
         return;
     case F_IDLE:
-        if (g_fight.phase >= 3 && g_now >= g_fight.ishReady && g_fly.state != FLY_DASH) { FightStep(F_ISH); FlyState(FLY_HOLD); g_fight.moved = 0; g_brainTarget = 0; return; }
+        if (g_fight.phase >= 3 && g_now >= g_fight.ishReady && g_fly.state != FLY_DASH) { FightStep(F_ISH); FlyState(FLY_HOLD); g_brainTarget = 0; return; }
         if (g_fly.state == FLY_SHOOT) FlyState(FLY_HOLD);
         if (g_fly.state == FLY_DASH) return;
         if (g_fight.phase >= 2)

@@ -10,10 +10,11 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 | What | Value | State |
 |---|---|---|
 | Health | 40,000 | built |
-| Shield | 40,000; refills 300 a second after 300 s without damage, against kiting | built |
+| Shield | 40,000 more that count as health: phases and the win go by the two together (80,000); a phase never goes back. Refills 300 a second after 300 s without damage, against kiting | built |
 | Enemies | their damage counts in full; none spawn while she is out | built |
-| Gun | the playable Hina's machine gun and stats, always in her hands, no reload, unlimited ammo | stats built; the gun in her hands open |
+| Gun | the playable Hina's machine gun and stats, but armour penetration 10; always in her hands, no reload, unlimited ammo | stats built; the gun in her hands open |
 | Movement | does not move while shooting | built |
+| Cover | looks for a clear line to enemies before she fires, never to Helldivers | built |
 
 ## Phase 1
 
@@ -27,7 +28,7 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 
 | Step | Design | State |
 |---|---|---|
-| Skybound (once, on entry) | tries to melee the player, invulnerable | built |
+| Skybound (once, on entry) | goes to where the player stood as she set off and strikes there, invulnerable | built |
 | ... it lands | throws the player into the sky and shoots them in the head; each shot 20% of max health or 25, whichever is greater, rounded up | built, with 3 shots |
 | ... it misses | smoke bomb at her feet, backs off; after 10 s fires 250 shots with spread, then idles 4 to 8 s without dodging | built |
 | Burst (repeats) | as phase 1 | built |
