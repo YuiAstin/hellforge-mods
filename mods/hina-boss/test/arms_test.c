@@ -38,7 +38,7 @@ int main(int argc, char** argv)
            h[J_L_HAND].p[0], h[J_L_HAND].p[1], h[J_L_HAND].p[2], h[J_HEAD].p[0], h[J_HEAD].p[1], h[J_HEAD].p[2], sqrtf(Dist2(h[J_R_HAND].p, h[J_L_HAND].p)));
     float rel0[3], inv[4], push[3] = {0}, most = 0, moved = 0;
     { float v[3]; for (int k = 0; k < 3; k++) v[k] = h[J_L_HAND].p[k] - h[J_R_HAND].p[k]; QInv(h[J_R_HAND].q, inv); QTurn(inv, v, rel0); }
-    for (int pitch = -70; pitch <= 50; pitch += 10) for (int yaw = -40; yaw <= 40; yaw += 20)
+    for (int pitch = -80; pitch <= 80; pitch += 10) for (int yaw = -40; yaw <= 40; yaw += 20)
     {
         float y = atan2f(ahead[1], ahead[0]) + yaw * 0.0174533f, e = pitch * 0.0174533f, d[3] = {cosf(e) * cosf(y), cosf(e) * sinf(y), sinf(e)}, A[9], B[9], qa[4], qb[4], turn[4], got[3];
         Axes(ahead, A); Axes(d, B); QOfRows(A, qa); QOfRows(B, qb);

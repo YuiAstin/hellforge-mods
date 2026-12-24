@@ -71,6 +71,7 @@ ST void (*kb_offShow)(uint32_t, uint8_t, uint8_t);
 typedef struct { uint32_t unit, owner; int32_t node; } KbOff;
 ST void KbOffLoose(KbOff* o) {} typedef const float* (*KbOffPoseFn)(uint32_t, int32_t); typedef uint8_t (*KbOffHasFn)(uint32_t, uint32_t); typedef uint32_t (*KbOffNodeFn)(uint32_t, uint32_t); typedef void (*KbOffSetPoseFn)(uint32_t, int32_t, const float*);
 ST KbOffHasFn kb_offHas; ST KbOffNodeFn kb_offNode; ST KbOffSetPoseFn kb_offSetPose; ST uint32_t KbOffName(const char* s) { return 0; }
+ST int KbOffKids(uint32_t u, uint32_t o[], int j[], int m) { return 0; } ST uint64_t kb_offRes(uint32_t u) { return 0; } ST void* kb_offObj(uint32_t u) { return NULL; }
 ST int KbOffPut(KbOff* o, uint64_t r, uint32_t w, const char* j, const float h[12]) { return 0; } ST void KbOffForget(KbOff* o, const char* w) {}
 typedef struct { double shotAt; uint32_t looping; unsigned shots, heard, flashed; } KbGunFx;
 ST void KbGunFxShot(KbGunFx* x, uint32_t e, uint32_t u, const float a[3], const float d[3]) {} ST void KbGunFxFrame(KbGunFx* x, uint32_t e, float a) {} ST int KbGunFxReady(KbGunFx* x, uint64_t w) { return 1; }

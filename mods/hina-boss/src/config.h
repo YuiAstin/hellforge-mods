@@ -2,7 +2,7 @@
 static int c_passes = 3, c_enemies = 16, c_shots = 5, c_ap = 10, c_damage = 90, c_durable = 53, c_skyShots = 3, c_spray = 250, c_blinkShots = 20, c_testKeys;
 static int c_dodgeHits = 5;
 static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share = 1, c_at2 = 90, c_at3 = 50, c_win = 25, c_rpm = 1200, c_speed = 200, c_drop = 14, c_arc = 30,
-             c_sweepS = 1.2f, c_spread = 2, c_idle = 10, c_far = 8, c_dash = 26, c_rest, c_ishS = 10, c_ishCd = 30, c_ishCone = 30, c_ishRate = 10, c_ishHealth = 20, c_ishDamage = 572,
+             c_sweepS = 1.2f, c_spread = 2, c_idle = 10, c_far = 8, c_dash = 26, c_rest, c_ishS = 10, c_ishCd = 30, c_ishCone = 30, c_ishRounds = 60, c_ishSwings = 2.5f, c_ishHealth = 20, c_ishDamage = 572,
              c_ishFollow = 3, c_skyRange = 4, c_skyCd = 15, c_skySpeed = 14, c_skyChase = 4, c_skyWind = 0.35f, c_skyReach = 3, c_skyUp = 13, c_skyHealth = 20, c_skyLeast = 25,
              c_skyWait = 10, c_spraySpread = 4, c_tired0 = 4, c_tired1 = 8, c_smokeCd = 20, c_hide = 1, c_behind = 7, c_pause = 0.8f, c_prone = 0.75f, c_ambush = 14, c_llCd = 60,
              c_llBuff = 0.21f, c_llS = 16;
@@ -20,7 +20,7 @@ static const struct { const char* name; float* f; int* i; float lo, hi; } kConfi
     {"sweep_arc", &c_arc, NULL, 1, 180}, {"sweep_seconds", &c_sweepS, NULL, 0.2f, 10}, {"sweep_enemies", NULL, &c_enemies, 0, 16}, {"burst_shots", NULL, &c_shots, 1, 200},
     {"burst_spread", &c_spread, NULL, 0, 45}, {"burst_idle", &c_idle, NULL, 0, 120}, {"dodge_hits", NULL, &c_dodgeHits, 0, 1000}, {"dodge_far", &c_far, NULL, 1, 30}, {"dodge_speed", &c_dash, NULL, 5, 60},
     {"dodge_rest", &c_rest, NULL, 0, 60}, {"ish_seconds", &c_ishS, NULL, 1, 30}, {"ish_cooldown", &c_ishCd, NULL, 0, 600}, {"ish_cone", &c_ishCone, NULL, 1, 90},
-    {"ish_rate", &c_ishRate, NULL, 1, 20}, {"ish_health", &c_ishHealth, NULL, 0, 100}, {"ish_damage", &c_ishDamage, NULL, 0, 10000}, {"ish_follow", &c_ishFollow, NULL, 0, 30},
+    {"ish_rounds", &c_ishRounds, NULL, 1, 120}, {"ish_swings", &c_ishSwings, NULL, 0.1f, 10}, {"ish_health", &c_ishHealth, NULL, 0, 100}, {"ish_damage", &c_ishDamage, NULL, 0, 10000}, {"ish_follow", &c_ishFollow, NULL, 0, 30},
     {"sky_range", &c_skyRange, NULL, 0, 30}, {"sky_cooldown", &c_skyCd, NULL, 0, 600}, {"sky_speed", &c_skySpeed, NULL, 1, 60}, {"sky_chase", &c_skyChase, NULL, 0.5f, 20},
     {"sky_windup", &c_skyWind, NULL, 0, 3}, {"sky_reach", &c_skyReach, NULL, 1, 10}, {"sky_up", &c_skyUp, NULL, 1, 40}, {"sky_shots", NULL, &c_skyShots, 0, 20},
     {"sky_health", &c_skyHealth, NULL, 0, 100}, {"sky_least", &c_skyLeast, NULL, 0, 10000}, {"sky_wait", &c_skyWait, NULL, 0, 60}, {"spray_shots", NULL, &c_spray, 1, 2000},

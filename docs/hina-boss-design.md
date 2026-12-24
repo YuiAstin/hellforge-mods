@@ -62,10 +62,13 @@ Between moves she idles 10 s. A smoke move takes a burst's place at most every 2
 
 ## Her arms
 
-Her arms are bent by code to hold the gun wherever it points (`src/arms.h`), up to 70 degrees from straight ahead.
+Her arms are bent by code to hold the gun wherever it points (`src/arms.h`), up to 85 degrees from straight ahead.
 
 - Both hands keep their places on the gun. The chest takes 35% of its turn and the head 70%.
 - Each shot kicks the gun back 3 cm.
+- A round leaves along the barrel. The log gives, for each volley, how far the gun was off its rounds a frame earlier.
+- Ishbosheth's fan is her gun swinging from side to side, not rounds spread round a still gun.
+- The trooper's own weapon is hidden and its headlamp is off, which lit up her smoke.
 - `test/arms_test.c` checks the reach, the bone lengths and the hands over the whole range.
 
 ## Co-op

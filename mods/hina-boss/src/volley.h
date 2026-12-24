@@ -1,7 +1,7 @@
 /* Her gun: one description of a volley, played by every machine (net.h). The same seed gives every copy the same spread. */
 enum { V_SWEEP, V_BURST, V_ISH, V_SURE };
 typedef struct { uint8_t shape, each; uint16_t volleys, passes, delay; float width, gap, buff; uint32_t seed, target; } Volley;   /* delay: ms; target: a network id */
-static struct { Volley v; int left, n; double next, hurtsUntil, headUntil; float at[3]; uint32_t rng, target; unsigned fired, refused, lost; } g_volley;
+static struct { Volley v; int left, n; double next, hurtsUntil, headUntil; float at[3]; uint32_t rng, target; unsigned fired, refused, lost, offN; float offSum, offMost; } g_volley;
 static uint32_t g_round, g_roundHurt;
 static int g_roundRow, g_roundIn;
 static void RoundInit(const HfApi* api, HfMod* mod)
@@ -62,28 +62,63 @@ static void VolleyPlay(const Volley* v, uint32_t target)
 static int VolleyStart(int shape, int volleys, float width, int passes, float gap)
 {
     if (g_volley.left > 0) return 0;
-    Volley v = {(uint8_t)shape, shape == V_ISH ? 6 : 1, (uint16_t)volleys, (uint16_t)passes, 400, width, gap, g_now < g_fight.llUntil ? c_llBuff : 0,
+    Volley v = {(uint8_t)shape, 1, (uint16_t)volleys, (uint16_t)passes, 400, width, gap, g_now < g_fight.llUntil ? c_llBuff : 0,
                 (uint32_t)rand() * 32768u + (uint32_t)rand(), NetOf(g_target)};
     VolleyPlay(&v, g_target);
     Tell(HF_TO_ALL, M_VOLLEY, &v, sizeof v);
     return 1;
 }
 /* degrees off the line to the target: right and up */
-static void VolleyDir(const Volley* p, int n, int k, const float from[3], const float to[3], float out[3])
+static void VolleyDir(const Volley* p, int n, const float from[3], const float to[3], float out[3])
 {
     float f[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]}, flat = sqrtf(f[0] * f[0] + f[1] * f[1]), x = 0, y = 0;
     if (flat < 0.1f) { f[0] = 0; f[1] = 0.1f; flat = 0.1f; }
-    if (p->shape == V_SWEEP)
+    if (p->shape == V_SWEEP || p->shape == V_ISH)   /* her gun swings from side to side */
     {
         float w = fmodf((p->volleys > 1 ? (float)n / (float)(p->volleys - 1) : 0) * p->passes, 2);
         x = p->width * ((w > 1 ? 2 - w : w) - 0.5f);
+        if (p->shape == V_ISH) { x += (Roll() - 0.5f) * 3; y = (Roll() - 0.5f) * 3; }
     }
-    else if (p->shape == V_ISH) { x = p->width * (((float)(k / 2) + Roll()) * 2 / 3 - 1); y = (Roll() - 0.5f) * 3; }   /* 2 rounds in each third of the fan */
     else if (p->shape == V_BURST) { x = (Roll() * 2 - 1) * p->width; y = (Roll() * 2 - 1) * p->width; }
     float yaw = -x * 0.01745329f, pitch = atan2f(f[2], flat) + y * 0.01745329f, c = cosf(yaw), s = sinf(yaw);
     out[0] = (f[0] * c - f[1] * s) / flat * cosf(pitch);
     out[1] = (f[0] * s + f[1] * c) / flat * cosf(pitch);
     out[2] = sinf(pitch);
+}
+/* the line of a volley's first round while it is still to come: her gun goes there ahead of it */
+static int VolleyFirst(float out[3])
+{
+    float from[3], to[3];
+    if (g_volley.left <= 0 || g_volley.n || !AimAt(g_volley.target, to)) return 0;
+    to[2] += 1.0f;
+    if (!GunFrom(to, from)) return 0;
+    uint32_t rng = g_volley.rng;   /* looked at, not drawn: every machine must draw the same */
+    VolleyDir(&g_volley.v, 0, from, to, out);
+    g_volley.rng = rng;
+    return 1;
+}
+/* how far her gun, as the last frame showed it, points from the round now leaving */
+static float GunOff(const float v[3])
+{
+    const float* w = g_hold.on && KbOffLive(g_held.unit) ? kb_offWorldPose(g_held.unit, 0) : NULL;
+    if (!w) return -1;
+    float n = sqrtf((w[4] * w[4] + w[5] * w[5] + w[6] * w[6]) * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2])), c = (w[4] * v[0] + w[5] * v[1] + w[6] * v[2]) / n, off = acosf(c > 1 ? 1 : c < -1 ? -1 : c) * 57.29578f;
+    return off;
+}
+static void VolleyOff(const float v[3])
+{
+    float off = GunOff(v);
+    if (off < 0) return;
+    g_volley.offSum += off;
+    g_volley.offN++;
+    if (off > g_volley.offMost) g_volley.offMost = off;
+    if (g_volley.left == 1)
+    {
+        static const char* const kShape[] = {"a sweep", "a burst", "Ishbosheth", "the sure shots"};
+        Log("her gun over %s: %.1f degrees off its rounds, at most %.1f", kShape[g_volley.v.shape & 3], (double)(g_volley.offSum / (float)g_volley.offN), (double)g_volley.offMost);
+        g_volley.offSum = g_volley.offMost = 0;
+        g_volley.offN = 0;
+    }
 }
 static void VolleyFrame(void)
 {
@@ -109,11 +144,11 @@ static void VolleyFrame(void)
         for (int k = 0; k < p->each; k++)
         {
             float v[3];
-            VolleyDir(p, g_volley.n, k, from, to, v);
+            VolleyDir(p, g_volley.n, from, to, v);
+            if (held == 1) GunMuzzle(v, from);
             float ahead = held ? 0 : 0.6f, at[3] = {from[0] + ahead * v[0], from[1] + ahead * v[1], from[2] + ahead * v[2]};
-            if (!RoundFire(at, v) || k) continue;   /* one flash a volley */
-            float aim[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
-            GunFired(at, p->shape == V_ISH ? aim : v);   /* the fan leaves a gun held at its middle */
+            VolleyOff(v);
+            if (RoundFire(at, v)) GunFired(at, v);
         }
         g_volley.n++;
         g_volley.left--;
@@ -124,10 +159,15 @@ static void HeadShot(uint32_t target)
 {
     float p[3], head[3];
     if (!PosOf(g_boss.entity, p) || !UnitNode(UnitOf(target), NODE_HEAD, head)) return;
-    float hand[3] = {p[0], p[1], p[2] + 1}, way[3] = {head[0] - hand[0], head[1] - hand[1], head[2] - hand[2]}, n = sqrtf(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
-    for (int i = 0; i < 3 && n > 0.1f; i++) hand[i] += 0.6f * way[i] / n;
+    float hand[3] = {p[0], p[1], p[2] + 1};
+    int held = GunFrom(head, hand);
+    float way[3] = {head[0] - hand[0], head[1] - hand[1], head[2] - hand[2]}, n = sqrtf(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+    for (int i = 0; i < 3 && !held && n > 0.1f; i++) hand[i] += 0.6f * way[i] / n;
     g_volley.headUntil = g_now + 0.3;
-    if (RoundFire(hand, way)) GunFired(hand, way);
+    float before = GunOff(way);
+    if (!RoundFire(hand, way)) return;
+    GunFired(hand, way);
+    Log("a shot at the head: her gun turns %.1f degrees for it%s", (double)before, held == 1 ? "" : held ? ", from her hand" : ", not from her gun");
 }
 /* a Helldiver's full health, with what the kits do to it (125 when it cannot be read) */
 static float FullHealth(void)

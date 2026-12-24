@@ -376,7 +376,7 @@ static void FightFrame(uint32_t unit, const float p[3], const float* t, float er
         }
         if (!t || g_fly.state == FLY_GLIDE || (err > 12 && t0 < 15)) return;
         Log("Ishbosheth");
-        g_fight.firing = VolleyStart(V_ISH, (int)(c_ishS * c_ishRate), c_ishCone, 1, 1 / c_ishRate);
+        g_fight.firing = VolleyStart(V_ISH, (int)(c_ishS * c_ishRounds), 2 * c_ishCone, (int)fmaxf(1, c_ishS * c_ishSwings), 1 / c_ishRounds);
         FlyState(FLY_SHOOT);
         return;
     case F_IDLE:
@@ -443,7 +443,7 @@ static void LeadFrame(void)
         g_fly.z = g_fight.step == F_DROP ? g_fly.spot[2] + c_drop : p[2];
         FlyState(FLY_HOLD);
     }
-    if (g_now >= g_fight.retarget || !g_target || !Alive(g_target)) { g_target = PickTarget(p); g_fight.retarget = g_now + 2; }
+    if ((g_now >= g_fight.retarget && g_volley.left <= 0) || !g_target || !Alive(g_target)) { g_target = PickTarget(p); g_fight.retarget = g_now + 2; }
     if (g_target && PosOf(g_target, at)) t = at;
     float dt = fminf((float)(g_now - g_fly.last), 0.1f), want[2] = {0, 0}, dx = g_fly.spot[0] - p[0], dy = g_fly.spot[1] - p[1], left = sqrtf(dx * dx + dy * dy);
     g_fly.last = g_now;
