@@ -8,6 +8,7 @@
  *   not in the last mission's loadout shows as inactive.
  *
  *   0.6.0: a mod another mod gives (Grants: a line in shared-mods-grants.txt): Lock & Load, from beating Hina.
+ *   0.6.1: payments through the shared kit code (kb_wallet.h).
  *
  *   Two kinds. Helldiver mods fit any Helldiver, kit or not (one loadout for now: g_hd has room for more). Kit mods fit
  *   a character kit (each kit its own loadout) and are only dropped and shown while a kit is installed.
@@ -17,7 +18,7 @@
  *   left (abandoned, quit, disconnected). The game's own exit from a mission (StateGame on_exit, game.dll+0xACDF50) says
  *   which: its bytes +0x12 (the mission came to a result) and +0x13 (that result a success), as the game's mission-end
  *   telemetry reads them (+0xACE84A).
- *   Shop. On the ship, a copy can be bought with the player's own requisition and common samples (pay.h).
+ *   Shop. On the ship, a copy can be bought with the player's own requisition and common samples (kb_wallet.h).
  *   Ranks. A second copy of a mod ranks it up: rank r needs 1 + r(r+1)/2 copies (rank 5: 16). Each rank adds to it.
  *   Fitting. F9: the kits' options screen, hosted by Shared Mods (its id sorts first, so it starts before every kit;
  *   each kit joins with its own rows), with a SHARED MODS tab. Four slots and a capacity for the Helldiver, and for the
@@ -42,13 +43,13 @@
 
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_roster.h"
-#include "pay.h"
+#include "kitbase/kb_wallet.h"
 #include "kitbase/kb_hits.h"
 #include "lock_load.h"
 #include "kitbase/kb_extras.h"
 #include "kitbase/kb_options.h"            /* the screen itself: Shared Mods hosts it (KbOptionsHost) */
 
-#define VERSION "0.6.0"
+#define VERSION "0.6.1"
 #define BUILD "25480438"
 #define SLOTS 4
 #define RANK_MAX 5
@@ -957,7 +958,7 @@ static void MissionStart(void)
 }
 
 /* ---- the shop: a copy bought with the game's own currencies ------------------------------------------------------------
- * A price is paid in parts (pay.h: at most 5,000 requisition at once), one at a time; each part paid is saved, and the
+ * A price is paid in parts (kb_wallet.h: at most 5,000 requisition at once), one at a time; each part paid is saved, and the
  * copy is given with the last. A part refused stops it: what was paid stays towards that mod. On the ship only. */
 static atomic_int g_buyAsk;             /* mod + 1: the screen's click, taken by the game thread */
 static atomic_int g_buying;             /* mod + 1 while its payments run */
@@ -998,7 +999,7 @@ static void ShopNext(int m)
         return;
     }
     g_part = samples ? 1 : 0;
-    g_partAmount = (int)PaySend(g_part ? PAY_COMMON : PAY_REQUISITION, (uint32_t)(samples ? samples : requisition));
+    g_partAmount = (int)KbPaySend(g_part ? KB_COMMON : KB_REQUISITION, (uint32_t)(samples ? samples : requisition));
     if (g_partAmount) return;
     atomic_store(&g_buying, 0);
     ShopSay("The payment could not be sent. Nothing more was taken.");
@@ -1006,16 +1007,16 @@ static void ShopNext(int m)
 static void ShopTick(void)
 {
     static double nextLook;
-    int ship = g_payOn && hf->game_state(self) == HF_STATE_SHIP;
+    int ship = kb_walletOn && hf->game_state(self) == HF_STATE_SHIP;
     if (g_now >= nextLook || !ship)
     {
         nextLook = g_now + 0.25;
-        int64_t q = ship ? PayRequisition() : -1, c = ship ? PayCommon() : -1;
+        int64_t q = ship ? KbRequisition() : -1, c = ship ? KbCommon() : -1;
         atomic_store(&g_haveReq, q);
         atomic_store(&g_haveCommon, c);
         atomic_store(&g_shopOpen, q >= 0 && c >= 0);
     }
-    int m = atomic_load(&g_buying) - 1, answer = PayAnswer();
+    int m = atomic_load(&g_buying) - 1, answer = KbPayAnswer();
     if (answer && m >= 0)
     {
         if (answer > 0)
@@ -1037,8 +1038,8 @@ static void ShopTick(void)
     if (ask < 0 || ask >= M_N || atomic_load(&g_buying)) return;
     if (!ship) { ShopSay("The shop is open on your ship only."); return; }
     if (!Sold(ask) || RankOf(g_copies[ask]) >= RANK_MAX) return;
-    if (PayRequisition() < Left(ask, 0)) { ShopSay("Not enough requisition: it costs %d.", Left(ask, 0)); return; }
-    if (PayCommon() < Left(ask, 1)) { ShopSay("Not enough common samples: it costs %d.", Left(ask, 1)); return; }
+    if (KbRequisition() < Left(ask, 0)) { ShopSay("Not enough requisition: it costs %d.", Left(ask, 0)); return; }
+    if (KbCommon() < Left(ask, 1)) { ShopSay("Not enough common samples: it costs %d.", Left(ask, 1)); return; }
     atomic_store(&g_buying, ask + 1);
     ShopNext(ask);
 }
@@ -1366,7 +1367,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         !hf->hook(self, at, (void*)OnExitHook, (void**)&OnExitReal))
         Log("the mission's end is read from the game's own exit (StateGame on_exit)");
     else Log("the mission's end can't be read (StateGame on_exit is not the reviewed code): carried mods are kept at every end");
-    if (PayInit()) Log("the shop is open on the ship: a copy costs %d requisition (common), %d (uncommon), %d and %d common samples (rare)", s_price[0][0], s_price[1][0], s_price[2][0], s_price[2][1]);
+    if (KbWalletInit()) Log("the shop is open on the ship: a copy costs %d requisition (common), %d (uncommon), %d and %d common samples (rare)", s_price[0][0], s_price[1][0], s_price[2][0], s_price[2][1]);
     else Log("the shop is closed: the game's purchase code is not the reviewed one");
     kb_hit_before = HitBefore;
     if (!HitsInstall("Armor Piercing")) Log("the hit hook is not in: the Piercing mods do nothing this session");
