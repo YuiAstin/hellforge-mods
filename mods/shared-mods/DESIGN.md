@@ -73,6 +73,17 @@ has its own spend call: today's way (`src/pay.h`) reaches requisition and common
 A price is paid in parts of at most 5,000 requisition. Each part is saved, so a purchase cut short goes on where it
 stopped.
 
+## Given mods
+
+Some mods are rewards: one copy, no ranks, never dropped and not sold. Another mod gives one by writing its key to
+`shared-mods-grants.txt` beside the save; Shared Mods takes it within a second.
+
+| Mod | From | What it does |
+|---|---|---|
+| Lock & Load (Diver, cost 6) | Beating Hina | An emptied magazine reloads at once and her shots deal 21% more for 16 s, once every 60 s for each gun |
+
+With the playable Hina picked it rests, since she has it already.
+
 ## How the effects are applied
 
 - **Per hit** (works in co-op as it is: only this machine's hits change): damage, armour penetration, status. A hit's

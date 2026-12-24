@@ -7,6 +7,8 @@
  *   Resistance for the Diver. 0.3.x's Gun Damage and Armor Piercing became the Assault Rifle's. A mod whose type was
  *   not in the last mission's loadout shows as inactive.
  *
+ *   0.6.0: a mod another mod gives (Grants: a line in shared-mods-grants.txt): Lock & Load, from beating Hina.
+ *
  *   Two kinds. Helldiver mods fit any Helldiver, kit or not (one loadout for now: g_hd has room for more). Kit mods fit
  *   a character kit (each kit its own loadout) and are only dropped and shown while a kit is installed.
  *   Drops. A kill credited to this machine's player can drop a mod (drop_chance; heavies, enemies with at least
@@ -42,10 +44,11 @@
 #include "kitbase/kb_roster.h"
 #include "pay.h"
 #include "kitbase/kb_hits.h"
+#include "lock_load.h"
 #include "kitbase/kb_extras.h"
 #include "kitbase/kb_options.h"            /* the screen itself: Shared Mods hosts it (KbOptionsHost) */
 
-#define VERSION "0.5.0"
+#define VERSION "0.6.0"
 #define BUILD "25480438"
 #define SLOTS 4
 #define RANK_MAX 5
@@ -73,7 +76,7 @@ typedef struct ModDef
     char what[48];      /* printf of the percentage (or of flat) */
     int kind;           /* K_... */
 } ModDef;
-enum { K_DAMAGE, K_PIERCE, K_RESIST, K_COOLDOWN, K_DURATION, K_SKILL_DAMAGE };
+enum { K_DAMAGE, K_PIERCE, K_RESIST, K_COOLDOWN, K_DURATION, K_SKILL_DAMAGE, K_LOCK_LOAD };
 static ModDef g_mods[MODS_MAX];
 static int g_nmod;
 #define kMods g_mods
@@ -108,6 +111,9 @@ static void BuildMods(void)
         snprintf(name, sizeof name, "%s Piercing", kCatName[c]);
         AddMod(key, name, SCOPE_HD, R_RARE, c, K_PIERCE, 0, 1, "Armor penetration +%.0f");
     }
+    char lock[48];
+    snprintf(lock, sizeof lock, "Free reload, then +%%.0f%%%% damage");
+    AddMod("lock_and_load", "Lock & Load", SCOPE_HD, R_RARE, C_DIVER, K_LOCK_LOAD, 0, s_llBuff * 100, lock);
     M_COOLDOWN = AddMod("cooldown", "Cooldown", SCOPE_KIT, R_COMMON, C_ABILITY, K_COOLDOWN, 0.05f, 0, "Skill cooldowns -%.0f%%");
     M_DURATION = AddMod("duration", "Duration", SCOPE_KIT, R_UNCOMMON, C_ABILITY, K_DURATION, 0.08f, 0, "Skill durations +%.0f%%");
     M_DAMAGE = AddMod("skill_damage", "Skill Damage", SCOPE_KIT, R_RARE, C_ABILITY, K_SKILL_DAMAGE, 0.10f, 0, "Skill damage +%.0f%%");
@@ -191,6 +197,8 @@ static int CatOfRes(uint64_t res)
     return -1;
 }
 
+/* given once, not found: no drops, no shop, no ranks */
+static int Given(int m) { return kMods[m].kind == K_LOCK_LOAD; }
 static int CopiesFor(int rank) { return 1 + rank * (rank + 1) / 2; }
 static int RankOf(int copies)
 {
@@ -343,7 +351,7 @@ static void Load(void)
         int m = strncmp(k, "copies.", 7) ? -1 : ModByKey(k + 7);
         int pm = strncmp(k, "paid.", 5) ? -1 : ModByKey(k + 5), a = 0, b = 0;
         if (pm >= 0 && sscanf(v, "%d , %d", &a, &b) == 2 && a >= 0 && b >= 0) { g_paid[pm][0] = a; g_paid[pm][1] = b; }
-        if (m >= 0) { int c = atoi(v) < 0 ? 0 : atoi(v); g_copies[m] = g_copies[m] + c > 9999 ? 9999 : g_copies[m] + c; }
+        if (m >= 0) { int c = atoi(v) < 0 ? 0 : atoi(v), most = Given(m) ? 1 : 9999; g_copies[m] = g_copies[m] + c > most ? most : g_copies[m] + c; }
     }
     rewind(f);
     while (fgets(line, sizeof line, f))
@@ -424,6 +432,12 @@ static void ReadIni(const char* path)
             if (sscanf(v, "%d , %d", &q, &c) >= 1 && q >= 0 && q <= 50000 && c >= 0 && c <= 500) { price[0] = (q + 9) / 10 * 10; price[1] = (c + 9) / 10 * 10; }
             else Log("shared-mods.ini: %s = %s not understood (requisition up to 50000, common samples up to 500)", k, v);
         }
+        else if (!strcmp(k, "lock_and_load"))
+        {
+            float b = 0, t = 0, c = 0;
+            if (sscanf(v, "%f , %f , %f", &b, &t, &c) == 3 && b >= 0 && b <= 500 && t >= 0 && t <= 120 && c >= 0 && c <= 600) { s_llBuff = b / 100; s_llSeconds = t; s_llCooldown = c; }
+            else Log("shared-mods.ini: %s = %s not understood (damage %%, seconds, cooldown)", k, v);
+        }
         else if (!strcmp(k, "odds") || !strcmp(k, "heavy_odds"))
         {
             float c = 0, u = 0, r = 0;
@@ -484,6 +498,7 @@ static float g_dmg[C_N], g_ap[C_N];          /* this mission's: damage x and arm
 static int g_anyDmg, g_anyAp;
 static unsigned g_catHits[C_N], g_catPierced[C_N];
 static double g_catExtra[C_N];
+static uint32_t g_heldGun;                   /* its entity, 0 with none */
 static uint64_t g_heldRes;                   /* what her Helldiver holds now (weapon events) */
 static char g_acting[32];
 static unsigned g_kills, g_heavies, g_resisted, g_pierced;
@@ -546,6 +561,7 @@ static void Settle(int keep, const char* why)
             size_t n = strlen(by);
             snprintf(by + n, sizeof by - n, "%s%s %u hits +%.0f damage, %u pierced", n ? "; " : "", kCatName[c], g_catHits[c], g_catExtra[c], g_catPierced[c]);
         }
+    if (g_llOn) Log("this mission's Lock & Load: %u reloads, %u hits +%.0f damage", g_llReloads, g_llHits, g_llExtra);
     char types[256] = "";
     for (int c = 0; c < C_N; c++) if (g_seenCats >> c & 1) { size_t n = strlen(types); snprintf(types + n, sizeof types - n, "%s%s", n ? ", " : "", kCatName[c]); }
     Log("this mission's Helldiver mods: %s; Resistance %u hits (-%.0f damage); her gear's types: %s", by[0] ? by : "no hit changed", g_resisted, g_resistedDamage, types[0] ? types : "none seen");
@@ -595,7 +611,7 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
     /* the mods of that rarity this game has room for (kit mods with a kit installed); none: the next rarity down */
     int pool[MODS_MAX], n = 0;
     for (; rarity >= 0 && !n; rarity -= n ? 0 : 1)
-        for (int m = 0; m < M_N; m++) if (kMods[m].rarity == rarity && (kMods[m].scope == SCOPE_HD || g_kits)) pool[n++] = m;
+        for (int m = 0; m < M_N; m++) if (kMods[m].rarity == rarity && !Given(m) && (kMods[m].scope == SCOPE_HD || g_kits)) pool[n++] = m;
     if (!n) return;
     int m = pool[(int)(Random() * n) % n];
     g_found[rarity]++;
@@ -627,7 +643,7 @@ static void OnWeaponSm(HfMod* mod, const HfEventInfo* info, void* user)
 {
     OnWeapon(mod, info, user);
     const HfWeaponEvent* w = (const HfWeaponEvent*)info;
-    if (w->avatar && w->avatar == atomic_load(&g_avatar)) g_heldRes = w->entity ? w->resource : 0;
+    if (w->avatar && w->avatar == atomic_load(&g_avatar)) { g_heldRes = w->entity ? w->resource : 0; g_heldGun = w->entity; }
 }
 /* the gear types in her loadout this mission: her three weapons, what she holds, her items (backpack, support), each
  * second; a piece of gear with no type is logged once */
@@ -727,6 +743,8 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
         d->amount = a < 1 ? 1 : (int32_t)a;
         return;
     }
+    double more = LlDamage(d);
+    if (more > 1) { double b = floor(d->amount * more + 0.5); d->amount = b > 2147483000.0 ? 2147483000 : (int32_t)b; }
     if (!g_anyDmg) return;
     int cat = HitCat(d);
     if (cat < 0 || g_dmg[cat] == 1) return;
@@ -916,6 +934,7 @@ static void MissionStart(void)
     g_anyDmg = g_anyAp = 0;
     g_seenCats = 0;
     char hd[128], kit[128];
+    int lock = 0;
     AcquireSRWLockShared(&g_lock);
     const Loadout* l = Hd();
     for (int s = 0; s < SLOTS; s++)
@@ -924,12 +943,15 @@ static void MissionStart(void)
         if (m < 0) continue;
         float e = Effect(m, RankOf(g_copies[m]));
         if (kMods[m].kind == K_DAMAGE) { g_dmg[kMods[m].cat] *= 1 + e; g_anyDmg = 1; }
+        if (kMods[m].kind == K_LOCK_LOAD) lock = 1;
         if (kMods[m].kind == K_RESIST) g_taken *= 1 - e;
         if (kMods[m].kind == K_PIERCE) { g_ap[kMods[m].cat] += e; g_anyAp = 1; }
     }
     Fitted(l, hd, sizeof hd);
     Fitted(KitOf(g_acting, 0), kit, sizeof kit);
     ReleaseSRWLockShared(&g_lock);
+    if (lock && !strcmp(g_acting, "hina")) { lock = 0; Log("Lock & Load: Hina has it already, so the mod rests"); }
+    LlMission(lock);
     Log("mission start: Helldiver %s (damage taken x%.2f)%s%s%s%s", hd, (double)g_taken,
         g_kits ? "; kit " : "; no kit installed", g_kits ? (g_acting[0] ? g_acting : "none acting") : "", g_kits && g_acting[0] ? ": " : "", g_kits && g_acting[0] ? kit : "");
 }
@@ -958,7 +980,7 @@ static void ShopSay(const char* fmt, ...)
     atomic_store(&g_shopSaid, 1);
 }
 static int Left(int m, int currency) { int l = s_price[kMods[m].rarity][currency] - g_paid[m][currency]; return l > 0 ? l : 0; }
-static int Sold(int m) { return s_price[kMods[m].rarity][0] || s_price[kMods[m].rarity][1]; }
+static int Sold(int m) { return !Given(m) && (s_price[kMods[m].rarity][0] || s_price[kMods[m].rarity][1]); }
 static void ShopNext(int m)
 {
     int samples = Left(m, 1), requisition = Left(m, 0);
@@ -1081,7 +1103,7 @@ static int Slots(Ui* u, Loadout* l, int section, const char* label, int capacity
             d->text(cx1 - 14, sy0 + 30, c, 20, HF_FACE_TITLE, HF_ALIGN_RIGHT, u->grey);
             d->text(cx0 + 14, sy0 + 62, e, 18, HF_FACE_BODY, HF_ALIGN_LEFT, u->white);
             d->text(cx1 - 14, sy0 + 88, Inactive(m) ? "NOT IN LAST LOADOUT" : kCatName[kMods[m].cat], 14, HF_FACE_TITLE, HF_ALIGN_RIGHT, Inactive(m) ? u->red : u->grey);
-            Pips(d, cx0 + 14, sy0 + 88, rank, u->rar[kMods[m].rarity], u->dim);
+            Pips(d, cx0 + 14, sy0 + 88, rank, u->rar[kMods[m].rarity], Given(m) ? 0 : u->dim);
         }
         else d->text((cx0 + cx1) / 2, (sy0 + cy1) / 2, sel ? "PICK A MOD BELOW" : "EMPTY", 18, HF_FACE_TITLE, HF_ALIGN_CENTRE, sel ? u->yellow : u->grey);
         if (!over) continue;
@@ -1189,11 +1211,12 @@ static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox*
         snprintf(e, sizeof e, kMods[m].what, (double)Shown(m, rank < 0 ? 0 : rank));
         d->text(cx0 + 14, cy0 + 78, e, 17, HF_FACE_BODY, HF_ALIGN_LEFT, have ? u.white : u.grey);
         if (g_pending[m]) snprintf(p, sizeof p, "+%d carried: extract to keep", g_pending[m]);
-        else if (!have) snprintf(p, sizeof p, "not found yet");
+        else if (!have) snprintf(p, sizeof p, Given(m) ? "beat Hina to get it" : "not found yet");
+        else if (Given(m)) snprintf(p, sizeof p, "no ranks  |  cost %d", Cost(m, rank));
         else if (rank < RANK_MAX) snprintf(p, sizeof p, "%d / %d copies  |  cost %d", copies, CopiesFor(rank + 1), Cost(m, rank));
         else snprintf(p, sizeof p, "%d copies  |  cost %d", copies, Cost(m, rank));
         if (have && Inactive(m)) snprintf(p, sizeof p, "not in loadout  |  cost %d", Cost(m, rank));
-        if (have) Pips(d, cx0 + 14, cy0 + 104, rank, rc, u.dim);
+        if (have) Pips(d, cx0 + 14, cy0 + 104, rank, rc, Given(m) ? 0 : u.dim);
         d->text(cx0 + (have ? 104 : 14), cy0 + 104, p, 15, HF_FACE_BODY, HF_ALIGN_LEFT, g_pending[m] ? u.yellow : u.grey);
         /* the BUY row: two clicks, so a slip buys nothing */
         if (Sold(m))
@@ -1225,8 +1248,10 @@ static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox*
             }
         }
         if (!over) continue;
-        u.tip = !have ? (kMods[m].rarity == R_RARE ? "A rare drop from kills (heavies drop more): kept as soon as it drops."
+        u.tip = !have && Given(m) ? "Hina leaves it when you beat her. It has no ranks and is not sold."
+              : !have ? (kMods[m].rarity == R_RARE ? "A rare drop from kills (heavies drop more): kept as soon as it drops."
                                                    : "A drop from kills (heavies drop more): carried until the mission ends, kept if it ends well.")
+              : fittedAt >= 0 && Given(m) ? "Fitted. Click: take it out."
               : fittedAt >= 0 ? "Fitted. Click: take it out. A copy found again ranks it up."
               : kMods[m].scope == SCOPE_KIT && !kit[0] ? "A kit mod: pick a character in the column first."
                                                         : "Click: fit it (the slot chosen above, else the first empty one).";
@@ -1255,13 +1280,54 @@ static void TabBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox*
     d->text(x0 + 28, y1 - 18, "Applies from the next mission  |  Click a mod to fit or take it out  |  Esc: close and save", 17, HF_FACE_BODY, HF_ALIGN_LEFT, u.grey);
 }
 
+/* ---- given mods ----------------------------------------------------------------------------------------------------
+ * Another mod gives one by a line with its key in shared-mods-grants.txt, beside the save. Looked for each second and
+ * taken away once read, so it does not matter which of the two mods is installed first. */
+static void Grants(void)
+{
+    static double next;
+    if (g_now < next || !g_save[0]) return;
+    next = g_now + 1;
+    char path[MAX_PATH * 2], line[128];
+    wchar_t w[MAX_PATH * 2];
+    snprintf(path, sizeof path, "%s", g_save);
+    char* cut = strrchr(path, '\\');
+    if (!cut) return;
+    snprintf(cut, sizeof path - (size_t)(cut - path), "\\shared-mods-grants.txt");
+    if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, w, MAX_PATH * 2) || GetFileAttributesW(w) == INVALID_FILE_ATTRIBUTES) return;
+    FILE* f = OpenUtf8(path, L"r");
+    if (!f) return;
+    int got = -1;
+    while (fgets(line, sizeof line, f))
+    {
+        int m = ModByKey(Trim(line));
+        if (m < 0 || !Given(m)) continue;
+        AcquireSRWLockExclusive(&g_lock);
+        int had = g_copies[m] > 0;
+        g_copies[m] = 1;
+        ReleaseSRWLockExclusive(&g_lock);
+        Log("given: %s%s", kMods[m].name, had ? " (owned already)" : "");
+        if (!had) got = m;
+    }
+    fclose(f);
+    if (got >= 0)
+    {
+        char title[64];
+        Save();
+        snprintf(title, sizeof title, "NEW HELLDIVER MOD: %s", kMods[got].name);
+        Notice(R_RARE, title, "Yours for good. Fit it on the Shared Mods tab.");
+    }
+    if (!DeleteFileW(w)) { Log("shared-mods-grants.txt could not be taken away"); next = g_now + 600; }
+}
+
 /* ---- the frame ----------------------------------------------------------------------------------------------------- */
 static void Tick(HfMod* mod, float dt, void* user)
 {
     g_now += dt;
     KbOptionsTick();                   /* the screen's pick and kits.ini, as the host */
     int inMission = hf->game_state(self) == HF_STATE_MISSION;
-    if (inMission) { MyItems(); SeeLoadout(); }
+    if (inMission) { MyItems(); SeeLoadout(); LlFrame(g_heldGun); }
+    Grants();
     if (game) ShopTick();
     if (inMission != g_inMission)
     {
@@ -1316,10 +1382,10 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         return 1;
     }
     g_rng ^= (uint64_t)GetTickCount64() * 0x2545F4914F6CDD1Dull;
-    BuildMods();
     char path[MAX_PATH * 2];
     snprintf(path, sizeof path, "%s\\shared-mods.ini", api->mod_folder(mod));
     ReadIni(path);
+    BuildMods();
     const char* local = getenv("LOCALAPPDATA");
     if (local) snprintf(g_save, sizeof g_save, "%s\\HellForgeMods\\shared-mods.ini", local);
     Load();
