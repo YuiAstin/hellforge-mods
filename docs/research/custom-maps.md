@@ -45,7 +45,15 @@ the map loads. A cut in the navmesh (`helldivers2.exe+0x812CC0`) under the piece
 
 She hovers 4 to 6 m up, over a 3 m wall. Behind a 23 m wide wall she went around its end to reach the player.
 
+## Planned use
+
+A later mod, separate from the Hina boss: a Gehenna school dungeon with objectives of its own (Yui). The boss keeps the
+game's normal maps.
+
 ## Not known
+
+- Objectives of a mod's own: how to add one, show it on the HUD and have it count for the mission.
+- Indoor rooms: ceilings, doors, and enemies' paths inside them.
 
 - Co-op: each machine would have to place the same pieces at the same spots.
 - Whether the pieces' packages can be loaded on a map that does not have them.

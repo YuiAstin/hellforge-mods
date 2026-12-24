@@ -22,7 +22,6 @@ numbers are in `boss-probe.ini`. What the game allows is in [research/boss-ai.md
 |---|---|---|
 | Planet | Gehenna, in the Xi Tauri sector: a volcanic world held by Automatons, always at war, with the game's own operations | built (`src/planet.h`); name and enemy are settings |
 | Her maps | always the same missions on the same maps, picked by `planet_seed` | built: the same 81 missions in several launches |
-| Her arena | walls and pillars of the game's own pieces | tried by hand, not in the mod ([research/custom-maps.md](research/custom-maps.md)) |
 | Her entrance | 8 s after the mission's main objectives are done, 20 m ahead of the host | built; the objectives were counted as done by a test key (Ctrl+Alt+O), not yet by playing |
 | After her | extract as usual; a win is paid with the mission | built, not seen with a played mission |
 | Co-op | everyone needs the mod to see the planet; the host's machine brings her in | not tested |
