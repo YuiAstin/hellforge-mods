@@ -1,0 +1,291 @@
+/* Hina Boss (yui.hina-boss): Sorasaki Hina as a boss, on a planet of her own.
+ *
+ * What is where:
+ *   config.h   the numbers of hina-boss.ini          players.h  every Helldiver in the lobby
+ *   net.h      what the lobby's copies tell each other: read it first for co-op
+ *   guard.h    what the game may not do to her        volley.h   her rounds, played alike on every machine
+ *   gun.h      the gun in her hands                   flight.h   how she moves
+ *   fight.h    the fight itself (the host's)          lobby.h    her state shared and followed
+ *   planet.h   Gehenna, and when she comes            reward.h   what a win pays      bar.h  her health
+ *
+ * She is the SEAF trooper's records on her own model, with the Watcher's flying movement; none of the trooper's AI or
+ * animations run. Her model is the Hina Boss Model pack: without it she does not come. */
+#include <math.h>
+#include <stdarg.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
+#include "hellforge_mod.h"
+#include "hellforge_content.h"
+#include "hellforge_functions.h"
+#include "hellforge_globals.h"
+#include "hellforge_net.h"
+
+#define VERSION "0.1.0"
+#define BUILD "25480438"
+#include "kitbase/kb_core.h"
+#include "kitbase/kb_player.h"
+#include "kitbase/kb_friends.h"
+#include "kitbase/kb_world.h"
+#include "kitbase/kb_spawn.h"
+#include "kitbase/kb_offhand.h"
+
+#define TROOPER UINT64_C(0x75F7E96AF7DCD303)   /* cha_battlefront_seaf, the SEAF trooper */
+#define HINA_UNIT "yui/hina-boss/hina"
+#define HER_SIDE 16u   /* a side of her own: the enemies, the SEAF and the players' sentries all fight her */
+static const HfSet kHealthSet[] = {{HF_FIELD(Health, health), HF_I32(2000)}, {0}};
+static const HfEntityPart kFlyParts[] = {{"#318", HF_ENTITY_WATCHER}, {0}};
+static const HfEntityDef kHina = {.size = sizeof(HfEntityDef), .name = "yui/hina-boss/hina_flying", .base = TROOPER, .unit = HINA_UNIT, .behaviour_id = 22u, .parts = kFlyParts, .set = kHealthSet};
+static HfRef g_res;
+
+/* her, on every machine: entity 0 while she is not here; fight: this fight's number, the same for the whole lobby */
+static struct { uint32_t entity, unit, fight; double check, since; } g_boss;
+static uint32_t g_target;            /* whom she aims at */
+static volatile LONG g_pulls;        /* the players' trigger pulls */
+static int g_canLead;
+static struct { int due; double until; float at[3]; } g_come;
+/* the fight, on the machine that leads; phase 0: none */
+static struct
+{
+    int phase, step, firing, moved, ntodo, nextTodo, skyDue, skyShots, ambushNext, gone, asked, thrown;
+    LONG seenPulls;
+    float hp, shield, lost, byPlayers, skyTo[3], dash[2], tiredFor;
+    double since, last, hurtAt, retarget, dodgeUntil, dodgeReady, ishReady, skyReady, skyAt, askedAt, smokeReady, llReady, llUntil, skipUntil;
+    uint32_t todo[32], skip, victim;
+    unsigned dodges, dodged, bursts, sweeps, ishes, skies, landed, blinks, ambushes, lls;
+} g_fight;
+#include "config.h"
+#include "players.h"
+#include "net.h"
+#include "guard.h"
+#include "volley.h"
+#include "flight.h"
+#include "fight.h"
+#include "reward.h"
+#include "lobby.h"
+#include "bar.h"
+
+/* ---- sides ---- */
+typedef void (*SetMaskFn)(void* unused, uint32_t entity, uint32_t mask);
+typedef void (*SyncFn)(void* unused, uint32_t entity);
+static SetMaskFn g_setMask;
+static SyncFn g_syncPerceiver;
+static int MaskOf(uint32_t e, uint32_t* mask)
+{
+    uintptr_t fm = Pointer(game + 0x3326CB8), masks = fm ? Pointer(fm + 0x12078) : 0;
+    uint32_t i;
+    return masks && Lookup(fm + 0x12050, e, 1u << 20, &i) && i <= 1u << 20 && ReadAt(masks + 4u * i, mask, 4);
+}
+static void SetSide(uint32_t e, uint32_t mask)
+{
+    uintptr_t pm = Pointer(game + 0x3326548);
+    uint32_t was, i;
+    if (!g_setMask || !MaskOf(e, &was)) return;
+    g_setMask(NULL, e, mask);
+    if (g_syncPerceiver && pm && Lookup(pm + 0x30, e, 1u << 16, &i)) g_syncPerceiver(NULL, e);
+}
+
+/* ---- she comes and goes (the machine that leads) ---- */
+static int Come(void)
+{
+    float p[3], f[2];
+    uint32_t e = atomic_load(&g_avatar);
+    if (g_boss.entity || g_come.due || !g_lead) return 0;
+    if (!g_canLead || !g_res || !s_move) { Log("she cannot come: part of the game's code is not the reviewed one"); return 0; }
+    if (!KbUnitLoaded(hf->resource_hash(HINA_UNIT))) { Log("she cannot come: her model is not loaded (is the Hina Boss Model pack on?)"); return 0; }
+    if (!Alive(e) || !PosOf(e, p)) { float any[3] = {0}; e = AnyPlayer(any, 1e5f, 1); if (!PosOf(e, p)) return 0; }
+    if (!Facing(e, f)) { f[0] = 1; f[1] = 0; }
+    g_come.at[0] = p[0] + f[0] * 20; g_come.at[1] = p[1] + f[1] * 20; g_come.at[2] = p[2] + 1;
+    g_come.due = 1;
+    g_come.until = g_now + 6;
+    return 1;
+}
+static void ComeFrame(void)
+{
+    if (!g_come.due) return;
+    int r = KbLoadFor(g_res);
+    if (r == HF_PACKAGE_LOADING && g_now < g_come.until) return;
+    g_come.due = 0;
+    if (r != HF_PACKAGE_RESIDENT) { Log("she cannot come: the trooper's package did not load (%d)", r); return; }
+    uint32_t e = KbSpawnEntity(g_res, g_come.at, "Hina");
+    if (!e) return;
+    FlyStop();
+    memset(&g_boss, 0, sizeof g_boss);
+    memset(&g_volley, 0, sizeof g_volley);
+    g_boss.entity = e;
+    g_boss.unit = UnitOf(e);
+    g_boss.fight = (GetTickCount() ^ (uint32_t)(uintptr_t)&g_boss) | 1u;
+    g_boss.since = g_now;
+    g_target = 0;
+    g_paid = 0;
+    FightStart();
+    SetSide(e, HER_SIDE);
+    Log("she comes: entity %u, network %u, at %.1f %.1f %.1f, %d player(s), %s", e, NetOf(e), (double)g_come.at[0], (double)g_come.at[1], (double)g_come.at[2], g_players, g_lobby ? "shared with the lobby" : "solo");
+}
+static void Leave(const char* why)
+{
+    if (!g_boss.entity) return;
+    Log("she leaves (%s) after %.0f s; %u rounds fired, %u refused; %u messages, %u not sent", why, g_now - g_boss.since, g_volley.fired, g_volley.refused, g_netSent, g_netLost);
+    KbRemoveEntity(g_boss.entity, g_res);
+    FlyStop();
+    memset(&g_boss, 0, sizeof g_boss);
+    memset(&g_fight, 0, sizeof g_fight);
+    memset(&g_volley, 0, sizeof g_volley);
+    g_target = 0;
+}
+static void SheFrame(void)
+{
+    uint8_t d[24];
+    uint32_t m = 0;
+    if (!g_boss.entity) return;
+    if (!Descriptor(g_boss.entity, d) || Quad(d) != g_res) { g_boss.entity = 0; Log("she is gone from the world"); FlyStop(); memset(&g_fight, 0, sizeof g_fight); g_volley.left = 0; return; }
+    g_boss.unit = Word(d + 12);
+    if (g_now >= g_boss.check) { g_boss.check = g_now + 0.5; if (MaskOf(g_boss.entity, &m) && m != HER_SIDE) SetSide(g_boss.entity, HER_SIDE); }
+    LeadFrame();
+    FightHealth();
+}
+#include "planet.h"
+
+/* ---- events ---- */
+static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    HfDamageEvent* d = &((HfDamagePreEvent*)info)->damage;
+    if (!g_boss.entity) return;
+    uint32_t me = atomic_load(&g_avatar), dealer = EntityOfNet(d->dealer), owner = EntityOfNet(d->owner);
+    int hers = dealer == g_boss.entity || owner == g_boss.entity;
+    if (d->target != g_boss.entity) { if (hers) d->amount = (int32_t)RoundHurts(d->target, (float)d->amount); return; }
+    /* on her: each machine counts its own player's hits, and the one that leads the enemies' too (net.h) */
+    float amount = (float)d->amount;
+    d->amount = 0;
+    if (hers) return;
+    int mine = (me && (dealer == me || owner == me || Mine(d->dealer))) || (d->creditor && d->creditor == MyPeer());
+    if (mine) { if (g_lead) FightHurt(amount, 1); else if (amount > 0) g_hitOut += amount; }
+    else if (g_lead && !d->creditor && !AvatarEntity(owner)) FightHurt(amount, 0);
+}
+/* A hit on her that names no player shows no hit marker: this machine's player gets the credit for theirs */
+static HfFn_ConsumeDamageEvent s_eat;
+static uint64_t EatDetour(void* sys, uint8_t* ev, uint64_t r8, uint64_t r9, uint64_t s5, uint64_t s6)
+{
+    uint32_t* e = (uint32_t*)ev;
+    uint32_t me = atomic_load(&g_avatar);
+    if (g_boss.entity && me && e[0] == g_boss.entity && !e[6] && !e[7] && (EntityOfNet(e[5]) == me || EntityOfNet(e[4]) == me || Mine(e[4])))
+    {
+        uint64_t peer = MyPeer();
+        if (peer) memcpy(e + 6, &peer, 8);
+    }
+    return s_eat(sys, ev, r8, r9, s5, s6);
+}
+static void OnKill(HfMod* mod, const HfEventInfo* info, void* user) { DropFoe(((const HfKillEvent*)info)->victim); }
+static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    if (s->resource != AVATAR && s->resource != g_res && FoeKind(s->resource)) AddFoe(s->entity, s->resource);
+}
+
+/* ---- the frame ---- */
+static void Keys(void)
+{
+    static int shot, come, done;
+    int front = Focused(), mods = front && c_testKeys && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_MENU) & 0x8000);
+    int l = front && (GetAsyncKeyState(VK_LBUTTON) & 0x8000), h = mods && (GetAsyncKeyState('H') & 0x8000), o = mods && (GetAsyncKeyState('O') & 0x8000);
+    if (l && !shot) Pulled();
+    if (h && !come) { if (g_boss.entity && g_lead) Leave("test key"); else Come(); }
+    if (o && !done) g_planetSkip = 1;
+    shot = l; come = h; done = o;
+}
+static void Forget(void)   /* the mission is over: the world and all in it went with it */
+{
+    if (g_boss.fight) Log("the mission ended with her in it");
+    FlyStop();
+    HeldForget();
+    memset(&g_boss, 0, sizeof g_boss);
+    memset(&g_fight, 0, sizeof g_fight);
+    memset(&g_volley, 0, sizeof g_volley);
+    memset(&g_follow, 0, sizeof g_follow);
+    memset(&g_state, 0, sizeof g_state);
+    memset(&g_come, 0, sizeof g_come);
+    memset(g_foe, 0, sizeof g_foe);
+    g_smoke.due = g_roundIn = 0;
+    g_target = 0;
+    g_hitOut = 0;
+}
+static void Tick(HfMod* mod, float dt, void* user)
+{
+    uintptr_t pool;
+    uint8_t running = 0;
+    int was = g_inMission, led = g_lead;
+    g_now += dt;
+    if (!game) return;
+    uint32_t role = Role();
+    g_lead = role != HF_SESSION_JOINER;
+    g_lobby = role != HF_SESSION_SOLO;
+    pool = Pointer(game + 0x347CEA8);
+    g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
+    GuardFrame();
+    if (g_inMission) PlayersFrame();
+    else if (was) Forget();
+    if (g_inMission && g_lead && !led) Adopt();
+    PlanetFrame();
+    if (g_inMission)
+    {
+        Keys();
+        if (g_lead)
+        {
+            ComeFrame();
+            SheFrame();
+            if (g_fight.step == F_WON && g_boss.entity && g_now - g_fight.since > 4) Leave("beaten");
+        }
+        else FollowFrame();
+        RoundFrame();
+        VolleyFrame();
+        SmokeFrame();
+        HeldFrame(dt);
+    }
+    if (g_lead) ShareFrame();
+    BarFrame();
+}
+static void Loaded(HfMod* mod, HfEvent event, void* user)
+{
+    size_t gs = 0, xs = 0;
+    uintptr_t g = hf->module_base("game.dll", &gs), x = hf->module_base("helldivers2.exe", &xs);
+    if (!g || !x || gs != 74727424u || xs != 60719104u) { Log("OFF: not build " BUILD); return; }
+    game = g;
+    exe = x;
+    KbWorldInstall();
+    KbOffInstall();
+    KbSpawnInstall();
+    g_canLead = GuardInstall();
+    FlyInstall();
+    ThrowInstall();
+    if (hf->code_matches(game + 0x8D61C0, "41 56 48 83 ec 20 3b 15 ?? ?? ?? ?? 45 8b f0 4c 8b 15 e2 0a a5 02")) g_setMask = (SetMaskFn)(game + 0x8D61C0);
+    if (hf->code_matches(game + 0x886070, "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 48 89 7c 24 20 41 56 41 57 44 8b 05 ?? ?? ?? ?? 45 33 d2 48 8b 1d af 04 aa 02")) g_syncPerceiver = (SyncFn)(game + 0x886070);
+    if (!KbRewardInit("hinaBossReward")) Log("rewards: OFF (the mission report could not be hooked)");
+    PlanetInstall();
+    Log("ready: %s, planet %s", g_canLead ? "she can come" : "she CANNOT come", s_planetParse ? c_planetName : "off");
+}
+HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
+{
+    hf = api;
+    self = mod;
+    if (!api || api->version < 17 || api->size < offsetof(HfApi, rpc_send) + sizeof api->rpc_send || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
+    Log("Hina Boss " VERSION);
+    ConfigRead();
+    g_res = api->register_entity(mod, &kHina);
+    if (!g_res) Log("her entity was refused");
+    PlanetInit(api, mod);
+    RoundInit(api, mod);
+    BarInit(api, mod);
+    if (hf_hook_StartAbility(mod, (HfFn_StartAbility)StartDetour, (HfFn_StartAbility*)&s_start, 0)) Log("her flinches: OFF (StartAbility was refused)");
+    if (hf_hook_ApplyStatus(mod, StatusDetour, &s_status, 0)) Log("her stuns: OFF (ApplyStatus was refused)");
+    if (hf_hook_SetLifeState(mod, LifeDetour, &s_life, 0)) Log("her downing: OFF (SetLifeState was refused)");
+    if (hf_hook_MoveObject(mod, MoveDetour, &s_move, 0)) { s_move = NULL; Log("her flight: OFF (MoveObject was refused)"); }
+    if (hf_hook_ConsumeDamageEvent(mod, EatDetour, &s_eat, 0)) Log("hit markers on her: OFF");
+    int ok = !api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL) && !api->on(mod, HF_EVENT_PROJECTILES_READY, RoundRows, NULL) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
+             api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) &&
+             api->subscribe(mod, HF_ON_MESSAGE, OnMessage, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
+    if (!ok) Log("events or the game thread are unavailable");
+    return 0;
+}
