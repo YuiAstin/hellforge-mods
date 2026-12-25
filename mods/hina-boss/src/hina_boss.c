@@ -24,7 +24,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.3"
+#define VERSION "0.1.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -158,6 +158,34 @@ static void SheFrame(void)
 #include "planet.h"
 
 /* ---- events ---- */
+/* The way the hit now being dealt was going (EatDetour reads it from the game's event; HfDamageEvent has no direction) */
+static struct { float at[3], way[3]; } g_hitWay;
+/* A round that goes through her reports each part of her it passes: the Orbital Railcannon's six, 10,000 each. One round is
+ * one hit, so only what a part takes over the most so far counts. Same dealer, same frame, same line: a shotgun's pellets
+ * each have a line of their own. */
+static float OnceARound(const HfDamageEvent* d, float amount)
+{
+    static struct { double when; uint32_t dealer; float at[3], way[3], most; unsigned parts; } last[16];
+    static unsigned next;
+    if ((d->kind != 0 && d->kind != 3) || amount <= 0 || memcmp(g_hitWay.at, d->position, sizeof g_hitWay.at)) return amount;
+    for (int i = 0; i < 16; i++)
+    {
+        float v[3], along = 0, off = 0, same = 0;
+        if (last[i].when != g_now || last[i].dealer != d->dealer) continue;
+        for (int k = 0; k < 3; k++) { v[k] = d->position[k] - last[i].at[k]; along += v[k] * g_hitWay.way[k]; same += last[i].way[k] * g_hitWay.way[k]; }
+        for (int k = 0; k < 3; k++) { float s = v[k] - along * g_hitWay.way[k]; off += s * s; }
+        if (same < 0.999999f || off > 0.03f * 0.03f) continue;
+        float more = fmaxf(0, amount - last[i].most);
+        last[i].most += more;
+        if (++last[i].parts == 2 && amount >= 1000) Log("a round of %.0f goes through her: counted once", (double)last[i].most);
+        return more;
+    }
+    unsigned n = next++ & 15;
+    last[n].when = g_now; last[n].dealer = d->dealer; last[n].most = amount; last[n].parts = 1;
+    memcpy(last[n].at, d->position, sizeof last[n].at);
+    memcpy(last[n].way, g_hitWay.way, sizeof last[n].way);
+    return amount;
+}
 static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
 {
     HfDamageEvent* d = &((HfDamagePreEvent*)info)->damage;
@@ -169,6 +197,7 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
     float amount = (float)d->amount;
     d->amount = 0;
     if (hers) return;
+    amount = OnceARound(d, amount);
     int mine = (me && (dealer == me || owner == me || Mine(d->dealer))) || (d->creditor && d->creditor == MyPeer());
     if (mine && amount > 0)
     {
@@ -186,6 +215,7 @@ static uint64_t EatDetour(void* sys, uint8_t* ev, uint64_t r8, uint64_t r9, uint
 {
     uint32_t* e = (uint32_t*)ev;
     uint32_t me = atomic_load(&g_avatar);
+    if (g_boss.entity && e[0] == g_boss.entity) { memcpy(g_hitWay.at, ev + 0x50, 12); memcpy(g_hitWay.way, ev + 0x44, 12); }
     if (g_boss.entity && me && e[0] == g_boss.entity && !e[6] && !e[7] && (EntityOfNet(e[5]) == me || EntityOfNet(e[4]) == me || Mine(e[4])))
     {
         uint64_t peer = MyPeer();

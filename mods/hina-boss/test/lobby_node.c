@@ -141,6 +141,15 @@ __attribute__((visibility("default"))) void NodeTick(float dt)
 }
 __attribute__((visibility("default"))) void NodeMessage(uint64_t from, const void* d, uint32_t n) { HfMessageEvent e; memset(&e, 0, sizeof e); e.from = from; e.bytes = n; memcpy(e.data, d, n); OnMessage(self, &e.info, NULL); }
 __attribute__((visibility("default"))) int32_t NodeDamage(uint32_t target, uint32_t dealerNet, uint64_t creditor, int32_t amount) { HfDamagePreEvent e; memset(&e, 0, sizeof e); e.damage.target = target; e.damage.dealer = e.damage.owner = dealerNet; e.damage.creditor = creditor; e.damage.amount = amount; OnDamagePre(self, &e.damage.info, NULL); return e.damage.amount; }
+/* one part of a round's way through her: at, and the way it goes */
+__attribute__((visibility("default"))) void NodeRound(uint32_t target, uint32_t dealerNet, uint64_t creditor, int32_t amount, const float at[3], const float way[3])
+{
+    HfDamagePreEvent e;
+    memset(&e, 0, sizeof e);
+    e.damage.target = target; e.damage.dealer = e.damage.owner = dealerNet; e.damage.creditor = creditor; e.damage.amount = amount;
+    memcpy(e.damage.position, at, 12); memcpy(g_hitWay.at, at, 12); memcpy(g_hitWay.way, way, 12);
+    OnDamagePre(self, &e.damage.info, NULL);
+}
 __attribute__((visibility("default"))) int NodeCome(void) { return Come(); }
 __attribute__((visibility("default"))) void NodePeek(Peek* p)
 {

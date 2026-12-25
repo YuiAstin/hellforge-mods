@@ -25,6 +25,7 @@ typedef struct
     void (*init)(Sim*), (*tick)(float), (*message)(uint64_t, const void*, uint32_t), (*peek)(Peek*), (*yaw)(float*), (*set)(const char*, float);
     int32_t (*damage)(uint32_t, uint32_t, uint64_t, int32_t);
     int (*come)(void);
+    void (*round)(uint32_t, uint32_t, uint64_t, int32_t, const float*, const float*);
     int in, hurt, hits, rounds, sentNow, sentMost;
     double sentAt, wrong;
     float dir[4096][3];
@@ -139,7 +140,7 @@ static Node* Join(const char* so, uint32_t role, float x, float y)
     remove(path);
     if (!h) { puts(dlerror()); exit(1); }
     n->init = dlsym(h, "NodeInit"); n->tick = dlsym(h, "NodeTick"); n->message = dlsym(h, "NodeMessage"); n->peek = dlsym(h, "NodePeek");
-    n->yaw = dlsym(h, "NodeYaw"); n->set = dlsym(h, "NodeSet"); n->damage = dlsym(h, "NodeDamage"); n->come = dlsym(h, "NodeCome");
+    n->yaw = dlsym(h, "NodeYaw"); n->set = dlsym(h, "NodeSet"); n->damage = dlsym(h, "NodeDamage"); n->come = dlsym(h, "NodeCome"); n->round = dlsym(h, "NodeRound");
     Sim* s = &n->sim;
     s->id = i; s->peer = 7001 + (uint64_t)i; s->role = role; s->mission = 1; s->now = T; s->quiet = !getenv("LOUD");
     s->send = OnSend; s->share = OnShare; s->shared = OnShared; s->round = OnRound; s->spawned = OnSpawned; s->removed = OnRemoved;
@@ -206,6 +207,17 @@ int main(int argc, char** argv)
     float mid = Total(0); Run(1);
     CHECK(fabsf(before - 2500 - mid) < 1, "an enemy's 500 took %.1f", (double)(before - 2000 - mid));
     printf("3 damage: 2000 by three players and 500 by an enemy took %.0f\n", (double)(before - Total(0)));
+
+    /* a round that goes through six parts of her is one hit; two pellets, each on its own line, are two */
+    float was = Total(0), way[3] = {0.6f, 0, -0.8f}, way2[3] = {0.61f, 0, -0.792401f};
+    for (int k = 0; k < 6; k++) { float at[3] = {5 + 0.15f * (float)k * way[0], 2, 7 + 0.15f * (float)k * way[2]}; for (int i = 0; i < 3; i++) N[i].round(Boss(i)->entity, Me(1)->net, N[1].sim.peer, 1000, at, way); }
+    Run(1);
+    CHECK(fabsf(was - Total(0) - 1000) < 1, "a round through six parts took %.0f, not 1000", (double)(was - Total(0)));
+    was = Total(0);
+    for (int k = 0; k < 2; k++) { float at[3] = {5, 2, 7}; for (int i = 0; i < 3; i++) N[i].round(Boss(i)->entity, Me(1)->net, N[1].sim.peer, 100, at, k ? way2 : way); }
+    Run(1);
+    CHECK(fabsf(was - Total(0) - 200) < 1, "two pellets of 100 took %.0f", (double)(was - Total(0)));
+    puts("  a round through six parts of her counts once, two pellets twice");
 
     /* 4: phase 2 and 3: joined players get thrown and hit too */
     int guard = 0, thrown[3] = {0};

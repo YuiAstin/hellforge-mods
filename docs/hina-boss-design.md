@@ -81,6 +81,7 @@ Built, and tested in a simulated lobby only (`mods/hina-boss/test/lobby_test.c`)
 | Her targets | every Helldiver, with all her moves |
 | Her shots | each machine fires the same volley from one shared seed; each player is hurt by their own machine's copy |
 | Hits on her | each machine counts its own player's and reports the sum to the host |
+| A round through her | one hit, however many parts of her it passes. The game reports each part, so an Orbital Railcannon's 10,000 would come six or seven times |
 | Skybound's throw | done on the machine of whoever she catches, which answers the host |
 | Health bar | a shared row, so a late joiner sees it too |
 | Reward | each machine pays its own player; nobody who joins after the win is paid |
