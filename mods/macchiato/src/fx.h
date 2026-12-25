@@ -71,7 +71,7 @@ static int FacePose(const float at[3], float w, float roll, float out[16])
 }
 /* Alert's shot: a white and blue line from her to what she answers, thinning away in TRACER_SECONDS (its round itself is
  * unseen). A card along the line, turned to this machine's camera; its width is all that changes, so its shader needs no number. */
-#define TRACER_SECONDS 0.28
+#define TRACER_SECONDS 0.45
 static struct { uint32_t unit; int shown; double start; float from[3], to[3]; } g_tracer[FX_TRACERS];
 static int TracerPose(int i, float p, float out[16])
 {
@@ -87,7 +87,7 @@ static int TracerPose(int i, float p, float out[16])
     for (int k = 0; k < 3; k++) z[k] /= n;
     y[0] = z[1] * x[2] - z[2] * x[1]; y[1] = z[2] * x[0] - z[0] * x[2]; y[2] = z[0] * x[1] - z[1] * x[0];
     /* as wide on the screen at any distance, within reason */
-    float w = fminf(fmaxf(far_ * 0.022f, 0.14f), 0.9f) * (1 - p) * (1 - p);
+    float w = fminf(fmaxf(far_ * 0.035f, 0.22f), 1.2f) * (1 - p * p);
     float pose[16] = {x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], g_tracer[i].from[0], g_tracer[i].from[1], g_tracer[i].from[2], len, 1, fmaxf(w, 0.004f), 0};
     memcpy(out, pose, sizeof pose);
     return 1;
@@ -105,10 +105,12 @@ static void Tracer(const float from[3], const float to[3])
     memcpy(g_tracer[slot].from, from, 12);
     memcpy(g_tracer[slot].to, to, 12);
     g_tracer[slot].start = g_now;
-    if (!TracerPose(slot, 0, l)) return;
+    if (!TracerPose(slot, 0, l)) { static unsigned no; if (no++ < 3) Log("Alert's tracer: no pose (the camera is not known, or it is seen end on)"); return; }
     if (!g_tracer[slot].unit && !(g_tracer[slot].unit = FxSpawn(g_tracerRes, l))) return;
     s_setPose(g_tracer[slot].unit, 0, l);
     if (!g_tracer[slot].shown) { s_unitShow(g_tracer[slot].unit, 1, 1); g_tracer[slot].shown = 1; }
+    static unsigned told;
+    if (told++ < 6) Log("Alert's tracer: unit %08x, %.1f m long, from %.1f %.1f %.1f", g_tracer[slot].unit, (double)l[12], (double)from[0], (double)from[1], (double)from[2]);
 }
 static void TracerMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
 {

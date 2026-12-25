@@ -148,8 +148,8 @@
   [
    "tracer_fx",
    "Looks",
-   "Alert Tracer",
-   "Shows Alert's shot as a white and blue line from her (after a restart: its bullet is hidden with it)."
+   "Alert Tracer And Blast",
+   "Shows Alert's shot as a white and blue line from her and a harmless blast where it lands (after a restart)."
   ],
   [
    "bubble_size",

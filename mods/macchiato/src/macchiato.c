@@ -36,7 +36,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -68,7 +68,7 @@ static float s_frozenSeconds = 8, s_frigidSeconds = 5, s_shatterMult = 8, s_hold
 static int s_waDamage = 380, s_waDurable = 120, s_waAp = 4, s_waMagazine = 5, s_waSpares = 12, s_waRpm = 180;
 static float s_waRecoil = 0.6f;
 static int s_barrierFx = 1, s_shatterFx = 1, s_tracerFx = 1;
-static float s_bubbleSize = 1.15f, s_burstSize = 1.6f;
+static float s_bubbleSize = 1.15f, s_burstSize = 1.92f;
 
 static const KbSetting kSettings[] = {
     KB_F("s1_cooldown", s_s1Cd, 0, 600), KB_I("s1_shots", s_s1Shots, 1, 30), KB_F("s1_mult", s_s1Mult, 1, 20),
@@ -114,7 +114,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; her rifle on a weak spot: that one deals shatter_mult times and thaws it.\n"
                "frozen_seconds = %g\nfrozen_bonus = %g\nchill_cold = %g\nchill_shot = %g\nfrigid_seconds = %g\nshatter_mult = %g\nhold_share = %g\nstun_buildup = %g\nslow_buildup = %g\n"
                "; Her ice: barrier_fx the snow globe of her barrier (1 shown), shatter_fx the burst of a shattered enemy, tracer_fx the\n"
-               "; white line of Alert's shot, and their sizes: the globe's radius in metres, the burst's width over its enemy's height.\n"
+               "; white line and the blast of Alert's shot, and their sizes: the globe's radius in metres, the burst's width over its enemy's height.\n"
                "barrier_fx = %d\nshatter_fx = %d\ntracer_fx = %d\nbubble_size = %g\nburst_size = %g\n"
                "; Her WA 2000 (in the armory; from the next start of the game): damage, to durable parts, armour penetration, rounds,\n"
                "; spare magazines, rounds a minute, and its recoil as a share of the R-63 Diligence's.\n"
@@ -149,7 +149,7 @@ static KbAlly* Barrier(void)
     KbAlly* a = g_now < g_barrierUntil ? AllyOf(atomic_load(&g_avatar)) : NULL;
     return a && a->pool >= 1 ? a : NULL;
 }
-static uint32_t g_answerRound, g_answerDamage;
+static uint32_t g_answerRound, g_answerDamage, g_answerBlast, g_answerBlastDamage;
 static uint32_t g_answered[8];       /* enemies an answer is on its way to: that hit is not one of her shots */
 static double g_answeredUntil[8];
 static double g_answerAt[20];        /* when the last answers went out */
@@ -163,6 +163,11 @@ static void AnswerDamage(HfMod* mod, HfEvent event, void* user)
     /* the round itself is unseen: her white tracer is drawn in its place (fx.h) */
     HfProjectileSettings* row = (HfProjectileSettings*)hf->projectile_row(g_answerRound);
     if (row && s_tracerFx) { row->spawn_effect = 0; row->flight_effect = 0; }
+    /* where it lands: Hoshino's high-explosive blast to look at, harming and pushing nothing (a blast that dealt any
+     * damage would shatter a Frigid enemy: cold.h) */
+    HfDamageInfo* b = g_answerBlastDamage ? (HfDamageInfo*)hf->damage_row(g_answerBlastDamage) : NULL;
+    if (b) { b->standard_damage = b->durable_damage = 0; b->demolition = b->stagger = b->push_force = 0; }
+    if (row && (!b || !s_tracerFx)) row->impact_explosion = 0;
 }
 static void Answer(uint32_t e)
 {
@@ -187,6 +192,14 @@ static void Answer(uint32_t e)
     g_answerAt[slot] = g_now;
     g_answers++;
     Tracer(from, q);
+    if (s_tracerFx && g_answerBlast)
+    {
+        /* its blast is hers: it does not stagger her when the enemy is at arm's length (the own-blast guard, kb_hits.h) */
+        unsigned own = g_ownNext++ % KB_OWN_SLOTS;
+        memcpy(g_ownPos[own], q, 12);
+        atomic_store(&g_ownEmp[own], 0);
+        atomic_store(&g_ownMs[own], GetTickCount64());
+    }
     if (KbInCoop()) { MsgTracer m; memcpy(m.from, from, 12); memcpy(m.to, q, 12); KbSend(HF_TO_ALL, MSG_TRACER, &m, sizeof m); }
     Chill(e, s_chillCold, "Alert");
     static unsigned told;
@@ -642,6 +655,19 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     round.base = HF_PROJECTILE_R63_DILIGENCE;
     round.name = "yui/macchiato/alert_round";
     round.damage = g_answerDamage;
+    HfDamage soft = {sizeof soft};
+    soft.base = HF_DAMAGE_EAGLE_110MM_ROCKET_PODS_AND_1_OTHER_367;
+    soft.name = "yui/macchiato/alert_blast_damage";
+    g_answerBlastDamage = api->add_damage(mod, &soft);
+    HfExplosion blast = {sizeof blast};
+    blast.base = HF_EXPLOSION_ORBITAL_GATLING_BARRAGE_SHELL_IMPACT;
+    blast.name = "yui/macchiato/alert_blast";
+    blast.damage = g_answerBlastDamage;
+    blast.inner_radius = 0.5f;
+    blast.outer_radius = 1.0f;
+    blast.shockwave_radius = 1.0f;
+    g_answerBlast = g_answerBlastDamage ? api->add_explosion(mod, &blast) : 0;
+    round.impact_explosion = g_answerBlast;
     g_answerRound = g_answerDamage ? api->add_projectile(mod, &round) : 0;
     if (!g_answerRound || api->on(mod, HF_EVENT_PROJECTILES_READY, AnswerDamage, NULL)) api->log(mod, "Alert: its round was refused: she does not shoot back");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&

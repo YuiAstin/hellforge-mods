@@ -55,17 +55,17 @@ Out main(In i)
     for (int s = 0; s < 5; s++)
     {
         float d = -0.66 + 0.33 * s;
-        float3 P = (R * q.x + U * q.y + F * d) * 8.0;
+        float3 P = (R * q.x + U * q.y + F * d) * 13.0;
         float col = Hash3(float3(floor(P.xy), 7.0));
-        P.z += 2.6 * sin(t * (0.35 + 0.2 * frac(col * 7.3)) + col * 6.2831853);
+        P.z += 4.2 * sin(t * (0.35 + 0.2 * frac(col * 7.3)) + col * 6.2831853);
         float3 c = floor(P), f = frac(P) - 0.5;
         float h = Hash3(c);
         float3 o = (float3(h, frac(h * 17.3), frac(h * 41.7)) - 0.5) * 0.5;
         o.xy += 0.10 * float2(sin(t * 0.7 + h * 40.0), cos(t * 0.6 + h * 23.0));
         float3 dl = f - o;
         dl -= F * dot(dl, F) * 0.7;
-        float size = 0.06 + 0.06 * frac(h * 91.1);
-        snow += step(dot(q, q) + d * d, 0.90) * step(0.38, h) * (1.0 - smoothstep(size * 0.35, size, length(dl)));
+        float size = 0.065 + 0.05 * frac(h * 91.1);
+        snow += step(dot(q, q) + d * d, 0.90) * step(0.5, h) * (1.0 - smoothstep(size * 0.35, size, length(dl)));
     }
     // a few flakes, each sinking and rising again on its own line
     float flake = 0.0;

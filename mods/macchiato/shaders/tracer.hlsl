@@ -10,5 +10,5 @@ Out main(In i)
     float ends = smoothstep(0.0, 0.04, uv.x) * (1.0 - smoothstep(0.90, 1.0, uv.x));
     float streak = 0.75 + 0.25 * sin(uv.x * 40.0 - hf_time() * 60.0);
     float3 scene = hf_scene(hf_screen(i));
-    return hf_refract(i, scene + (float3(1.0, 1.0, 1.0) * 9.0 * core + float3(0.35, 0.70, 1.0) * 5.0 * glow * streak) * ends);
+    return hf_refract(i, scene + (float3(1.0, 1.0, 1.0) * 14.0 * core + float3(0.35, 0.70, 1.0) * 8.0 * glow * streak) * ends);
 }

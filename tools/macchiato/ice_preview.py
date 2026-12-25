@@ -45,12 +45,12 @@ def bubble(hurt, t):
     back = scene(xx + x * .014 * rim, yy - y * .014 * rim); L = np.clip(luma(back), .05, 6)
     snow = 0
     for s_ in range(5):
-        d = -.66 + .33 * s_; P = [x * 8, d * 8 + 0 * x, y * 8]
-        col = h3(np.floor(P[0]), np.floor(P[1]), 7.0); P[2] = P[2] + 2.6 * np.sin(t * (.35 + .2 * fr(col * 7.3)) + col * 6.2831853)
+        d = -.66 + .33 * s_; P = [x * 13, d * 13 + 0 * x, y * 13]
+        col = h3(np.floor(P[0]), np.floor(P[1]), 7.0); P[2] = P[2] + 4.2 * np.sin(t * (.35 + .2 * fr(col * 7.3)) + col * 6.2831853)
         c = [np.floor(v) for v in P]; f = [fr(v) - .5 for v in P]; h = h3(*c)
         o = [(h - .5) * .5 + .1 * np.sin(t * .7 + h * 40), (fr(h * 17.3) - .5) * .5 + .1 * np.cos(t * .6 + h * 23), (fr(h * 41.7) - .5) * .5]
-        dl = [f[k] - o[k] for k in range(3)]; dl[1] = dl[1] * .3; size = .06 + .06 * fr(h * 91.1)
-        snow = snow + (r * r + d * d < .9) * (h >= .38) * (1 - ss(size * .35, size, np.sqrt(dl[0] ** 2 + dl[1] ** 2 + dl[2] ** 2)))
+        dl = [f[k] - o[k] for k in range(3)]; dl[1] = dl[1] * .3; size = .065 + .05 * fr(h * 91.1)
+        snow = snow + (r * r + d * d < .9) * (h >= .5) * (1 - ss(size * .35, size, np.sqrt(dl[0] ** 2 + dl[1] ** 2 + dl[2] ** 2)))
     flake = 0
     for k in range(5):
         h, hh = h2(k, 2.0), h2(k, 9.0)
