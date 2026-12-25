@@ -1,0 +1,151 @@
+{
+ "_": "The options screen's Advanced section and what it leaves out (tools/optgen.py; docs/kit-base.md). advanced: [setting, group, label, tip, {step}]. hidden: in the .ini only.",
+ "advanced": [
+  [
+   "conviction_max",
+   "Cold Precision Shot",
+   "Conviction Stacks",
+   "The most stacks of Cold Conviction."
+  ],
+  [
+   "any_gun",
+   "Cold Precision Shot",
+   "Any Gun",
+   "Her skills and passives work with any gun, not only sniper, marksman and anti-materiel rifles."
+  ],
+  [
+   "s2_stagger",
+   "Professional Tactics",
+   "Stagger",
+   "How hard its shot staggers."
+  ],
+  [
+   "s2_conf",
+   "Professional Tactics",
+   "Confectance",
+   "Confectance it gives."
+  ],
+  [
+   "alert_damage",
+   "Absolute Mental Defense",
+   "Alert Damage",
+   "Damage of the shot back at an enemy that hits her."
+  ],
+  [
+   "alert_per",
+   "Absolute Mental Defense",
+   "Alert Shots",
+   "Shots back in each interval."
+  ],
+  [
+   "alert_every",
+   "Absolute Mental Defense",
+   "Alert Interval",
+   "Seconds: the interval of Alert's shots."
+  ],
+  [
+   "steady_health",
+   "Battlefield Insight",
+   "Steady Above",
+   "Share of her health above which she cannot be knocked down (over 1: never)."
+  ],
+  [
+   "insight_range",
+   "Battlefield Insight",
+   "Alert Range Bonus",
+   "Metres Alert reaches farther while she is steady."
+  ],
+  [
+   "frozen_bonus",
+   "Freeze",
+   "Frozen Bonus",
+   "Extra share of damage she deals to a Frozen enemy (0.2: 20%)."
+  ],
+  [
+   "chill_cold",
+   "Freeze",
+   "Cold Per Precision Hit",
+   "Cold (of 100) a Cold Precision hit or an Alert shot adds to a Frozen enemy."
+  ],
+  [
+   "chill_shot",
+   "Freeze",
+   "Cold Per Shot",
+   "Cold any other shot of hers adds to a Frozen enemy."
+  ],
+  [
+   "hold_share",
+   "Freeze",
+   "Frigid Hold",
+   "Share of its speed a Frigid enemy loses."
+  ],
+  [
+   "stun_buildup",
+   "Freeze",
+   "Frigid Stun Strength",
+   "How strong the stun is when an enemy turns Frigid."
+  ],
+  [
+   "slow_buildup",
+   "Freeze",
+   "Frozen Slow Strength",
+   "How much Frozen slows an enemy."
+  ],
+  [
+   "wa_damage",
+   "WA 2000",
+   "Damage",
+   "Her rifle's damage."
+  ],
+  [
+   "wa_durable",
+   "WA 2000",
+   "Durable Damage",
+   "Its damage to durable parts."
+  ],
+  [
+   "wa_ap",
+   "WA 2000",
+   "Armour Penetration",
+   "What armour it goes through (3 medium, 4 heavy)."
+  ],
+  [
+   "wa_magazine",
+   "WA 2000",
+   "Magazine",
+   "Rounds in a magazine."
+  ],
+  [
+   "wa_spares",
+   "WA 2000",
+   "Spare Magazines",
+   "Spare magazines she carries."
+  ],
+  [
+   "wa_rpm",
+   "WA 2000",
+   "Fire Rate",
+   "Rounds a minute."
+  ],
+  [
+   "wa_recoil",
+   "WA 2000",
+   "Recoil",
+   "Recoil, times the R-63 Diligence's."
+  ]
+ ],
+ "hidden": [
+  "hellbomb_explosion",
+  "hellbomb_hold"
+ ],
+ "when": {
+  "alert_damage": "restart",
+  "wa_damage": "restart",
+  "wa_durable": "restart",
+  "wa_ap": "restart",
+  "wa_magazine": "restart",
+  "wa_spares": "restart",
+  "wa_rpm": "restart",
+  "wa_recoil": "restart"
+ }
+}

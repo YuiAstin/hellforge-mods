@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/macchiato/package",
+      "load": "session",
+      "resources": [
+        {
+          "type": "unit",
+          "copy": "0x03E67A19B07C6523",
+          "name": "yui/macchiato/wa2000"
+        }
+      ]
+    }
+  ]
+}

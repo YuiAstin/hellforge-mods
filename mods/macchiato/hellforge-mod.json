@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "yui.macchiato",
+  "name": "Macchiato",
+  "version": "0.1.0",
+  "icon": "icon.png",
+  "description": "Macchiato's kit from Girls' Frontline 2 (Makiatto, WA 2000) for your Helldiver: a sniper who freezes her target solid, then breaks it with one shot on its weak spot. Cold Precision Shot (Z): her next 3 rifle shots hit harder and freeze. Professional Tactics (X): a staggering shot, and protection from the next explosions. Absolute Mental Defense (C): a frost barrier; enemies that hit her get a shot back and freeze, and whoever breaks it is frozen solid. A Frigid enemy only takes damage from an explosion or her shot on a weak spot, for 8 times the damage. Her own WA 2000 is in the armory; her skills work with any sniper, marksman or anti-materiel rifle. T-Doll body: 1.5 times a Helldiver's health and twice the stamina; running her stamina dry sets off a Hellbomb on her (a switch in the settings). Pick Macchiato in the character picker on the options screen (F9). Her HUD needs Bingus Shared Loader and HD2Runtime. No character model included.",
+  "gameplay": true,
+  "code": {
+    "dll": "macchiato.dll",
+    "sdk": 17
+  }
+}
