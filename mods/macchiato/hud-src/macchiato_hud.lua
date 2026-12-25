@@ -691,7 +691,7 @@ local function frozen_draw(d, dt, v)
             local size = math.max(solid and 26 or 16, (solid and 44 or 26) - dist * 0.1) * sc * (solid and 0.88 + 0.12 * math.sin(mk_t * 8) or 1)
             local a = (left < 1 and math.max(0, left) or 1) * (solid and 255 or 170)
             d:image(FROZEN_ICON, sx - size / 2, sy - size / 2, size, size, {z = 6,
-                colours = {r = solid and {90, 230, 255, 255} or {150, 200, 225, 255}, g = {235, 250, 255, 255}}, colour = {255, 255, 255, math.floor(a)}})
+                colours = {r = {255, 138, 36, 255}, g = {150, 225, 255, 255}}, colour = {255, 255, 255, math.floor(a)}})
         end
     end
 end

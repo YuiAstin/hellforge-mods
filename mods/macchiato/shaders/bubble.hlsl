@@ -1,7 +1,7 @@
 // Macchiato's Frost Barrier: clear in the middle, so she can be seen and seen through, iced over toward its edge, bending the
 // scene behind; cracks light up and spread as it takes damage. The sphere's turn about its upright is the damage: 45
 // degrees whole, 225 gone (src/fx.h). The ice is laid on by the world's directions, so the turn does not move it.
-#define ICE_PICTURE "ice_barrier.hlsli"
+#include "ice_barrier.hlsli"
 #include "ice.hlsli"
 
 Out main(In i)

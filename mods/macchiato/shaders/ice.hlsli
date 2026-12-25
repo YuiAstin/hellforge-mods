@@ -1,7 +1,7 @@
 // What her two ice shaders share: a baked picture (tools/macchiato/ice_bake.py: SIZE x SIZE, 16 grays, 4 bits each) read
 // smoothly, and what one of these units' turn says.
+// Include the picture (ice_barrier.hlsli or ice_shatter.hlsli) before this.
 #include "hellforge_shader_refract.hlsli"
-#include ICE_PICTURE
 
 float Texel(int2 p)
 {

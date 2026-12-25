@@ -1,7 +1,7 @@
 // A block of ice breaking: shards thrown out from the middle in two layers, a ring that bends the scene, and a short cold
 // flash. The card is round and rolls: its roll against the camera is how far the burst has gone (10 degrees to 170,
 // src/fx.h), and the picture is turned back by as much.
-#define ICE_PICTURE "ice_shatter.hlsli"
+#include "ice_shatter.hlsli"
 #include "ice.hlsli"
 
 float Shards(float2 p, float size)
