@@ -136,8 +136,8 @@
   [
    "barrier_fx",
    "Looks",
-   "Barrier Bubble",
-   "Shows her Frost Barrier as a bubble of ice."
+   "Barrier Snow Globe",
+   "Shows her Frost Barrier as a globe with snow drifting inside."
   ],
   [
    "shatter_fx",
@@ -146,10 +146,16 @@
    "Shows a burst of ice where a frozen solid enemy or her barrier shatters."
   ],
   [
+   "tracer_fx",
+   "Looks",
+   "Alert Tracer",
+   "Shows Alert's shot as a white and blue line from her (after a restart: its bullet is hidden with it)."
+  ],
+  [
    "bubble_size",
    "Looks",
-   "Bubble Size",
-   "Metres from the middle of the bubble to its side."
+   "Globe Size",
+   "Metres from the middle of the globe to its side."
   ],
   [
    "burst_size",

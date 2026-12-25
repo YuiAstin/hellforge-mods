@@ -36,7 +36,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.3"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -67,7 +67,7 @@ static float s_insightWeak = 0.4f, s_frozenBonus = 0.2f, s_steadyHealth = 0.8f, 
 static float s_frozenSeconds = 8, s_frigidSeconds = 5, s_shatterMult = 8, s_holdShare = 0.98f, s_stunBuildup = 200, s_slowBuildup = 60;
 static int s_waDamage = 380, s_waDurable = 120, s_waAp = 4, s_waMagazine = 5, s_waSpares = 12, s_waRpm = 180;
 static float s_waRecoil = 0.6f;
-static int s_barrierFx = 1, s_shatterFx = 1;
+static int s_barrierFx = 1, s_shatterFx = 1, s_tracerFx = 1;
 static float s_bubbleSize = 1.15f, s_burstSize = 1.6f;
 
 static const KbSetting kSettings[] = {
@@ -81,7 +81,7 @@ static const KbSetting kSettings[] = {
     KB_F("frozen_bonus", s_frozenBonus, 0, 20), KB_F("frozen_seconds", s_frozenSeconds, 0.5f, 60), KB_F("frigid_seconds", s_frigidSeconds, 0.5f, 60),
     KB_F("shatter_mult", s_shatterMult, 1, 50), KB_F("chill_cold", s_chillCold, 0, 100), KB_F("chill_shot", s_chillShot, 0, 100),
     KB_F("hold_share", s_holdShare, 0, 0.99f), KB_F("stun_buildup", s_stunBuildup, 0, 1000), KB_F("slow_buildup", s_slowBuildup, 0, 1000),
-    KB_I("barrier_fx", s_barrierFx, 0, 1), KB_I("shatter_fx", s_shatterFx, 0, 1), KB_F("bubble_size", s_bubbleSize, 0.5f, 4), KB_F("burst_size", s_burstSize, 0.3f, 5),
+    KB_I("barrier_fx", s_barrierFx, 0, 1), KB_I("shatter_fx", s_shatterFx, 0, 1), KB_I("tracer_fx", s_tracerFx, 0, 1), KB_F("bubble_size", s_bubbleSize, 0.5f, 4), KB_F("burst_size", s_burstSize, 0.3f, 5),
     KB_I("wa_damage", s_waDamage, 1, 100000), KB_I("wa_durable", s_waDurable, 0, 100000), KB_I("wa_ap", s_waAp, 0, 10), KB_I("wa_magazine", s_waMagazine, 1, 200),
     KB_I("wa_spares", s_waSpares, 0, 100), KB_I("wa_rpm", s_waRpm, 30, 1200), KB_F("wa_recoil", s_waRecoil, 0, 5),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
@@ -113,9 +113,9 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; stands almost still (hold_share of its speed gone, a stun of stun_buildup) and shrugs off every hit but an explosion or\n"
                "; her rifle on a weak spot: that one deals shatter_mult times and thaws it.\n"
                "frozen_seconds = %g\nfrozen_bonus = %g\nchill_cold = %g\nchill_shot = %g\nfrigid_seconds = %g\nshatter_mult = %g\nhold_share = %g\nstun_buildup = %g\nslow_buildup = %g\n"
-               "; Her ice: barrier_fx the bubble of her barrier (1 shown), shatter_fx the burst of a shattered enemy, and their sizes:\n"
-               "; the bubble's radius in metres, the burst's width over its enemy's height.\n"
-               "barrier_fx = %d\nshatter_fx = %d\nbubble_size = %g\nburst_size = %g\n"
+               "; Her ice: barrier_fx the snow globe of her barrier (1 shown), shatter_fx the burst of a shattered enemy, tracer_fx the\n"
+               "; white line of Alert's shot, and their sizes: the globe's radius in metres, the burst's width over its enemy's height.\n"
+               "barrier_fx = %d\nshatter_fx = %d\ntracer_fx = %d\nbubble_size = %g\nburst_size = %g\n"
                "; Her WA 2000 (in the armory; from the next start of the game): damage, to durable parts, armour penetration, rounds,\n"
                "; spare magazines, rounds a minute, and its recoil as a share of the R-63 Diligence's.\n"
                "wa_damage = %d\nwa_durable = %d\nwa_ap = %d\nwa_magazine = %d\nwa_spares = %d\nwa_rpm = %d\nwa_recoil = %g\n"
@@ -126,7 +126,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
             (double)s_s2Cd, (double)s_s2Mult, (double)s_s2Stagger, (double)s_approachCut, s_s2Conf, s_confMax, (double)s_s3Cd, (double)s_barrier, (double)s_barrierSeconds,
             (double)s_alertRange, (double)s_alertDamage, s_alertPer, (double)s_alertEvery, (double)s_insightWeak, (double)s_steadyHealth, (double)s_insightRange,
             (double)s_frozenSeconds, (double)s_frozenBonus, (double)s_chillCold, (double)s_chillShot, (double)s_frigidSeconds, (double)s_shatterMult, (double)s_holdShare,
-            (double)s_stunBuildup, (double)s_slowBuildup, s_barrierFx, s_shatterFx, (double)s_bubbleSize, (double)s_burstSize, s_waDamage, s_waDurable, s_waAp, s_waMagazine, s_waSpares, s_waRpm, (double)s_waRecoil);
+            (double)s_stunBuildup, (double)s_slowBuildup, s_barrierFx, s_shatterFx, s_tracerFx, (double)s_bubbleSize, (double)s_burstSize, s_waDamage, s_waDurable, s_waAp, s_waMagazine, s_waSpares, s_waRpm, (double)s_waRecoil);
 }
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
@@ -160,6 +160,9 @@ static void AnswerDamage(HfMod* mod, HfEvent event, void* user)
     d->standard_damage = (int32_t)s_alertDamage;
     d->durable_damage = (int32_t)(s_alertDamage / 3);
     for (int i = 0; i < 3; i++) d->armor_penetration[i] = (uint32_t)s_waAp;
+    /* the round itself is unseen: her white tracer is drawn in its place (fx.h) */
+    HfProjectileSettings* row = (HfProjectileSettings*)hf->projectile_row(g_answerRound);
+    if (row && s_tracerFx) { row->spawn_effect = 0; row->flight_effect = 0; }
 }
 static void Answer(uint32_t e)
 {
@@ -183,6 +186,8 @@ static void Answer(uint32_t e)
     if (r == HF_ACT_WAITING || !Act("Alert's round", r)) { g_answeredUntil[free_] = 0; return; }
     g_answerAt[slot] = g_now;
     g_answers++;
+    Tracer(from, q);
+    if (KbInCoop()) { MsgTracer m; memcpy(m.from, from, 12); memcpy(m.to, q, 12); KbSend(HF_TO_ALL, MSG_TRACER, &m, sizeof m); }
     Chill(e, s_chillCold, "Alert");
     static unsigned told;
     if (told++ < 12) Log("Alert: entity %u hit her from %.0f m: answered", e, (double)sqrtf(Dist2(q, me)));
@@ -602,6 +607,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     RosterJoin("macchiato", "Macchiato");
     KbActInit();   /* co-op: a joiner's rounds and statuses are asked of the host */
     KbMsgOn(MSG_COLD, "cold", sizeof(MsgCold), sizeof(MsgCold), ColdMessage);
+    KbMsgOn(MSG_TRACER, "tracer", sizeof(MsgTracer), sizeof(MsgTracer), TracerMessage);
     KbMsgOn(MSG_BARRIER, "barrier", sizeof(MsgBarrier), sizeof(MsgBarrier), BarrierMessage);
     kb_ini = "macchiato.ini";
     kb_key_names[0] = "key_s1";

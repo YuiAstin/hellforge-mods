@@ -26,7 +26,7 @@ Out main(In i)
     float hole = 0.62 * smoothstep(0.2, 1.0, k);   // the middle empties as they fly
     a *= smoothstep(hole - 0.22, hole + 0.02, rad);
     b *= smoothstep(hole - 0.30, hole - 0.05, rad);
-    float ringAt = 0.15 + 0.8 * out_, ring = exp(-pow((rad - ringAt) / 0.07, 2.0)) * (1.0 - k);
+    float ringAt = 0.15 + 0.8 * out_, ring = exp(-((rad - ringAt) / 0.07) * ((rad - ringAt) / 0.07)) * (1.0 - k);
     float2 screen = hf_screen(i), way = rad > 0.001 ? p / rad : float2(0, 0);
     float3 back = hf_scene(hf_bend(i, screen, float2(way.x, -way.y) * (0.022 * ring + 0.012 * a * near_)));
     float light = clamp(Luma(back), 0.08, 6.0);

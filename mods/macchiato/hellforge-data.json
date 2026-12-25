@@ -27,6 +27,15 @@
             "obj": "models/burst_card.obj",
             "yUp": true
           }
+        },
+        {
+          "shader": "refract",
+          "name": "yui/macchiato/alert_tracer",
+          "dxbc": "shaders/tracer.dxbc",
+          "mesh": {
+            "obj": "models/tracer_card.obj",
+            "yUp": true
+          }
         }
       ]
     }

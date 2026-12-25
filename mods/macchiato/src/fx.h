@@ -8,6 +8,9 @@
  * by MsgBarrier. Unit calls, FacePose and the card pool are Lappland's (this repo). */
 #define FX_BURSTS 12
 #define FX_BUBBLES 4
+#define FX_TRACERS 8
+#define MSG_TRACER 0x3154434Du    /* "MCT1" */
+typedef struct { float from[3], to[3]; } MsgTracer;
 #define MSG_BARRIER 0x3142434Du   /* "MCB1" */
 typedef struct { float seconds, left; } MsgBarrier;   /* left: share of the barrier, 0 to 1; seconds 0: gone, and left < 0: broken */
 #define UNIT_TYPE UINT64_C(0xE0A48D0BE9A7453F)
@@ -17,7 +20,7 @@ static HfFn_UnitSetUnitVisibility s_unitShow;
 static HfFn_UnitSetLocalPose s_setPose;
 static HfFn_CanGetResource s_canGet;
 static int g_fxReady;
-static uint64_t g_bubbleRes, g_burstRes;
+static uint64_t g_bubbleRes, g_burstRes, g_tracerRes;
 static void* Fn(const char* name, uintptr_t rva, const char* code)
 {
     void* f = (void*)hf->function(self, name);
@@ -34,6 +37,7 @@ static void FxInstall(void)
     s_canGet = (HfFn_CanGetResource)Fn("CanGetResource", 0x321930, "48 83 EC 28 48 89 4C 24 38 4C 8D 44 24 30 48 8B 0D ?? ?? ?? ?? 48 89 54 24 30 48 8D 54 24 38 48 8B 89 F8 03 00 00");
     g_bubbleRes = hf->resource_hash ? hf->resource_hash("yui/macchiato/frost_bubble") : 0;
     g_burstRes = hf->resource_hash ? hf->resource_hash("yui/macchiato/ice_burst") : 0;
+    g_tracerRes = hf->resource_hash ? hf->resource_hash("yui/macchiato/alert_tracer") : 0;
     g_fxReady = s_spawnUnit && s_mainWorld && s_unitShow && s_setPose && s_canGet && g_bubbleRes && g_burstRes;
 }
 /* a pose is 16 floats: the unit's x, y and z axes, its place, its size on each axis, 0 */
@@ -45,7 +49,7 @@ static uint32_t FxSpawn(uint64_t res, const float l[16])
     uint64_t r = res, name = 0;
     uint32_t unit = 0;
     void* u = world ? s_spawnUnit(world, &r, &name, at, 0, 0, 1, 0) : NULL;
-    if (!u || !ReadAt((uintptr_t)u + 8, &unit, 4) || !unit) { if (told++ < 3) Log("her ice: %s did not spawn (the mod's data did not build: the session's log says why)", res == g_burstRes ? "a burst" : "the bubble"); return 0; }
+    if (!u || !ReadAt((uintptr_t)u + 8, &unit, 4) || !unit) { if (told++ < 3) Log("her ice: %s did not spawn (the mod's data did not build: the session's log says why)", res == g_burstRes ? "a burst" : res == g_tracerRes ? "a tracer" : "the bubble"); return 0; }
     return unit;
 }
 static struct { uint32_t unit; int shown; double start; float at[3], size; } g_burst[FX_BURSTS];
@@ -64,6 +68,59 @@ static int FacePose(const float at[3], float w, float roll, float out[16])
     float pose[16] = {x[0], x[1], x[2], fwd[0], fwd[1], fwd[2], z[0], z[1], z[2], at[0], at[1], at[2], w, 1, w, 0};
     memcpy(out, pose, sizeof pose);
     return 1;
+}
+/* Alert's shot: a white and blue line from her to what she answers, thinning away in TRACER_SECONDS (its round itself is
+ * unseen). A card along the line, turned to this machine's camera; its width is all that changes, so its shader needs no number. */
+#define TRACER_SECONDS 0.28
+static struct { uint32_t unit; int shown; double start; float from[3], to[3]; } g_tracer[FX_TRACERS];
+static int TracerPose(int i, float p, float out[16])
+{
+    float cam[3], fwd[3], x[3], v[3], z[3], y[3], len = 0, far_ = 0, n = 0;
+    if (!View(cam, fwd, NULL)) return 0;
+    for (int k = 0; k < 3; k++) { x[k] = g_tracer[i].to[k] - g_tracer[i].from[k]; len += x[k] * x[k]; v[k] = (g_tracer[i].from[k] + g_tracer[i].to[k]) * 0.5f - cam[k]; far_ += v[k] * v[k]; }
+    len = sqrtf(len); far_ = sqrtf(far_);
+    if (!(len > 0.3f) || !(far_ > 0.01f)) return 0;
+    for (int k = 0; k < 3; k++) { x[k] /= len; v[k] /= far_; }
+    z[0] = x[1] * v[2] - x[2] * v[1]; z[1] = x[2] * v[0] - x[0] * v[2]; z[2] = x[0] * v[1] - x[1] * v[0];
+    n = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+    if (!(n > 0.02f)) return 0;   /* seen end on: nothing to show */
+    for (int k = 0; k < 3; k++) z[k] /= n;
+    y[0] = z[1] * x[2] - z[2] * x[1]; y[1] = z[2] * x[0] - z[0] * x[2]; y[2] = z[0] * x[1] - z[1] * x[0];
+    /* as wide on the screen at any distance, within reason */
+    float w = fminf(fmaxf(far_ * 0.022f, 0.14f), 0.9f) * (1 - p) * (1 - p);
+    float pose[16] = {x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], g_tracer[i].from[0], g_tracer[i].from[1], g_tracer[i].from[2], len, 1, fmaxf(w, 0.004f), 0};
+    memcpy(out, pose, sizeof pose);
+    return 1;
+}
+static void Tracer(const float from[3], const float to[3])
+{
+    float l[16];
+    int slot = 0;
+    if (!s_tracerFx || !g_fxReady || !g_tracerRes) return;
+    for (int i = 0; i < FX_TRACERS; i++)
+    {
+        if (!g_tracer[i].shown) { slot = i; if (g_tracer[i].unit) break; }
+        else if (g_tracer[slot].shown && g_tracer[i].start < g_tracer[slot].start) slot = i;
+    }
+    memcpy(g_tracer[slot].from, from, 12);
+    memcpy(g_tracer[slot].to, to, 12);
+    g_tracer[slot].start = g_now;
+    if (!TracerPose(slot, 0, l)) return;
+    if (!g_tracer[slot].unit && !(g_tracer[slot].unit = FxSpawn(g_tracerRes, l))) return;
+    s_setPose(g_tracer[slot].unit, 0, l);
+    if (!g_tracer[slot].shown) { s_unitShow(g_tracer[slot].unit, 1, 1); g_tracer[slot].shown = 1; }
+}
+static void TracerMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
+{
+    MsgTracer m;
+    float at[3];
+    uint8_t d[24];
+    (void)peer; (void)bytes;
+    memcpy(&m, payload, sizeof m);
+    for (int k = 0; k < 3; k++) if (!isfinite(m.from[k]) || !isfinite(m.to[k])) return;
+    /* from the sender's own Helldiver, and no farther than Alert reaches */
+    if (!caster || caster == atomic_load(&g_avatar) || !Descriptor(caster, d) || !UnitNode(Word(d + 12), 0, at) || Dist2(m.from, at) > 5 * 5 || Dist2(m.from, m.to) > 600 * 600) return;
+    Tracer(m.from, m.to);
 }
 #define BURST_SECONDS 0.55
 static float BurstRoll(float p) { return 0.1745329f + 2.7925268f * p; }   /* 10 to 170 degrees: the shader's progress */
@@ -149,6 +206,13 @@ static void FxFrame(float left, double until)
         if (p >= 1 || p < 0) { s_unitShow(g_burst[i].unit, 0, 1); g_burst[i].shown = 0; continue; }
         if (FacePose(g_burst[i].at, g_burst[i].size * (0.7f + 0.3f * p * (2 - p)), BurstRoll(p), l)) s_setPose(g_burst[i].unit, 0, l);
     }
+    for (int i = 0; i < FX_TRACERS; i++)
+    {
+        if (!g_tracer[i].unit || !g_tracer[i].shown) continue;
+        float p = (float)((g_now - g_tracer[i].start) / TRACER_SECONDS);
+        if (p >= 1 || p < 0 || !TracerPose(i, p, l)) { s_unitShow(g_tracer[i].unit, 0, 1); g_tracer[i].shown = 0; continue; }
+        s_setPose(g_tracer[i].unit, 0, l);
+    }
     for (int i = 0; i < FX_BUBBLES; i++)
     {
         uint8_t d[24];
@@ -168,4 +232,4 @@ static void FxFrame(float left, double until)
     }
 }
 /* a mission's end takes its world's units with it: nothing kept, nothing touched */
-static void FxForget(void) { memset(g_burst, 0, sizeof g_burst); memset(g_bubble, 0, sizeof g_bubble); }
+static void FxForget(void) { memset(g_burst, 0, sizeof g_burst); memset(g_bubble, 0, sizeof g_bubble); memset(g_tracer, 0, sizeof g_tracer); }
