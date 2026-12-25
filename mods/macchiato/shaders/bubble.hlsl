@@ -52,9 +52,9 @@ Out main(In i)
     float light = clamp(Luma(back), 0.05, 6.0);
     // the snow: each sheet cuts the globe at a depth; each column of it rises and falls in its own time
     float snow = 0.0;
-    for (int s = 0; s < 6; s++)
+    for (int s = 0; s < 5; s++)
     {
-        float d = -0.70 + 0.28 * s;
+        float d = -0.66 + 0.33 * s;
         float3 P = (R * q.x + U * q.y + F * d) * 8.0;
         float col = Hash3(float3(floor(P.xy), 7.0));
         P.z += 2.6 * sin(t * (0.35 + 0.2 * frac(col * 7.3)) + col * 6.2831853);
@@ -65,7 +65,7 @@ Out main(In i)
         float3 dl = f - o;
         dl -= F * dot(dl, F) * 0.7;
         float size = 0.06 + 0.06 * frac(h * 91.1);
-        snow += step(dot(q, q) + d * d, 0.90) * step(0.45, h) * (1.0 - smoothstep(size * 0.35, size, length(dl)));
+        snow += step(dot(q, q) + d * d, 0.90) * step(0.38, h) * (1.0 - smoothstep(size * 0.35, size, length(dl)));
     }
     // a few flakes, each sinking and rising again on its own line
     float flake = 0.0;
