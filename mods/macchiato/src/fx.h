@@ -83,7 +83,7 @@ static int TracerPose(int i, float p, float out[16])
     for (int k = 0; k < 3; k++) { x[k] /= len; v[k] /= far_; }
     z[0] = x[1] * v[2] - x[2] * v[1]; z[1] = x[2] * v[0] - x[0] * v[2]; z[2] = x[0] * v[1] - x[1] * v[0];
     n = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
-    if (!(n > 0.02f)) return 0;   /* seen end on: nothing to show */
+    if (!(n > 0.004f)) return 0;   /* seen end on: nothing to show */
     for (int k = 0; k < 3; k++) z[k] /= n;
     y[0] = z[1] * x[2] - z[2] * x[1]; y[1] = z[2] * x[0] - z[0] * x[2]; y[2] = z[0] * x[1] - z[1] * x[0];
     /* as wide on the screen at any distance, within reason */
@@ -103,6 +103,10 @@ static void Tracer(const float from[3], const float to[3])
         else if (g_tracer[slot].shown && g_tracer[i].start < g_tracer[slot].start) slot = i;
     }
     memcpy(g_tracer[slot].from, from, 12);
+    /* beside and under her eyes, not out of them: aiming down her sights she would see it end on, as nothing */
+    float sx = to[1] - from[1], sy = from[0] - to[0], sn = sqrtf(sx * sx + sy * sy);
+    if (sn > 0.01f) { g_tracer[slot].from[0] += sx / sn * 0.30f; g_tracer[slot].from[1] += sy / sn * 0.30f; }
+    g_tracer[slot].from[2] -= 0.22f;
     memcpy(g_tracer[slot].to, to, 12);
     g_tracer[slot].start = g_now;
     if (!TracerPose(slot, 0, l)) { static unsigned no; if (no++ < 3) Log("Alert's tracer: no pose (the camera is not known, or it is seen end on)"); return; }

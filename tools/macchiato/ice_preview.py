@@ -86,6 +86,9 @@ def burst(k):
     c = mix(back, tone(bit[1]) * (L * 1.4 + .25)[..., None], bit[0] * fade * .8); c = mix(c, tone(mid[1]) * (L * 1.6 + .3)[..., None], mid[0] * fade * .9)
     lit = mix(tone(big[1]), v3(1, .74, .48), .5 * (big[1] >= .9) * (h2(np.floor((np.arctan2(y, x) / 6.2831853 + .5) * 9), 2.0) >= .6))
     c = mix(c, lit * (L * 1.8 + .35)[..., None], big[0] * fade * .94)
+    lg = (1 - k) ** 2; hr = (r - (.12 + .55 * o)) / .38
+    c += v3(.45, .85, 1) * (fade * (2.2 * big[0] * big[1] + 1.6 * mid[0] * mid[1] + 1.2 * bit[0]) * (.35 + .65 * lg))[..., None]
+    c += v3(.35, .75, 1) * (1.1 * np.exp(-hr * hr) * lg * (1 - ss(.8, 1, r)))[..., None]
     a = np.arctan2(y, x) * 3; nz = h2(np.floor(a), 4.0); nz = nz + (h2(np.floor(a) + 1, 4.0) - nz) * ss(0, 1, fr(a))
     reach = .25 + .7 * sat(k * 4); rays = ss(.55, .85, nz) * (1 - ss(reach * .3, reach, r)) * sat(1 - k * 3.5)
     c += v3(.6, .93, 1) * ((L * 1.5 + .4) * (.35 * ring + rays + (1 - ss(0, .5, r)) * sat(1 - k * 4.5)) * (1 - ss(.92, 1, r)))[..., None]

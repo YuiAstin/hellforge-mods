@@ -1,5 +1,5 @@
-// A block of ice breaking: three rings of shards thrown out from the middle, each a pointed sliver with a lit and a shaded
-// facet, tumbling and shrinking as it flies; cracks of light at the start, a ring that bends the scene, a short cold flash.
+// A block of ice breaking: three rings of glowing shards thrown out from the middle, each a pointed sliver with a lit and
+// a shaded facet, tumbling and shrinking as it flies; a cold halo about them; cracks of light at the start, a ring that bends the scene, a short cold flash.
 // The card is round and rolls: its roll against the camera is how far the burst has gone (10 degrees to 170, src/fx.h),
 // and the picture is turned back by as much.
 #include "ice_math.hlsli"
@@ -53,6 +53,10 @@ Out main(In i)
     // cracks of light out of the middle as it starts
     float a = atan2(p.y, p.x) * 3.0, n = lerp(Hash(float2(floor(a), 4.0)), Hash(float2(floor(a) + 1.0, 4.0)), smoothstep(0.0, 1.0, frac(a)));
     float reach = 0.25 + 0.7 * saturate(k * 4.0), rays = smoothstep(0.55, 0.85, n) * (1.0 - smoothstep(reach * 0.3, reach, rad)) * saturate(1.0 - k * 3.5);
+    // the ice glows: each shard by its own light, and a cold halo about where they fly
+    float lifeGlow = (1.0 - k) * (1.0 - k), hr = (rad - (0.12 + 0.55 * o)) / 0.38;
+    c += float3(0.45, 0.85, 1.0) * fade * (2.2 * big.x * big.y + 1.6 * mid.x * mid.y + 1.2 * bit.x) * (0.35 + 0.65 * lifeGlow);
+    c += float3(0.35, 0.75, 1.0) * 1.1 * exp(-hr * hr) * lifeGlow * (1.0 - smoothstep(0.80, 1.0, rad));
     c += float3(0.6, 0.93, 1.0) * (light * 1.5 + 0.4) * (0.35 * ring + rays + (1.0 - smoothstep(0.0, 0.5, rad)) * saturate(1.0 - k * 4.5)) * (1.0 - smoothstep(0.92, 1.0, rad));
     return hf_refract(i, c);
 }
