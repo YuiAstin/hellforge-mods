@@ -1,7 +1,8 @@
 # Player pings, and how a bullet counts body parts
 
-Read from game build 25480438's code (addresses are game.dll offsets) and its entity tables, 2026-12-25. Nothing here
-has been tried in a mod yet. The marker ring itself is in [minimap.md](minimap.md); this adds the ping that feeds it.
+Read from game build 25480438's code (addresses are game.dll offsets) and its entity tables, 2026-12-25. Played the same
+day: reading pings from the ring (Lemuen 0.1.21) and giving an entity Spottable by a part (Hina Boss 0.1.5). The marker
+ring itself is in [minimap.md](minimap.md); this adds the ping that feeds it.
 
 ## A bullet through one body
 
@@ -63,7 +64,7 @@ Types 5 to 8 are the same four sizes for an enemy in a group. The code suggests 
 - It follows its entity every frame (`0x13CF940`) and ends when that entity dies.
 - The same owner pinging the same entity again removes the marker (nothing happens within 0.8 s). Another player's ping
   on it adds no second marker, only flags on the first, whose owner stays.
-- Types 1 to 4 last 8 s, 6 per player and 12 in all.
+- Types 1 to 4 last 8 s, 6 unanswered per player, 12 counting those another player answered.
 
 **Reading pings in a mod.** No hook is needed. Every machine gets every player's ping in the ring at
 `*(game+0x347CE30)`, 128 entries of 0x58 bytes from `+0x10`: type `+0`, life `+0x10`, age `+0x14`, owner `+0x18`,
