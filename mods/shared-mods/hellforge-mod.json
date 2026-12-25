@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.aaa-shared-mods",
   "name": "Shared Mods",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Mods found on the battlefield: a kill of yours can drop one (heavies more often, and rarer ones). A rare mod is kept as soon as it drops; a common or uncommon one is carried and kept only if the mission ends well (lost if it fails or is left). A copy found again ranks it up (rank 5 at most). On your ship, the BUY button on a mod's card buys a copy with your requisition and common samples (two clicks). Helldiver mods fit any Helldiver (one loadout of four slots and a capacity, shared by every type): each has a gear type (Diver, Assault Rifle, Marksman Rifle, Submachine Gun, Shotgun, Explosive, Energy-Based, Special, Pistol, Melee, Throwable, Support Gun, Launcher, Beam, Spray, Companion) and works only on gear of that type: Damage for each, Piercing (+1 armour penetration) for the guns, Resistance for the Diver. Lock & Load is a reward, not a drop: Hina leaves it when you beat her (an emptied magazine reloads at once and your shots deal 21% more for 16 s, once a minute for each gun). Kit mods fit a character kit, each kit its own four, and drop only while a kit is installed: Cooldown, Duration, Skill Damage. Fit them on F9, the kits' options screen, which Shared Mods hosts (its id sorts first so it starts before every kit, and each kit adds its own page): the SHARED MODS tab. Solo or host. Settings in shared-mods.ini.",
   "gameplay": true,
   "code": {
