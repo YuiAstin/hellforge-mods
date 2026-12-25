@@ -8,6 +8,7 @@
  *   not in the last mission's loadout shows as inactive.
  *
  *   0.6.0: a mod another mod gives (Grants: a line in shared-mods-grants.txt): Lock & Load, from beating Hina.
+ *   0.6.2: every installed character is on the screen, also past the 16 the shared roster holds (kb_options.h).
  *   0.6.1: payments through the shared kit code (kb_wallet.h).
  *
  *   Two kinds. Helldiver mods fit any Helldiver, kit or not (one loadout for now: g_hd has room for more). Kit mods fit
@@ -49,7 +50,7 @@
 #include "kitbase/kb_extras.h"
 #include "kitbase/kb_options.h"            /* the screen itself: Shared Mods hosts it (KbOptionsHost) */
 
-#define VERSION "0.6.1"
+#define VERSION "0.6.2"
 #define BUILD "25480438"
 #define SLOTS 4
 #define RANK_MAX 5

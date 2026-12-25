@@ -29,6 +29,7 @@
 #define KB_OPTIONS_H
 
 #include "kb_roster.h"
+#include <psapi.h>
 #include "kb_settings.h"
 #include "kb_extras.h"                 /* other mods' tabs on the screen (Shared Mods) */
 
@@ -149,8 +150,82 @@ KB_FN void RosterOffLast(void)
         }
     RosterUnlock();
 }
-/* the render thread's copy of the roster, each with its hub entry (-1: a kit without the screen) */
-KB_VAR struct { int n, active; char id[KB_ROSTER_MAX][32], name[KB_ROSTER_MAX][32]; int hub[KB_ROSTER_MAX]; KbOpKit kit[KB_ROSTER_MAX]; int nkit; } g_opKits;
+/* ---- more kits than the roster holds ------------------------------------------------------------------------------
+ * The shared roster has room for KB_ROSTER_MAX entries, in a layout every released kit is built with, so it cannot grow.
+ * A kit that found it full is still loaded and still asks the roster whether it is the picked one. The screen's owner
+ * finds those kits by their exports (<id>.dll with <id>_roster and <id>_pick: KB_ROSTER_EXPORTS), shows them in the column
+ * with the rest, and gives a picked one the place of a kit that is not picked (which stands by either way). */
+#define KB_ALL_MAX 64
+KB_VAR struct { char id[32], name[32]; } g_opAll[KB_ALL_MAX];   /* every kit loaded (under the roster's lock) */
+KB_VAR int g_opAllN;
+KB_FN int RosterAt(const KbRoster* r, const char* id)
+{
+    for (uint32_t i = 0; i < r->count && i < KB_ROSTER_MAX; i++) if (!strncmp(r->id[i], id, 31)) return (int)i;
+    return -1;
+}
+KB_FN void OpFindKits(void)
+{
+    static HMODULE m[2048];
+    DWORD bytes = 0;
+    if (!K32EnumProcessModules(GetCurrentProcess(), m, sizeof m, &bytes)) return;
+    int n = (int)(bytes / sizeof m[0]);
+    if (n > 2048) n = 2048;
+    for (int i = 0; i < n; i++)
+    {
+        char id[64], want[80];
+        DWORD len = K32GetModuleBaseNameA(GetCurrentProcess(), m[i], id, sizeof id);
+        if (len < 5 || len > 35 || _stricmp(id + len - 4, ".dll")) continue;
+        id[len - 4] = 0;
+        snprintf(want, sizeof want, "%s_roster", id);
+        if (!GetProcAddress(m[i], want)) continue;
+        snprintf(want, sizeof want, "%s_pick", id);
+        if (!GetProcAddress(m[i], want) || !RosterLock()) continue;
+        int known = 0;
+        for (int k = 0; k < g_opAllN; k++) known |= !strcmp(g_opAll[k].id, id);
+        if (!known && g_opAllN < KB_ALL_MAX)
+        {
+            memcpy(g_opAll[g_opAllN].id, id, 32);
+            memcpy(g_opAll[g_opAllN].name, id, 32);
+            char* c = g_opAll[g_opAllN].name;
+            if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 32);
+            g_opAllN++;
+            if (kb_roster && RosterAt(kb_roster, id) < 0) Log("the characters: the roster is full without %s: shown and picked from here", g_opAll[g_opAllN - 1].name);
+        }
+        RosterUnlock();
+    }
+}
+/* a kit about to be picked that the full roster left out takes the place of one that is not picked */
+KB_FN void OpMakeRoom(const char* id)
+{
+    KbRoster* r = kb_roster;
+    if (!r || r->magic != KB_ROSTER_MAGIC || !RosterLock()) return;
+    int k = -1, out = -1, at = 0;
+    for (int i = 0; i < g_opAllN; i++) if (!strncmp(g_opAll[i].id, id, 31)) k = i;
+    if (k >= 0 && r->count >= KB_ROSTER_MAX && RosterAt(r, id) < 0)
+    {
+        for (int i = 0; i < KB_ROSTER_MAX; i++)
+        {
+            int listed = 0;            /* only one this screen can still show and bring back */
+            for (int j = 0; j < g_opAllN; j++) listed |= !strncmp(g_opAll[j].id, r->id[i], 31);
+            if (listed && strncmp(r->id[i], r->active, 31)) out = i;
+        }
+        if (out >= 0)
+        {
+            Log("the characters: %s takes %s's place in the full roster", g_opAll[k].name, r->name[out]);
+            memmove(r->id[out], r->id[out + 1], 32 * (size_t)(KB_ROSTER_MAX - 1 - out));
+            memmove(r->name[out], r->name[out + 1], 32 * (size_t)(KB_ROSTER_MAX - 1 - out));
+            while (at < KB_ROSTER_MAX - 1 && strncmp(r->id[at], id, 31) < 0) at++;
+            memmove(r->id[at + 1], r->id[at], 32 * (size_t)(KB_ROSTER_MAX - 1 - at));
+            memmove(r->name[at + 1], r->name[at], 32 * (size_t)(KB_ROSTER_MAX - 1 - at));
+            memcpy(r->id[at], g_opAll[k].id, 32);
+            memcpy(r->name[at], g_opAll[k].name, 32);
+        }
+    }
+    RosterUnlock();
+}
+/* the render thread's copy of the roster and the kits it left out, each with its hub entry (-1: a kit without the screen) */
+#define KB_SHOWN_MAX (KB_ROSTER_MAX + KB_ALL_MAX)
+KB_VAR struct { int n, active; char id[KB_SHOWN_MAX][32], name[KB_SHOWN_MAX][32]; int hub[KB_SHOWN_MAX]; KbOpKit kit[KB_ROSTER_MAX]; int nkit; } g_opKits;
 KB_FN void OpKitsRead(void)
 {
     KbRoster* r = kb_roster;
@@ -161,11 +236,21 @@ KB_FN void OpKitsRead(void)
     g_opKits.active = 0;
     g_opKits.nkit = h && h->magic == KB_OPHUB_MAGIC ? (int)(h->count > KB_ROSTER_MAX ? KB_ROSTER_MAX : h->count) : 0;
     for (int k = 0; k < g_opKits.nkit; k++) g_opKits.kit[k] = h->kit[k];
+    for (int i = 0; i < n; i++) { memcpy(g_opKits.id[i], r->id[i], 32); memcpy(g_opKits.name[i], r->name[i], 32); g_opKits.id[i][31] = g_opKits.name[i][31] = 0; }
+    for (int k = 0; k < g_opAllN; k++)
+    {
+        if (RosterAt(r, g_opAll[k].id) >= 0) continue;
+        int at = 0;                    /* sorted by id like the roster, before the Off ('~' is after every letter) */
+        while (at < n && strcmp(g_opKits.id[at], g_opAll[k].id) < 0) at++;
+        memmove(g_opKits.id[at + 1], g_opKits.id[at], 32 * (size_t)(n - at));
+        memmove(g_opKits.name[at + 1], g_opKits.name[at], 32 * (size_t)(n - at));
+        memcpy(g_opKits.id[at], g_opAll[k].id, 32);
+        memcpy(g_opKits.name[at], g_opAll[k].name, 32);
+        n++;
+    }
     for (int i = 0; i < n; i++)
     {
-        memcpy(g_opKits.id[i], r->id[i], 32); memcpy(g_opKits.name[i], r->name[i], 32);
-        g_opKits.id[i][31] = g_opKits.name[i][31] = 0;
-        if (r->active[0] && !strncmp(r->id[i], r->active, 31)) g_opKits.active = i;
+        if (r->active[0] && !strncmp(g_opKits.id[i], r->active, 31)) g_opKits.active = i;
         g_opKits.hub[i] = -1;
         for (int k = 0; k < g_opKits.nkit; k++) if (!strncmp(g_opKits.kit[k].id, g_opKits.id[i], 31)) g_opKits.hub[i] = k;
     }
@@ -868,13 +953,17 @@ KB_FN void KbOptionsTick(void)
     {
         char id[32];
         snprintf(id, sizeof id, "%s", g_opKits.id[want]);
+        OpMakeRoom(id);
         if (RosterPick(id)) { OpKitsSave(id); g_opPickSaved[0] = 0; }
     }
     /* once a second: the Off kept last, and kits.ini's pick set as soon as its kit is there */
     g_opClock += 1.0 / 60;             /* a rough clock is enough here */
     if (g_opClock - g_opPickAt < 1) return;
     g_opPickAt = g_opClock;
+    static int looks;
+    if (looks < 20) { looks++; OpFindKits(); }   /* (every mod is loaded by the first of them; the rest are for a late one) */
     RosterOffLast();
+    if (g_opPickSaved[0] && g_opClock < g_opPickUntil) OpMakeRoom(g_opPickSaved);
     if (g_opPickSaved[0] && g_opClock < g_opPickUntil && RosterPick(g_opPickSaved)) g_opPickSaved[0] = 0;
 }
 
