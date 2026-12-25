@@ -11,7 +11,7 @@ typedef struct Cold
 {
     uint32_t e;
     float chill;
-    double frozenUntil, frigidUntil, at;
+    double frozenUntil, frigidUntil, at, frigidAt;
     /* a shell's direct hit and its blast are one shatter (either order, same owner, 0.25 s), as on Alva */
     int shrug; uint32_t shrugOwner, shatterOwner; double shrugAt, shatterAt;
 } Cold;
@@ -76,6 +76,8 @@ static void MakeFrigid(uint32_t e, const char* why)
     int32_t hp;
     if (FoeIndex(e) < 0 || Frigid(e) || !HealthOf(e, &hp, NULL) || hp <= 0) return;
     ColdSet(e, 2, s_frigidSeconds);
+    Cold* c = ColdOf(e, 0);
+    if (c) c->frigidAt = g_now;
     ColdTell(e, 2, s_frigidSeconds);
     Status(e, HF_STATUS_STUN_LARGE, s_stunBuildup, "Frigid (stun)");
     g_freezes++;
@@ -124,7 +126,8 @@ static int ColdHit(HfDamagePreEvent* e, HfDamageEvent* d, int weak)
     if (!c) return 0;
     if (c->frigidUntil > g_now)
     {
-        if (d->kind == 4 || weak)
+        /* (a blast in the moment it froze, as off the round that froze it, is shrugged off like any hit) */
+        if ((d->kind == 4 && g_now - c->frigidAt >= 0.3) || weak)
         {
             if (d->kind == 4 && c->shrug > 0 && g_now - c->shrugAt <= 0.25 && c->shrugOwner == d->owner) d->amount += c->shrug;
             ScaleDamage(d, s_shatterMult);

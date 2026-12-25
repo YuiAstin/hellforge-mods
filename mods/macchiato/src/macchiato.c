@@ -36,7 +36,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.8"
+#define VERSION "0.1.9"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -67,7 +67,7 @@ static float s_insightWeak = 0.4f, s_frozenBonus = 0.2f, s_steadyHealth = 0.8f, 
 static float s_frozenSeconds = 8, s_frigidSeconds = 5, s_shatterMult = 8, s_holdShare = 0.98f, s_stunBuildup = 200, s_slowBuildup = 60;
 static int s_waDamage = 380, s_waDurable = 120, s_waAp = 4, s_waMagazine = 5, s_waSpares = 12, s_waRpm = 180;
 static float s_waRecoil = 0.6f;
-static int s_barrierFx = 1, s_shatterFx = 1, s_tracerFx = 1;
+static int s_barrierFx = 1, s_shatterFx = 1, s_tracerFx = 1, s_testKeys = 1;   /* (test_keys: 0 before a release) */
 static float s_bubbleSize = 1.15f, s_burstSize = 1.92f;
 
 static const KbSetting kSettings[] = {
@@ -81,7 +81,7 @@ static const KbSetting kSettings[] = {
     KB_F("frozen_bonus", s_frozenBonus, 0, 20), KB_F("frozen_seconds", s_frozenSeconds, 0.5f, 60), KB_F("frigid_seconds", s_frigidSeconds, 0.5f, 60),
     KB_F("shatter_mult", s_shatterMult, 1, 50), KB_F("chill_cold", s_chillCold, 0, 100), KB_F("chill_shot", s_chillShot, 0, 100),
     KB_F("hold_share", s_holdShare, 0, 0.99f), KB_F("stun_buildup", s_stunBuildup, 0, 1000), KB_F("slow_buildup", s_slowBuildup, 0, 1000),
-    KB_I("barrier_fx", s_barrierFx, 0, 1), KB_I("shatter_fx", s_shatterFx, 0, 1), KB_I("tracer_fx", s_tracerFx, 0, 1), KB_F("bubble_size", s_bubbleSize, 0.5f, 4), KB_F("burst_size", s_burstSize, 0.3f, 5),
+    KB_I("barrier_fx", s_barrierFx, 0, 1), KB_I("shatter_fx", s_shatterFx, 0, 1), KB_I("tracer_fx", s_tracerFx, 0, 1), KB_I("test_keys", s_testKeys, 0, 1), KB_F("bubble_size", s_bubbleSize, 0.5f, 4), KB_F("burst_size", s_burstSize, 0.3f, 5),
     KB_I("wa_damage", s_waDamage, 1, 100000), KB_I("wa_durable", s_waDurable, 0, 100000), KB_I("wa_ap", s_waAp, 0, 10), KB_I("wa_magazine", s_waMagazine, 1, 200),
     KB_I("wa_spares", s_waSpares, 0, 100), KB_I("wa_rpm", s_waRpm, 30, 1200), KB_F("wa_recoil", s_waRecoil, 0, 5),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
@@ -167,7 +167,6 @@ static void AnswerDamage(HfMod* mod, HfEvent event, void* user)
      * damage would shatter a Frigid enemy: cold.h) */
     HfDamageInfo* b = g_answerBlastDamage ? (HfDamageInfo*)hf->damage_row(g_answerBlastDamage) : NULL;
     if (b) { b->standard_damage = b->durable_damage = 0; b->demolition = b->stagger = b->push_force = 0; }
-    if (row && (!b || !s_tracerFx)) row->impact_explosion = 0;
 }
 static void Answer(uint32_t e)
 {
@@ -196,6 +195,9 @@ static void Answer(uint32_t e)
     Tracer(from, q);
     if (s_tracerFx && g_answerBlast)
     {
+        static unsigned blasts;
+        int br = KbBlast(g_answerBlast, q);
+        if (blasts++ < 6) Log("Alert's blast: type %u at %.1f %.1f %.1f, answer %d", g_answerBlast, (double)q[0], (double)q[1], (double)q[2], br);
         /* its blast is hers: it does not stagger her when the enemy is at arm's length (the own-blast guard, kb_hits.h) */
         unsigned own = g_ownNext++ % KB_OWN_SLOTS;
         memcpy(g_ownPos[own], q, 12);
@@ -571,6 +573,24 @@ static void Tick(HfMod* mod, float dt, void* user)
         else if (i == 1) Tactics();
         else MentalDefense();
     }
+    /* the test build's key: F4 shows her three effects ahead of the camera, with no enemy needed */
+    static int f4;
+    int f4now = s_testKeys && focused && (GetAsyncKeyState(VK_F4) & 0x8000) != 0;
+    if (f4now && !f4)
+    {
+        float cam[3], fwd[3], a[3], b[3], c[3];
+        if (View(cam, fwd, NULL))
+        {
+            for (int k = 0; k < 3; k++) { a[k] = cam[k] + fwd[k] * 3 + (k == 2 ? -0.4f : 0); b[k] = cam[k] + fwd[k] * 16; c[k] = cam[k] + fwd[k] * 7; }
+            a[0] += fwd[1] * 0.8f; a[1] -= fwd[0] * 0.8f;
+            Tracer(a, b);
+            Burst(c, 3.0f);
+            int br = g_answerBlast ? KbBlast(g_answerBlast, b) : -99;
+            Log("test (F4): a tracer from 3 m to 16 m ahead, a burst at 7 m, a blast at 16 m (answer %d); effects ready %d", br, g_fxReady);
+        }
+        else Log("test (F4): the camera is not known");
+    }
+    f4 = f4now;
     WeakFrame();
     if (g_alive) PassiveFrame();
     DoFrame();
@@ -670,7 +690,6 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     blast.outer_radius = 1.0f;
     blast.shockwave_radius = 1.0f;
     g_answerBlast = g_answerBlastDamage ? api->add_explosion(mod, &blast) : 0;
-    round.impact_explosion = g_answerBlast;
     g_answerRound = g_answerDamage ? api->add_projectile(mod, &round) : 0;
     if (!g_answerRound || api->on(mod, HF_EVENT_PROJECTILES_READY, AnswerDamage, NULL)) api->log(mod, "Alert: its round was refused: she does not shoot back");
     int ok = api->subscribe(mod, HF_ON_DAMAGE_PRE, OnDamagePre, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&

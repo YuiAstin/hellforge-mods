@@ -71,7 +71,7 @@ static int FacePose(const float at[3], float w, float roll, float out[16])
 }
 /* Alert's shot: a white and blue line from her to what she answers, thinning away in TRACER_SECONDS (its round itself is
  * unseen). A card along the line, turned to this machine's camera; its width is all that changes, so its shader needs no number. */
-#define TRACER_SECONDS 0.45
+#define TRACER_SECONDS 0.8
 static struct { uint32_t unit; int shown; double start; float from[3], to[3]; } g_tracer[FX_TRACERS];
 static int TracerPose(int i, float p, float out[16])
 {
@@ -87,8 +87,10 @@ static int TracerPose(int i, float p, float out[16])
     for (int k = 0; k < 3; k++) z[k] /= n;
     y[0] = z[1] * x[2] - z[2] * x[1]; y[1] = z[2] * x[0] - z[0] * x[2]; y[2] = z[0] * x[1] - z[1] * x[0];
     /* as wide on the screen at any distance, within reason */
-    float w = fminf(fmaxf(far_ * 0.035f, 0.22f), 1.2f) * (1 - p * p);
-    float pose[16] = {x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], g_tracer[i].from[0], g_tracer[i].from[1], g_tracer[i].from[2], len, 1, fmaxf(w, 0.004f), 0};
+    float w = fminf(fmaxf(far_ * 0.04f, 0.25f), 1.4f) * (1 - p * p);
+    /* the burst's own card (eight sides, 0.92 across), stretched: its middle band is the line (shaders/tracer.hlsl) */
+    float pose[16] = {x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], (g_tracer[i].from[0] + g_tracer[i].to[0]) * 0.5f, (g_tracer[i].from[1] + g_tracer[i].to[1]) * 0.5f,
+                      (g_tracer[i].from[2] + g_tracer[i].to[2]) * 0.5f, len / 0.9238f, 1, fmaxf(w, 0.004f) / 0.36f, 0};
     memcpy(out, pose, sizeof pose);
     return 1;
 }

@@ -55,8 +55,10 @@ int main(void)
     CHECK(!Frigid(1) && !Frozen(1), "thawed"); CHECK(Hit(1, 7, 0, 100, 1, NULL) == 100, "once");
     CHECK(atomic_load(&g_doIn) == 1 && g_do[0].what == DO_THAW, "the thaw is told");
     g_now += 1; MakeFrigid(2, "t");
+    CHECK(Hit(2, 9, 4, 8, 0, &w) == 0 && w == 1 && Frigid(2), "a blast in the moment it froze is shrugged off");
+    g_now += 0.5;
     CHECK(Hit(2, 9, 0, 500, 0, NULL) == 0, "a shell's hit"); CHECK(Hit(2, 9, 4, 200, 0, NULL) == 5600, "and its blast: one shatter of both");
-    g_now += 1; MakeFrigid(2, "t"); CHECK(Hit(2, 9, 4, 200, 0, NULL) == 1600, "blast first"); CHECK(Hit(2, 9, 0, 500, 0, NULL) == 4000, "then its shell's hit");
+    g_now += 1; MakeFrigid(2, "t"); g_now += 0.5; CHECK(Hit(2, 9, 4, 200, 0, NULL) == 1600, "blast first"); CHECK(Hit(2, 9, 0, 500, 0, NULL) == 4000, "then its shell's hit");
     CHECK(Hit(2, 9, 0, 500, 0, NULL) == 500, "only once");
     MakeFrigid(3, "t"); g_now += 5.1; CHECK(!Frigid(3) && Hit(3, 7, 0, 10, 0, NULL) == 10, "Frigid ends by itself");
     Chill(3, 50, "t"); g_now += 8.1; Chill(3, 99, "t"); CHECK(!Frigid(3), "cold does not add up after Frozen ran out");

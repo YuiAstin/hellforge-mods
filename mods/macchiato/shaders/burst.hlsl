@@ -55,8 +55,8 @@ Out main(In i)
     float reach = 0.25 + 0.7 * saturate(k * 4.0), rays = smoothstep(0.55, 0.85, n) * (1.0 - smoothstep(reach * 0.3, reach, rad)) * saturate(1.0 - k * 3.5);
     // the ice glows: each shard by its own light, and a cold halo about where they fly
     float lifeGlow = (1.0 - k) * (1.0 - k), hr = (rad - (0.12 + 0.55 * o)) / 0.38;
-    c += float3(0.45, 0.85, 1.0) * fade * (2.2 * big.x * big.y + 1.6 * mid.x * mid.y + 1.2 * bit.x) * (0.35 + 0.65 * lifeGlow);
-    c += float3(0.35, 0.75, 1.0) * 1.1 * exp(-hr * hr) * lifeGlow * (1.0 - smoothstep(0.80, 1.0, rad));
+    c += float3(0.45, 0.85, 1.0) * fade * (7.0 * big.x * big.y + 5.0 * mid.x * mid.y + 4.0 * bit.x) * (0.4 + 0.6 * lifeGlow);
+    c += float3(0.35, 0.75, 1.0) * 3.5 * exp(-hr * hr) * lifeGlow * (1.0 - smoothstep(0.80, 1.0, rad));
     c += float3(0.6, 0.93, 1.0) * (light * 1.5 + 0.4) * (0.35 * ring + rays + (1.0 - smoothstep(0.0, 0.5, rad)) * saturate(1.0 - k * 4.5)) * (1.0 - smoothstep(0.92, 1.0, rad));
     return hf_refract(i, c);
 }

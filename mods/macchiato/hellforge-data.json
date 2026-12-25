@@ -33,7 +33,7 @@
           "name": "yui/macchiato/alert_tracer",
           "dxbc": "shaders/tracer.dxbc",
           "mesh": {
-            "obj": "models/tracer_card.obj",
+            "obj": "models/burst_card.obj",
             "yUp": true
           }
         }

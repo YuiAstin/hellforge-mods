@@ -166,7 +166,8 @@
  ],
  "hidden": [
   "hellbomb_explosion",
-  "hellbomb_hold"
+  "hellbomb_hold",
+  "test_keys"
  ],
  "when": {
   "alert_damage": "restart",
