@@ -25,7 +25,7 @@ typedef struct
     void (*init)(Sim*), (*tick)(float), (*message)(uint64_t, const void*, uint32_t), (*peek)(Peek*), (*yaw)(float*), (*set)(const char*, float);
     int32_t (*damage)(uint32_t, uint32_t, uint64_t, int32_t);
     int (*come)(void);
-    void (*round)(uint32_t, uint32_t, uint64_t, int32_t, const float*, const float*);
+    void (*round)(uint32_t, uint32_t, uint64_t, int32_t, const float*, const float*, int);
     int in, hurt, hits, rounds, sentNow, sentMost;
     double sentAt, wrong;
     float dir[4096][3];
@@ -210,14 +210,30 @@ int main(int argc, char** argv)
 
     /* a round that goes through six parts of her is one hit; two pellets, each on its own line, are two */
     float was = Total(0), way[3] = {0.6f, 0, -0.8f}, way2[3] = {0.61f, 0, -0.792401f};
-    for (int k = 0; k < 6; k++) { float at[3] = {5 + 0.15f * (float)k * way[0], 2, 7 + 0.15f * (float)k * way[2]}; for (int i = 0; i < 3; i++) N[i].round(Boss(i)->entity, Me(1)->net, N[1].sim.peer, 1000, at, way); }
+    for (int k = 0; k < 6; k++) { float at[3] = {5 + 0.15f * (float)k * way[0], 2, 7 + 0.15f * (float)k * way[2]}; for (int i = 0; i < 3; i++) N[i].round(Boss(i)->entity, Me(1)->net, N[1].sim.peer, 1000, at, way, -2); }
     Run(1);
     CHECK(fabsf(was - Total(0) - 1000) < 1, "a round through six parts took %.0f, not 1000", (double)(was - Total(0)));
     was = Total(0);
-    for (int k = 0; k < 2; k++) { float at[3] = {5, 2, 7}; for (int i = 0; i < 3; i++) N[i].round(Boss(i)->entity, Me(1)->net, N[1].sim.peer, 100, at, k ? way2 : way); }
+    for (int k = 0; k < 2; k++) { float at[3] = {5, 2, 7}; for (int i = 0; i < 3; i++) N[i].round(Boss(i)->entity, Me(1)->net, N[1].sim.peer, 100, at, k ? way2 : way, -2); }
     Run(1);
     CHECK(fabsf(was - Total(0) - 200) < 1, "two pellets of 100 took %.0f", (double)(was - Total(0)));
     puts("  a round through six parts of her counts once, two pellets twice");
+    /* her parts: a head shot, a limb below and past its health, the same limb broken, and a strike through all of her */
+    #define PART(by, amount, z, p) do { float at_[3] = {5, 2, z}, w_[3] = {0, 0, -1}; for (int i = 0; i < 3; i++) N[i].round(Boss(i)->entity, Me(by)->net, N[by].sim.peer, amount, at_, w_, p); } while (0)
+    #define TOOK(want, what) do { Run(1); float t_ = was - Total(0); CHECK(fabsf(t_ - (want)) < 1, what " took %.0f, not %.0f", (double)t_, (double)(want)); was = Total(0); } while (0)
+    N[0].set("phase2_at", 0);   /* she stays in phase 1: Skybound would let nothing through */
+    was = Total(0);
+    PART(1, 100, 7, -1); TOOK(150, "a head shot of 100");
+    PART(2, 10000, 7, -1); TOOK(11000, "a head shot of 10000");
+    PART(1, 500, 7, 2); TOOK(250, "500 on a leg");
+    PART(1, 900, 7, 2); PART(2, 900, 7, 2); TOOK(750, "1800 more on it by two players");
+    for (int i = 0; i < 3; i++) CHECK(P(i).broken == 4, "machine %d has broken limbs %x", i, P(i).broken);
+    PART(1, 500, 7, 2); TOOK(500, "500 on the broken leg");
+    PART(0, 5000, 7, 0); PART(0, 5000, 6.9f, -1); PART(0, 5000, 6.8f, -2); PART(0, 5000, 6.5f, 2); PART(0, 5000, 6.4f, 3);
+    TOOK(8000, "a 5000 strike through an arm, the head, the body, the broken leg and a leg");
+    CHECK(P(2).broken == 13, "broken limbs %x", P(2).broken);
+    N[0].set("phase2_at", 90);
+    puts("  her parts: head, limbs and their breaking are the same for everyone");
 
     /* 4: phase 2 and 3: joined players get thrown and hit too */
     int guard = 0, thrown[3] = {0};
@@ -277,6 +293,7 @@ int main(int argc, char** argv)
     Join(so, JOINER, 3, -8); N[3].set("burst_idle", 2);
     Run(2);
     CHECK(P(3).statePhase == P(0).phase && P(3).entity == Boss(3)->entity, "the late joiner sees phase %d, not %d", P(3).statePhase, P(0).phase);
+    CHECK(P(3).broken == 13, "the late joiner sees broken limbs %x", P(3).broken);
     Run(20);
     CHECK(N[3].rounds > 0, "she never fires on the late joiner's machine");
     printf("7 a late joiner: phase %d, %d rounds seen\n", P(3).statePhase, N[3].rounds);
@@ -290,6 +307,7 @@ int main(int argc, char** argv)
     for (int i = 1; i < 4; i++) { Drop(i, gone); if (Boss(i)) Boss(i)->mine = i == 1; }
     Run(1);
     CHECK(P(1).lead && P(1).phase == phase && P(1).fight == fight && fabsf(Total(1) - left) < 200, "the new host: phase %d (was %d), %.0f left (was %.0f)", P(1).phase, phase, (double)Total(1), (double)left);
+    CHECK(P(1).broken == 13 && P(2).broken == 13, "broken limbs after the host left: %x %x", P(1).broken, P(2).broken);
     int r2 = N[2].rounds;
     Run(25);
     CHECK(N[2].rounds > r2 && P(2).fight == fight, "the fight stopped with the old host");

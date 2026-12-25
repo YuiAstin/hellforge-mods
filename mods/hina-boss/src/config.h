@@ -14,6 +14,7 @@ static const struct { const char* name; float* f; int* i; float lo, hi; } kConfi
     {"planet", NULL, &c_planet, 0, 1}, {"planet_index", NULL, &c_planetIndex, 1, 500}, {"planet_seed", NULL, &c_planetSeed, 0, 999999}, {"planet_owner", NULL, &c_planetOwner, 2, 4}, {"planet_x", &c_planetX, NULL, -1, 1},
     {"planet_y", &c_planetY, NULL, -1, 1}, {"planet_wait", &c_planetWait, NULL, 0, 120},
     {"boss_hp", &c_hp, NULL, 100, 1e7f}, {"boss_shield", &c_shield, NULL, 0, 1e7f}, {"shield_rate", &c_rate, NULL, 0, 1e6f},
+    {"head_bonus", &c_headBonus, NULL, 0, 10}, {"head_health", NULL, &c_headHealth, 0, 1000000}, {"limb_health", NULL, &c_limbHealth, 0, 1000000}, {"limb_share", &c_limbShare, NULL, 0, 10},
     {"shield_wait", &c_wait, NULL, 0, 3600}, {"enemy_share", &c_share, NULL, 0, 1}, {"phase2_at", &c_at2, NULL, 0, 100}, {"phase3_at", &c_at3, NULL, 0, 100},
     {"win_at", &c_win, NULL, 0, 99}, {"gun_damage", NULL, &c_damage, 0, 5000}, {"gun_durable", NULL, &c_durable, 0, 5000}, {"gun_ap", NULL, &c_ap, 0, 10},
     {"gun_rpm", &c_rpm, NULL, 60, 6000}, {"gun_speed", &c_speed, NULL, 10, 2000}, {"drop_from", &c_drop, NULL, 0, 60}, {"sweep_passes", NULL, &c_passes, 1, 10},

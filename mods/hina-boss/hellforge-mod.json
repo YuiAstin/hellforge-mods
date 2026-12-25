@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.hina-boss",
   "name": "Hina Boss",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Sorasaki Hina from Blue Archive as a boss, on a planet of her own. Gehenna is on the galactic map, in the Xi Tauri sector, always with the same missions. Finish a mission's main objectives there and she comes down: 40,000 health and as much shield, three phases, her machine gun, Skybound, two smoke moves and Ishbosheth. Beat her, then extract to be paid. Needs the Hina Boss Model pack. Co-op: everyone needs the mod and the pack (co-op not tested yet). Settings in hina-boss.ini.",
   "gameplay": true,
   "code": {

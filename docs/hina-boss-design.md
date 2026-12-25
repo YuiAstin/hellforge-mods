@@ -11,6 +11,9 @@ what is where); the numbers are in `hina-boss.ini`. Her model is a pack of its o
 |---|---|---|
 | Health | 40,000 | built |
 | Shield | 40,000 more that count as health: phases and the win go by the two together (80,000); a phase never goes back. Refills 300 a second after 300 s without damage, against kiting | built |
+| Head | 50% more damage, on at most 2,000 of one hit | built (`src/parts.h`), played |
+| Arms and legs | 2,000 health each, of which half reaches her; once broken a limb counts in full. The bar shows which are broken | built, played |
+| Ping | can be pinged as an enemy, up to 300 m | built, played |
 | Enemies | their damage counts in full; none spawn while she is out | built |
 | Gun | the playable Hina's machine gun and stats, but armour penetration 10; always in her hands, no reload, unlimited ammo | built: her own model's gun, held in both hands, with the MG-43's bullets, firing sound and muzzle flash (`src/gun.h`) |
 | Side | an enemy to every character kit, and never an ally for their shields and buffs | built: her entity has no base, because the kits spare any copy of a SEAF |
@@ -81,7 +84,8 @@ Built, and tested in a simulated lobby only (`mods/hina-boss/test/lobby_test.c`)
 | Her targets | every Helldiver, with all her moves |
 | Her shots | each machine fires the same volley from one shared seed; each player is hurt by their own machine's copy |
 | Hits on her | each machine counts its own player's and reports the sum to the host |
-| A round through her | one hit, however many parts of her it passes. The game reports each part, so an Orbital Railcannon's 10,000 would come six or seven times |
+| A round through her | one hit among her body, head and broken limbs, and one more in each whole limb it passes, never more than that limb's health. The game reports each part, so an Orbital Railcannon's 10,000 would otherwise come six or seven times |
+| Her limbs | their health is the host's; which are broken is in the shared row, so a late joiner and a new host have it |
 | Skybound's throw | done on the machine of whoever she catches, which answers the host |
 | Health bar | a shared row, so a late joiner sees it too |
 | Reward | each machine pays its own player; nobody who joins after the win is paid |

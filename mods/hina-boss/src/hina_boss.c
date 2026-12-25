@@ -5,6 +5,7 @@
  *   net.h      what the lobby's copies tell each other: read it first for co-op
  *   guard.h    what the game may not do to her        volley.h   her rounds, played alike on every machine
  *   gun.h      the gun in her hands                   flight.h   how she moves
+ *   parts.h    her head, body and limbs: what a hit is worth
  *   fight.h    the fight itself (the host's)          lobby.h    her state shared and followed
  *   planet.h   Gehenna, and when she comes            reward.h   what a win pays      bar.h  her health
  *
@@ -24,7 +25,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -38,7 +39,8 @@
 #define HER_SIDE 16u   /* a side of her own: the enemies, the SEAF and the players' sentries all fight her */
 static const HfSet kHealthSet[] = {{HF_FIELD(Health, health), HF_I32(2000)}, {0}};
 /* Every component of the trooper, one by one, and no base: the character kits take a copy of a SEAF for a friend, and so
- * would neither hit her nor count her as an enemy. 318, how it moves, is the flying Watcher's. */
+ * would neither hit her nor count her as an enemy. 318, how it moves, is the flying Watcher's; 125, being pinged (up to
+ * 300 m), is the War Strider's: a SEAF has none. */
 #define P(n) {"#" #n, TROOPER}
 static const HfEntityPart kParts[] = {
     P(3), P(12), P(23), P(50), P(52), P(59), P(77), P(88), P(89), P(90),
@@ -46,7 +48,7 @@ static const HfEntityPart kParts[] = {
     P(181), P(189), P(191), P(192), P(198), P(207), P(218), P(220), P(224), P(230),
     P(234), P(235), P(241), P(244), P(257), P(262), P(263), P(273), P(275), P(280),
     P(282), P(284), P(287), P(290), P(302), P(303), P(307), P(310), P(311), P(322),
-    {"#318", HF_ENTITY_WATCHER}, {0}};
+    {"#318", HF_ENTITY_WATCHER}, {"#125", HF_ENTITY_WAR_STRIDER}, {0}};
 #undef P
 static const HfEntityDef kHina = {.size = sizeof(HfEntityDef), .name = "yui/hina-boss/hina_flying", .unit = HINA_UNIT, .behaviour_id = 22u, .parts = kParts, .set = kHealthSet};
 static HfRef g_res;
@@ -56,11 +58,12 @@ static struct { uint32_t entity, unit, fight; double check, since; } g_boss;
 static uint32_t g_target;            /* whom she aims at */
 static int g_canLead;
 static struct { int due; double until; float at[3]; } g_come;
+#include "parts.h"
 /* the fight, on the machine that leads; phase 0: none */
 static struct
 {
     int phase, step, firing, moved, ntodo, nextTodo, skyDue, skyShots, ambushNext, gone, asked, thrown;
-    float hp, shield, lost, byPlayers, skyTo[3], dash[2], tiredFor;
+    float hp, shield, limb[LIMBS], lost, byPlayers, skyTo[3], dash[2], tiredFor;
     double since, last, hurtAt, retarget, dodgeUntil, dodgeReady, ishReady, skyReady, skyAt, askedAt, smokeReady, llReady, llUntil, skipUntil;
     uint32_t todo[32], skip, victim, hits;   /* hits: players', since her last dodge */
     unsigned dodges, dodged, bursts, sweeps, ishes, skies, landed, blinks, ambushes, lls;
@@ -158,10 +161,11 @@ static void SheFrame(void)
 #include "planet.h"
 
 /* ---- events ---- */
-/* The way the hit now being dealt was going (EatDetour reads it from the game's event; HfDamageEvent has no direction) */
-static struct { float at[3], way[3]; } g_hitWay;
-/* A round that goes through her reports each part of her it passes: the Orbital Railcannon's six, 10,000 each. One round is
- * one hit, so only what a part takes over the most so far counts. Same dealer, same frame, same line: a shotgun's pellets
+/* The way the hit now being dealt was going, and the part it met (EatDetour reads them from the game's event; HfDamageEvent
+ * has neither) */
+static struct { float at[3], way[3]; int part; } g_hitWay;
+/* A round that goes through her reports each part of her it passes: the Orbital Railcannon's six, 10,000 each. Her body, her
+ * head and her broken limbs share one health, so there one round is one hit: only what a part takes over the most so far counts. Same dealer, same frame, same line: a shotgun's pellets
  * each have a line of their own. */
 static float OnceARound(const HfDamageEvent* d, float amount)
 {
@@ -186,6 +190,7 @@ static float OnceARound(const HfDamageEvent* d, float amount)
     memcpy(last[n].way, g_hitWay.way, sizeof last[n].way);
     return amount;
 }
+static int Broken(int limb) { return g_lead ? g_fight.limb[limb] <= 0 : (g_state.broken >> limb) & 1; }
 static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
 {
     HfDamageEvent* d = &((HfDamagePreEvent*)info)->damage;
@@ -194,20 +199,28 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
     int hers = dealer == g_boss.entity || owner == g_boss.entity;
     if (d->target != g_boss.entity) { if (hers) d->amount = (int32_t)RoundHurts(d->target, (float)d->amount); return; }
     /* on her: each machine counts its own player's hits, and the one that leads the enemies' too (net.h) */
-    float amount = (float)d->amount;
+    NetHit h = {0};
+    int here = !memcmp(g_hitWay.at, d->position, sizeof g_hitWay.at), part = here ? g_hitWay.part : PART_BODY;
+    float amount = fmaxf(0, (float)d->amount);
     d->amount = 0;
     if (hers) return;
-    amount = OnceARound(d, amount);
+    if (d->kind != 0 && d->kind != 3) part = PART_BODY;
+    static uint32_t fight, seen;   /* the first hit on each part, a line each */
+    if (fight != g_boss.fight) { fight = g_boss.fight; seen = 0; }
+    if (!(seen >> (part + 2) & 1)) { seen |= 1u << (part + 2); Log("first hit on her %s: %.0f", part == PART_BODY ? "body" : part == PART_HEAD ? "head" : kLimb[part], (double)amount); }
+    if (part >= 0 && !Broken(part)) h.limb[part] = amount;
+    else h.body = OnceARound(d, part == PART_HEAD ? amount + c_headBonus * fminf(amount, (float)c_headHealth) : amount);
     int mine = (me && (dealer == me || owner == me || Mine(d->dealer))) || (d->creditor && d->creditor == MyPeer());
-    if (mine && amount > 0)
+    if (mine && HitAny(&h))
     {
         static double at;
         uint32_t hit = d->kind != 2 && g_now != at;   /* one a frame: a shotgun's pellets are one hit. Burning (2) is none */
         if (hit) at = g_now;
-        if (g_lead) FightHurt(amount, 1, hit);
-        else { g_hitOut.amount += amount; g_hitOut.hits += hit; }
+        h.hits = hit;
+        if (g_lead) FightHurt(&h, 1);
+        else { g_hitOut.body += h.body; for (int i = 0; i < LIMBS; i++) g_hitOut.limb[i] += h.limb[i]; g_hitOut.hits += hit; }
     }
-    else if (!mine && g_lead && !d->creditor && !AvatarEntity(owner)) FightHurt(amount, 0, 0);
+    else if (!mine && g_lead && !d->creditor && !AvatarEntity(owner)) FightHurt(&h, 0);
 }
 /* A hit on her that names no player shows no hit marker: this machine's player gets the credit for theirs */
 static HfFn_ConsumeDamageEvent s_eat;
@@ -215,7 +228,7 @@ static uint64_t EatDetour(void* sys, uint8_t* ev, uint64_t r8, uint64_t r9, uint
 {
     uint32_t* e = (uint32_t*)ev;
     uint32_t me = atomic_load(&g_avatar);
-    if (g_boss.entity && e[0] == g_boss.entity) { memcpy(g_hitWay.at, ev + 0x50, 12); memcpy(g_hitWay.way, ev + 0x44, 12); }
+    if (g_boss.entity && e[0] == g_boss.entity) { memcpy(g_hitWay.at, ev + 0x50, 12); memcpy(g_hitWay.way, ev + 0x44, 12); g_hitWay.part = PartNamed(PieceName(e[3])); }
     if (g_boss.entity && me && e[0] == g_boss.entity && !e[6] && !e[7] && (EntityOfNet(e[5]) == me || EntityOfNet(e[4]) == me || Mine(e[4])))
     {
         uint64_t peer = MyPeer();

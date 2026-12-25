@@ -73,15 +73,27 @@ static void FightStart(void)
     g_fight.phase = 1;
     g_fight.hp = c_hp;
     g_fight.shield = c_shield;
+    for (int i = 0; i < LIMBS; i++) g_fight.limb[i] = (float)c_limbHealth;
     g_fight.hurtAt = g_fight.last = g_now;
     FightStep(F_DROP);
 }
 /* A hit on her, counted here: the shield first, then her health. The game itself takes nothing. */
-static void FightHurt(float amount, int players, uint32_t hits)
+static void FightHurt(const NetHit* h, int players)
 {
-    if (!g_fight.phase || g_fight.step == F_WON || amount <= 0) return;
+    if (!g_fight.phase || g_fight.step == F_WON || !HitAny(h)) return;
     if (g_now < g_fight.dodgeUntil || g_fight.step == F_SKY || g_fight.step == F_THROW) { g_fight.dodged++; return; }
-    if (!players) amount *= c_share;
+    float side = players ? 1 : c_share, amount = h->body * side;
+    for (int i = 0; i < LIMBS; i++)
+    {
+        float took = fminf(h->limb[i] * side, g_fight.limb[i]);
+        if (took <= 0) continue;
+        g_fight.limb[i] -= took;
+        amount += took * c_limbShare;
+        if (g_fight.limb[i] > 0) continue;
+        g_fight.limb[i] = 0;
+        Log("her %s is broken: it counts in full from now on", kLimb[i]);
+    }
+    if (amount <= 0) return;
     g_fight.hurtAt = g_now;
     float s = fminf(amount, g_fight.shield);
     g_fight.shield -= s;
@@ -89,7 +101,7 @@ static void FightHurt(float amount, int players, uint32_t hits)
     g_fight.lost += amount;
     if (!players) return;
     g_fight.byPlayers += amount;
-    g_fight.hits += hits;
+    g_fight.hits += h->hits;
 }
 static void FightHealth(void)
 {

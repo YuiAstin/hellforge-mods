@@ -17,6 +17,8 @@ static int BarDraw(void* user, const HfDraw* d, const HfInput* input, float dt)
     d->rect(x, y + 3, x + w * hp, y + 17, HF_RGBA(150, 70, 215, 245), 0, 0);
     const float marks[3] = {s.at2, s.at3, s.win};
     for (int i = 0; i < 3; i++) d->rect(x + w * marks[i] / 100 - 1, y + 1, x + w * marks[i] / 100 + 1, y + 19, HF_RGBA(255, 255, 255, 200), 0, 0);
+    static const char *const names[LIMBS] = {"L ARM", "R ARM", "L LEG", "R LEG"};   /* dim while whole, lit once broken */
+    for (int i = 0; i < LIMBS; i++) d->text(x + 74 * (float)i, y + 34, names[i], 13, HF_FACE_TITLE, HF_ALIGN_LEFT, s.broken >> i & 1 ? HF_RGBA(255, 150, 70, 255) : HF_RGBA(200, 195, 215, 110));
     return 1;
 }
 static void BarInit(const HfApi* api, HfMod* mod)
