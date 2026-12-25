@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""The two ice shaders' maths over a made-up scene, without the game: ice_preview.py <barrier.png> <shatter.png> <out.png>
-(the baked pictures, ice_bake.py --preview). Keep it the same as mods/macchiato/shaders/."""
+"""Her ice shaders' maths over a made-up scene, without the game: ice_preview.py <out.png>. Top: the globe whole at three
+times, then cracked and nearly broken. Bottom: the shatter as it goes. Keep it the same as mods/macchiato/shaders/."""
 import sys
 import numpy as np
 from PIL import Image
-B, S = (np.asarray(Image.open(p).convert('L'), float) / 255 for p in sys.argv[1:3])
 W = 460
 sat = lambda x: np.clip(x, 0, 1)
 ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(sat((x - a) / (b - a)))
-def pic(T, u, v):
-    n = T.shape[0]; x, y = u * n - .5, v * n - .5; i, j = np.floor(x), np.floor(y); f, g = x - i, y - j
-    f, g = f * f * (3 - 2 * f), g * g * (3 - 2 * g); i, j = i.astype(int) % n, j.astype(int) % n; I, J = (i + 1) % n, (j + 1) % n
-    return (T[j, i] * (1 - f) + T[j, I] * f) * (1 - g) + (T[J, i] * (1 - f) + T[J, I] * f) * g
+fr = lambda x: x - np.floor(x)
+h2 = lambda x, y: fr(np.sin(x * 127.1 + y * 311.7) * 43758.5453)
+h3 = lambda x, y, z: fr(np.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453)
+v3 = lambda *a: np.array(a, float)
+luma = lambda c: c @ v3(.21, .72, .07)
+mix = lambda p, q, t: p + (q - p) * np.asarray(t)[..., None]
+def turn(x, y, a): return x * np.cos(a) - y * np.sin(a), x * np.sin(a) + y * np.cos(a)
 def scene(x, y):   # x, y in 0..1, y down
     c = np.stack([.55 - .3 * y, .5 - .22 * y, .42 - .1 * y], -1)
     g = y > .62; c[g] = np.stack([.25 + .06 * np.sin(x * 60), .22 + .05 * np.sin(x * 60 + y * 90), .17 + 0 * x], -1)[g]
@@ -21,17 +23,21 @@ def scene(x, y):   # x, y in 0..1, y down
     c[(abs(abs(x - .5) - .035) < .027) & (y >= .6) & (y < .84)] = (.09, .09, .10)
     return c
 yy, xx = np.mgrid[0:W, 0:W] / W
-luma = lambda c: c @ np.array([.21, .72, .07])
-v3 = lambda *a: np.array(a, float)
-def turn(x, y, a): return x * np.cos(a) - y * np.sin(a), x * np.sin(a) + y * np.cos(a)
-fr = lambda x: x - np.floor(x)
-h3 = lambda x, y, z: fr(np.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453)
 def seg(px, py, ax, ay, bx, by):
     h = sat(((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)); return np.hypot(px - ax - (bx - ax) * h, py - ay - (by - ay) * h)
 def flake_shape(px, py):
     r = np.hypot(px, py); a = np.arctan2(py, px); a = abs(fr(a / 1.0471976 + .5) - .5) * 1.0471976; x, y = np.cos(a) * r, np.sin(a) * r
     return 1 - ss(.03, .075, np.minimum(seg(x, y, 0, 0, .95, 0), np.minimum(seg(x, y, .45, 0, .62, .29), seg(x, y, .7, 0, .8, .17))))
-def bubble(hurt, t=3.0):
+def h33(x, y, z): s = np.sin; return [fr(s(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453), fr(s(x * 269.5 + y * 183.3 + z * 246.1) * 43758.5453), fr(s(x * 113.5 + y * 271.9 + z * 124.6) * 43758.5453)]
+def plates(x, y, z):
+    c = [np.floor(v) for v in (x, y, z)]; f = [fr(v) for v in (x, y, z)]; f1 = 8 + 0 * x; f2 = 8 + 0 * x
+    for k in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            for i in (-1, 0, 1):
+                h = h33(c[0] + i, c[1] + j, c[2] + k); d = (i + h[0] - f[0]) ** 2 + (j + h[1] - f[1]) ** 2 + (k + h[2] - f[2]) ** 2
+                f2 = np.minimum(f2, np.maximum(f1, d)); f1 = np.minimum(f1, d)
+    return np.sqrt(f2) - np.sqrt(f1)
+def bubble(hurt, t):
     R = .34; cx, cy = .5, .55
     x, y = (xx - cx) / R, -(yy - cy) / R; r = np.hypot(x, y); m = r < 1; z = np.sqrt(sat(1 - r * r))
     n = np.stack([x, -z, y], -1)       # the camera looks along +y: right x, up z
@@ -39,42 +45,51 @@ def bubble(hurt, t=3.0):
     back = scene(xx + x * .014 * rim, yy - y * .014 * rim); L = np.clip(luma(back), .05, 6)
     snow = 0
     for s_ in range(6):
-        d = -.70 + .28 * s_; P = [x * 5, d * 5 + 0 * x, y * 5]
-        col = h3(np.floor(P[0]), np.floor(P[1]), 7.0); P[2] = P[2] + t * np.where(col > .5, 1, -1) * (.25 + .35 * fr(col * 7.3))
+        d = -.70 + .28 * s_; P = [x * 8, d * 8 + 0 * x, y * 8]
+        col = h3(np.floor(P[0]), np.floor(P[1]), 7.0); P[2] = P[2] + 2.6 * np.sin(t * (.35 + .2 * fr(col * 7.3)) + col * 6.2831853)
         c = [np.floor(v) for v in P]; f = [fr(v) - .5 for v in P]; h = h3(*c)
-        o = [(h - .5) * .4 + .1 * np.sin(t * .7 + h * 40), (fr(h * 17.3) - .5) * .4 + .1 * np.cos(t * .6 + h * 23), (fr(h * 41.7) - .5) * .4]
-        dl = [f[k] - o[k] for k in range(3)]; dl[1] = dl[1] * .3; size = .10 + .09 * fr(h * 91.1)
-        snow = snow + (r * r + d * d < .9) * (h >= .22) * (1 - ss(size * .35, size, np.sqrt(dl[0] ** 2 + dl[1] ** 2 + dl[2] ** 2)))
-    def flakes(gx, gy, t, seed):
-        gh = h3(np.floor(gx), np.floor(gy), seed)
-        px = fr(gx) - .5 - (gh - .5) * .2 - .04 * np.sin(t * .5 + gh * 9); py = fr(gy) - .5 - (fr(gh * 13.7) - .5) * .2 - .10 * np.sin(t * .33 + gh * 30)
-        px, py = turn(px, py, t * .25 * np.where(gh > .5, 1, -1) + gh * 6); k = .17 + .09 * fr(gh * 5.1); px, py = px / k, py / k
-        return (gh >= .4) * flake_shape(px, py) * (px * px + py * py <= 1.1)
-    flake = (flakes(x * 1.5 + .3, y * 1.5 + .1, t, 3.0) + .7 * flakes(x * 2.1 + .8, y * 2.1 + .45, t * .8, 11.0)) * (r * r <= .70)
+        o = [(h - .5) * .5 + .1 * np.sin(t * .7 + h * 40), (fr(h * 17.3) - .5) * .5 + .1 * np.cos(t * .6 + h * 23), (fr(h * 41.7) - .5) * .5]
+        dl = [f[k] - o[k] for k in range(3)]; dl[1] = dl[1] * .3; size = .06 + .06 * fr(h * 91.1)
+        snow = snow + (r * r + d * d < .9) * (h >= .45) * (1 - ss(size * .35, size, np.sqrt(dl[0] ** 2 + dl[1] ** 2 + dl[2] ** 2)))
+    flake = 0
+    for k in range(5):
+        h, hh = h2(k, 2.0), h2(k, 9.0)
+        px, py = turn(x - ((h - .5) * 1.15 + .07 * np.sin(t * .8 + h * 20)), y - .55 * np.sin(t * (.5 + .3 * hh) + h * 6.2831853), t * .5 * (1 if hh > .5 else -1) + h * 6)
+        px, py = px / (.09 + .05 * hh), py / (.09 + .05 * hh); flake = np.maximum(flake, flake_shape(px, py) * (px * px + py * py <= 1.1))
+    flake = flake * (1 - ss(.62, .8, r * r))
     c = back * (1 + (v3(.84, .94, 1) - 1) * (.2 + .7 * rim)[..., None]) + v3(.7, .9, 1) * ((L * .9 + .15) * (rim * rim * edge * 1.3 + .1 * rim))[..., None]
     gl = v3(-.48, -.62, .62); gl /= np.linalg.norm(gl); c += ((L * 1.2 + .3) * .55 * sat(n @ gl) ** 32)[..., None]
-    w = abs(n) ** 6; w /= w.sum(-1, keepdims=True) + 1e-9
-    ice = pic(B, n[..., 1] * .55, n[..., 2] * .55) * w[..., 0] + pic(B, n[..., 0] * .55 + .37, n[..., 2] * .55 + .37) * w[..., 1] + pic(B, n[..., 0] * .55 + .71, n[..., 1] * .55 + .71) * w[..., 2]
-    bed = ((1 - ss(-.88, -.62, n[..., 2])) * (.75 + .25 * ice))[..., None]
+    bed = (1 - ss(-.88, -.66, n[..., 2] + .05 * np.sin(n[..., 0] * 9) * np.sin(n[..., 1] * 7)))[..., None]
     c = c * (1 - .85 * bed) + v3(.86, .95, 1) * (L * 1.5 + .35)[..., None] * .85 * bed
-    c += v3(.9, .97, 1) * ((L * 1.6 + .4) * (.8 * sat(snow) + .9 * flake))[..., None] * (1 - bed)
-    f = 1.02 - .57 * hurt; c += v3(.55, .92, 1) * (ss(f, f + .1, ice) * hurt * (L * .9 + .3) * (.6 + rim))[..., None]
+    c += v3(.9, .97, 1) * ((L * 1.6 + .4) * (.75 * sat(snow) + .9 * flake))[..., None] * (1 - bed)
+    line = plates(*(n[..., k] * 2.4 + 3.7 for k in range(3))); thin = .012
+    begun = ss(-.15, 0, hurt * 1.2 - (.5 + .5 * np.sin(n[..., 0] * 3.1 + 1) * np.sin(n[..., 1] * 2.7 + 2) * np.sin(n[..., 2] * 3.3 + .5)))
+    wide = .012 + .035 * hurt; crack = (1 - ss(wide, wide + thin, line)) * begun * (hurt > .001); glow = (1 - ss(wide, wide + .18, line)) * begun * hurt
+    c += v3(.6, .93, 1) * ((L * 1.1 + .35) * (crack + .15 * glow) * (.7 + rim))[..., None]
     out = scene(xx, yy); out[m] = c[m]; return out
-def shards(x, y, s): q, t = x / s, y / s; return np.where((abs(q) < .98) & (abs(t) < .98), pic(S, q * .5 + .5, t * .5 + .5), 0)
+def shards(px_, py_, count, seed, dist, length, k, pix):
+    id0 = np.floor((np.arctan2(py_, px_) / 6.2831853 + .5) * count); bc = 0 * px_; bs = 0 * px_
+    for j in (-1, 0, 1):
+        i = id0 + j; key = np.mod(i + count, count); h, hb, hc = h2(key, seed), h2(key, seed + 3.1), h2(key, seed + 7.7)
+        qx, qy = turn(px_, py_, -((i + .5 + (h - .5) * .5) / count - .5) * 6.2831853); qx = qx - dist * (.55 + .75 * hb); qx, qy = turn(qx, qy, (hc - .5) * 3.2 * k)
+        size = length * (.6 + .8 * hc) * (1 - .45 * k); wide = size * (.16 + .16 * h); u, v = qx / size, qy / wide
+        e = np.where(u < 0, 1 + u / .4, 1 - u) - abs(v); cover = ss(0, 2 * pix / wide, e); shade = np.where(v > 0, .95, .5) + .3 * (hb - .5) - .25 * sat(-u * 2)
+        take = cover > bc; bc = np.where(take, cover, bc); bs = np.where(take, shade, bs)
+    return bc, bs
 def burst(k):
     x, y = (xx - .5) / .42, -(yy - .5) / .42; size = .7 + .3 * k * (2 - k); x, y = x / size, y / size
-    r = np.hypot(x, y); o = 1 - (1 - k) ** 3
-    N = shards(x, y, .4 + .58 * o); F = shards(*turn(x, y, 2.1), .28 + .5 * o)
-    g = .12 + .75 * ss(.35, 1, np.array(k)); a = ss(g, g + .12, N); b = ss(g, g + .12, F) * (1 - a)
-    h = .62 * ss(.2, 1, np.array(k)); a = a * ss(h - .22, h + .02, r); b = b * ss(h - .3, h - .05, r)
-    ring = np.exp(-((r - .15 - .8 * o) / .07) ** 2) * (1 - k); d = .022 * ring + .012 * a * N; R = np.maximum(r, 1e-3)
+    pix = 1 / (W * .42 * size); r = np.hypot(x, y); o = 1 - (1 - k) ** 3
+    big = shards(x, y, 9, 1, .10 + .52 * o, .34, k, pix); mid = shards(*turn(x, y, .4), 14, 5, .10 + .70 * o, .20, k, pix); bit = shards(*turn(x, y, 1.3), 24, 9, .08 + .86 * o, .09, k, pix)
+    ring = np.exp(-((r - .15 - .8 * o) / .07) ** 2) * (1 - k); d = .022 * ring + .014 * np.maximum(big[0], mid[0]); R = np.maximum(r, 1e-3)
     back = scene(xx + x / R * d, yy - y / R * d); L = np.clip(luma(back), .08, 6)
-    fade = (1 - ss(.7, 1, np.array(k))) * (1 - ss(.92, 1, r)); mix = lambda p, q, t: p + (q - p) * t[..., None]
-    ft = mix(v3(.1, .34, .42) + 0 * back, v3(.55, .85, .92), F); nt = mix(v3(.2, .5, .58) + 0 * back, v3(.95, 1, 1), N)
-    h = np.sin(np.floor(np.arctan2(y, x) * 3.5) * 12.9898) * 43758.5453; nt = mix(nt, v3(1, .72, .45), ss(.8, .95, N) * ((h - np.floor(h)) > .72) * .6)
-    c = mix(back, ft * (L * 1.2 + .15)[..., None], b * fade * .75); c = mix(c, nt * (L * 1.8 + .35)[..., None], a * fade * .92)
-    c += v3(.6, .93, 1) * ((L * 1.5 + .4) * (.35 * ring + (1 - ss(0, .55, r)) * sat(1 - k * 4.5)) * (1 - ss(.92, 1, r)))[..., None]
+    fade = (1 - ss(.65, 1, np.array(k))) * (1 - ss(.92, 1, r)); deep, pale = v3(.10, .36, .46), v3(.95, 1, 1); tone = lambda s: deep + (pale - deep) * s[..., None]
+    c = mix(back, tone(bit[1]) * (L * 1.4 + .25)[..., None], bit[0] * fade * .8); c = mix(c, tone(mid[1]) * (L * 1.6 + .3)[..., None], mid[0] * fade * .9)
+    lit = mix(tone(big[1]), v3(1, .74, .48), .5 * (big[1] >= .9) * (h2(np.floor((np.arctan2(y, x) / 6.2831853 + .5) * 9), 2.0) >= .6))
+    c = mix(c, lit * (L * 1.8 + .35)[..., None], big[0] * fade * .94)
+    a = np.arctan2(y, x) * 3; nz = h2(np.floor(a), 4.0); nz = nz + (h2(np.floor(a) + 1, 4.0) - nz) * ss(0, 1, fr(a))
+    reach = .25 + .7 * sat(k * 4); rays = ss(.55, .85, nz) * (1 - ss(reach * .3, reach, r)) * sat(1 - k * 3.5)
+    c += v3(.6, .93, 1) * ((L * 1.5 + .4) * (.35 * ring + rays + (1 - ss(0, .5, r)) * sat(1 - k * 4.5)) * (1 - ss(.92, 1, r)))[..., None]
     out = scene(xx, yy); m = r < 1; out[m] = c[m]; return out
-rows = [np.concatenate([bubble(h, t) for h, t in ((0, 3.0), (0, 6.5), (.55, 9.0), (1, 12.0))], 1), np.concatenate([burst(k) for k in (.05, .25, .5, .8)], 1)]
+rows = [np.concatenate([bubble(h, t) for h, t in ((0, 3.0), (0, 5.0), (0, 7.0), (.5, 9.0), (.95, 11.0))], 1), np.concatenate([burst(k) for k in (.04, .2, .4, .6, .85)], 1)]
 im = np.concatenate(rows, 0); im = im * 1.7 / (1 + im * .7)
-Image.fromarray((sat(im) ** (1 / 2.2) * 255).astype('uint8')).save(sys.argv[3])
+Image.fromarray((sat(im) ** (1 / 2.2) * 255).astype('uint8')).save(sys.argv[1])

@@ -1,6 +1,6 @@
 /* What her ice looks like: the bubble of her Frost Barrier and the burst of a shattered enemy (or of the barrier, broken).
  * Both are units of this mod drawn by its own shaders (shaders/, HellForge's "refract" host: the scene behind, bent and iced
- * over), spawned on this machine only and posed each frame. A shader gets no numbers from a mod, so each reads one back from
+ * over; all maths, no pictures, so they are sharp at any size), spawned on this machine only and posed each frame. A shader gets no numbers from a mod, so each reads one back from
  * how its unit is turned, which its round shape does not show: the bubble's damage from its turn about its upright, the
  * burst's progress from its card's roll.
  *

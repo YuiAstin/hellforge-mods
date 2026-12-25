@@ -1,15 +1,31 @@
-// A block of ice breaking: shards thrown out from the middle in two layers, a ring that bends the scene, and a short cold
-// flash. The card is round and rolls: its roll against the camera is how far the burst has gone (10 degrees to 170,
-// src/fx.h), and the picture is turned back by as much.
-#include "ice_shatter.hlsli"
-#include "ice.hlsli"
+// A block of ice breaking: three rings of shards thrown out from the middle, each a pointed sliver with a lit and a shaded
+// facet, tumbling and shrinking as it flies; cracks of light at the start, a ring that bends the scene, a short cold flash.
+// The card is round and rolls: its roll against the camera is how far the burst has gone (10 degrees to 170, src/fx.h),
+// and the picture is turned back by as much.
+#include "ice_math.hlsli"
 
-float Shards(float2 p, float size)
+// The shards of one ring at p: x how much of the pixel one covers, y its shade. `dist` how far out they are, `len` their length.
+float2 Shards(float2 p, float count, float seed, float dist, float len, float k, float px)
 {
-    float2 q = p / size;
-    return all(abs(q) < 0.98) ? Picture(q * 0.5 + 0.5) : 0.0;
+    float id0 = floor((atan2(p.y, p.x) / 6.2831853 + 0.5) * count);
+    float2 best = float2(0.0, 0.0);
+    for (int j = -1; j <= 1; j++)   // a shard may lean over its neighbours' share of the ring
+    {
+        float id = id0 + j, key = fmod(id + count, count);
+        float h = Hash(float2(key, seed)), h2 = Hash(float2(key, seed + 3.1)), h3 = Hash(float2(key, seed + 7.7));
+        float2 q = Turn(p, -((id + 0.5 + (h - 0.5) * 0.5) / count - 0.5) * 6.2831853);   // x out from the middle, y across
+        q.x -= dist * (0.55 + 0.75 * h2);
+        q = Turn(q, (h3 - 0.5) * 3.2 * k);
+        float size = len * (0.6 + 0.8 * h3) * (1.0 - 0.45 * k), wide = size * (0.16 + 0.16 * h);
+        float u = q.x / size, v = q.y / wide;
+        // a sliver: blunt behind, long and pointed ahead
+        float edge = (u < 0.0 ? 1.0 + u / 0.4 : 1.0 - u) - abs(v);
+        float cover = smoothstep(0.0, 2.0 * px / wide, edge);
+        float shade = (v > 0.0 ? 0.95 : 0.5) + 0.3 * (h2 - 0.5) - 0.25 * saturate(-u * 2.0);
+        if (cover > best.x) best = float2(cover, shade);
+    }
+    return best;
 }
-float2 Turn(float2 p, float a) { float s, c; sincos(a, s, c); return float2(p.x * c - p.y * s, p.x * s + p.y * c); }
 
 Out main(In i)
 {
@@ -18,27 +34,25 @@ Out main(In i)
     float roll = atan2(dot(along, hf_camera_up()), dot(along, hf_camera_right()));
     float k = saturate((roll - 0.1745329) / 2.7925268);
     float2 p = Turn((uv - 0.5) * 2.0, roll);
-    float rad = length(p), out_ = 1.0 - (1.0 - k) * (1.0 - k) * (1.0 - k);
-    float near_ = Shards(p, 0.40 + 0.58 * out_), far_ = Shards(Turn(p, 2.1), 0.28 + 0.50 * out_);
-    // the shards thin from their edges in as they go
-    float gone = 0.12 + 0.75 * smoothstep(0.35, 1.0, k);
-    float a = smoothstep(gone, gone + 0.12, near_), b = smoothstep(gone, gone + 0.12, far_) * (1.0 - a);
-    float hole = 0.62 * smoothstep(0.2, 1.0, k);   // the middle empties as they fly
-    a *= smoothstep(hole - 0.22, hole + 0.02, rad);
-    b *= smoothstep(hole - 0.30, hole - 0.05, rad);
-    float ringAt = 0.15 + 0.8 * out_, ring = exp(-((rad - ringAt) / 0.07) * ((rad - ringAt) / 0.07)) * (1.0 - k);
-    float2 screen = hf_screen(i), way = rad > 0.001 ? p / rad : float2(0, 0);
-    float3 back = hf_scene(hf_bend(i, screen, float2(way.x, -way.y) * (0.022 * ring + 0.012 * a * near_)));
+    float px = 2.0 * max(length(ux), length(uy));   // a pixel, in p's units
+    float rad = length(p), o = 1.0 - (1.0 - k) * (1.0 - k) * (1.0 - k);
+    float2 big = Shards(p, 9.0, 1.0, 0.10 + 0.52 * o, 0.34, k, px);
+    float2 mid = Shards(Turn(p, 0.4), 14.0, 5.0, 0.10 + 0.70 * o, 0.20, k, px);
+    float2 bit = Shards(Turn(p, 1.3), 24.0, 9.0, 0.08 + 0.86 * o, 0.09, k, px);
+    float ringAt = 0.15 + 0.8 * o, rd = (rad - ringAt) / 0.07, ring = exp(-rd * rd) * (1.0 - k);
+    float2 way = rad > 0.001 ? p / rad : float2(0.0, 0.0);
+    float3 back = hf_scene(hf_bend(i, hf_screen(i), float2(way.x, -way.y) * (0.022 * ring + 0.014 * max(big.x, mid.x))));
     float light = clamp(Luma(back), 0.08, 6.0);
-    float3 c = back;
-    float fade = (1.0 - smoothstep(0.7, 1.0, k)) * smoothstep(1.0, 0.92, rad);
-    float3 far_tone = lerp(float3(0.10, 0.34, 0.42), float3(0.55, 0.85, 0.92), far_);
-    float3 near_tone = lerp(float3(0.20, 0.50, 0.58), float3(0.95, 1.0, 1.0), near_);
-    // a few of the brightest facets catch a warm light
-    float warm = smoothstep(0.80, 0.95, near_) * step(0.72, frac(sin(floor(atan2(p.y, p.x) * 3.5) * 12.9898) * 43758.5453));
-    near_tone = lerp(near_tone, float3(1.0, 0.72, 0.45), warm * 0.6);
-    c = lerp(c, far_tone * (light * 1.2 + 0.15), b * fade * 0.75);
-    c = lerp(c, near_tone * (light * 1.8 + 0.35), a * fade * 0.92);
-    c += float3(0.6, 0.93, 1.0) * (light * 1.5 + 0.4) * (0.35 * ring + smoothstep(0.55, 0.0, rad) * saturate(1.0 - k * 4.5)) * smoothstep(1.0, 0.92, rad);
+    float fade = (1.0 - smoothstep(0.65, 1.0, k)) * (1.0 - smoothstep(0.92, 1.0, rad));
+    float3 deep = float3(0.10, 0.36, 0.46), pale = float3(0.95, 1.0, 1.0), c = back;
+    c = lerp(c, lerp(deep, pale, bit.y) * (light * 1.4 + 0.25), bit.x * fade * 0.8);
+    c = lerp(c, lerp(deep, pale, mid.y) * (light * 1.6 + 0.30), mid.x * fade * 0.9);
+    // the biggest catch a warm light on their lit side now and then
+    float3 lit = lerp(lerp(deep, pale, big.y), float3(1.0, 0.74, 0.48), 0.5 * step(0.9, big.y) * step(0.6, Hash(float2(floor((atan2(p.y, p.x) / 6.2831853 + 0.5) * 9.0), 2.0))));
+    c = lerp(c, lit * (light * 1.8 + 0.35), big.x * fade * 0.94);
+    // cracks of light out of the middle as it starts
+    float a = atan2(p.y, p.x) * 3.0, n = lerp(Hash(float2(floor(a), 4.0)), Hash(float2(floor(a) + 1.0, 4.0)), smoothstep(0.0, 1.0, frac(a)));
+    float reach = 0.25 + 0.7 * saturate(k * 4.0), rays = smoothstep(0.55, 0.85, n) * (1.0 - smoothstep(reach * 0.3, reach, rad)) * saturate(1.0 - k * 3.5);
+    c += float3(0.6, 0.93, 1.0) * (light * 1.5 + 0.4) * (0.35 * ring + rays + (1.0 - smoothstep(0.0, 0.5, rad)) * saturate(1.0 - k * 4.5)) * (1.0 - smoothstep(0.92, 1.0, rad));
     return hf_refract(i, c);
 }
