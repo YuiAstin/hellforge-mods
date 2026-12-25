@@ -38,6 +38,30 @@
    "Seconds before a replaced mark can be marked again by watching."
   ],
   [
+   "mark_auto",
+   "Persecution",
+   "Mark By Sight",
+   "Mark what she watches or aims at. Off: only pings mark."
+  ],
+  [
+   "ping_mark",
+   "Persecution",
+   "Ping To Mark",
+   "An enemy you ping is marked at once."
+  ],
+  [
+   "ping_friends",
+   "Persecution",
+   "Squad Pings Mark",
+   "An enemy a squadmate pings is marked for her too."
+  ],
+  [
+   "ping_again",
+   "Persecution",
+   "Ping Again Unmarks",
+   "0: never. 1: while your ping still shows. 2: any second ping."
+  ],
+  [
    "modus_after",
    "Modus Extraditio",
    "Starts After",
@@ -54,6 +78,12 @@
    "Honesta Missio",
    "Lock Cone",
    "Degrees off the middle of her scope its target may be."
+  ],
+  [
+   "s2_assist",
+   "Honesta Missio",
+   "Aim Assist",
+   "Degrees: holds the nearest enemy this close to her crosshair (0: none)."
   ],
   [
    "s2_range",
@@ -81,6 +111,7 @@
   ]
  ],
  "hidden": [
+  "hull_health",
   "first_person",
   "s3_shell",
   "hellbomb_on_exhaustion",
