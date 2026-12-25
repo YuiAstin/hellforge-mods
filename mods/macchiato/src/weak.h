@@ -38,9 +38,12 @@ static void WeakLearn(uint64_t res)
     }
     for (int i = 0; i < nz && k->n < WEAK_PARTS; i++)
         if (z[i].fatal && (z[i].armour < top || z[i].hp == least)) k->part[k->n++] = z[i].name;
+    /* no softer way in (a Gunship: one part kills it, as armoured as the rest): any part whose loss kills it */
+    for (int i = 0; i < nz && !k->n; i++)
+        if (z[i].fatal) for (int j = i; j < nz && k->n < WEAK_PARTS; j++) if (z[j].fatal) k->part[k->n++] = z[j].name;
     atomic_store(&g_nweak, at + 1);
     static unsigned told;
-    if (told++ < 40) Log("weak spots of %016llx: %d of its %d parts", (unsigned long long)res, k->n, nz);
+    if (nz && told++ < 40) Log("weak spots of %016llx: %d of its %d parts", (unsigned long long)res, k->n, nz);
 }
 static void WeakFrame(void)
 {
