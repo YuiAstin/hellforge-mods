@@ -61,13 +61,14 @@ Types 5 to 8 are the same four sizes for an enemy in a group. The code suggests 
 **The marker.**
 
 - It follows its entity every frame (`0x13CF940`) and ends when that entity dies.
-- Pinging the same entity again as the same owner restarts its time, not a second marker.
+- The same owner pinging the same entity again removes the marker (nothing happens within 0.8 s). Another player's ping
+  on it adds no second marker, only flags on the first, whose owner stays.
 - Types 1 to 4 last 8 s, 6 per player and 12 in all.
 
 **Reading pings in a mod.** No hook is needed. Every machine gets every player's ping in the ring at
 `*(game+0x347CE30)`, 128 entries of 0x58 bytes from `+0x10`: type `+0`, life `+0x10`, age `+0x14`, owner `+0x18`,
-entity `+0x20`. An entry of type 1 to 8 with an entity, not expired, is an enemy pinged by its owner. A ping that is
-repeated has its age set back to 0.
+entity `+0x20`. An entry of type 1 to 8 with an entity, not expired, is an enemy pinged by its owner. A second
+player's ping on the same entity shows only in the flags at `+0x1C`.
 
 **Writing pings.** Passing the entity to AddHudMarker makes the game move the marker itself. Hoshino's Effective
 Tactics passes a position and moves it every frame instead.
