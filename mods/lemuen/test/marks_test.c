@@ -14,11 +14,7 @@
 #define AVATAR UINT64_C(0x4D1C334D294DFA97)
 #define FOES 1024
 typedef uint64_t HfRef;
-typedef struct { struct { double number; } base; struct { uint64_t u64; } now; } HfLiveValue;
-typedef struct { int slot; } HfField;
-#define HF_FIELD(t, f) {F_##f}
-enum { F_slot0_entity, F_slot1_entity, F_slot2_entity, F_slot3_entity, F_slot4_entity };
-typedef struct HfApi { uint32_t size; void* (*component_record)(const char*, uint64_t, uint32_t*); int (*get_live)(void*, HfRef, const HfField*, HfLiveValue*); } HfApi;
+typedef struct HfApi { uint32_t size; uintptr_t (*component_record)(const char*, uint64_t, uint32_t*); } HfApi;
 static double g_now;
 static double g_wall;
 static unsigned long long GetTickCount64(void) { return (unsigned long long)(g_wall * 1000); }
@@ -41,14 +37,17 @@ static struct Ent { uint32_t e; uint64_t res; float p[3]; int hp, alive; } W[64]
 static int nW;
 static struct Ent* Of(uint32_t e) { for (int i = 0; i < nW; i++) if (W[i].e == e) return &W[i]; return NULL; }
 static int Kind(uint64_t r) { return r >= TROOPER && r <= BUG; }
-static void* Rec(const char* n, uint64_t r, uint32_t* st) { *st = 1; return !strcmp(n, "SeatCollectionComponentData") ? (r == STRIDER ? self + 1 : NULL) : NULL; }
-static int Live(void* m, HfRef r, const HfField* f, HfLiveValue* v)
+static uint64_t g_mount[5 * 3];   /* a Mount record: five slots of 24 bytes, the entity first */
+static uintptr_t Rec(const char* n, uint64_t r, uint32_t* st)
 {
-    uint64_t c = f->slot ? 0 : r == TANK ? TURRET : r == TURRET ? GUN : r == DEVASTATOR ? SHIELD : 0;
-    v->now.u64 = c;
-    return 1;
+    *st = 120;
+    if (!strcmp(n, "SeatCollectionComponentData")) return r == STRIDER ? 1 : 0;
+    if (strcmp(n, "MountComponentData") || (r != TANK && r != TURRET && r != DEVASTATOR)) return 0;
+    memset(g_mount, 0, sizeof g_mount);
+    g_mount[3] = r == TANK ? TURRET : r == TURRET ? GUN : SHIELD;
+    return (uintptr_t)g_mount;
 }
-static const HfApi kApi = {sizeof(HfApi), Rec, Live}, *hf = &kApi;
+static const HfApi kApi = {sizeof(HfApi), Rec}, *hf = &kApi;
 static int Descriptor(uint32_t e, uint8_t d[24]) { struct Ent* x = Of(e); if (!x || !x->alive) return 0; memset(d, 0, 24); memcpy(d, &x->res, 8); memcpy(d + 8, &e, 4); memcpy(d + 12, &e, 4); return 1; }
 static int HealthOf(uint32_t e, int32_t* hp, uint32_t* life) { struct Ent* x = Of(e); if (!x || !x->alive || x->hp == -99) return 0; *hp = x->hp; *life = 0; return 1; }
 static int ArmourOf(uint64_t r) { return r == TANK || r == TURRET ? 4 : 0; }
@@ -71,6 +70,7 @@ static int g_unreadable, g_mySlot = 1;
 static uintptr_t Pointer(uintptr_t a) { return a == game + 0x347CE30 ? 0x20000000 : a == game + 0x3326468 ? 0x30000000 : 0; }
 static int ReadAt(uintptr_t a, void* o, size_t n)
 {
+    if (a == (uintptr_t)g_mount) { memcpy(o, g_mount, n); return 1; }
     if (g_unreadable) return 0;
     if (a >= 0x20000000 && a + n <= 0x20000000 + sizeof R) { memcpy(o, R + (a - 0x20000000), n); return 1; }
     if (a == game + 0x348478C) { memcpy(o, &g_noneWord, 4); return 1; }

@@ -1,6 +1,8 @@
 # Lemuen: pings, one mark per enemy, and enemies she missed (0.1.21, test)
 
-Not released, and not yet run in the game. The marker ring is in [research/minimap.md](research/minimap.md).
+Not released. Played alone on 2026-12-25: a trooper pinged, pinged again and pinged a third time (marked, unmarked,
+marked, and still marked after the marker faded), and a War Strider with both its guns as one mark. Squad pings, tanks and
+Factory Striders are not played yet. The marker ring is in [research/minimap.md](research/minimap.md).
 
 ## What changed for the player
 
@@ -36,6 +38,9 @@ are merged every half second.
 
 The 2.5 m rule also took an unrelated enemy beside a marked one for its part, so that one could not be marked. Only
 seats group by distance now.
+
+The Mount record is read directly: `get_live` answers 0 for fields wider than four bytes, so before this fix nothing was
+ever found to be part of anything (Honesta Missio's whole-enemy lock of 0.1.18 included).
 
 ## Why some enemies were not recognised
 

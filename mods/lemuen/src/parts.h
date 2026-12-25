@@ -28,7 +28,7 @@ static void Foes(void)
     }
 }
 /* 0.1.16: what a kind carries: its Mount record's five slots (MountComponentData: each slot's entity is made a child of
- * it at spawn: a bot's gun, a shield, a tank's turret), read once a kind with get_live (a shared record too). So a thing
+ * it at spawn: a bot's gun, a shield, a tank's turret), read once a kind. So a thing
  * in her crosshair that is not one to hold is traced to the enemy that carries it by what the game says, not by how near
  * they stand */
 static int Slots(uint64_t res, uint64_t out[5])
@@ -40,17 +40,15 @@ static int Slots(uint64_t res, uint64_t out[5])
         unsigned k = (h + i) & 255;
         if (c[k].res == res) { memcpy(out, c[k].slot, sizeof c[k].slot); return c[k].ok; }
         if (c[k].res) continue;
-        static const HfField f[5] = {HF_FIELD(Mount, slot0_entity), HF_FIELD(Mount, slot1_entity), HF_FIELD(Mount, slot2_entity), HF_FIELD(Mount, slot3_entity),
-                                     HF_FIELD(Mount, slot4_entity)};
+        /* 0.1.21: from the record itself. get_live reads fields of up to four bytes, so it answered 0 for these (eight) and
+         * nothing was ever part of anything */
+        uint32_t stride = 0;
+        uint8_t rec[5 * 24];
+        uintptr_t at = hf->component_record("MountComponentData", res, &stride);
         c[k].res = res;
         c[k].ok = 0;
-        if (hf->size >= offsetof(HfApi, get_live) + sizeof hf->get_live && hf->get_live)
-            for (int s = 0; s < 5; s++)
-            {
-                HfLiveValue v;
-                memset(&v, 0, sizeof v);
-                if (hf->get_live(self, (HfRef)res, &f[s], &v)) { c[k].slot[s] = v.now.u64; if (v.now.u64) c[k].ok = 1; }
-            }
+        if (at && stride >= sizeof rec && ReadAt(at, rec, sizeof rec))
+            for (int s = 0; s < 5; s++) { c[k].slot[s] = Quad(rec + 24 * s); if (c[k].slot[s]) c[k].ok = 1; }
         if (c[k].ok)
         {
             static unsigned told;
