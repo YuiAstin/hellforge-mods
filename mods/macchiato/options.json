@@ -132,6 +132,30 @@
    "WA 2000",
    "Recoil",
    "Recoil, times the R-63 Diligence's."
+  ],
+  [
+   "barrier_fx",
+   "Looks",
+   "Barrier Bubble",
+   "Shows her Frost Barrier as a bubble of ice."
+  ],
+  [
+   "shatter_fx",
+   "Looks",
+   "Shatter Burst",
+   "Shows a burst of ice where a frozen solid enemy or her barrier shatters."
+  ],
+  [
+   "bubble_size",
+   "Looks",
+   "Bubble Size",
+   "Metres from the middle of the bubble to its side."
+  ],
+  [
+   "burst_size",
+   "Looks",
+   "Burst Size",
+   "How wide the burst is, times the enemy's height."
   ]
  ],
  "hidden": [

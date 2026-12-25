@@ -9,6 +9,24 @@
           "type": "unit",
           "copy": "0x03E67A19B07C6523",
           "name": "yui/macchiato/wa2000"
+        },
+        {
+          "shader": "refract",
+          "name": "yui/macchiato/frost_bubble",
+          "dxbc": "shaders/bubble.dxbc",
+          "mesh": {
+            "obj": "models/bubble.obj",
+            "yUp": false
+          }
+        },
+        {
+          "shader": "refract",
+          "name": "yui/macchiato/ice_burst",
+          "dxbc": "shaders/burst.dxbc",
+          "mesh": {
+            "obj": "models/burst_card.obj",
+            "yUp": true
+          }
         }
       ]
     }

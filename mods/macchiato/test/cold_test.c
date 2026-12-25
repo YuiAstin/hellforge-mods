@@ -27,6 +27,7 @@ static uint32_t EntityOfNet(uint32_t n) { return n - 100; }
 static int KbSend(uint64_t to, uint32_t tag, const void* p, uint32_t n);
 static int HealthOf(uint32_t e, int32_t* hp, uint32_t* l) { *hp = g_hp[e - 1]; return 1; }
 static void ScaleDamage(HfDamageEvent* d, double m) { d->amount = (int32_t)floor(d->amount * m + 0.5); }
+static int g_bursts; static void BurstEnemy(uint32_t e) { g_bursts++; }
 #include "../src/cold.h"
 static int KbSend(uint64_t to, uint32_t tag, const void* p, uint32_t n) { g_sent++; g_lastState = (int)((const MsgCold*)p)->state; return 1; }
 static int fails, checks;
@@ -61,7 +62,7 @@ int main(void)
     Chill(3, 50, "t"); g_now += 8.1; Chill(3, 99, "t"); CHECK(!Frigid(3), "cold does not add up after Frozen ran out");
     g_hp[2] = 0; ColdSet(3, 0, 0); Chill(3, 50, "t"); CHECK(!Frozen(3), "the dead stay warm");
     MsgCold m = {101, 2, 5}; ColdMessage(0, 0, &m, sizeof m); CHECK(Frigid(1), "a friend's Frigid is ours too");
-    m.state = 0; ColdMessage(0, 0, &m, sizeof m); CHECK(!Frigid(1), "and its thaw");
+    m.state = 0; ColdMessage(0, 0, &m, sizeof m); CHECK(!Frigid(1) && g_bursts == 1, "and its thaw, with a burst");
     m.seconds = NAN; m.state = 2; ColdMessage(0, 0, &m, sizeof m); CHECK(!Frigid(1), "nonsense refused");
     m.seconds = 5; m.net = 199; ColdMessage(0, 0, &m, sizeof m);
     CHECK(Hit(9, 7, 0, 10, 1, NULL) == 10, "an unknown target");

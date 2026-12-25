@@ -1,6 +1,5 @@
 -- Macchiato HUD (mods/yui/macchiato_hud): her skills beside the mission's stratagem list, her Confectance, Cold Conviction,
--- Standard Approach and Frost Barrier at the bottom middle, an ice mark over each Frozen or Frigid enemy, and the damage of
--- each shatter, drawn with HD2Runtime's screen overlay (hd2.ui.overlay). Macchiato is a HellForge code mod; this reads its
+-- Standard Approach and Frost Barrier at the bottom middle, and an ice mark over each Frozen or Frigid enemy, drawn with HD2Runtime's screen overlay (hd2.ui.overlay). Macchiato is a HellForge code mod; this reads its
 -- state through LuaJIT's ffi (macchiato.dll exports macchiato_hud_state, layout version 1) every frame. Requires Bingus Shared
 -- Loader and HD2Runtime; uses HD2Runtime by SkyeShade (https://github.com/SkyeShade/HD2Runtime) through its public API.
 local OWNER = 'mods/yui/macchiato_hud'
@@ -666,58 +665,6 @@ local function project(v, x, y, z)
     if sx <= 0 or sx >= v.W or sy <= 0 or sy >= v.H then return nil end
     return sx, sy, math.sqrt(ax * ax + ay * ay + az * az)
 end
--- 0.1.5: shatter numbers: each shatter hit's damage (macchiato.dll's macchiato_shatters) as a cyan "!123!" over where it landed,
--- rising and fading over a second
-pcall(ffi.cdef, [[ typedef int (*macshat1)(unsigned int version, unsigned int after, float *out, int max); ]])
-local SH = {fn = nil, buf = ffi.new('float[80]'), look = 0, seq = 0, live = {}, failed = false}
-local SH_LIFE = 1.1
-local function shatter_draw(d, dt, v)
-    if not SH.fn then
-        if mk_t < SH.look then return end
-        SH.look = mk_t + 2
-        local module = k32.machud1_GetModuleHandleA('macchiato.dll')
-        local proc = module ~= nil and k32.machud1_GetProcAddress(module, 'macchiato_shatters') or nil
-        if proc == nil then return end
-        SH.fn = ffi.cast('macshat1', proc)
-        SH.skip = true                                       -- the hits from before the HUD found it: not shown
-    end
-    local n = SH.fn(1, SH.seq, SH.buf, 16)
-    if SH.skip then
-        SH.skip = false
-        for i = 0, n - 1 do if SH.buf[i * 5 + 4] > SH.seq then SH.seq = SH.buf[i * 5 + 4] end end
-        return
-    end
-    for i = 0, n - 1 do
-        local b = i * 5
-        local q = SH.buf[b + 4]
-        if q > SH.seq then SH.seq = q end
-        if #SH.live < 24 then
-            SH.live[#SH.live + 1] = {x = SH.buf[b], y = SH.buf[b + 1], z = SH.buf[b + 2], amount = SH.buf[b + 3], age = 0,
-                                     dx = (math.random() - 0.5) * 30}
-        end
-    end
-    local sc = d.scale or 1
-    local keep = {}
-    for _, e in ipairs(SH.live) do
-        e.age = e.age + dt
-        if e.age < SH_LIFE then
-            keep[#keep + 1] = e
-            local sx, sy, dist = project(v, e.x, e.y, e.z + 0.6)
-            if sx and dist < 200 then
-                local k = e.age / SH_LIFE
-                local pop = e.age < 0.12 and (1.35 - 2.9 * e.age) or 1      -- a quick pop, then steady
-                local size = 22 * sc * pop
-                local a = k < 0.6 and 255 or math.floor(255 * (1 - (k - 0.6) / 0.4))
-                local x, y = sx + e.dx * sc * k, sy - 46 * sc * k
-                local str = ('!%.0f!'):format(e.amount)
-                d:text(str, x + math.max(1, 2 * sc), y + math.max(1, 2 * sc), {size = size, font = 'title', colour = {10, 30, 45, math.floor(a * 0.8)}, z = 7, align = 'center'})
-                d:text(str, x, y, {size = size, font = 'title', colour = {90, 230, 255, a}, z = 8, align = 'center'})
-            end
-        end
-    end
-    SH.live = keep
-end
-
 -- an ice mark over every enemy in her cold (macchiato.dll's macchiato_cold): small and pale while Frozen, big, bright and
 -- beating while Frigid (a weak-spot shot or an explosion shatters it now); it fades in its last second
 pcall(ffi.cdef, [[ typedef int (*maccold1)(unsigned int version, float *out, int max); ]])
@@ -767,13 +714,9 @@ overlay:draw(function(d, dt)
         v = nil
     end
     if v then
-        if not SH.failed then
-            local okS, errS = pcall(shatter_draw, d, dt, v)
-            if not okS then SH.failed = true; log('[Macchiato HUD] shatter numbers failed, off for this session: ' .. tostring(errS)) end
-            if not FZ.failed then
-                local okZ, errZ = pcall(frozen_draw, d, dt, v)
-                if not okZ then FZ.failed = true; log('[Macchiato HUD] frozen markers failed, off for this session: ' .. tostring(errZ)) end
-            end
+        if not FZ.failed then
+            local okZ, errZ = pcall(frozen_draw, d, dt, v)
+            if not okZ then FZ.failed = true; log('[Macchiato HUD] frozen markers failed, off for this session: ' .. tostring(errZ)) end
         end
     end
     status_bar(d)

@@ -5,6 +5,7 @@
  *   rifle.h   her WA 2000 in the armory, and which rifles count
  *   weak.h    an enemy's weak spots
  *   cold.h    Frozen, Frigid and the shatter            hold.h   how a Frigid enemy is held
+ *   fx.h      the barrier's bubble, the shatter's burst
  *
  *   Cold Precision Shot (key_s1, Z)      her next s1_shots rifle shots deal s1_mult and make what they hit Frozen (Frigid
  *     if it was close to it); each that lands gives Cold Conviction (+conviction_mult, up to 3), cleared by her other skills
@@ -35,7 +36,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -66,6 +67,8 @@ static float s_insightWeak = 0.4f, s_frozenBonus = 0.2f, s_steadyHealth = 0.8f, 
 static float s_frozenSeconds = 8, s_frigidSeconds = 5, s_shatterMult = 8, s_holdShare = 0.98f, s_stunBuildup = 200, s_slowBuildup = 60;
 static int s_waDamage = 380, s_waDurable = 120, s_waAp = 4, s_waMagazine = 5, s_waSpares = 12, s_waRpm = 180;
 static float s_waRecoil = 0.6f;
+static int s_barrierFx = 1, s_shatterFx = 1;
+static float s_bubbleSize = 1.15f, s_burstSize = 1.6f;
 
 static const KbSetting kSettings[] = {
     KB_F("s1_cooldown", s_s1Cd, 0, 600), KB_I("s1_shots", s_s1Shots, 1, 30), KB_F("s1_mult", s_s1Mult, 1, 20),
@@ -78,6 +81,7 @@ static const KbSetting kSettings[] = {
     KB_F("frozen_bonus", s_frozenBonus, 0, 20), KB_F("frozen_seconds", s_frozenSeconds, 0.5f, 60), KB_F("frigid_seconds", s_frigidSeconds, 0.5f, 60),
     KB_F("shatter_mult", s_shatterMult, 1, 50), KB_F("chill_cold", s_chillCold, 0, 100), KB_F("chill_shot", s_chillShot, 0, 100),
     KB_F("hold_share", s_holdShare, 0, 0.99f), KB_F("stun_buildup", s_stunBuildup, 0, 1000), KB_F("slow_buildup", s_slowBuildup, 0, 1000),
+    KB_I("barrier_fx", s_barrierFx, 0, 1), KB_I("shatter_fx", s_shatterFx, 0, 1), KB_F("bubble_size", s_bubbleSize, 0.5f, 4), KB_F("burst_size", s_burstSize, 0.3f, 5),
     KB_I("wa_damage", s_waDamage, 1, 100000), KB_I("wa_durable", s_waDurable, 0, 100000), KB_I("wa_ap", s_waAp, 0, 10), KB_I("wa_magazine", s_waMagazine, 1, 200),
     KB_I("wa_spares", s_waSpares, 0, 100), KB_I("wa_rpm", s_waRpm, 30, 1200), KB_F("wa_recoil", s_waRecoil, 0, 5),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
@@ -109,6 +113,9 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; stands almost still (hold_share of its speed gone, a stun of stun_buildup) and shrugs off every hit but an explosion or\n"
                "; her rifle on a weak spot: that one deals shatter_mult times and thaws it.\n"
                "frozen_seconds = %g\nfrozen_bonus = %g\nchill_cold = %g\nchill_shot = %g\nfrigid_seconds = %g\nshatter_mult = %g\nhold_share = %g\nstun_buildup = %g\nslow_buildup = %g\n"
+               "; Her ice: barrier_fx the bubble of her barrier (1 shown), shatter_fx the burst of a shattered enemy, and their sizes:\n"
+               "; the bubble's radius in metres, the burst's width over its enemy's height.\n"
+               "barrier_fx = %d\nshatter_fx = %d\nbubble_size = %g\nburst_size = %g\n"
                "; Her WA 2000 (in the armory; from the next start of the game): damage, to durable parts, armour penetration, rounds,\n"
                "; spare magazines, rounds a minute, and its recoil as a share of the R-63 Diligence's.\n"
                "wa_damage = %d\nwa_durable = %d\nwa_ap = %d\nwa_magazine = %d\nwa_spares = %d\nwa_rpm = %d\nwa_recoil = %g\n"
@@ -119,7 +126,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
             (double)s_s2Cd, (double)s_s2Mult, (double)s_s2Stagger, (double)s_approachCut, s_s2Conf, s_confMax, (double)s_s3Cd, (double)s_barrier, (double)s_barrierSeconds,
             (double)s_alertRange, (double)s_alertDamage, s_alertPer, (double)s_alertEvery, (double)s_insightWeak, (double)s_steadyHealth, (double)s_insightRange,
             (double)s_frozenSeconds, (double)s_frozenBonus, (double)s_chillCold, (double)s_chillShot, (double)s_frigidSeconds, (double)s_shatterMult, (double)s_holdShare,
-            (double)s_stunBuildup, (double)s_slowBuildup, s_waDamage, s_waDurable, s_waAp, s_waMagazine, s_waSpares, s_waRpm, (double)s_waRecoil);
+            (double)s_stunBuildup, (double)s_slowBuildup, s_barrierFx, s_shatterFx, (double)s_bubbleSize, (double)s_burstSize, s_waDamage, s_waDurable, s_waAp, s_waMagazine, s_waSpares, s_waRpm, (double)s_waRecoil);
 }
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
@@ -130,6 +137,7 @@ static float g_healthMost;
 static unsigned g_casts[3], g_coldHits, g_weakHits, g_answers, g_broke;
 #include "weak.h"
 #include "hold.h"
+#include "fx.h"
 #include "cold.h"
 #include "rifle.h"
 
@@ -201,7 +209,7 @@ static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
     if (FoeIndex(d->target) < 0) return;
     int what = ColdHit(e, d, HerShot(d) && WeakSpot(d));
     g_shattered = what == 2;
-    if (what == 2 && !HerShot(d)) ShatterNumber(d, d->kind == 4 ? "an explosion" : "a shell's direct hit");
+    if (what == 2 && !HerShot(d)) Shattered(d, d->kind == 4 ? "an explosion" : "a shell's direct hit");
 }
 static double g_boomAt = -10;
 static void HellbombFired(const float pos[3]) { (void)pos; g_boomAt = g_now; }
@@ -221,6 +229,7 @@ static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     if (who) Later(who, DO_ANSWER, 0, NULL);
     if (b->pool >= 1) return;
     b->pool = 0;
+    Later(me, DO_BROKEN, 0, NULL);
     g_barrierUntil = 0;
     g_broke++;
     if (who) Later(who, DO_FRIGID, 0, "it broke her Frost Barrier");
@@ -261,7 +270,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     int weak = WeakSpot(d);
     if (weak && !same) g_weakHits++;
     ScaleDamage(d, g_shotMult * (weak ? 1 + s_insightWeak : 1));
-    if (g_shattered) ShatterNumber(d, "her rifle on a weak spot");
+    if (g_shattered) Shattered(d, "her rifle on a weak spot");
     NoteTarget(d);
 }
 /* the hit code (kb_hits.h): the part each hit of hers met; and Professional Tactics' stagger */
@@ -339,8 +348,12 @@ static void DoFrame(void)
         {
         case DO_CHILL: Chill(e, g_do[g_doOut % DOS].amount, why); break;
         case DO_FRIGID: MakeFrigid(e, why); break;
-        case DO_THAW: ColdTell(e, 0, 0); break;
+        case DO_THAW: ColdTell(e, 0, 0); BurstEnemy(e); break;
         case DO_ANSWER: Answer(e); break;
+        case DO_BROKEN:
+            BubbleBreak(e);
+            if (KbInCoop()) { MsgBarrier m = {0, -1}; KbSend(HF_TO_ALL, MSG_BARRIER, &m, sizeof m); }
+            break;
         }
     }
 }
@@ -410,6 +423,7 @@ static void Reset(const char* why)
     g_lastTarget = 0;
     s_steady = 0;
     HoldFrame();   /* lets go of everything */
+    FxForget();
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
@@ -421,6 +435,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HitsInstall("own-blast guard");
     KbWorldInstall();
     SlowInstall();
+    FxInstall();
     g_staminaOk = hf->code_matches(game + 0xA50E2D, "f3 42 0f 11 8c 11 54 78 54 00");
 }
 
@@ -465,20 +480,6 @@ HF_MOD_EXPORT int macchiato_cold(unsigned version, float* out, int max)
     if (version != 1 || !out || max <= 0 || !g_inMission || !kb_kit_on) return 0;
     int n = g_ncold < max ? g_ncold : max;
     memcpy(out, g_coldOut, (size_t)n * 20);
-    return n;
-}
-/* the shatter hits since `after` (a sequence number), 5 floats each (x, y, z, damage, sequence); how many */
-HF_MOD_EXPORT int macchiato_shatters(unsigned version, unsigned after, float* out, int max)
-{
-    if (version != 1 || !out || max <= 0 || !g_inMission) return 0;
-    unsigned last = g_shSeq, first = after + 1;
-    if (last - after > SHATTER_RING) first = last - SHATTER_RING + 1;
-    int n = 0;
-    for (unsigned q = first; q != last + 1 && n < max; q++)
-    {
-        const float* r = g_shRing[q % SHATTER_RING];
-        if ((unsigned)r[4] == q) memcpy(out + 5 * n++, r, 20);
-    }
     return n;
 }
 HF_MOD_EXPORT int macchiato_view(unsigned version, float* out)
@@ -553,6 +554,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (g_alive) PassiveFrame();
     DoFrame();
     HoldFrame();
+    KbAlly* barrier = Barrier();
+    FxFrame(barrier && s_barrier > 0 ? (float)fmin(barrier->pool / s_barrier, 1) : 0, g_barrierUntil);
     HudFrame();
     Exhaustion();
     atomic_exchange(&g_ownStopped, 0);
@@ -599,6 +602,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     RosterJoin("macchiato", "Macchiato");
     KbActInit();   /* co-op: a joiner's rounds and statuses are asked of the host */
     KbMsgOn(MSG_COLD, "cold", sizeof(MsgCold), sizeof(MsgCold), ColdMessage);
+    KbMsgOn(MSG_BARRIER, "barrier", sizeof(MsgBarrier), sizeof(MsgBarrier), BarrierMessage);
     kb_ini = "macchiato.ini";
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";

@@ -82,5 +82,13 @@ static const OpRow kOpRows[] = {
      "Rounds a minute.", NULL, 1, OP_RESTART},
     {"wa_recoil", "WA 2000", "Recoil", OP_SLIDER, 0, 5, 0.05f,
      "Recoil, times the R-63 Diligence's.", NULL, 1, OP_RESTART},
+    {"barrier_fx", "Looks", "Barrier Bubble", OP_TOGGLE, 0, 1, 1,
+     "Shows her Frost Barrier as a bubble of ice.", NULL, 1, OP_LIVE},
+    {"shatter_fx", "Looks", "Shatter Burst", OP_TOGGLE, 0, 1, 1,
+     "Shows a burst of ice where a frozen solid enemy or her barrier shatters.", NULL, 1, OP_LIVE},
+    {"bubble_size", "Looks", "Bubble Size", OP_SLIDER, 0.5f, 4, 0.05f,
+     "Metres from the middle of the bubble to its side.", NULL, 1, OP_LIVE},
+    {"burst_size", "Looks", "Burst Size", OP_SLIDER, 0.3f, 5, 0.05f,
+     "How wide the burst is, times the enemy's height.", NULL, 1, OP_LIVE},
 };
 static const char* const kOpKeyLabels[3] = {"Cold Precision Shot", "Professional Tactics", "Absolute Mental Defense"};

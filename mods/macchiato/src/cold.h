@@ -63,6 +63,7 @@ static void ColdMessage(uint64_t peer, uint32_t caster, const void* payload, uin
     memcpy(&m, payload, sizeof m);
     uint32_t e = EntityOfNet(m.net);
     if (!e || FoeIndex(e) < 0 || m.state > 2 || !isfinite(m.seconds) || m.seconds < 0 || m.seconds > 60) return;
+    if (m.state == 0) BurstEnemy(e);   /* (a thaw is only told when a hit shattered it) */
     ColdSet(e, m.state, m.seconds);
 }
 /* ---- the game thread: chilling -------------------------------------------------------------------------------- */
@@ -97,7 +98,7 @@ static void Chill(uint32_t e, float amount, const char* why)
     if (!was && told++ < 20) Log("Frozen: entity %u (%s)", e, why);
 }
 /* from the damage event's thread: done on the game thread */
-enum { DO_CHILL, DO_FRIGID, DO_THAW, DO_ANSWER };
+enum { DO_CHILL, DO_FRIGID, DO_THAW, DO_ANSWER, DO_BROKEN };
 #define DOS 128
 static struct { uint32_t e; int what; float amount; const char* why; } g_do[DOS];
 static atomic_uint g_doIn;
@@ -110,16 +111,8 @@ static void Later(uint32_t e, int what, float amount, const char* why)
     atomic_store(&g_doIn, i + 1);
 }
 /* ---- the damage event: Frigid enemies and the shatter ---------------------------------------------------------- */
-#define SHATTER_RING 32
-static float g_shRing[SHATTER_RING][5];   /* the HUD's numbers: x, y, z, damage, sequence */
-static volatile unsigned g_shSeq;
-static void ShatterNumber(const HfDamageEvent* d, const char* what)
+static void Shattered(const HfDamageEvent* d, const char* what)
 {
-    unsigned q = g_shSeq + 1;
-    float* r = g_shRing[q % SHATTER_RING];
-    memcpy(r, d->position, 12);
-    r[3] = (float)d->amount; r[4] = (float)q;
-    g_shSeq = q;
     g_shatters++;
     static unsigned told;
     if (told++ < 20) Log("SHATTER: entity %u by %s: %d damage", d->target, what, d->amount);

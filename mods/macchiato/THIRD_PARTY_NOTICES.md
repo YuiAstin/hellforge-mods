@@ -18,3 +18,6 @@ behind-the-camera check, used with Th3chef's permission. None of the loader itse
 
 Macchiato (Makiatto) is a character of Girls' Frontline 2: Exilium (MICA Team / Sunborn). This is an unofficial fan mod; no
 character model or game art is included. Her WA 2000 uses the game's own R-63 Diligence.
+
+The ice pictures in `art/` (baked into `shaders/`) were generated for this mod with Google's Antigravity (Gemini). The frozen
+mark on her HUD is Alva's, from this repo.
