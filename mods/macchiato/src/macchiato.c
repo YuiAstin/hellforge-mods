@@ -36,7 +36,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -174,11 +174,13 @@ static void Answer(uint32_t e)
     float q[3], me[3], from[3], dir[3];
     uint8_t d[24];
     int k = FoeIndex(e), slot = -1;
-    if (k < 0 || !Barrier() || !Alive(e) || !TargetPos(e, g_foeRes[k], q) || !PlayerPose(me, NULL)) return;
+    static unsigned why;
+    /* (her barrier was up when the hit landed: DamageTaken asked for this, also for the hit that broke it) */
+    if (k < 0 || !Alive(e) || !TargetPos(e, g_foeRes[k], q) || !PlayerPose(me, NULL)) { if (why++ < 8) Log("Alert: no answer to entity %u: %s", e, k < 0 ? "not an enemy it knows" : "it or she has no place"); return; }
     float reach = s_alertRange + (s_steady ? s_insightRange : 0);
-    if (Dist2(q, me) > reach * reach) return;
+    if (Dist2(q, me) > reach * reach) { if (why++ < 8) Log("Alert: no answer to entity %u: %.0f m away, Alert reaches %.0f m", e, (double)sqrtf(Dist2(q, me)), (double)reach); return; }
     for (int i = 0; i < s_alertPer && i < 20; i++) if (g_now - g_answerAt[i] >= s_alertEvery) slot = i;
-    if (slot < 0 || !g_answerRound || !Descriptor(atomic_load(&g_avatar), d) || !UnitNode(Word(d + 12), NODE_HEAD, from)) return;
+    if (slot < 0 || !g_answerRound || !Descriptor(atomic_load(&g_avatar), d) || !UnitNode(Word(d + 12), NODE_HEAD, from)) { if (slot >= 0 && why++ < 8) Log("Alert: no answer to entity %u: %s", e, g_answerRound ? "her head was not found" : "it has no round"); return; }
     for (int i = 0; i < 3; i++) dir[i] = q[i] - from[i];
     float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     if (!(n > 0.5f)) return;
@@ -245,6 +247,7 @@ static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     uint32_t who = Attacker(d);
     AllyAbsorb(e, d);
     if (who) Later(who, DO_ANSWER, 0, NULL);
+    else { static unsigned unknown; if (unknown++ < 8) Log("Alert: a hit on her barrier (kind %u, %d damage) from no enemy it can name: owner %u, dealer %u", d->kind, d->amount, d->owner, d->dealer); }
     if (b->pool >= 1) return;
     b->pool = 0;
     Later(me, DO_BROKEN, 0, NULL);
