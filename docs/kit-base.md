@@ -196,6 +196,12 @@ There is no base mod to install. Each kit joins a roster kept in named shared me
 - **Standing by** (`kb_kit_on` 0): the kit's frame returns early (no keys, no skills, no Hellbomb), its body stays
   untouched, the damage event and the hit pipeline's kit callbacks skip it (its hooks stay in HellForge's chain and
   pass every hit through), its HUD hides, and its log says so once.
+- **More than 16 kits.** That roster holds 16 entries (the Off is one), in a layout every kit released before 2026-12-25 is
+  built with. Kits built since also join a big list (`Local\yui.kitbase.list.<pid>`, 1,024 kits), with their icon and rows,
+  and the options screen shows that. The small roster still says who is picked, for old and new kits alike: a kit picked
+  while it is full takes the place of one that is not picked. The screen's owner finds old kits the roster left out by
+  their exports; they have no icon or rows there. If an old kit owns the screen (the first to load does), it shows only the 16.
+  `kitbase/test/roster_test.py` runs old and new kits together.
 - **A kit:** `RosterJoin("id", "Name")` in hellforge_mod_init, `KitDecide()` at mission start, the frame's
   `if (!g_inMission || !kb_kit_on) return;`, the HUD state's `in_mission` gated on `kb_kit_on`, and
   `KB_ROSTER_EXPORTS(id)` once (the HUD's `<id>_roster` and `<id>_pick`). Event handlers with side effects of their

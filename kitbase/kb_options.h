@@ -179,27 +179,52 @@ KB_FN void RosterOffLast(void)
         }
     RosterUnlock();
 }
-/* the render thread's copy of the roster, each with its hub entry (-1: a kit without the screen) */
-KB_VAR struct { int n, active; char id[KB_ROSTER_MAX][32], name[KB_ROSTER_MAX][32]; int hub[KB_ROSTER_MAX]; KbOpKit kit[KB_ROSTER_MAX]; int nkit; } g_opKits;
+/* the render thread's copy of every character: the big list's and the small roster's (kits built before the big list, and
+ * the Off), sorted by id; each with its place in kit[] (-1: a kit without the screen) */
+#define KB_SHOWN_MAX (KB_ROSTER_MAX + KB_LIST_MAX)
+KB_VAR struct { int n, active; char id[KB_SHOWN_MAX][32], name[KB_SHOWN_MAX][32]; int hub[KB_SHOWN_MAX]; KbOpKit kit[KB_SHOWN_MAX]; int nkit; } g_opKits;
+KB_FN void OpKitsAdd(const char* id, const char* name)
+{
+    int n = g_opKits.n, at = 0;
+    if (n >= KB_SHOWN_MAX) return;
+    while (at < n && strncmp(g_opKits.id[at], id, 31) < 0) at++;
+    if (at < n && !strncmp(g_opKits.id[at], id, 31)) return;
+    memmove((char*)g_opKits.id + 32 * (at + 1), g_opKits.id[at], 32 * (size_t)(n - at));
+    memmove((char*)g_opKits.name + 32 * (at + 1), g_opKits.name[at], 32 * (size_t)(n - at));
+    snprintf(g_opKits.id[at], 32, "%.31s", id);
+    snprintf(g_opKits.name[at], 32, "%.31s", name);
+    g_opKits.n++;
+}
 KB_FN void OpKitsRead(void)
 {
     KbRoster* r = kb_roster;
     KbOpHub* h = kb_ophub;
     g_opKits.n = 0;
     if (!r || r->magic != KB_ROSTER_MAGIC || !RosterLock()) return;
-    int n = (int)r->count > KB_ROSTER_MAX ? KB_ROSTER_MAX : (int)r->count;
-    g_opKits.active = 0;
-    g_opKits.nkit = h && h->magic == KB_OPHUB_MAGIC ? (int)(h->count > KB_ROSTER_MAX ? KB_ROSTER_MAX : h->count) : 0;
-    for (int k = 0; k < g_opKits.nkit; k++) g_opKits.kit[k] = h->kit[k];
-    for (int i = 0; i < n; i++)
+    int nk = h && h->magic == KB_OPHUB_MAGIC ? (int)(h->count > KB_ROSTER_MAX ? KB_ROSTER_MAX : h->count) : 0;
+    for (int k = 0; k < nk; k++) g_opKits.kit[k] = h->kit[k];
+    const int old = nk;                /* (both only grow, so a kit keeps its place, and its icon's picture) */
+    for (uint32_t i = 0; kb_list && i < kb_list->count && i < KB_LIST_MAX; i++)
     {
-        memcpy(g_opKits.id[i], r->id[i], 32); memcpy(g_opKits.name[i], r->name[i], 32);
-        g_opKits.id[i][31] = g_opKits.name[i][31] = 0;
-        if (r->active[0] && !strncmp(r->id[i], r->active, 31)) g_opKits.active = i;
-        g_opKits.hub[i] = -1;
-        for (int k = 0; k < g_opKits.nkit; k++) if (!strncmp(g_opKits.kit[k].id, g_opKits.id[i], 31)) g_opKits.hub[i] = k;
+        const KbListKit* l = ListAt(i);
+        OpKitsAdd(l->id, l->name);
+        int known = 0;
+        for (int k = 0; k < old; k++) known |= !strncmp(g_opKits.kit[k].id, l->id, 31);
+        if (known || !l->body) continue;
+        memcpy(g_opKits.kit[nk].id, l->id, 32);
+        g_opKits.kit[nk].icon = (const unsigned char*)l->icon;
+        memcpy(&g_opKits.kit[nk].body, &l->body, sizeof l->body);
+        nk++;
     }
-    g_opKits.n = n;
+    for (uint32_t i = 0; i < r->count && i < KB_ROSTER_MAX; i++) OpKitsAdd(r->id[i], r->name[i]);
+    g_opKits.nkit = nk;
+    g_opKits.active = 0;
+    for (int i = 0; i < g_opKits.n; i++)
+    {
+        if (r->active[0] && !strncmp(g_opKits.id[i], r->active, 31)) g_opKits.active = i;
+        g_opKits.hub[i] = -1;
+        for (int k = 0; k < nk; k++) if (!strncmp(g_opKits.kit[k].id, g_opKits.id[i], 31)) g_opKits.hub[i] = k;
+    }
     RosterUnlock();
 }
 KB_VAR char g_opPickSaved[32];         /* kits.ini's pick, set once its kit has joined (kits load one after another) */
@@ -926,8 +951,8 @@ KB_FN void OpBody(const HfDraw* d, const HfInput* in, float dt, const KbOpBox* b
 /* ---- the screen (its owner only) -------------------------------------------------------------------------------- */
 KB_VAR float g_opOpenT, g_opKitsT = 1;
 KB_VAR char g_opView[32];              /* the kit whose rows are shown */
-KB_VAR HfImage* g_opImage[KB_ROSTER_MAX];
-KB_VAR const unsigned char* g_opImageOf[KB_ROSTER_MAX];
+KB_VAR HfImage* g_opImage[KB_SHOWN_MAX];
+KB_VAR const unsigned char* g_opImageOf[KB_SHOWN_MAX];
 KB_FN int OpScreenDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
 {
     if (in->closing) return 0;
@@ -1065,6 +1090,8 @@ KB_FN void KbOptionsTick(void)
     g_opClock += 1.0 / 60;             /* a rough clock is enough here */
     if (g_opClock - g_opPickAt < 1) return;
     g_opPickAt = g_opClock;
+    static int looks;
+    if (looks < 20) { looks++; ListOldKits(); }   /* (every mod is loaded by the first look; the rest are for a late one) */
     RosterOffLast();
     if (g_opPickSaved[0] && g_opClock < g_opPickUntil && RosterPick(g_opPickSaved)) g_opPickSaved[0] = 0;
 }
@@ -1113,15 +1140,24 @@ KB_FN void KbOptionsStart_(const HfApi* api, HfMod* mod, const char* id, const c
         h->kit[at].icon = iconSize == KB_OP_ICON ? icon : NULL;
         h->kit[at].body = OpBody;
     }
+    KbListKit* mine = ListAdd(id, name);
+    if (mine)
+    {
+        void (*body)(const HfDraw*, const HfInput*, float, const KbOpBox*) = OpBody;
+        mine->icon = iconSize == KB_OP_ICON ? icon : NULL;
+        memcpy(&mine->body, &body, sizeof mine->body);
+    }
     g_opCloses = h->closes;
     int had = h->screen != 0;
+    /* the big list counts when its reader has the screen, or when this kit is about to add it */
+    if (at < 0 && mine && (!had || kb_list->shown)) at = 0;
     RosterUnlock();
     if (at < 0) { api->log(mod, "options screen: no room left on it; the numbers stay on the MODS tab"); return; }
     if (!had && g_opKey > 0)
     {
         HfScreen screen = {sizeof screen, "Character kits' options", (uint32_t)g_opKey, HF_SCREEN_MODAL, NULL, OpScreenDraw, OpScreenOpened, NULL};
         g_opScreen = api->add_screen(mod, &screen);
-        if (g_opScreen && RosterLock()) { own = !h->screen; h->screen = 1; RosterUnlock(); }
+        if (g_opScreen && RosterLock()) { own = !h->screen; h->screen = 1; if (own && kb_list) kb_list->shown = 1; RosterUnlock(); }
         if (own) { g_opOwner = 1; RosterAddOff(); }
         else if (!g_opScreen) api->log(mod, "options screen: HellForge refused this kit's (modloader.log says why; the manifest needs \"sdk\": 17); another kit may add it");
     }
