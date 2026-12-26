@@ -7,7 +7,7 @@
  *
  * Her heal (Yui: "she only heals via the stim pistol she's carrying ... base healing amount is 42 HP total"): a dart of
  * hers on a Helldiver is the game's own stim status; the mod lets it run until it has given `stim_heal` health (times
- * her skills' bonus), then ends the status and tops up the last points. In exchange she goes to the most hurt Helldiver
+ * her skills' bonus), then takes back every further heal of that stim. In exchange she goes to the most hurt Helldiver
  * first, not the nearest.
  *
  * Her skills (`skill` in shining.ini: 1, 2 or 3, or 4 for all three), all used by herself:
@@ -48,7 +48,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -86,8 +86,6 @@ static atomic_uint g_flags;
 static uint32_t g_flagsShared = 0xFFFFFFFFu;
 /* her darts: the stim status's type (learnt from her first dart) and the game's status receivers */
 static atomic_uint g_stimType;
-static void* g_receivers;
-static HfFn_RemoveStatus g_removeStatus;
 
 typedef struct Diver
 {
@@ -99,7 +97,7 @@ typedef struct Diver
     /* a dart's heal being counted */
     atomic_int dart;            /* a dart landed since the last frame */
     int treating, lastTick;
-    double treatAt, budget, given;
+    double treatAt, tickAt, budget, given, undone;
     /* Auto Protect's barrier */
     double barrierUntil, pool;
     uint32_t bubble;
@@ -301,7 +299,6 @@ typedef void (*AddStatusFn)(void*, uint32_t, uint32_t, uint32_t, float, uint32_t
 static AddStatusFn original_add;
 static void AddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float buildup, uint32_t from, uint64_t z)
 {
-    g_receivers = m;
     if (e && from != e && atomic_load(&g_she))
         for (int i = 0; i < 8; i++)
         {
@@ -312,7 +309,6 @@ static void AddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float build
             if (atomic_fetch_add(&told, 1) < 60) Log("  status %u on Helldiver %u: build-up %.1f, from %u%s", st, e, (double)buildup, from, hers ? ": HERS" : "");
             if (hers)
             {
-                if (!atomic_load(&g_stimType)) Log("her dart's status is type %u", st);
                 atomic_store(&g_stimType, st);
                 atomic_store(&d->dart, 1);
             }
@@ -320,33 +316,33 @@ static void AddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float build
         }
     original_add(m, e, st, r9, buildup, from, z);
 }
+/* A dart's heal is the game's stim: about 8 health every quarter second until it has run out or the Helldiver is whole.
+ * It runs as it is until it has given her amount; every heal after that is taken back at once (the health record
+ * written back down, Executor's stim undo) until the stim's ticks stop. Ending the status itself (RemoveStatus) crashed
+ * the game in 0.2.0. */
 static void EndTreatment(Diver* d, uint32_t e, const char* why)
 {
-    uint32_t st = atomic_load(&g_stimType);
     d->treating = 0;
-    if (g_removeStatus && g_receivers && st) g_removeStatus(g_receivers, e, st);
-    double left = d->budget - d->given;
-    int32_t hp = 0, max = MaxHealth();
-    uint32_t life = 1;
-    if (left >= 1 && e == atomic_load(&g_avatar) && hf->heal && HealthOf(e, &hp, &life) && hp > 0 && hp < max)
-    {
-        float amount = fminf((float)left, (float)(max - hp));
-        if (amount >= 1 && Act("her dart's last points", hf->heal(self, amount))) { d->given += amount; g_healed += amount; }
-    }
-    Log("her dart on Helldiver %u: %.0f of %.0f health given (%s)", e, d->given, d->budget, why);
+    Log("her dart on Helldiver %u: %.0f of %.0f health given, %.0f taken back (%s)", e, d->given, d->budget, d->undone, why);
 }
-/* every heal of a Helldiver being treated counts against her dart's amount */
 static void OnHeal(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfHealEvent* h = (const HfHealEvent*)info;
     for (int i = 0; i < 8; i++)
     {
         Diver* d = &g_divers[i];
-        if (atomic_load(&d->e) != h->entity || !d->treating) continue;
-        d->given += h->amount;
-        g_healed += h->amount;
-        if (h->amount > d->lastTick) d->lastTick = h->amount;
-        if (d->budget - d->given < d->lastTick) EndTreatment(d, h->entity, "her amount is reached");
+        if (atomic_load(&d->e) != h->entity || !d->treating || h->amount <= 0) continue;
+        d->tickAt = g_now;
+        double room = d->budget - d->given, keep = h->amount <= room ? h->amount : room > 0 ? room : 0, over = h->amount - keep;
+        d->given += keep;
+        g_healed += keep;
+        if (over < 1) return;
+        uintptr_t r = HealthRec(h->entity);
+        int32_t now = 0;
+        if (!r || !ReadAt(r + 20, &now, 4) || now <= 1) return;
+        int32_t want = now - (int32_t)over;
+        if (want < 1) want = 1;
+        if (!hf->write(r + 20, &want, 4)) d->undone += over;
         return;
     }
 }
@@ -399,7 +395,8 @@ static int DiversFrame(void)
             d->treating = 1;
             d->treatAt = g_now;
             d->budget = s_stimHeal * HealBonus(flags);
-            d->given = 0;
+            d->given = d->undone = 0;
+            d->tickAt = g_now;
             if (d->lastTick < 1) d->lastTick = 8;
             g_darts++;
             Log("her dart on Helldiver %u (health %d of %d): %.0f health to give (x%.2f)", e, d->hp, max, d->budget, (double)HealBonus(flags));
@@ -413,7 +410,7 @@ static int DiversFrame(void)
                 Log("Auto Protect: a barrier on Helldiver %u: %.0f damage or %.0f s", e, (double)s_protectPool, (double)s_protectTime);
             }
         }
-        if (d->treating && g_now - d->treatAt > 6) EndTreatment(d, e, "6 s passed");
+        if (d->treating && (g_now - d->treatAt > 8 || g_now - d->tickAt > 1.2)) EndTreatment(d, e, g_now - d->treatAt > 8 ? "8 s passed" : "the stim ran out");
         BubbleFrame(d, e);
     }
     return hurt >= 0 ? hurt : best;
@@ -645,9 +642,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     KbWorldInstall();
     KbSpawnInstall();
-    g_removeStatus = hf_fn_RemoveStatus(self);
     if (hf->code_matches(game + 0x699E40, "40 55 53 57 41 55 41 57 48 8d 6c 24 d0 48 81 ec 30 01 00 00") && !hf->hook(self, game + 0x699E40, (void*)AddStatus, (void**)&original_add))
-        Log("status hook placed%s", g_removeStatus ? "" : " (RemoveStatus is not mapped: her darts heal the stim's full amount)");
+        Log("status hook placed");
     else Log("the status hook could not be placed: her darts heal the stim's full amount, no barrier");
     g_bubbleRes = hf->resource_hash("yui/shining/bubble");
     g_ready = 1;
