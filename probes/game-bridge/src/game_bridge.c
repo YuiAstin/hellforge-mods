@@ -208,9 +208,12 @@ static void KeySendReal(int vk, int mouse, int down)
     u_SendInput(1, &in, sizeof in);
 }
 static struct { double at; int slot; } g_click;
+static struct { int vk, mouse; double upAt; } g_real[8];
 static void KeysFrame(void)
 {
+    BackFrame();
     for (int i = 0; i < 8; i++) if (g_held[i].vk && g_rawOk) { PretendFor(600); break; }
+    for (int i = 0; i < 8; i++) if (g_real[i].vk && g_clock >= g_real[i].upAt) { KeySendReal(g_real[i].vk, g_real[i].mouse, 0); g_real[i].vk = 0; }
     if (g_click.at && g_clock >= g_click.at) { g_click.at = 0; KeySend(VK_LBUTTON, 1, 1); }
     for (int i = 0; i < 8; i++)
         if (g_held[i].vk && g_clock >= g_held[i].upAt) { KeySend(g_held[i].vk, g_held[i].mouse, 0); g_held[i].vk = 0; }
@@ -935,8 +938,8 @@ static void Do(unsigned long long n, char* line)
     }
     else if (!strcmp(cmd, "raw"))
     {
-        Answer(n, g_rawOk, "input in the background %s: the game read %ld batches (%ld asks for size), %ld single inputs (%ld ours); Windows' own keys %ld, mouse %ld (single: mouse %ld, keys %ld, other %ld); ours put in %ld, waiting %d, lost %ld; told it is in front: %s (%s now); the game asked: front %ld, active %ld, focus %ld, catch pointer %ld, move pointer %ld, where pointer %ld; the person's input blanked %ld; keys asked of Windows: %ld now (%ld for mouse buttons), %ld held",
-               g_rawOk ? "on" : "OFF", g_rawCalls, g_rawAsks, g_rawOnes, g_rawOnesOurs, g_rawRealKeys, g_rawRealMouse, g_rawOneType[0], g_rawOneType[1], g_rawOneType[2], g_rawPut, g_rawCount, g_rawLost, g_bgOn ? "when input of ours is under way" : "never", Pretending() ? "yes" : "no", g_seenFg, g_seenActive, g_seenFocus, g_seenClip, g_seenSetPos, g_seenGetPos, g_blanked, g_seenAsync, g_seenAsyncMouse, g_seenKeyState);
+        Answer(n, g_rawOk, "input in the background %s: the game read %ld batches (%ld asks for size), %ld single inputs (%ld ours); Windows' own keys %ld, mouse %ld (single: mouse %ld, keys %ld, other %ld); ours put in %ld, waiting %d, lost %ld; told it is in front: %s (%s now); the game asked: front %ld, active %ld, focus %ld, catch pointer %ld, move pointer %ld, where pointer %ld; the person's input blanked %ld; keys asked of Windows: %ld now (%ld for mouse buttons), %ld held; Windows' own raw mouse inputs with a button: %ld",
+               g_rawOk ? "on" : "OFF", g_rawCalls, g_rawAsks, g_rawOnes, g_rawOnesOurs, g_rawRealKeys, g_rawRealMouse, g_rawOneType[0], g_rawOneType[1], g_rawOneType[2], g_rawPut, g_rawCount, g_rawLost, g_bgOn ? "when input of ours is under way" : "never", Pretending() ? "yes" : "no", g_seenFg, g_seenActive, g_seenFocus, g_seenClip, g_seenSetPos, g_seenGetPos, g_blanked, g_seenAsync, g_seenAsyncMouse, g_seenKeyState, g_rawRealButtons);
     }
     else if (!strcmp(cmd, "cursor") || !strcmp(cmd, "click") || !strcmp(cmd, "wheel"))
     {
@@ -999,6 +1002,24 @@ static void Do(unsigned long long n, char* line)
         if (!to || RealFront() != GameWindow()) { Answer(n, RealFront() != GameWindow(), "%s (%s)", to ? "the game's window is not in front already" : "the desktop was not found", Front()); return; }
         u_SetForegroundWindow(to);
         Answer(n, 1, "the front given to the desktop (%s)", Front());
+    }
+    else if (!strcmp(cmd, "via"))
+    {
+        g_via = atoi(a1) & 7;
+        Answer(n, 1, "mouse buttons given by: %s%s%s", g_via & 1 ? "the window's message " : "", g_via & 2 ? "the raw input " : "", g_via & 4 ? "Windows asked directly" : "");
+    }
+    else if (!strcmp(cmd, "keyreal"))
+    {
+        /* keyreal <key> [ms]: through Windows itself, as a person's key: only with the game's window really in front */
+        int mouse = 0, vk = KeyOf(a1, &mouse), ms = words > 2 ? atoi(a2) : 80, slot = -1;
+        if (!vk || GameWindow() != RealFront()) { Answer(n, 0, "%s", vk ? "the game's window is not in front: not sent" : "no such key"); return; }
+        for (int i = 0; i < 8; i++) if (!g_real[i].vk) { slot = i; break; }
+        if (slot < 0) { Answer(n, 0, "8 keys are held already"); return; }
+        KeySendReal(vk, mouse, 1);
+        g_real[slot].vk = vk;
+        g_real[slot].mouse = mouse;
+        g_real[slot].upAt = g_clock + (ms < 20 ? 20 : ms > 10000 ? 10000 : ms) / 1000.0;
+        Answer(n, 1, "%s down for %d ms, through Windows", a1, ms);
     }
     else if (!strcmp(cmd, "focus"))
     {

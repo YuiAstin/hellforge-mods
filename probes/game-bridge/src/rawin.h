@@ -12,10 +12,9 @@ typedef struct { HANDLE device; uint32_t type; } RawDevice;
 #define RAW_IS_OURS(h) (((uintptr_t)(h) & ~(uintptr_t)0xFFFF) == 0x47420000)
 static UINT (WINAPI* g_rawOrig)(void*, UINT*, UINT);
 static UINT (WINAPI* g_rawOneOrig)(HANDLE, UINT, void*, UINT*, UINT);
-static volatile LONG g_rawOnes, g_rawOnesOurs, g_rawOneType[3];
+static volatile LONG g_rawOnes, g_rawOnesOurs, g_rawOneType[3], g_rawRealButtons;
 static HWND GameWindow(void);
 static UINT (WINAPI* u_GetRawInputDeviceList)(RawDevice*, UINT*, UINT);
-static BOOL (WINAPI* u_PostMessageA)(HWND, UINT, WPARAM, LPARAM);
 static CRITICAL_SECTION g_rawLock;
 static int g_rawOk;
 /* every reader of the window's messages gets the same input for the same handle (the game is not the only one: an
@@ -48,7 +47,31 @@ static int Pretending(void)
     if (!g_bgOn || !g_rawWin || (LONGLONG)GetTickCount64() > g_bgUntil) return 0;
     return RealFront() != g_rawWin;
 }
-static void PretendFor(int ms) { LONGLONG t = (LONGLONG)GetTickCount64() + ms; if (t > g_bgUntil) InterlockedExchange64(&g_bgUntil, t); }
+/* In play the game takes the mouse's buttons only while its window counts as the active one, which Windows tells a
+ * window by message: told so when input of ours begins, and told the truth again when it ends (BackFrame). */
+static BOOL (WINAPI* u_PostMessageA)(HWND, UINT, WPARAM, LPARAM);
+static volatile LONG g_actOn;
+static void PretendFor(int ms)
+{
+    LONGLONG t = (LONGLONG)GetTickCount64() + ms;
+    if (t > g_bgUntil) InterlockedExchange64(&g_bgUntil, t);
+    if (g_bgOn && g_rawWin && u_PostMessageA && RealFront() != g_rawWin && !InterlockedExchange(&g_actOn, 1))
+    {
+        u_PostMessageA(g_rawWin, 0x001C, 1, 0);   /* the program is the active one */
+        u_PostMessageA(g_rawWin, 0x0006, 1, 0);   /* the window is */
+        u_PostMessageA(g_rawWin, 0x0007, 0, 0);   /* and has the keyboard */
+    }
+}
+/* every frame: shortly before the pretence ends, the window is told it is not the active one (unless it really is by now) */
+static void BackFrame(void)
+{
+    if (!g_actOn || (LONGLONG)GetTickCount64() < g_bgUntil - 250) return;
+    InterlockedExchange(&g_actOn, 0);
+    if (!g_rawWin || !u_PostMessageA || RealFront() == g_rawWin) return;
+    u_PostMessageA(g_rawWin, 0x0008, 0, 0);
+    u_PostMessageA(g_rawWin, 0x0006, 0, 0);
+    u_PostMessageA(g_rawWin, 0x001C, 0, 0);
+}
 static HWND WINAPI FgDetour(void) { InterlockedIncrement(&g_seenFg); return Pretending() ? g_rawWin : g_fgOrig(); }
 static HWND WINAPI ActiveDetour(void) { InterlockedIncrement(&g_seenActive); return Pretending() ? g_rawWin : g_activeOrig(); }
 static HWND WINAPI FocusDetour(void) { InterlockedIncrement(&g_seenFocus); return Pretending() ? g_rawWin : g_focusOrig(); }
@@ -170,7 +193,7 @@ static UINT WINAPI RawOneDetour(HANDLE input, UINT what, void* data, UINT* size,
     if (!RAW_IS_OURS(input))
     {
         UINT got = g_rawOneOrig(input, what, data, size, header);
-        if (data && what == 0x10000003 && got != (UINT)-1 && got >= sizeof(RawHead)) { uint32_t t = ((RawHead*)data)->type; InterlockedIncrement(&g_rawOneType[t < 3 ? t : 2]); if (t == 1) g_rawKeyboard = ((RawHead*)data)->device; if (t == 0) g_rawMouse = ((RawHead*)data)->device; }
+        if (data && what == 0x10000003 && got != (UINT)-1 && got >= sizeof(RawHead)) { uint32_t t = ((RawHead*)data)->type; InterlockedIncrement(&g_rawOneType[t < 3 ? t : 2]); if (t == 1) g_rawKeyboard = ((RawHead*)data)->device; if (t == 0) { g_rawMouse = ((RawHead*)data)->device; if (got >= sizeof(RawMouse) && ((RawMouse*)data)->buttonFlags) InterlockedIncrement(&g_rawRealButtons); } }
         if (data && what == 0x10000003 && got != (UINT)-1 && got >= sizeof(RawHead) && Pretending())
         {
             /* the person's own typing or mouse, meant for another program: a key that is no key, a mouse that did not move */
@@ -200,6 +223,7 @@ static UINT WINAPI RawOneDetour(HANDLE input, UINT what, void* data, UINT* size,
 /* ---- keys, buttons, the wheel and the menus' pointer: the window's own messages --------------------------------------
  * The game takes these from the messages Windows sends its window (only the mouse's movement comes the other way), so
  * they are posted to the window, in front or not. */
+static int g_via = 7;      /* test switch: which ways a mouse button is given (1 message, 2 raw, 4 asked of Windows) */
 static int g_msgButtons;   /* held now: 1 left, 2 right, 0x10 middle (as Windows names them in a mouse message) */
 static WPARAM MsgHeld(void) { return (WPARAM)g_msgButtons; }
 static LPARAM MsgAt(void)
@@ -226,10 +250,10 @@ static void MsgButton(int button, int down)
     if (!g_rawWin) g_rawWin = GameWindow();
     PretendFor(1500);
     if (down) g_msgButtons |= k[button].held; else g_msgButtons &= ~k[button].held;
-    g_vkHeld[button == 1 ? VK_LBUTTON : button == 2 ? VK_RBUTTON : VK_MBUTTON] = (uint8_t)(down != 0);
-    /* in play the game takes the buttons with the mouse's movement, not from the window's messages: given both ways */
-    RawMouseSend(0, 0, button, down, 0);
-    if (g_rawWin) u_PostMessageA(g_rawWin, down ? k[button].down : k[button].up, MsgHeld(), MsgAt());
+    /* given every way the game may take a button: its window's message, Windows asked directly, and with the mouse's movement */
+    if (g_via & 4) g_vkHeld[button == 1 ? VK_LBUTTON : button == 2 ? VK_RBUTTON : VK_MBUTTON] = (uint8_t)(down != 0);
+    if (g_via & 2) RawMouseSend(0, 0, button, down, 0);
+    if ((g_via & 1) && g_rawWin) u_PostMessageA(g_rawWin, down ? k[button].down : k[button].up, MsgHeld(), MsgAt());
 }
 static void MsgWheel(int notches)
 {
