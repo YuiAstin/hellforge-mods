@@ -3,8 +3,8 @@
 
 Usage: python3 wa2000_build.py <the downloaded glb> <mod folder> [preview.png]
 
-Writes models/wa2000.glb (one mesh, material "WA2000") and textures/wa2000_albedo.png (the file's sixteen colour
-textures, one tile each of a 4 x 4 sheet).
+Writes models/wa2000.glb (one mesh, material "WA2000") and textures/wa2000_base_data.png and wa2000_zones_*.png (the
+file's sixteen materials, one tile each of a 4 x 4 sheet).
 
 - In the file the rifle lies along x (muzzle +x), up is +y, and it is about 5 units long. Game axes: x right, y forward
   (the muzzle), z up, metres; stored as glTF's Y-up, (x, y, z) to (x, z, -y). Scaled to LENGTH overall.
@@ -20,9 +20,9 @@ from PIL import Image
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 PREVIEW = sys.argv[3] if len(sys.argv) > 3 else None
-LENGTH = 0.905
+LENGTH = 0.905 * 1.25   # the real rifle's length, and a quarter more: the game's guns are large in the hands (played at 0.905: too small)
 TILE, GRID, PAD = 512, 4, 6
-LEFT_OUT = ('Scope',)   # the game's own optic is drawn at attach_optic: its lens is seen through and has the reticle
+LEFT_OUT = ('Scope', 'Magazine')   # the game draws the Diligence's optic and magazine at the attach_ joints
 
 g = pygltflib.GLTF2().load(SRC)
 blob = g.binary_blob()
@@ -103,39 +103,70 @@ def game(w, origin=np.zeros(3)):
 centre = {p['name']: game(p['W']).mean(0) for p in parts}
 box = {p['name']: (game(p['W']).min(0), game(p['W']).max(0)) for p in parts}
 
-# ---- where things are on it, measured on a side view (metres from the butt's end and from its lowest point) -----------
+# ---- where things are on it, measured on a side view of the file at 0.905 m (metres from the butt's end and from its
+# lowest point); K is this build's scale against that
+K = LENGTH / 0.905
 BACK, LOW = game(allW)[:, 1].min(), game(allW)[:, 2].min()
-GRIP = np.array([0.0, 0.295, 0.060])          # the middle of the pistol grip, behind the trigger guard
 BORE = 0.150
-# the AR-23 Liberator's trigger hand is at (0.038, -0.094, 0.001) from its unit's origin (HellForge's models page): the
-# same here, so she holds it as the game's rifles are held
-HAND = np.array([0.038, -0.094, 0.001])
-origin = np.array([0.0, BACK + GRIP[1], LOW + GRIP[2]]) - np.array([0.0, HAND[1], HAND[2]])
+# The R-63 Diligence's joints (its unit's own, read from the game: positions and turns). Her rifle is held with the
+# Diligence's hands, so its two hand joints are the Diligence's exactly, and the rifle is put under them: the Diligence's
+# trigger hand closes on a grip about its unit's origin, 0.103 m under its bore.
+D_BORE = 0.1026
+D_RIGHT = ((0.0503, -0.0745, 0.0136), ((0.09042, 0.99447, -0.05344), (0.00678, 0.05305, 0.99857), (0.99588, -0.09065, -0.00195)))
+D_LEFT = ((-0.0832, 0.3026, 0.0586), ((0.65775, 0.46575, -0.59198), (0.47998, -0.86486, -0.14712), (-0.58050, -0.18737, -0.79241)))
+D_EJECT = ((-0.43478, -0.02196, 0.90027), (0.89942, 0.03919, 0.43533), (-0.04484, 0.99899, 0.00271))
+HALF_ROUND = ((-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, -1.0))   # about the barrel: its underbarrel, paint and ammunition joints
+GRIP_Y = 0.295                                # the middle of the pistol grip, behind the trigger guard
+origin = np.array([0.0, BACK + (GRIP_Y * K - 0.010), LOW + BORE * K - D_BORE])
 
 
 def at(y, z, x=0.0):
     """a place measured on the side view, as the unit's own coordinates"""
-    return (x, BACK + y - origin[1], LOW + z - origin[2])
+    return (x * K, BACK + y * K - origin[1], LOW + z * K - origin[2])
 
 
 JOINTS = {
-    'IK_right': tuple(HAND),
-    'IK_left': at(0.580, 0.095, -0.074),      # under the fore-end
-    'sight': at(0.250, 0.232),                # the scope's axis, at its rear
+    'IK_right': D_RIGHT[0],
+    'IK_left': D_LEFT[0],
     'attach_muzzle': at(0.905, BORE),
     'attach_mag': at(0.180, 0.118),           # the magazine well, behind the grip
-    'attach_optic': at(0.420, 0.195),         # on the rail, between the file's scope rings
+    'attach_optic': at(0.420, 0.195),         # on the rail
     'attach_underbarrel': at(0.700, 0.087),
     'attach_paintjob': at(0.380, 0.150),
     'ejector': at(0.420, 0.155, 0.017),       # the port, on the right
 }
+# the Diligence's sight is over its grip, 0.018 m above its optic's rail
+JOINTS['sight'] = (0.0, 0.002, JOINTS['attach_optic'][2] + 0.018)
 JOINTS.update({
     'root': (0.0, 0.0, 0.0), 'boss': (0.0, 0.0, 0.0), 'pivot': (0.0, 0.0, 0.0), 'shadow_mesh': (0.0, 0.0, 0.0),
     'cog': at(0.400, 0.140),
     'attach_ammo': at(0.180, 0.118),
 })
-# the game's weapons turn attach_underbarrel half round about the barrel (as Hoshino's pistol's, this repo)
-TURNED = {'attach_underbarrel': [0.0, 0.0, 1.0, 0.0]}
+
+
+def quat(rows):
+    """a joint's turn (its three axes as the game's unit stores them, a row each) as a glTF rotation. HellForge reads
+    a glTF rotation as the game's (x, -z, y, w), so the game's (x, y, z, w) is written (x, z, -y, w)."""
+    m = np.array(rows, float).T
+    w = np.sqrt(max(0.0, 1 + m[0, 0] + m[1, 1] + m[2, 2])) / 2
+    x = np.sqrt(max(0.0, 1 + m[0, 0] - m[1, 1] - m[2, 2])) / 2
+    y = np.sqrt(max(0.0, 1 - m[0, 0] + m[1, 1] - m[2, 2])) / 2
+    z = np.sqrt(max(0.0, 1 - m[0, 0] - m[1, 1] + m[2, 2])) / 2
+    k = int(np.argmax([w, x, y, z]))
+    if k == 0:
+        x, y, z = (m[2, 1] - m[1, 2]) / (4 * w), (m[0, 2] - m[2, 0]) / (4 * w), (m[1, 0] - m[0, 1]) / (4 * w)
+    elif k == 1:
+        w, y, z = (m[2, 1] - m[1, 2]) / (4 * x), (m[0, 1] + m[1, 0]) / (4 * x), (m[0, 2] + m[2, 0]) / (4 * x)
+    elif k == 2:
+        w, x, z = (m[0, 2] - m[2, 0]) / (4 * y), (m[0, 1] + m[1, 0]) / (4 * y), (m[1, 2] + m[2, 1]) / (4 * y)
+    else:
+        w, x, y = (m[1, 0] - m[0, 1]) / (4 * z), (m[0, 2] + m[2, 0]) / (4 * z), (m[1, 2] + m[2, 1]) / (4 * z)
+    q = np.array([x, z, -y, w])
+    return (q / np.linalg.norm(q)).tolist()
+
+
+TURNED = {'IK_right': quat(D_RIGHT[1]), 'IK_left': quat(D_LEFT[1]), 'ejector': quat(D_EJECT), 'attach_underbarrel': quat(HALF_ROUND),
+          'attach_paintjob': quat(HALF_ROUND), 'attach_ammo': quat(HALF_ROUND)}
 
 
 def to_gltf(v):
@@ -179,21 +210,52 @@ out.set_binary_blob(data)
 out.save(OUT + '/models/wa2000.glb')
 print('wrote models/wa2000.glb: %d vertices, %d triangles, %.3f m long' % (len(pos), idx.size // 3, LENGTH))
 
-# ---- the colour sheet: each material's own texture in its tile, its edge spread into the tile's margin ---------------------
-sheet = Image.new('RGB', (TILE * GRID, TILE * GRID))
-for k, m in enumerate(g.materials):
-    bv = g.bufferViews[g.images[g.textures[m.pbrMetallicRoughness.baseColorTexture.index].source].bufferView]
-    im = Image.open(io.BytesIO(blob[bv.byteOffset:bv.byteOffset + bv.byteLength])).convert('RGB')
-    inner = TILE - 2 * PAD
-    a = np.asarray(im.resize((inner, inner), Image.LANCZOS))
-    a = np.pad(a, ((PAD, PAD), (PAD, PAD), (0, 0)), mode='edge')
-    sheet.paste(Image.fromarray(a), ((k % GRID) * TILE, (k // GRID) * TILE))
-sheet.save(OUT + '/textures/wa2000_albedo.png')
-print('wrote textures/wa2000_albedo.png', sheet.size)
+# ---- its textures, for a copy of the Diligence's own weapon material (the armory draws only that kind: played with a
+# plain colour material, the rifle showed in a mission and not in the armory). A weapon material has no colour
+# texture: each pixel names a zone (id_masks) and the zone's colour is a row of the material's lookup texture.
+# Each of the file's materials has a tile of the sheets, its edge spread into the tile's margin.
+def sheet_of(pick, mode, fill):
+    out = Image.new(mode, (TILE * GRID, TILE * GRID), fill)
+    for k, m in enumerate(g.materials):
+        t = pick(m)
+        if t is None:
+            continue
+        bv = g.bufferViews[g.images[g.textures[t.index].source].bufferView]
+        im = Image.open(io.BytesIO(blob[bv.byteOffset:bv.byteOffset + bv.byteLength])).convert(mode)
+        inner = TILE - 2 * PAD
+        a = np.asarray(im.resize((inner, inner), Image.LANCZOS))
+        a = np.pad(a, ((PAD, PAD), (PAD, PAD), (0, 0)), mode='edge')
+        out.paste(Image.fromarray(a), ((k % GRID) * TILE, (k // GRID) * TILE))
+    return out
+
+
+colour = np.asarray(sheet_of(lambda m: m.pbrMetallicRoughness.baseColorTexture, 'RGB', (40, 40, 40))).astype(np.float32)
+orm = np.asarray(sheet_of(lambda m: m.pbrMetallicRoughness.metallicRoughnessTexture, 'RGB', (255, 128, 0)))
+nrm_map = np.asarray(sheet_of(lambda m: m.normalTexture, 'RGB', (128, 128, 255)))
+# base_data: R, G the normal's x and y; B full; A the file's roughness (glTF keeps it in green) pressed into the low
+# range the game's own weapons use. Played with B as shading and A as the roughness itself: the zones' colours did not
+# show (the steel went black with glints, the wood white).
+rough = 55 + orm[..., 1].astype(np.float32) * (35 / 255)
+base = np.dstack([nrm_map[..., 0], nrm_map[..., 1], np.full(orm.shape[:2], 255, np.uint8), rough.astype(np.uint8)]).astype(np.uint8)
+Image.fromarray(base, 'RGBA').save(OUT + '/textures/wa2000_base_data.png')
+# zones: 0 its steel, 1 its wood (walnut: clearly more red than blue)
+wood = (colour[..., 0] > colour[..., 2] * 1.35) & (colour[..., 0] > 45)
+z0 = np.zeros(colour.shape[:2] + (4,), np.uint8)
+z0[..., 0] = np.where(wood, 0, 255)
+z0[..., 1] = np.where(wood, 255, 0)
+Image.fromarray(z0, 'RGBA').resize((1024, 1024), Image.NEAREST).save(OUT + '/textures/wa2000_zones_0.png')
+Image.fromarray(np.zeros((1024, 1024, 4), np.uint8), 'RGBA').save(OUT + '/textures/wa2000_zones_1.png')
+lin = lambda c: np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+for name, mask in (('steel', ~wood), ('wood', wood)):
+    print('zone %s: %.1f%% of the sheet, colour (linear) %s' % (name, 100 * mask.mean(), np.round(lin(colour[mask] / 255).mean(0), 3).tolist()))
+sheet = Image.fromarray(colour.astype(np.uint8))
+# decal_sheet: none (the material's own sheet is the Diligence's markings, which would land anywhere on these UVs; played
+# with the file's colours there: the sheet is masks for white markings, not colours)
+Image.fromarray(np.zeros((64, 64, 4), np.uint8), 'RGBA').save(OUT + '/textures/wa2000_decals.png')
 
 if PREVIEW:
     from PIL import ImageDraw
-    S, W_, H_ = 1900, 1900, 760
+    S, W_, H_ = 1500, 1900, 760
     im = Image.new('RGB', (W_, H_), (20, 20, 24))
     d = ImageDraw.Draw(im)
     px = lambda y, z: (60 + (y - BACK + origin[1]) * S, H_ - 80 - (z - LOW + origin[2]) * S)

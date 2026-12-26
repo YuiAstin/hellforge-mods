@@ -2,36 +2,77 @@
   "format": 1,
   "patches": [
     {
-      "package": "yui/macchiato/package",
-      "load": "session",
+      "archives": [
+        "2404fa21fe49c32d"
+      ],
       "resources": [
         {
-          "texture": "textures/wa2000_albedo.png",
-          "name": "yui/macchiato/wa2000_albedo",
-          "format": "bc1"
+          "texture": "textures/wa2000_base_data.png",
+          "name": "yui/macchiato/wa2000/base_data",
+          "format": "bc3"
         },
         {
-          "texture": "textures/flat_normal.png",
-          "name": "yui/macchiato/flat_normal",
-          "format": "bc5"
+          "texture": [
+            "textures/wa2000_zones_0.png",
+            "textures/wa2000_zones_1.png"
+          ],
+          "name": "yui/macchiato/wa2000/id_masks",
+          "format": "rgba8"
+        },
+        {
+          "texture": "textures/wa2000_decals.png",
+          "name": "yui/macchiato/wa2000/decals",
+          "format": "bc3"
+        },
+        {
+          "type": "texture",
+          "copy": "0xBABD338977FAA2FF",
+          "name": "yui/macchiato/wa2000/lut",
+          "lut": {
+            "zonesFrom": 6,
+            "rows": {
+              "0": {
+                "0": [
+                  0.05,
+                  0.05,
+                  0.055
+                ]
+              },
+              "1": {
+                "0": [
+                  0.3,
+                  0.085,
+                  0.03
+                ]
+              }
+            }
+          }
         },
         {
           "type": "material",
-          "copy": "0x7CFCE6C5BD563D9A",
-          "name": "yui/macchiato/m_wa2000",
+          "copy": "0xEAF72FD8AC9B4C64",
+          "name": "yui/macchiato/wa2000/m_body",
           "textures": {
-            "color_map": "yui/macchiato/wa2000_albedo",
-            "normal_map": "yui/macchiato/flat_normal"
+            "base_data": "yui/macchiato/wa2000/base_data",
+            "id_masks_array": "yui/macchiato/wa2000/id_masks",
+            "material_lut": "yui/macchiato/wa2000/lut",
+            "decal_sheet": "yui/macchiato/wa2000/decals"
           }
         },
         {
           "model": "models/wa2000.glb",
           "name": "yui/macchiato/wa2000",
           "materials": {
-            "WA2000": "yui/macchiato/m_wa2000"
+            "WA2000": "yui/macchiato/wa2000/m_body"
           },
           "physics": "0x03E67A19B07C6523"
-        },
+        }
+      ]
+    },
+    {
+      "package": "yui/macchiato/package",
+      "load": "session",
+      "resources": [
         {
           "shader": "refract",
           "name": "yui/macchiato/frost_bubble",
