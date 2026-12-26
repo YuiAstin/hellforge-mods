@@ -232,13 +232,21 @@ static uintptr_t WorldCall(unsigned at)
     uintptr_t base = hf->module_base("helldivers2.exe", &size);
     return fn && base && fn >= base && fn < base + size ? fn : 0;   /* the engine's own code, or nothing */
 }
-static void BeamAt(uintptr_t manager, const float at[3], float seconds)
+static void BeamAt(uintptr_t manager, const float at[3], float seconds, int type)
 {
     MakeParticlesFn make = (MakeParticlesFn)WorldCall(0x280);
     FindVariableFn find = (FindVariableFn)WorldCall(0x358);
     SetVariableFn set = (SetVariableFn)WorldCall(0x368);
     uintptr_t world = Pointer(manager + 0x10), effect = 0;
     ReadAt(manager + 0x20, &effect, 8);   /* the effect's resource name, not a pointer */
+    /* 0.9.1, from the research on the thrown ball (Yui's private dump, offsets only): a ball's own beam is one of three
+     * particle effects by its stratagem's beam colour (settings row +0xD4: 1 red, 2 blue, 3 yellow), named in the
+     * 0x18-byte entries of the table at game+0x32E26A0 (+0 the particle's name), with the same two variables. Hers takes
+     * that one, so an orbital's light is red as a thrown one's is; the manager's blue one when the row names none. */
+    uintptr_t row = StratRow((uint32_t)type);
+    uint32_t colour = 0;
+    uint64_t own = 0;
+    if (row && ReadAt(row + 0xD4, &colour, 4) && colour >= 1 && colour <= 3 && ReadAt(game + 0x32E26A0 + (colour - 1) * 0x18ull, &own, 8) && own) effect = (uintptr_t)own;
     int slot = -1;
     static int said;
     for (int i = 0; i < 8; i++) if (!g_beams[i].id) { slot = i; break; }
@@ -311,7 +319,7 @@ static int StratCall(Slot* s, const float at[3], const char* why)
     if (ball) { s->pendSince = g_now; s->pendUntil = g_now + 3; memcpy(s->pendAt, at, 12); }
     float callIn = 5;
     if (row) ReadAt(row + 0x54, &callIn, 4);
-    if (BeaconSystem()) BeamAt(BeaconSystem(), at, callIn >= 1 && callIn <= 30 ? callIn + 1.5f : 6);
+    if (BeaconSystem()) BeamAt(BeaconSystem(), at, callIn >= 1 && callIn <= 30 ? callIn + 1.5f : 6, s->type);
     s->readyAt = g_now + s->cooldown;
     if (s->uses > 0) s->uses--;
     g_calls++;
