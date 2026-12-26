@@ -58,7 +58,7 @@ Out main(In i)
     float breathe = 0.82 + 0.18 * sin(t * 1.1 + h * 6.2831853);
     float worn = 1.0 - 0.45 * (1.0 - left) * (0.5 + 0.5 * sin(t * 9.0 + h * 40.0));   // under 3 flashes a second
 
-    float3 indigo = float3(0.035, 0.035, 0.10), champagne = float3(1.0, 0.82, 0.58), peach = float3(1.0, 0.63, 0.31), pale = float3(1.0, 0.94, 0.63);
+    float3 indigo = float3(0.035, 0.035, 0.10), champagne = float3(1.0, 0.82, 0.58), peach = float3(1.0, 0.55, 0.20), pale = float3(1.0, 0.80, 0.34);
     // the night inside: what is behind, darker and bluer, with a little indigo of its own
     float3 c = back * lerp(float3(1.0, 1.0, 1.0), float3(0.52, 0.54, 0.92), 0.30 + 0.22 * r);
     c += indigo * (light * 0.8 + 0.25) * (0.5 + 0.5 * r);
@@ -69,11 +69,11 @@ Out main(In i)
     c += champagne * (light * 0.8 + 0.2) * 0.35 * star;
     // the lines, and the soft shoulder beside them
     float weight = (0.07 + 0.40 * mid + 0.53 * outer) * breathe * worn * (0.30 + 0.70 * lit);
-    c += lerp(champagne, peach, outer) * (light * 1.2 + 0.30) * (1.05 * line_ + 0.20 * soft * soft) * weight;
+    c += lerp(champagne, peach, outer) * (light * 1.2 + 0.30) * (0.85 * line_ + 0.20 * soft * soft) * weight;
     // the outline: thin and pale yellow, peach inside it
     float rim = smoothstep(0.955, 0.985, r), band = smoothstep(0.86, 0.975, r);
-    c += peach * (light * 0.9 + 0.25) * 0.55 * band * band;
-    c += pale * (light * 1.4 + 0.45) * 1.5 * rim;
+    c += peach * (light * 0.9 + 0.25) * 0.85 * band * band;
+    c += pale * (light * 1.4 + 0.45) * 1.15 * rim;
     // where it meets the ground and whatever stands in it: a pale ring with an amber shoulder
     float gap = hf_scene_depth(screen) - hf_view_depth(i.world);
     c += pale * (light * 1.2 + 0.35) * 1.2 * saturate(1.0 - gap / 0.05);
