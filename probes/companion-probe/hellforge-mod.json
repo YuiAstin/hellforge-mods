@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.companion-probe",
   "name": "Companion Probe (research)",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Research only, for a companion character: can the game hold a second Helldiver that no player owns? In a mission (solo): Ctrl+Shift+O spawns a Helldiver (the player's own entity type) 3 m in front of you, Ctrl+Shift+L takes it away. The log says for 20 s whether it exists, has a body, health and an inventory, what spawned with it, and the hits it takes. It may crash the game: that is one of the answers. Turn off when done.",
   "gameplay": false,
   "code": {

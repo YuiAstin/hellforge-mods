@@ -32,7 +32,17 @@
  *   kind 1 "ai"     the Helldiver with the SEAF trooper's AI records added (parts: Behavior, AiEnemy, SensorEye)
  *   kind 2 "body"   the SEAF trooper (its AI, health and all) wearing the Helldiver's model (model_from)
  * File words "<number> spawn <kind>" (0 the plain Helldiver as before). The log says what each became, whether it has a
- * behaviour record, and each 0.5 s where it is and whether it walks by itself. Either may hang or crash the game. */
+ * behaviour record, and each 0.5 s where it is and whether it walks by itself. Either may hang or crash the game.
+ *   Played: kind 1 was refused by HellForge (an AI part is networked: no entity of the game has that mix); kind 2
+ *   walks by the game's own mover with its legs moving, but as a bare body (the player's armour is not the model's).
+ *
+ * 0.4.0 (Yui: "just do the plain trooper for now"; and what HELLBOT by nicerjd shows, read for its findings only, none
+ * of its code or files used: the trooper's own AI follows and fights; a player's weapon in its hands breaks its arms'
+ * IK, so it keeps its own rifle; a far one is put back near the player; it is held while the player is down):
+ *   kind 3 "trooper"  a copy of the SEAF trooper with a health record of its own (600, as the Escort Probe's)
+ *   follow 5          the game's own destination setter: sent to a point 1.5 m beside you every 0.5 s while more than
+ *                     5 m away; more than 40 m away for 3 s, it is put 3 m from you
+ * Its hits are logged (what it shoots, how much), and each 2 s how far it is and its health. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -47,7 +57,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.3.0"
+#define VERSION "0.4.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -56,7 +66,10 @@
 
 static uint32_t g_pup, g_pupNet;
 #define SEAF UINT64_C(0x75F7E96AF7DCD303)
-static uint64_t g_kindRes[3] = {AVATAR, 0, 0}, g_pupRes = AVATAR;
+static uint64_t g_kindRes[4] = {AVATAR, 0, 0, 0}, g_pupRes = AVATAR;
+static uint32_t g_seenEnt[32], g_seenNet[32];
+static unsigned g_seenAt, g_dealt, g_sent, g_warps;
+static int g_dealtSum;
 static int g_kind;
 static double g_pupSince, g_nextLine, g_callAt = -100;
 static int g_want, g_hits, g_lines;
@@ -87,11 +100,11 @@ static void Line(const char* why)
     if (inv) ReadAt(inv, w, sizeof w);
     double dist = pos && PlayerPose(me, NULL) ? sqrt(Dist2(me, p)) : -1;
     Log("%s (+%.1f s): entity %u: %s; unit %08X (object %p); at %.1f %.1f %.1f (%.1f m from you)%s; %.1f m/s, follow %d; health %d, life %u%s; network %u; %d hits", why, g_now - g_pupSince, g_pup,
-        !desc ? "NO descriptor (gone)" : Quad(d) == g_pupRes ? (g_kind == 1 ? "the AI Helldiver" : g_kind == 2 ? "the trooper in her model" : "a Helldiver") : "another resource now", unit, (void*)UnitObject(unit), (double)p[0], (double)p[1], (double)p[2], dist,
+        !desc ? "NO descriptor (gone)" : Quad(d) == g_pupRes ? (g_kind == 1 ? "the AI Helldiver" : g_kind == 2 ? "the trooper in her model" : g_kind == 3 ? "the trooper" : "a Helldiver") : "another resource now", unit, (void*)UnitObject(unit), (double)p[0], (double)p[1], (double)p[2], dist,
         pos ? "" : " (no position)", went, g_follow, hp, life, health ? "" : " (no health record)", g_pupNet, g_hits);
     if (inv) Log("  inventory record: %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X", w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11]);
     else Log("  no inventory record");
-    if (g_kind) Log("  walks %d (the game's own mover says); a friend: %s", Walks(g_pup), FriendRes(g_pupRes) ? "yes" : "NO");
+    if (g_kind) Log("  walks %d (the game's own mover says); a friend: %s; sent to you %u times, put back %u times; it has dealt %u hits (%d damage)", Walks(g_pup), FriendRes(g_pupRes) ? "yes" : "NO", g_sent, g_warps, g_dealt, g_dealtSum);
 }
 typedef void (*AnimEventFn)(void*, uint32_t, uint32_t, int, int);
 static AnimEventFn g_anim;
@@ -104,6 +117,31 @@ static void FollowFrame(float dt)
 {
     float me[3], aim[3], p[3];
     if (!g_pup || !g_follow || !g_setPosition || !Alive(g_pup) || !PlayerPose(me, aim) || !PupPos(p)) return;
+    if (g_follow == 5)
+    {
+        static double next, farSince;
+        static float last[3];
+        if (g_now < next) return;
+        next = g_now + 0.5;
+        float way[2] = {aim[0], aim[1]}, dx = me[0] - last[0], dy = me[1] - last[1], m = sqrtf(dx * dx + dy * dy), d2 = Dist2(me, p);
+        if (m > 0.4f && m < 10) { way[0] = dx / m; way[1] = dy / m; }
+        memcpy(last, me, sizeof last);
+        if (d2 > 1600) { if (!farSince) farSince = g_now; } else farSince = 0;
+        if (farSince && g_now - farSince > 3)
+        {
+            float d = sqrtf(d2), to[3] = {me[0] + (p[0] - me[0]) / d * 3, me[1] + (p[1] - me[1]) / d * 3, me[2] + 0.3f}, zero[3] = {0, 0, 0};
+            g_setPosition(NULL, g_pup, to);
+            g_setVelocity(NULL, g_pup, zero);
+            farSince = 0;
+            Log("  follow 5: %.0f m behind for 3 s: put 3 m from you (%u times)", (double)d, ++g_warps);
+            return;
+        }
+        if (d2 < 25 || !g_setDest || !Walks(g_pup)) return;
+        float to[3] = {me[0] + way[0] * 0.5f - way[1] * 1.5f, me[1] + way[1] * 0.5f + way[0] * 1.5f, me[2]};
+        g_setDest(NULL, g_pup, to);
+        g_sent++;
+        return;
+    }
     float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
     float goal[3] = {me[0], me[1], me[2]};
     if (n > 0.01f) { goal[0] -= aim[0] / n * 2; goal[1] -= aim[1] / n * 2; }
@@ -137,8 +175,8 @@ static void SpawnFrame(void)
     if (!g_want) return;
     uint64_t res = g_kindRes[g_kind];
     if (!res) { Log("kind %d was refused when the game started: nothing to spawn", g_kind); g_want = 0; return; }
-    int r = KbLoadFor(g_kind == 2 ? SEAF : AVATAR);
-    if (r == HF_PACKAGE_RESIDENT && g_kind) r = KbLoadFor(SEAF);
+    int r = KbLoadFor(g_kind >= 2 ? SEAF : AVATAR);
+    if (r == HF_PACKAGE_RESIDENT && g_kind == 1) r = KbLoadFor(SEAF);
     if (r != HF_PACKAGE_RESIDENT)
     {
         if (!r) { Log("the Helldiver's package was refused"); g_want = 0; }
@@ -154,16 +192,23 @@ static void SpawnFrame(void)
     Log("asking the game for a Helldiver at %.1f %.1f %.1f (yours: entity %u, network %u); if the log ends here, it crashed in the spawn", (double)at[0], (double)at[1], (double)at[2],
         atomic_load(&g_avatar), g_avatarNet);
     g_callAt = g_now;
-    uint32_t e = KbSpawnEntity(res, at, g_kind == 1 ? "a Helldiver with the trooper's AI" : g_kind == 2 ? "a trooper in the Helldiver's model" : "a second Helldiver");
+    uint32_t e = KbSpawnEntity(res, at, g_kind == 1 ? "a Helldiver with the trooper's AI" : g_kind == 2 ? "a trooper in the Helldiver's model" : g_kind == 3 ? "a SEAF trooper (the companion copy)" : "a second Helldiver");
     g_pupRes = res;
     if (!e) return;
     if (e == atomic_load(&g_avatar)) { Log("the game answered with your own Helldiver (entity %u): no second one", e); return; }
-    g_pup = e; g_pupSince = g_now; g_nextLine = 0; g_hits = 0; g_lines = 0;
+    g_pup = e; g_pupSince = g_now; g_nextLine = 0; g_hits = 0; g_lines = 0; g_dealt = 0; g_dealtSum = 0; g_sent = 0; g_warps = 0;
+    g_pupNet = 0;
+    for (int i = 0; i < 32; i++) if (g_seenEnt[i] == e && NetOk(g_seenNet[i])) g_pupNet = g_seenNet[i];
     Line("spawned");
 }
 static void OnDamage(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfDamageEvent* d = (const HfDamageEvent*)info;
+    if (g_pup && NetOk(g_pupNet) && d->target != g_pup && (d->dealer == g_pupNet || d->owner == g_pupNet))
+    {
+        g_dealtSum += d->amount > 0 ? d->amount : 0;
+        if (g_dealt++ < 20) Log("  it HIT entity %u: %d damage (kind %u, element %u)", d->target, d->amount, d->kind, d->element);
+    }
     if (!g_pup || d->target != g_pup) return;
     if (g_hits++ < 30) Log("  it was hit: kind %u, element %u, %d damage (dealer %u, owner %u%s)", d->kind, d->element, d->amount, d->dealer, d->owner,
                            d->dealer == g_avatarNet || d->owner == g_avatarNet ? ": YOU" : "");
@@ -171,6 +216,7 @@ static void OnDamage(HfMod* mod, const HfEventInfo* info, void* user)
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    g_seenEnt[g_seenAt % 32] = s->entity; g_seenNet[g_seenAt % 32] = s->network; g_seenAt++;
     if (g_pup && s->entity == g_pup) g_pupNet = s->network;
     if (g_now - g_callAt > 3) return;
     static unsigned shown;
@@ -196,7 +242,7 @@ static int FileAsk(void)   /* 1 spawn, 2 remove, 0 nothing new; follow sets g_fo
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    if (!strcmp(word, "spawn")) g_kind = arg >= 0 && arg <= 2 ? arg : 0;
+    if (!strcmp(word, "spawn")) g_kind = arg >= 0 && arg <= 3 ? arg : 0;
     if (!strcmp(word, "follow")) { g_follow = arg; g_moving = -1; g_pupSince = g_now; Log("follow %d", arg); return 0; }
     return !strcmp(word, "spawn") ? 1 : !strcmp(word, "remove") ? 2 : 0;
 }
@@ -228,7 +274,18 @@ static void Tick(HfMod* mod, float dt, void* user)
     memcpy(prev, k, sizeof prev);
     SpawnFrame();
     FollowFrame(dt);
-    if (g_pup && g_now - g_pupSince < 30 && g_now >= g_nextLine) { g_nextLine = g_now + 0.5; Line("watch"); g_lines++; }
+    if (g_pup && (g_kind == 3 || g_now - g_pupSince < 30) && g_now >= g_nextLine) { g_nextLine = g_now + (g_kind == 3 ? 2.0 : 0.5); Line("watch"); g_lines++; }
+}
+static void TrooperNumbers(HfMod* mod, HfEvent event, void* user)
+{
+    uint32_t stride = 0;
+    uintptr_t h = g_kindRes[3] && hf->component_record ? hf->component_record("HealthComponentData", g_kindRes[3], &stride) : 0;
+    uintptr_t base = hf->component_record ? hf->component_record("HealthComponentData", SEAF, &stride) : 0;
+    if (!h || h == base) { Log("kind 3: its own health record is not there: the trooper's numbers"); return; }
+    int32_t hp = 0, top = 600;
+    ReadAt(h, &hp, 4);
+    hf->write(h, &top, 4);
+    Log("kind 3: health %d -> 600", hp);
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
@@ -262,6 +319,14 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
         b.model_from = AVATAR;
         g_kindRes[2] = api->add_entity(mod, &b);
         Log("kind 2 (the trooper in the Helldiver's model): %016llx%s", (unsigned long long)g_kindRes[2], g_kindRes[2] ? "" : " REFUSED");
+        static const char* const own[] = {"HealthComponentData", NULL};
+        HfEntity c = {sizeof c};
+        c.base = SEAF;
+        c.name = "yui/companion_probe/trooper";
+        c.own_components = own;
+        g_kindRes[3] = api->add_entity(mod, &c);
+        Log("kind 3 (the SEAF trooper, its own health): %016llx%s", (unsigned long long)g_kindRes[3], g_kindRes[3] ? "" : " REFUSED");
+        if (g_kindRes[3] && api->on(mod, HF_EVENT_ENTITIES_READY, TrooperNumbers, NULL)) Log("kind 3: its health can't be set (no ENTITIES_READY)");
     }
     char local[MAX_PATH - 64];
     DWORD len = GetEnvironmentVariableA("LOCALAPPDATA", local, sizeof local);
