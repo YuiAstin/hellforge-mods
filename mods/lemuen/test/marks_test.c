@@ -79,6 +79,9 @@ static int ReadAt(uintptr_t a, void* o, size_t n)
 }
 static int Lookup(uintptr_t at, uint32_t k, uint32_t lim, uint32_t* i) { *i = 2; return at == 0x300000D0 && k == atomic_load(&g_avatar); }
 
+/* (the test world has no unit registry: nothing hangs on anything by link, so the kind-and-distance path is what runs) */
+static uintptr_t exe;
+static uint32_t UnitOf(uint32_t e) { return e; }
 #include "../src/parts.h"
 #include "../src/marks.h"
 /* the crosshair: the first living thing within 1 degree */
