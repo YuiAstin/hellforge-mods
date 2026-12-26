@@ -138,7 +138,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint. hellbomb_on_exhaustion 1 sets off a\n"
                "; Hellbomb on her if she runs her stamina dry (a T-Doll's price).\n"
                "hp_mult = 1.5\nstamina_mult = 2\nhellbomb_on_exhaustion = 1\n",
-            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_keys[3].label, (double)s_callCd, s_anyGun, (double)s_s1Cd, s_s1Shots, (double)s_s1Mult, (double)s_conviction, s_convictionMax,
+            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_keys[3].label[0] ? s_keys[3].label : "none", (double)s_callCd, s_anyGun, (double)s_s1Cd, s_s1Shots, (double)s_s1Mult, (double)s_conviction, s_convictionMax,
             (double)s_s2Cd, (double)s_s2Mult, (double)s_s2Stagger, (double)s_approachCut, s_s2Conf, s_confMax, (double)s_s3Cd, (double)s_barrier, (double)s_barrierSeconds,
             (double)s_alertRange, (double)s_alertDamage, s_alertPer, (double)s_alertEvery, (double)s_insightWeak, (double)s_steadyHealth, (double)s_insightRange,
             (double)s_frozenSeconds, (double)s_frozenBonus, (double)s_frozenAp, (double)s_chillCold, (double)s_chillShot, (double)s_frigidSeconds, (double)s_shatterMult, (double)s_holdShare,
