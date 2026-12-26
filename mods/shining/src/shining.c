@@ -54,7 +54,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.6.0"
+#define VERSION "0.6.1"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -641,7 +641,38 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : 0;
+}
+/* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
+ * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
+ * extraction beacon (game.dll+0x6A6600): ActivateStratagemBeacon with element -1 (no beacon element), the first player's
+ * entity as the thrower, the place, a record of 0x8A0 zero bytes with the place again at +0x610, and the type. The
+ * stratagem manager is system 0x8F in the game's system list (game+0x3326E68: count at +0x5B98, 16-byte entries from
+ * +0x5BA0: pointer, id); each type's settings pointer is in the table at game+0x37CB600. */
+static void BeaconTest(uint32_t type, uint32_t thrower, const float* at)
+{
+    HfFn_ActivateStratagemBeacon activate = hf_fn_ActivateStratagemBeacon(self);
+    uintptr_t list = Pointer(game + 0x3326E68), manager = 0, row = 0;
+    uint32_t count = 0;
+    if (!activate || !list || !ReadAt(list + 0x5B98, &count, 4) || count > 4096) { Log("beacon test: no call or no system list (%u)", count); return; }
+    for (uint32_t i = 0; i < count && !manager; i++)
+    {
+        int32_t id = 0;
+        if (ReadAt(list + 0x5BA0 + i * 16 + 8, &id, 4) && id == 0x8F) manager = Pointer(list + 0x5BA0 + i * 16);
+    }
+    if (type && type < 1200) row = Pointer(game + 0x37CB600 + (uintptr_t)type * 8);
+    if (!manager || !row) { Log("beacon test: %s", !manager ? "no stratagem manager in the system list" : "no such stratagem type"); return; }
+    /* delivery kind 0 (the Eagles) reads the beacon element's entity unasked (element -1: the game crashed at
+     * game.dll+0x6ACB71 with Eagle Airstrike, 0.6.1's first run); the other kinds (orbitals, pods) check for -1 */
+    int32_t kind = -1;
+    if (!ReadAt(row + 0x3C, &kind, 4) || kind == 0) { Log("beacon test: type %u is delivery kind %d: it needs a real beacon, not called", type, kind); return; }
+    static uint8_t record[0x1000];
+    float place[4] = {at[0], at[1], at[2], 0};
+    memset(record, 0, sizeof record);
+    memcpy(record + 0x610, place, 12);
+    Log("beacon test: type %u (delivery kind %d) at %.1f %.1f %.1f, thrower %u, manager %p: calling", type, kind, (double)at[0], (double)at[1], (double)at[2], thrower, (void*)manager);
+    uint64_t r = activate((void*)manager, -1, thrower, place, record, type, 0xFFFFFFFFu, 0, 0, 0);
+    Log("beacon test: returned %llx", (unsigned long long)r);
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
@@ -698,6 +729,16 @@ static void Tick(HfMod* mod, float dt, void* user)
     {
         float a = DiverArmor(me);
         Log("test: your armour value %.2f (the armory's %.0f): damage x%.2f; in Creed Field x%.2f", (double)a, (double)(a * 50 + 50), (double)ArmorFactor(a), (double)ArmorFactor(a + s_fieldArmor / 50));
+    }
+    if (ask == 7 && me && Role() != HF_SESSION_JOINER)
+    {
+        float p[3], aim[3];
+        if (PlayerPose(p, aim))
+        {
+            float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+            float at[3] = {p[0] + (n > 0.01f ? aim[0] / n : 1) * 25, p[1] + (n > 0.01f ? aim[1] / n : 0) * 25, p[2]};
+            BeaconTest(g_fileArg > 0 ? (uint32_t)g_fileArg : HF_STRATAGEM_ORBITAL_PRECISION_STRIKE, me, at);
+        }
     }
     if (ask == 5 && me && hf->injure) Log("test: an injury of %d to your chest: %d", g_fileArg, hf->injure(self, HF_LIMB_CHEST, g_fileArg));
     uint32_t she = atomic_load(&g_she);
