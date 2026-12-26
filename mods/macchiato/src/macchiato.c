@@ -35,8 +35,9 @@
 #include "hellforge_mod.h"
 #include "hellforge_components.h"
 #include "hellforge_content.h"
+#include "hellforge_functions.h"
 
-#define VERSION "0.1.11"
+#define VERSION "0.1.12"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -67,7 +68,7 @@ static float s_insightWeak = 0.4f, s_frozenBonus = 0.2f, s_steadyHealth = 0.8f, 
 static float s_frozenSeconds = 8, s_frigidSeconds = 5, s_shatterMult = 8, s_holdShare = 0.98f, s_stunBuildup = 200, s_slowBuildup = 60;
 static int s_waDamage = 380, s_waDurable = 120, s_waAp = 4, s_waMagazine = 5, s_waSpares = 12, s_waRpm = 180;
 static float s_waRecoil = 0.6f;
-static int s_barrierFx = 1, s_shatterFx = 1, s_tracerFx = 1, s_testKeys = 0;   /* (test_keys = 1 in the ini: J shows her effects ahead of the camera) */
+static int s_alertSound = 1, s_barrierFx = 1, s_shatterFx = 1, s_tracerFx = 1, s_testKeys = 0;   /* (test_keys = 1 in the ini: J shows her effects ahead of the camera) */
 static float s_bubbleSize = 1.15f, s_burstSize = 1.92f;
 
 static const KbSetting kSettings[] = {
@@ -81,7 +82,7 @@ static const KbSetting kSettings[] = {
     KB_F("frozen_bonus", s_frozenBonus, 0, 20), KB_F("frozen_seconds", s_frozenSeconds, 0.5f, 60), KB_F("frigid_seconds", s_frigidSeconds, 0.5f, 60),
     KB_F("shatter_mult", s_shatterMult, 1, 50), KB_F("chill_cold", s_chillCold, 0, 100), KB_F("chill_shot", s_chillShot, 0, 100),
     KB_F("hold_share", s_holdShare, 0, 0.99f), KB_F("stun_buildup", s_stunBuildup, 0, 1000), KB_F("slow_buildup", s_slowBuildup, 0, 1000),
-    KB_I("barrier_fx", s_barrierFx, 0, 1), KB_I("shatter_fx", s_shatterFx, 0, 1), KB_I("tracer_fx", s_tracerFx, 0, 1), KB_I("test_keys", s_testKeys, 0, 1), KB_F("bubble_size", s_bubbleSize, 0.5f, 4), KB_F("burst_size", s_burstSize, 0.3f, 5),
+    KB_I("barrier_fx", s_barrierFx, 0, 1), KB_I("shatter_fx", s_shatterFx, 0, 1), KB_I("tracer_fx", s_tracerFx, 0, 1), KB_I("alert_sound", s_alertSound, 0, 1), KB_I("test_keys", s_testKeys, 0, 1), KB_F("bubble_size", s_bubbleSize, 0.5f, 4), KB_F("burst_size", s_burstSize, 0.3f, 5),
     KB_I("wa_damage", s_waDamage, 1, 100000), KB_I("wa_durable", s_waDurable, 0, 100000), KB_I("wa_ap", s_waAp, 0, 10), KB_I("wa_magazine", s_waMagazine, 1, 200),
     KB_I("wa_spares", s_waSpares, 0, 100), KB_I("wa_rpm", s_waRpm, 30, 1200), KB_F("wa_recoil", s_waRecoil, 0, 5),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
@@ -115,7 +116,8 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "frozen_seconds = %g\nfrozen_bonus = %g\nchill_cold = %g\nchill_shot = %g\nfrigid_seconds = %g\nshatter_mult = %g\nhold_share = %g\nstun_buildup = %g\nslow_buildup = %g\n"
                "; Her ice: barrier_fx the snow globe of her barrier (1 shown), shatter_fx the burst of a shattered enemy, tracer_fx the\n"
                "; white line and the blast of Alert's shot, and their sizes: the globe's radius in metres, the burst's width over its enemy's height.\n"
-               "barrier_fx = %d\nshatter_fx = %d\ntracer_fx = %d\nbubble_size = %g\nburst_size = %g\n"
+               "; alert_sound 1: each of Alert's shots is heard, as her rifle's.\n"
+               "barrier_fx = %d\nshatter_fx = %d\ntracer_fx = %d\nalert_sound = %d\nbubble_size = %g\nburst_size = %g\n"
                "; Her WA 2000 (in the armory; from the next start of the game): damage, to durable parts, armour penetration, rounds,\n"
                "; spare magazines, rounds a minute, and its recoil as a share of the R-63 Diligence's.\n"
                "wa_damage = %d\nwa_durable = %d\nwa_ap = %d\nwa_magazine = %d\nwa_spares = %d\nwa_rpm = %d\nwa_recoil = %g\n"
@@ -126,7 +128,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
             (double)s_s2Cd, (double)s_s2Mult, (double)s_s2Stagger, (double)s_approachCut, s_s2Conf, s_confMax, (double)s_s3Cd, (double)s_barrier, (double)s_barrierSeconds,
             (double)s_alertRange, (double)s_alertDamage, s_alertPer, (double)s_alertEvery, (double)s_insightWeak, (double)s_steadyHealth, (double)s_insightRange,
             (double)s_frozenSeconds, (double)s_frozenBonus, (double)s_chillCold, (double)s_chillShot, (double)s_frigidSeconds, (double)s_shatterMult, (double)s_holdShare,
-            (double)s_stunBuildup, (double)s_slowBuildup, s_barrierFx, s_shatterFx, s_tracerFx, (double)s_bubbleSize, (double)s_burstSize, s_waDamage, s_waDurable, s_waAp, s_waMagazine, s_waSpares, s_waRpm, (double)s_waRecoil);
+            (double)s_stunBuildup, (double)s_slowBuildup, s_barrierFx, s_shatterFx, s_tracerFx, s_alertSound, (double)s_bubbleSize, (double)s_burstSize, s_waDamage, s_waDurable, s_waAp, s_waMagazine, s_waSpares, s_waRpm, (double)s_waRecoil);
 }
 
 /* ---- state ---------------------------------------------------------------------------------------------------- */
@@ -168,6 +170,53 @@ static void AnswerDamage(HfMod* mod, HfEvent event, void* user)
     HfDamageInfo* b = g_answerBlastDamage ? (HfDamageInfo*)hf->damage_row(g_answerBlastDamage) : NULL;
     if (b) { b->standard_damage = b->durable_damage = 0; b->demolition = b->stagger = b->push_force = 0; }
 }
+/* Alert's shot is heard: her rifle's own firing sound, posted at her as the game posts a weapon's shot (Hoshino's left
+ * gun, this repo: the Wwise source on her unit's root node, else the world's default source). The rifle in her hands
+ * when it is one of hers (its sounds are loaded), else her WA 2000's. Heard on this machine; the others play it when
+ * told of the tracer. */
+static uint64_t g_heldRes;
+static void RifleSound(uint32_t entity)
+{
+    static uint64_t eventOf;
+    static uint32_t event;
+    static unsigned told;
+    uint64_t res = g_rifleHeld && g_heldRes ? g_heldRes : g_waRes;
+    if (!s_alertSound || !res) return;
+    if (res != eventOf)
+    {
+        HfField sf = HF_FIELD(ProjectileWeapon, fire_single_audio_event);
+        HfLiveValue lv;
+        memset(&lv, 0, sizeof lv);
+        eventOf = res;
+        event = hf->get_live(self, res, &sf, &lv) && lv.now.number > 0 ? (uint32_t)lv.now.number : 0;
+        Log("Alert's sound: %016llx's firing sound is %08x", (unsigned long long)res, event);
+    }
+    HfWwiseApi* api = hf_global_WwiseApi(self);
+    HfGame* g = hf_global_Game(self);
+    uintptr_t world = g ? (uintptr_t)g->wwise_world : 0;
+    if (!api || !world || !event || !api->post) { if (told++ < 2) Log("Alert's sound: none (%s)", event ? "the game's sound system was not found" : "the rifle names no firing sound"); return; }
+    void* object = NULL;
+    HfFn_EntityDescriptor desc = hf_fn_EntityDescriptor(self);
+    const uint8_t* d = entity && desc ? desc(entity) : NULL;
+    uint32_t index = 0, flags = 0;
+    uintptr_t eng = game ? Pointer(game + 0x3326308u) : 0, ut = eng ? Pointer(eng + 0x18) : 0, unitOf = ut ? Pointer(ut + 0x748) : 0;
+    if (d && ReadAt((uintptr_t)d + 0xC, &index, 4) && ReadAt((uintptr_t)d + 0x14, &flags, 4) && (flags & 1) && unitOf && api->unit_source && api->source_object)
+    {
+        uint64_t u = ((uint64_t (*)(uint32_t))unitOf)(index);
+        uint32_t src = u ? ((uint32_t (*)(void*, uint64_t, uint32_t))api->unit_source)((void*)world, u, 0) : UINT32_MAX;
+        if (src != UINT32_MAX) object = ((void* (*)(void*, uint32_t))api->source_object)((void*)world, src);
+        if (object == (void*)(intptr_t)-1) object = NULL;
+    }
+    int at = object != NULL;
+    if (!object)
+    {
+        uint32_t source = 0;
+        if (!ReadAt(world + 0x4148, &source, 4) || !source) { if (told++ < 2) Log("Alert's sound: none (no source to play it from)"); return; }
+        object = (void*)(uintptr_t)source;
+    }
+    ((uint64_t (*)(void*, uint32_t, void*, uint64_t))api->post)((void*)world, event, object, 0);
+    if (told++ < 3) Log("Alert's sound: %08x posted %s", event, at ? "at her" : "on the world's default source");
+}
 static int Answer(uint32_t e, const char* what)
 {
     float q[3], me[3], from[3], dir[3];
@@ -193,6 +242,7 @@ static int Answer(uint32_t e, const char* what)
     g_answerAt[slot] = g_now;
     g_answers++;
     Tracer(from, q);
+    RifleSound(atomic_load(&g_avatar));
     if (s_tracerFx && g_answerBlast)
     {
         static unsigned blasts;
@@ -467,6 +517,7 @@ static void OnHeld(HfMod* mod, const HfEventInfo* info, void* user)
     uint64_t res = ((const HfWeaponEvent*)info)->resource;
     static uint64_t told;
     g_rifleHeld = Rifle(res);
+    g_heldRes = res;
     if (res && res != told && kb_kit_on) { told = res; Log("in hand: %016llx, %s", (unsigned long long)res, g_rifleHeld ? "a rifle of hers" : "no sniper or marksman rifle: her skills wait"); }
     OnWeapon(mod, info, user);
 }
@@ -704,6 +755,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     RosterJoin("macchiato", "Macchiato");
     KbActInit();   /* co-op: a joiner's rounds and statuses are asked of the host */
     KbMsgOn(MSG_COLD, "cold", sizeof(MsgCold), sizeof(MsgCold), ColdMessage);
+    fx_tracer_heard = RifleSound;
     KbMsgOn(MSG_TRACER, "tracer", sizeof(MsgTracer), sizeof(MsgTracer), TracerMessage);
     KbMsgOn(MSG_BARRIER, "barrier", sizeof(MsgBarrier), sizeof(MsgBarrier), BarrierMessage);
     kb_ini = "macchiato.ini";

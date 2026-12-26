@@ -152,6 +152,12 @@
    "Shows Alert's shot as a white and blue line from her and a harmless blast where it lands (after a restart)."
   ],
   [
+   "alert_sound",
+   "Looks",
+   "Alert Sound",
+   "Each of Alert's shots is heard, with her rifle's own sound."
+  ],
+  [
    "bubble_size",
    "Looks",
    "Globe Size",

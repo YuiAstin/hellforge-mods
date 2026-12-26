@@ -118,6 +118,7 @@ static void Tracer(const float from[3], const float to[3])
     static unsigned told;
     if (told++ < 6) Log("Alert's tracer: unit %08x, %.1f m long, from %.1f %.1f %.1f", g_tracer[slot].unit, (double)l[12], (double)from[0], (double)from[1], (double)from[2]);
 }
+static void (*fx_tracer_heard)(uint32_t caster);   /* (the kit's: the shot's sound at whoever fired) */
 static void TracerMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
 {
     MsgTracer m;
@@ -129,6 +130,7 @@ static void TracerMessage(uint64_t peer, uint32_t caster, const void* payload, u
     /* from the sender's own Helldiver, and no farther than Alert reaches */
     if (!caster || caster == atomic_load(&g_avatar) || !Descriptor(caster, d) || !UnitNode(Word(d + 12), 0, at) || Dist2(m.from, at) > 5 * 5 || Dist2(m.from, m.to) > 600 * 600) return;
     Tracer(m.from, m.to);
+    if (fx_tracer_heard) fx_tracer_heard(caster);
 }
 #define BURST_SECONDS 0.55
 static float BurstRoll(float p) { return 0.1745329f + 2.7925268f * p; }   /* 10 to 170 degrees: the shader's progress */
