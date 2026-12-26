@@ -11,9 +11,9 @@
           "name": "yui/shining/m_barrier",
           "colours": {
             "0x06776dda": [
-              0.85,
-              0.85,
-              0.9
+              0.45,
+              0.45,
+              0.5
             ],
             "0xf7a19ea6": [
               1.0,
@@ -30,6 +30,34 @@
             {
               "from": "0xBF6C75E150316E2A",
               "to": "yui/shining/m_barrier"
+            }
+          ]
+        },
+        {
+          "type": "material",
+          "copy": "0xBF6C75E150316E2A",
+          "name": "yui/shining/m_barrier_edge",
+          "colours": {
+            "0x06776dda": [
+              0.6,
+              0.42,
+              0.12
+            ],
+            "0xf7a19ea6": [
+              1.0,
+              0.78,
+              0.3
+            ]
+          }
+        },
+        {
+          "type": "unit",
+          "copy": "0xC6E942A840EF3E09",
+          "name": "yui/shining/bubble_edge",
+          "replace": [
+            {
+              "from": "0xBF6C75E150316E2A",
+              "to": "yui/shining/m_barrier_edge"
             }
           ]
         },

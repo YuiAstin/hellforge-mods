@@ -54,7 +54,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.5.3"
+#define VERSION "0.5.5"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -75,7 +75,7 @@ static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBo
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
 
-static uint64_t g_res, g_bubbleRes;
+static uint64_t g_res, g_bubbleRes, g_edgeRes;
 static uint32_t g_type;
 static atomic_uint g_she;
 static int g_mine;              /* this machine walks her and runs her skills (the host, or solo) */
@@ -108,7 +108,7 @@ typedef struct Diver
     int fitted;
     /* Auto Protect's barrier */
     double barrierUntil, pool;
-    uint32_t bubble;
+    uint32_t bubble, edge;   /* the white honeycomb ball, and a slightly larger gold one for its yellowish edge */
     int bubbleShown;
 } Diver;
 static Diver g_divers[8];
@@ -282,9 +282,10 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
         }
         if (at >= 0)
         {
-            uint32_t bubble = g_divers[at].bubble;
+            uint32_t bubble = g_divers[at].bubble, edge = g_divers[at].edge;
             memset(&g_divers[at], 0, sizeof g_divers[at]);
             g_divers[at].bubble = bubble;
+            g_divers[at].edge = edge;
             atomic_store(&g_divers[at].e, s->entity);
         }
         return;
@@ -427,12 +428,13 @@ static void BubbleFrame(Diver* d, uint32_t e)
     HfFn_UnitSetLocalPose pose = g_pose;
     if (!on)
     {
-        if (d->bubbleShown) { if (show && d->bubble) show(d->bubble, 0, 1); d->bubbleShown = 0; }
+        if (d->bubbleShown) { if (show && d->bubble) show(d->bubble, 0, 1); if (show && d->edge) show(d->edge, 0, 1); d->bubbleShown = 0; }
         if (d->barrierUntil) Log("barrier on Helldiver %u: over (%s)", e, d->pool <= 0 ? "broken" : "its time ran out");
         d->barrierUntil = 0;
         return;
     }
     if (!d->bubble && g_bubbleRes) d->bubble = KbSpawnUnit(g_bubbleRes, d->pos);
+    if (!d->edge && g_edgeRes) d->edge = KbSpawnUnit(g_edgeRes, d->pos);
     if (!d->bubble || !show || !pose) return;
     /* Yui: "bubble size should be similar to that of a personal shield pack". The unit is a ball of radius 1 about its
      * origin, so it is scaled to bubble_radius and set at the chest. (Up to 0.5.0 the two engine calls were asked for by
@@ -440,7 +442,8 @@ static void BubbleFrame(Diver* d, uint32_t e)
     /* measured on 0.5.1's screenshot: scale 1.15 drew a ball 1.31 m in radius, so the unit's own radius is 1.14 */
     float r = s_bubbleRadius / 1.14f, l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f, r, r, r, 0};
     pose(d->bubble, 0, l);
-    if (!d->bubbleShown) { show(d->bubble, 1, 1); d->bubbleShown = 1; }
+    if (d->edge) { l[12] = l[13] = l[14] = r * 1.04f; pose(d->edge, 0, l); }
+    if (!d->bubbleShown) { show(d->bubble, 1, 1); if (d->edge) show(d->edge, 1, 1); d->bubbleShown = 1; }
 }
 /* the Helldivers: where they are, their health, her darts on them; the one she looks after (-1: none) */
 static int DiversFrame(void)
@@ -652,7 +655,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (!g_inMission)
     {
         if (atomic_load(&g_she)) Gone("left with the mission");
-        for (int i = 0; i < 8; i++) { atomic_store(&g_divers[i].e, 0); g_divers[i].bubble = 0; g_divers[i].bubbleShown = 0; g_divers[i].barrierUntil = 0; g_divers[i].treating = 0; }
+        for (int i = 0; i < 8; i++) { atomic_store(&g_divers[i].e, 0); g_divers[i].bubble = 0; g_divers[i].edge = 0; g_divers[i].bubbleShown = 0; g_divers[i].barrierUntil = 0; g_divers[i].treating = 0; }
         g_call = 0;
         return;
     }
@@ -761,6 +764,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         Log("status hook placed");
     else Log("the status hook could not be placed: her darts heal the stim's full amount, no barrier");
     g_bubbleRes = hf->resource_hash("yui/shining/bubble");
+    g_edgeRes = hf->resource_hash("yui/shining/bubble_edge");
     g_show = (HfFn_UnitSetUnitVisibility)EngineFn("UnitSetUnitVisibility", 0x205680, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 41 0F B6 F0 8B FA 8B D9 E8");
     g_pose = (HfFn_UnitSetLocalPose)EngineFn("UnitSetLocalPose", 0x1FCAD0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 49 8B D8 48 63 FA E8");
     if (hf->code_matches(game + 0x878160, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 3B 15 ?? ?? ?? ?? 4C 8B 15")) g_rating = (RatingFn)(game + 0x878160);
