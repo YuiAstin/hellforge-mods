@@ -36,7 +36,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.10"
+#define VERSION "0.1.11"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -67,7 +67,7 @@ static float s_insightWeak = 0.4f, s_frozenBonus = 0.2f, s_steadyHealth = 0.8f, 
 static float s_frozenSeconds = 8, s_frigidSeconds = 5, s_shatterMult = 8, s_holdShare = 0.98f, s_stunBuildup = 200, s_slowBuildup = 60;
 static int s_waDamage = 380, s_waDurable = 120, s_waAp = 4, s_waMagazine = 5, s_waSpares = 12, s_waRpm = 180;
 static float s_waRecoil = 0.6f;
-static int s_barrierFx = 1, s_shatterFx = 1, s_tracerFx = 1, s_testKeys = 1;   /* (test_keys: 0 before a release) */
+static int s_barrierFx = 1, s_shatterFx = 1, s_tracerFx = 1, s_testKeys = 0;   /* (test_keys = 1 in the ini: J shows her effects ahead of the camera) */
 static float s_bubbleSize = 1.15f, s_burstSize = 1.92f;
 
 static const KbSetting kSettings[] = {
@@ -633,9 +633,9 @@ static void Tick(HfMod* mod, float dt, void* user)
         else if (i == 1) Tactics();
         else MentalDefense();
     }
-    /* the test build's key: F4 shows her three effects ahead of the camera, with no enemy needed */
+    /* test_keys: J shows her three effects ahead of the camera, with no enemy needed (not F4: the armour system's panel) */
     static int f4;
-    int f4now = s_testKeys && focused && (GetAsyncKeyState(VK_F4) & 0x8000) != 0;
+    int f4now = s_testKeys && focused && (GetAsyncKeyState('J') & 0x8000) != 0;
     if (f4now && !f4)
     {
         float cam[3], fwd[3], a[3], b[3], c[3];
@@ -646,9 +646,9 @@ static void Tick(HfMod* mod, float dt, void* user)
             Tracer(a, b);
             Burst(c, 3.0f);
             int br = g_answerBlast ? KbBlast(g_answerBlast, b) : -99;
-            Log("test (F4): a tracer from 3 m to 16 m ahead, a burst at 7 m, a blast at 16 m (answer %d); effects ready %d", br, g_fxReady);
+            Log("test (J): a tracer from 3 m to 16 m ahead, a burst at 7 m, a blast at 16 m (answer %d); effects ready %d", br, g_fxReady);
         }
-        else Log("test (F4): the camera is not known");
+        else Log("test (J): the camera is not known");
     }
     f4 = f4now;
     WeakFrame();

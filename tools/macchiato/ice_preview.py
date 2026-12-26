@@ -82,16 +82,16 @@ def burst(k):
     big = shards(x, y, 9, 1, .10 + .52 * o, .34, k, pix); mid = shards(*turn(x, y, .4), 14, 5, .10 + .70 * o, .20, k, pix); bit = shards(*turn(x, y, 1.3), 24, 9, .08 + .86 * o, .09, k, pix)
     ring = np.exp(-((r - .15 - .8 * o) / .07) ** 2) * (1 - k); d = .022 * ring + .014 * np.maximum(big[0], mid[0]); R = np.maximum(r, 1e-3)
     back = scene(xx + x / R * d, yy - y / R * d); L = np.clip(luma(back), .08, 6)
-    fade = (1 - ss(.65, 1, np.array(k))) * (1 - ss(.92, 1, r)); deep, pale = v3(.10, .36, .46), v3(.95, 1, 1); tone = lambda s: deep + (pale - deep) * s[..., None]
+    fade = (1 - ss(.65, 1, np.array(k))) * (1 - ss(.84, .92, r)); deep, pale = v3(.10, .36, .46), v3(.95, 1, 1); tone = lambda s: deep + (pale - deep) * s[..., None]
     c = mix(back, tone(bit[1]) * (L * 1.4 + .25)[..., None], bit[0] * fade * .8); c = mix(c, tone(mid[1]) * (L * 1.6 + .3)[..., None], mid[0] * fade * .9)
     lit = mix(tone(big[1]), v3(1, .74, .48), .5 * (big[1] >= .9) * (h2(np.floor((np.arctan2(y, x) / 6.2831853 + .5) * 9), 2.0) >= .6))
     c = mix(c, lit * (L * 1.8 + .35)[..., None], big[0] * fade * .94)
     lg = (1 - k) ** 2; hr = (r - (.12 + .55 * o)) / .38
     c += v3(.45, .85, 1) * (fade * (7.0 * big[0] * big[1] + 5.0 * mid[0] * mid[1] + 4.0 * bit[0]) * (.4 + .6 * lg))[..., None]
-    c += v3(.35, .75, 1) * (3.5 * np.exp(-hr * hr) * lg * (1 - ss(.8, 1, r)))[..., None]
+    c += v3(.35, .75, 1) * (3.5 * np.exp(-hr * hr) * lg * (1 - ss(.55, .9, r)))[..., None]
     a = np.arctan2(y, x) * 3; nz = h2(np.floor(a), 4.0); nz = nz + (h2(np.floor(a) + 1, 4.0) - nz) * ss(0, 1, fr(a))
     reach = .25 + .7 * sat(k * 4); rays = ss(.55, .85, nz) * (1 - ss(reach * .3, reach, r)) * sat(1 - k * 3.5)
-    c += v3(.6, .93, 1) * ((L * 1.5 + .4) * (.35 * ring + rays + (1 - ss(0, .5, r)) * sat(1 - k * 4.5)) * (1 - ss(.92, 1, r)))[..., None]
+    c += v3(.6, .93, 1) * ((L * 1.5 + .4) * (.35 * ring + rays + (1 - ss(0, .5, r)) * sat(1 - k * 4.5)) * (1 - ss(.84, .92, r)))[..., None]
     out = scene(xx, yy); m = r < 1; out[m] = c[m]; return out
 rows = [np.concatenate([bubble(h, t) for h, t in ((0, 3.0), (0, 5.0), (0, 7.0), (.5, 9.0), (.95, 11.0))], 1), np.concatenate([burst(k) for k in (.04, .2, .4, .6, .85)], 1)]
 im = np.concatenate(rows, 0); im = im * 1.7 / (1 + im * .7)

@@ -43,7 +43,7 @@ Out main(In i)
     float2 way = rad > 0.001 ? p / rad : float2(0.0, 0.0);
     float3 back = hf_scene(hf_bend(i, hf_screen(i), float2(way.x, -way.y) * (0.022 * ring + 0.014 * max(big.x, mid.x))));
     float light = clamp(Luma(back), 0.08, 6.0);
-    float fade = (1.0 - smoothstep(0.65, 1.0, k)) * (1.0 - smoothstep(0.92, 1.0, rad));
+    float fade = (1.0 - smoothstep(0.65, 1.0, k)) * (1.0 - smoothstep(0.84, 0.92, rad));
     float3 deep = float3(0.10, 0.36, 0.46), pale = float3(0.95, 1.0, 1.0), c = back;
     c = lerp(c, lerp(deep, pale, bit.y) * (light * 1.4 + 0.25), bit.x * fade * 0.8);
     c = lerp(c, lerp(deep, pale, mid.y) * (light * 1.6 + 0.30), mid.x * fade * 0.9);
@@ -56,7 +56,7 @@ Out main(In i)
     // the ice glows: each shard by its own light, and a cold halo about where they fly
     float lifeGlow = (1.0 - k) * (1.0 - k), hr = (rad - (0.12 + 0.55 * o)) / 0.38;
     c += float3(0.45, 0.85, 1.0) * fade * (7.0 * big.x * big.y + 5.0 * mid.x * mid.y + 4.0 * bit.x) * (0.4 + 0.6 * lifeGlow);
-    c += float3(0.35, 0.75, 1.0) * 3.5 * exp(-hr * hr) * lifeGlow * (1.0 - smoothstep(0.80, 1.0, rad));
-    c += float3(0.6, 0.93, 1.0) * (light * 1.5 + 0.4) * (0.35 * ring + rays + (1.0 - smoothstep(0.0, 0.5, rad)) * saturate(1.0 - k * 4.5)) * (1.0 - smoothstep(0.92, 1.0, rad));
+    c += float3(0.35, 0.75, 1.0) * 3.5 * exp(-hr * hr) * lifeGlow * (1.0 - smoothstep(0.55, 0.90, rad));   // gone before the card's eight sides
+    c += float3(0.6, 0.93, 1.0) * (light * 1.5 + 0.4) * (0.35 * ring + rays + (1.0 - smoothstep(0.0, 0.5, rad)) * saturate(1.0 - k * 4.5)) * (1.0 - smoothstep(0.84, 0.92, rad));
     return hf_refract(i, c);
 }
