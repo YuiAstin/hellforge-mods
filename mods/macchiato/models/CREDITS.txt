@@ -1,0 +1,9 @@
+wa2000.glb, wa2000_mag.glb and textures/wa2000_*.png are based on "Walther WA 2000 Semi-auto Sniper Rifle"
+(https://sketchfab.com/3d-models/walther-wa-2000-semi-auto-sniper-rifle-d9d4b04eb0294e41b412184c9141c4e8)
+by DaLivelyGhost (https://sketchfab.com/DaLivelyGhost), licensed under CC BY 4.0
+(http://creativecommons.org/licenses/by/4.0/).
+
+Changes: its parts but the scope joined into one mesh (the magazine a second one), scaled to 1.13 m, turned to the game's axes
+with the grip where the game's rifles have it; its sixteen materials put on one sheet (512 x 512 each): its normal and
+roughness textures as the game's weapon material takes them, and its colours reduced to two zones, steel and wood.
+Built by models/src/wa2000_build.py.

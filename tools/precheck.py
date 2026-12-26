@@ -111,6 +111,9 @@ def all_icon_digests(skip_mod):
     return out
 
 
+SHARED_ICONS = {('macchiato', 'macchiato_frozen'), ('alva', 'alva_frozen')}   # one frozen mark for both kits
+
+
 def check_picture(r, what, path, others, want=(256, 256)):
     try:
         size, flat, alpha, digest = picture(path)
@@ -401,7 +404,8 @@ def check_skill_icons(r, mod, lua):
         if not os.path.exists(path):
             missing.append(i)
             continue
-        dig = check_picture(r, 'skill icons', path, others)
+        # a picture two kits share on purpose (Macchiato's frozen mark is Alva's: the same effect, Yui 2026-12-25)
+        dig = check_picture(r, 'skill icons', path, {} if (mod, i) in SHARED_ICONS else others)
         if dig and dig in seen:
             r.fail('skill icons', f'{i} is the same picture as {seen[dig]}')
         seen[dig] = i

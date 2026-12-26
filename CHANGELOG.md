@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-12-26: Macchiato 0.1.27 (first release, for HellForge 0.5), Lemuen 0.1.23 and Alva 0.2.17
+
+### Macchiato 0.1.27 (first release)
+
+- First release: Macchiato's kit from Girls' Frontline 2 (Makiatto, WA 2000), a sniper who freezes her target solid and breaks it with one shot.
+- Cold Precision Shot (Z): her next 3 rifle shots hit harder and chill what they hit. Enough cold makes an enemy Frozen: slowed, then held in place.
+- Professional Tactics (X): a staggering shot, and protection from the next explosions.
+- Absolute Mental Defense (C): a frost barrier around her. While it stands she shoots and chills any enemy that picks her as its target, and whoever breaks it is frozen solid.
+- A Frigid enemy only takes damage from an explosion or from her shot on a weak spot, for 8 times the damage. It shatters, and the damage shows as a number.
+- Battlefield Insight (passive): her rifle's shots on a Frozen or Frigid enemy pierce 3 levels more armour.
+- More cold on an enemy that is already frozen keeps it frozen.
+- Her WA 2000 is in the armory as a primary: heavy armour penetration, its own model and magazine. Her skills also work with any sniper, marksman or anti-materiel rifle.
+- Optional: a key that puts her WA 2000 in your support slot, so you can keep another primary. It has no key until you give it one on the options screen (F9).
+- T-Doll body: 1.5 times a Helldiver's health and twice the stamina. Running her stamina dry sets off a Hellbomb on her (a switch in the settings).
+- An enemy and its parts count as one enemy for her cold.
+- Co-op is built in and not yet tested with other players.
+- WA 2000 model by DaLivelyGhost (CC BY 4.0), fitted to the game's rifle.
+
+### Lemuen 0.1.23
+
+- New: pings mark. An enemy you ping with the game's own ping key is marked at once, and a squadmate's ping marks it for her too. Pinging it again while the ping still shows takes the mark away. Switches in lemuen.ini (`ping_mark`, `ping_friends`, `ping_again`); `mark_auto = 0` leaves pings as the only way to mark.
+- Fixed: an enemy and its parts get one mark, not two. A part belongs to the enemy it is attached to, so two enemies of a kind standing side by side no longer swap or share marks.
+- Fixed: Honesta Missio (X) holds enemies it used to miss: a tank's hull, and the enemy nearest her crosshair when the shot line passes through a gap (`hull_health`, `s2_assist`).
+- With 16 or more kits installed, she shows in the character picker.
+
+### Alva 0.2.17
+
+- Fixed: enemies no longer thaw while they stand in her cold. More cold on a frozen enemy keeps it frozen.
+- Changed: a frozen enemy is held in place, as Macchiato's are (Frozen Hold on the options screen, F9; `hold_share` in alva.ini).
+- With 16 or more kits installed, she shows in the character picker.
+
 ## 2026-12-24: No Resource Caps 0.2.0 (first release, for HellForge 0.5)
 
 - First release: hold up to 9,999,999 requisition, common, rare and super samples, and medals each. The game's own limits are 50,000, 500, 250, 100 and 250.

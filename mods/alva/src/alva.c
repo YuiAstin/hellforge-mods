@@ -37,7 +37,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.16"
+#define VERSION "0.2.17"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her chill bursts come often */
@@ -65,7 +65,7 @@ static float s_confEvery = 0.3f;
 static float s_chillHit = 10, s_chillBurst = 25, s_chillS3 = 20, s_chillShot = 15;
 static float s_fieldFreeze = 3, s_burstFieldRadius = 10, s_burstFieldSeconds = 6;   /* 0.2.2: 10 m, an EMS field's */
 static float s_frozenSeconds = 4, s_shatterMult = 8, s_stunBuildup = 200, s_slowBuildup = 60;
-static float s_holdShare = 0.98f;   /* 0.2.16: a frozen enemy is held, as Macchiato's Frigid ones (kitbase/kb_frozen.h) */
+static float s_holdShare = 0.98f;   /* 0.2.17: a frozen enemy is held, as Macchiato's Frigid ones (kitbase/kb_frozen.h) */
 static float s_s1Cd = 25, s_s1Seconds = 12, s_s1Range = 30, s_s1Reach = 150, s_s1Every = 0.4f;
 static int s_s1Round = 305;
 static float s_s2Cd = 18, s_s2Every = 0.25f, s_s2Spread = 3, s_s2FieldSeconds = 12, s_s2FieldRadius = 8, s_s2Cone = 10, s_s2Range = 150;
@@ -170,7 +170,7 @@ static int g_conf, g_prep;
 static double g_confAt = -100, g_pulseAt;
 static unsigned g_shatters;
 /* 0.1.5: the last shatter hits for the HUD's damage numbers: x, y, z, damage, sequence */
-/* (the shatter numbers' list is kitbase/kb_frozen.h's since 0.2.16) */
+/* (the shatter numbers' list is kitbase/kb_frozen.h's since 0.2.17) */
 static double g_shatterBonus;
 static unsigned g_casts[3], g_grants, g_intercepts, g_bursts, g_rounds, g_freezes, g_refunds;
 
@@ -1163,7 +1163,7 @@ static void FrozenFrame(void)
     }
     g_nfrozen = n;
 }
-/* 0.2.16: the frozen enemies are held almost still (kitbase/kb_frozen.h), as Macchiato's Frigid ones */
+/* 0.2.17: the frozen enemies are held almost still (kitbase/kb_frozen.h), as Macchiato's Frigid ones */
 static void HoldFrame(void)
 {
     uint32_t list[KB_HOLD_MAX];

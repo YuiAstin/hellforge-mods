@@ -1,0 +1,114 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "archives": [
+        "2404fa21fe49c32d"
+      ],
+      "resources": [
+        {
+          "texture": "textures/wa2000_base_data.png",
+          "name": "yui/macchiato/wa2000/base_data",
+          "format": "bc3"
+        },
+        {
+          "texture": [
+            "textures/wa2000_zones_0.png",
+            "textures/wa2000_zones_1.png"
+          ],
+          "name": "yui/macchiato/wa2000/id_masks",
+          "format": "rgba8"
+        },
+        {
+          "texture": "textures/wa2000_decals.png",
+          "name": "yui/macchiato/wa2000/decals",
+          "format": "bc3"
+        },
+        {
+          "type": "texture",
+          "copy": "0xBABD338977FAA2FF",
+          "name": "yui/macchiato/wa2000/lut",
+          "lut": {
+            "zonesFrom": 6,
+            "rows": {
+              "0": {
+                "0": [
+                  0.05,
+                  0.05,
+                  0.055
+                ]
+              },
+              "1": {
+                "0": [
+                  0.3,
+                  0.085,
+                  0.03
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "material",
+          "copy": "0xEAF72FD8AC9B4C64",
+          "name": "yui/macchiato/wa2000/m_body",
+          "textures": {
+            "base_data": "yui/macchiato/wa2000/base_data",
+            "id_masks_array": "yui/macchiato/wa2000/id_masks",
+            "material_lut": "yui/macchiato/wa2000/lut",
+            "decal_sheet": "yui/macchiato/wa2000/decals"
+          }
+        },
+        {
+          "model": "models/wa2000.glb",
+          "name": "yui/macchiato/wa2000",
+          "materials": {
+            "WA2000": "yui/macchiato/wa2000/m_body"
+          },
+          "physics": "0x03E67A19B07C6523"
+        },
+        {
+          "model": "models/wa2000_mag.glb",
+          "name": "yui/macchiato/wa2000_mag",
+          "materials": {
+            "WA2000": "yui/macchiato/wa2000/m_body"
+          },
+          "physics": "0x07D605BD50C98461"
+        }
+      ]
+    },
+    {
+      "package": "yui/macchiato/package",
+      "load": "session",
+      "resources": [
+        {
+          "shader": "refract",
+          "name": "yui/macchiato/frost_bubble",
+          "dxbc": "shaders/bubble.dxbc",
+          "mesh": {
+            "obj": "models/bubble.obj",
+            "yUp": false
+          }
+        },
+        {
+          "shader": "refract",
+          "name": "yui/macchiato/ice_burst",
+          "dxbc": "shaders/burst.dxbc",
+          "mesh": {
+            "obj": "models/burst_card.obj",
+            "yUp": true
+          }
+        },
+        {
+          "shader": "refract",
+          "name": "yui/macchiato/alert_tracer",
+          "dxbc": "shaders/tracer.dxbc",
+          "mesh": {
+            "obj": "models/burst_card.obj",
+            "yUp": true
+          }
+        }
+      ]
+    }
+  ]
+}

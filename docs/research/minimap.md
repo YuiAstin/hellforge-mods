@@ -126,7 +126,7 @@ takes `(system, senderPeer, type, pos*, entity, needsEntity, owner, arg, b2, b3)
   | `+0x14` | age, f32 |
   | `+0x18` | owner |
   | `+0x20` | entity |
-  | `+0x2C` | flags |
+  | `+0x1C` | flags |
   | `+0x34` | name text id |
   | `+0x38` | icon, u64 |
   | `+0x40` | icon kind: 1 atlas sprite; 2 a material and sprite, as StratagemInfo `+0xB0` uses |
