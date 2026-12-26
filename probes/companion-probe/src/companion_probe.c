@@ -15,7 +15,17 @@
  *
  * 0.1.1 (Yui: test it through the Game Bridge): the two keys also come from a file, since the bridge's keys go to the
  * game itself and not to Windows' key state: %LOCALAPPDATA%\HellForgeMods\companion-probe.txt holding
- * "<number> spawn" or "<number> remove", done once per number (a number already there at the start is skipped). */
+ * "<number> spawn" or "<number> remove", done once per number (a number already there at the start is skipped).
+ *   Played through the bridge: it exists (a body, 138 health, an inventory with its weapons, your look), stands idle,
+ *   takes a hit and dies, and goes when removed; no crash.
+ *
+ * 0.2.0, making it follow (nothing drives a Helldiver no player owns, so the probe does). File words "<number> follow
+ * <m>", m the way it is moved while more than 3 m from you (toward a point 2 m behind you), 0 off:
+ *   1  its velocity set toward you each frame (4.5 m/s): does the game walk it?
+ *   2  its position stepped each frame, velocity zero: it slides
+ *   3  as 2, with the jog event while it moves and idle when it stops
+ *   4  as 3, and its root turned to face the way it moves (the unit's local rotation)
+ * Its place is read from its unit now (0.1.x read none). Every 0.5 s: where it is, how far, and how fast it really went. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -30,7 +40,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.1"
+#define VERSION "0.2.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -42,6 +52,10 @@ static double g_pupSince, g_nextLine, g_callAt = -100;
 static int g_want, g_hits, g_lines;
 static double g_wantSince;
 
+static int g_follow, g_moving = -1;
+static float g_last[3];
+static double g_lastAt;
+static int PupPos(float p[3]) { uint32_t u = UnitOf(g_pup); return u && UnitNode(u, 0, p); }
 static uintptr_t InventoryRec(uint32_t e)
 {
     uintptr_t m = (uintptr_t)hf_global_InventoryManager(self), records;
@@ -55,16 +69,57 @@ static void Line(const char* why)
     float me[3], p[3] = {0, 0, 0};
     int32_t hp = -1;
     uint32_t life = 9, w[12] = {0};
-    int desc = Descriptor(g_pup, d), pos = EntityPos(g_pup, p), health = HealthOf(g_pup, &hp, &life);
+    int desc = Descriptor(g_pup, d), pos = PupPos(p), health = HealthOf(g_pup, &hp, &life);
+    double went = pos && g_lastAt > 0 && g_now > g_lastAt ? sqrt(Dist2(p, g_last)) / (g_now - g_lastAt) : 0;
+    if (pos) { memcpy(g_last, p, sizeof g_last); g_lastAt = g_now; }
     uint32_t unit = UnitOf(g_pup);
     uintptr_t inv = InventoryRec(g_pup);
     if (inv) ReadAt(inv, w, sizeof w);
     double dist = pos && PlayerPose(me, NULL) ? sqrt(Dist2(me, p)) : -1;
-    Log("%s (+%.1f s): entity %u: %s; unit %08X (object %p); at %.1f %.1f %.1f (%.1f m from you)%s; health %d, life %u%s; network %u; %d hits", why, g_now - g_pupSince, g_pup,
+    Log("%s (+%.1f s): entity %u: %s; unit %08X (object %p); at %.1f %.1f %.1f (%.1f m from you)%s; %.1f m/s, follow %d; health %d, life %u%s; network %u; %d hits", why, g_now - g_pupSince, g_pup,
         !desc ? "NO descriptor (gone)" : Quad(d) == AVATAR ? "a Helldiver" : "another resource now", unit, (void*)UnitObject(unit), (double)p[0], (double)p[1], (double)p[2], dist,
-        pos ? "" : " (no position)", hp, life, health ? "" : " (no health record)", g_pupNet, g_hits);
+        pos ? "" : " (no position)", went, g_follow, hp, life, health ? "" : " (no health record)", g_pupNet, g_hits);
     if (inv) Log("  inventory record: %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X", w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11]);
     else Log("  no inventory record");
+}
+typedef void (*AnimEventFn)(void*, uint32_t, uint32_t, int, int);
+static AnimEventFn g_anim;
+static void Anim(uint32_t event)
+{
+    void* mgr = (void*)Pointer(game + 0x3326DE8);
+    if (g_anim && mgr && g_pup) g_anim(mgr, g_pup, event, 0, 1);
+}
+static void FollowFrame(float dt)
+{
+    float me[3], aim[3], p[3];
+    if (!g_pup || !g_follow || !g_setPosition || !Alive(g_pup) || !PlayerPose(me, aim) || !PupPos(p)) return;
+    float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+    float goal[3] = {me[0], me[1], me[2]};
+    if (n > 0.01f) { goal[0] -= aim[0] / n * 2; goal[1] -= aim[1] / n * 2; }
+    float d[3] = {goal[0] - p[0], goal[1] - p[1], 0}, dist = sqrtf(d[0] * d[0] + d[1] * d[1]);
+    static int away;
+    if (dist > 3) away = 1; else if (dist < 1) away = 0;
+    float zero[3] = {0, 0, 0};
+    int moving = away && dist > 0.2f;
+    if (moving)
+    {
+        float sp = dist > 12 ? 7 : 4.5f, v[3] = {d[0] / dist * sp, d[1] / dist * sp, 0};
+        if (g_follow == 1) g_setVelocity(NULL, g_pup, v);
+        else
+        {
+            float to[3] = {p[0] + v[0] * dt, p[1] + v[1] * dt, p[2] + (me[2] - p[2]) * fminf(1, dt * 2)};
+            g_setPosition(NULL, g_pup, to);
+            g_setVelocity(NULL, g_pup, zero);
+        }
+        if (g_follow == 4)
+        {
+            HfFn_UnitSetLocalRotation rot = hf_fn_UnitSetLocalRotation(self);
+            float yaw = atan2f(-d[0], d[1]), q[4] = {0, 0, sinf(yaw / 2), cosf(yaw / 2)};
+            if (rot) rot(UnitOf(g_pup), 0, q);
+        }
+    }
+    if (g_follow >= 3 && moving != g_moving) { Anim(moving ? 0x6337D460u : 0xFF6F5373u); Log("  follow: %s", moving ? "jog" : "idle"); }
+    g_moving = moving;
 }
 static void SpawnFrame(void)
 {
@@ -108,7 +163,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static char g_file[MAX_PATH];
 static long long g_fileDone = -1;
-static int FileAsk(void)   /* 1 spawn, 2 remove, 0 nothing new */
+static int FileAsk(void)   /* 1 spawn, 2 remove, 0 nothing new; follow sets g_follow */
 {
     static double at;
     if (!g_file[0] || g_now < at) return 0;
@@ -117,13 +172,16 @@ static int FileAsk(void)   /* 1 spawn, 2 remove, 0 nothing new */
     char word[16] = "";
     long long n = -1;
     if (!f) { if (g_fileDone < 0) g_fileDone = 0; return 0; }
-    int got = fscanf(f, "%lld %15s", &n, word);
+    int arg = 0;
+    int got = fscanf(f, "%lld %15s %d", &n, word, &arg);
+    if (got == 3) got = 2;
     fclose(f);
     if (got != 2 || n < 0) { if (g_fileDone < 0) g_fileDone = 0; return 0; }
     if (g_fileDone < 0) { g_fileDone = n; return 0; }   /* what was there at the start */
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
+    if (!strcmp(word, "follow")) { g_follow = arg; g_moving = -1; g_pupSince = g_now; Log("follow %d", arg); return 0; }
     return !strcmp(word, "spawn") ? 1 : !strcmp(word, "remove") ? 2 : 0;
 }
 static void Tick(HfMod* mod, float dt, void* user)
@@ -153,7 +211,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     memcpy(prev, k, sizeof prev);
     SpawnFrame();
-    if (g_pup && g_now - g_pupSince < 20 && g_now >= g_nextLine) { g_nextLine = g_now + 0.5; Line("watch"); g_lines++; }
+    FollowFrame(dt);
+    if (g_pup && g_now - g_pupSince < 30 && g_now >= g_nextLine) { g_nextLine = g_now + 0.5; Line("watch"); g_lines++; }
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
@@ -163,6 +222,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     KbWorldInstall();
+    if (hf->code_matches(game + 0x808810, "48 89 5C 24 18 56 57 41 57 48 83 EC 20 3B 15")) g_anim = (AnimEventFn)(game + 0x808810);
     Log("ready: in a mission, Ctrl+Shift+O spawns a second Helldiver 3 m in front of you, Ctrl+Shift+L takes it away");
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
