@@ -38,7 +38,10 @@
  *
  * For tests without a throw: %LOCALAPPDATA%\HellForgeMods\shining.txt, one line "<number> call" (3 m in front of you)
  * "<number> remove", or "<number> hurt <health>" (your own Helldiver's health written down, to test her heals); a line
- * is done once, numbers rising. */
+ * is done once, numbers rising. Also "injure <health>", "armor", "beacon <stratagem type>" (that stratagem 25 m in
+ * front of you, with no beacon) and "drop <m>" (you, that far up in the air: a death for the Reinforce test).
+ *
+ * 0.7.0: her own stratagems (stratagems.h): four picks on her screen (F6), Resupply and Reinforce. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -54,7 +57,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.6.1"
+#define VERSION "0.7.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -74,6 +77,7 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
+static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6;
 
 static uint64_t g_res, g_bubbleRes;
 static uint32_t g_type;
@@ -175,6 +179,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -188,6 +193,8 @@ static void LoadSettings(void)
     }
     fclose(f);
 }
+
+#include "stratagems.h"
 
 /* ---- her arrival ----------------------------------------------------------------------------------------------- */
 static float g_callAt[3];
@@ -207,6 +214,7 @@ static void Fresh(void)
     g_creedUntil = g_fieldUntil = 0;
     g_creedReady = g_fieldReady = g_now + 3;
     g_protectReady = g_now + s_protectCd;
+    StratReset();
 }
 static void CallFrame(void)
 {
@@ -289,7 +297,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
         }
         return;
     }
-    if (!g_res || s->resource != g_res) return;
+    if (!g_res || s->resource != g_res) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
     if (atomic_load(&g_she) != s->entity) Fresh();
     atomic_store(&g_she, s->entity);
     if (s->authority) g_mine = 1;
@@ -305,7 +313,7 @@ static void Gone(const char* why)
     atomic_store(&g_sheKnown, 0);
     if (g_mine) atomic_store(&g_flags, 0);
     g_mine = 0;
-    g_sent = g_warps = g_darts = g_repairs = g_barriers = g_creeds = g_fields = 0;
+    g_sent = g_warps = g_darts = g_repairs = g_barriers = g_creeds = g_fields = g_calls = 0;
     g_healed = 0;
     if (hf->set_status) hf->set_status(self, "Shining is not out");
 }
@@ -313,6 +321,7 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfKillEvent* k = (const HfKillEvent*)info;
     if (k->victim && k->victim == atomic_load(&g_she)) Gone("is down");
+    DropFoe(k->victim);
     for (int i = 0; i < 8; i++) if (atomic_load(&g_divers[i].e) == k->victim) atomic_store(&g_divers[i].e, 0);
 }
 
@@ -641,7 +650,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -682,8 +691,14 @@ static void Tick(HfMod* mod, float dt, void* user)
     uint8_t running = 0;
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     int ask = FileAsk();
+    static double learnAt;
+    if (!atomic_load(&g_stKnown) && g_now >= learnAt) { learnAt = g_now + 2; StratLearn(); }
+    if (atomic_exchange(&g_loadoutDirty, 0)) LoadoutWrite();
     if (!g_inMission)
     {
+        memset(g_foe, 0, sizeof g_foe);
+        for (int i = 0; i < 8; i++) atomic_store(&g_downPeer[i], 0);
+        for (int i = 0; i < SLOTS + 2; i++) atomic_store(&g_slotWait[i], -1);
         if (atomic_load(&g_she)) Gone("left with the mission");
         for (int i = 0; i < 8; i++) { atomic_store(&g_divers[i].e, 0); g_divers[i].bubble = 0; g_divers[i].bubbleShown = 0; g_divers[i].barrierUntil = 0; g_divers[i].treating = 0; }
         g_call = 0;
@@ -740,6 +755,13 @@ static void Tick(HfMod* mod, float dt, void* user)
             BeaconTest(g_fileArg > 0 ? (uint32_t)g_fileArg : HF_STRATAGEM_ORBITAL_PRECISION_STRIKE, me, at);
         }
     }
+    /* a test's own death (Yui: "teleport the player up and have them take drop damage"): this machine's Helldiver put
+     * <m> up in the air */
+    if (ask == 8 && me && g_setPosition)
+    {
+        float p[3];
+        if (UnitPos(me, p)) { p[2] += (float)(g_fileArg > 0 ? g_fileArg : 60); g_setPosition(NULL, me, p); Log("test: you are %d m up", g_fileArg > 0 ? g_fileArg : 60); }
+    }
     if (ask == 5 && me && hf->injure) Log("test: an injury of %d to your chest: %d", g_fileArg, hf->injure(self, HF_LIMB_CHEST, g_fileArg));
     uint32_t she = atomic_load(&g_she);
     if (ask == 2 && she && g_mine) { Log("taken away: %s", KbRemoveEntity(she, g_res) ? "yes" : "refused"); Gone("was taken away"); she = 0; }
@@ -753,6 +775,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (g_sheHp <= 0 && g_now - g_sheSince > 2) { Gone("is down"); return; }
     SkillsFrame();
     FollowFrame(lead);
+    if (g_mine) StratFrame(lead);
     static double line;
     if (g_now >= line)
     {
@@ -842,6 +865,10 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     char local[MAX_PATH - 64];
     DWORD len = GetEnvironmentVariableA("LOCALAPPDATA", local, sizeof local);
     if (len && len < sizeof local) snprintf(g_file, sizeof g_file, "%s\\HellForgeMods\\shining.txt", local);
+    if (len && len < sizeof local) snprintf(g_loadoutFile, sizeof g_loadoutFile, "%s\\HellForgeMods\\shining-loadout.txt", local);
+    LoadoutRead();
+    if (s_menuKey >= 1) MenuStart();
+    if (hf_on_player_down(mod, OnPlayerDown, NULL, 0) || hf_on_player_spawn(mod, OnPlayerSpawn, NULL, 0)) Log("player events are unavailable: she will not reinforce");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     int ok = api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->subscribe(mod, HF_ON_MESSAGE, OnMessage, NULL, 0) && api->subscribe(mod, HF_ON_SHARE, OnShare, NULL, 0) &&
