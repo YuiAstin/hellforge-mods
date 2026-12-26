@@ -62,6 +62,12 @@
    "Extra share of damage she deals to a Frozen enemy (0.2: 20%)."
   ],
   [
+   "frozen_ap",
+   "Freeze",
+   "Armour Pierced on Cold Enemies",
+   "Extra armour penetration of her rifle's shots on a Frozen or Frigid enemy."
+  ],
+  [
    "chill_cold",
    "Freeze",
    "Cold Per Precision Hit",
@@ -168,6 +174,18 @@
    "Looks",
    "Burst Size",
    "How wide the burst is, times the enemy's height."
+  ],
+  [
+   "rifle_key",
+   "Rifle",
+   "WA 2000 on a Key",
+   "On: her rifle's key puts the WA 2000 in her support slot, and again gives her support weapon back (set the key in the .ini: key_rifle, V)."
+  ],
+  [
+   "rifle_key_cooldown",
+   "Rifle",
+   "WA 2000 Key Cooldown",
+   "Seconds before the rifle can be called again after it is put away or lost."
   ]
  ],
  "hidden": [

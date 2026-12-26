@@ -58,6 +58,8 @@ static const OpRow kOpRows[] = {
      "Metres Alert reaches farther while she is steady.", NULL, 1, OP_LIVE},
     {"frozen_bonus", "Freeze", "Frozen Bonus", OP_SLIDER, 0, 20, 0.1f,
      "Extra share of damage she deals to a Frozen enemy (0.2: 20%).", NULL, 1, OP_LIVE},
+    {"frozen_ap", "Freeze", "Armour Pierced on Cold Enemies", OP_SLIDER, 0, 10, 0.05f,
+     "Extra armour penetration of her rifle's shots on a Frozen or Frigid enemy.", NULL, 1, OP_LIVE},
     {"chill_cold", "Freeze", "Cold Per Precision Hit", OP_SLIDER, 0, 100, 0.5f,
      "Cold (of 100) a Cold Precision hit or an Alert shot adds to a Frozen enemy.", NULL, 1, OP_LIVE},
     {"chill_shot", "Freeze", "Cold Per Shot", OP_SLIDER, 0, 100, 0.5f,
@@ -94,5 +96,9 @@ static const OpRow kOpRows[] = {
      "Metres from the middle of the globe to its side.", NULL, 1, OP_LIVE},
     {"burst_size", "Looks", "Burst Size", OP_SLIDER, 0.3f, 5, 0.05f,
      "How wide the burst is, times the enemy's height.", NULL, 1, OP_LIVE},
+    {"rifle_key", "Rifle", "WA 2000 on a Key", OP_TOGGLE, 0, 1, 1,
+     "On: her rifle's key puts the WA 2000 in her support slot, and again gives her support weapon back (set the key in the .ini: key_rifle, V).", NULL, 1, OP_LIVE},
+    {"rifle_key_cooldown", "Rifle", "WA 2000 Key Cooldown", OP_FIELD, 0, 600, 1,
+     "Seconds before the rifle can be called again after it is put away or lost.", NULL, 1, OP_LIVE},
 };
 static const char* const kOpKeyLabels[3] = {"Cold Precision Shot", "Professional Tactics", "Absolute Mental Defense"};

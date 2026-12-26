@@ -37,9 +37,10 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.21"
+#define VERSION "0.1.22"
 #define BUILD "25480438"
 
+#define KB_KEYS 4   /* her three skills, and her rifle's key (rifle_key) */
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -54,6 +55,10 @@
 #include "kitbase/kb_settings.h"
 #include "kitbase/kb_options.h"
 #include "kitbase/kb_roster.h"
+/* kb_wield.h and kb_world.h both define ResOf (the same read); kb_wield's is renamed while it is included */
+#define ResOf ResOfWield
+#include "kitbase/kb_wield.h"
+#undef ResOf
 
 KB_ROSTER_EXPORTS(macchiato)
 KB_OPTIONS_EXPORTS(macchiato)
@@ -66,6 +71,9 @@ static int s_s2Conf = 4, s_confMax = 6;
 static float s_s3Cd = 45, s_barrier = 300, s_barrierSeconds = 20, s_alertRange = 27, s_alertDamage = 300, s_alertEvery = 2;
 static int s_alertPer = 2;
 static float s_insightWeak = 0.4f, s_frozenBonus = 0.2f, s_steadyHealth = 0.8f, s_insightRange = 3;
+static float s_frozenAp = 3;       /* Battlefield Insight: her rifle's shots on a Frozen or Frigid enemy pierce this much more armour */
+static int s_rifleKey = 0;         /* her WA 2000 on a key (call.h) */
+static float s_callCd = 30;
 static float s_frozenSeconds = 8, s_frigidSeconds = 5, s_shatterMult = 8, s_holdShare = 0.98f, s_stunBuildup = 200, s_slowBuildup = 60;
 static int s_waDamage = 380, s_waDurable = 120, s_waAp = 4, s_waMagazine = 5, s_waSpares = 12, s_waRpm = 180;
 static float s_waRecoil = 0.6f;
@@ -82,6 +90,7 @@ static const KbSetting kSettings[] = {
     KB_F("insight_weakspot", s_insightWeak, 0, 20), KB_F("steady_health", s_steadyHealth, 0, 1.01f), KB_F("insight_range", s_insightRange, 0, 100),
     KB_F("frozen_bonus", s_frozenBonus, 0, 20), KB_F("frozen_seconds", s_frozenSeconds, 0.5f, 60), KB_F("frigid_seconds", s_frigidSeconds, 0.5f, 60),
     KB_F("shatter_mult", s_shatterMult, 1, 50), KB_F("chill_cold", s_chillCold, 0, 100), KB_F("chill_shot", s_chillShot, 0, 100),
+    KB_F("frozen_ap", s_frozenAp, 0, 10), KB_I("rifle_key", s_rifleKey, 0, 1), KB_F("rifle_key_cooldown", s_callCd, 0, 600),
     KB_F("hold_share", s_holdShare, 0, 0.99f), KB_F("stun_buildup", s_stunBuildup, 0, 1000), KB_F("slow_buildup", s_slowBuildup, 0, 1000),
     KB_I("barrier_fx", s_barrierFx, 0, 1), KB_I("shatter_fx", s_shatterFx, 0, 1), KB_I("tracer_fx", s_tracerFx, 0, 1), KB_I("alert_sound", s_alertSound, 0, 1), KB_I("test_keys", s_testKeys, 0, 1), KB_F("bubble_size", s_bubbleSize, 0.5f, 4), KB_F("burst_size", s_burstSize, 0.3f, 5),
     KB_I("wa_damage", s_waDamage, 1, 100000), KB_I("wa_durable", s_waDurable, 0, 100000), KB_I("wa_ap", s_waAp, 0, 10), KB_I("wa_magazine", s_waMagazine, 1, 200),
@@ -94,6 +103,9 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
     fprintf(f, "; Macchiato %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
                "; combo (Shift+Q). The game still sees the keys too (Shift sprints, R reloads), so pick ones it leaves alone.\n"
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
+               "; rifle_key = 1: key_rifle puts her WA 2000 in her support slot (for a loadout without it), and again gives her a\n"
+               "; support weapon of her own kind back; rifle_key_cooldown s after it is put away or lost.\n"
+               "rifle_key = %d\nkey_rifle = %s\nrifle_key_cooldown = %g\n"
                "; Her skills and passives work with a sniper, marksman or anti-materiel rifle in hand; any_gun = 1: with any gun.\n"
                "any_gun = %d\n"
                "; Cold Precision Shot: cooldown; her next s1_shots shots that hit deal s1_mult times and freeze. Each gives a stack of Cold\n"
@@ -113,8 +125,9 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; The cold. Frozen (frozen_seconds): slowed (slow_buildup), and she deals frozen_bonus more to it. More cold on a Frozen\n"
                "; enemy, chill_cold a Cold Precision hit and chill_shot any other shot, makes it Frigid at 100: for frigid_seconds it\n"
                "; stands almost still (hold_share of its speed gone, a stun of stun_buildup) and shrugs off every hit but an explosion or\n"
-               "; her rifle on a weak spot: that one deals shatter_mult times and thaws it.\n"
-               "frozen_seconds = %g\nfrozen_bonus = %g\nchill_cold = %g\nchill_shot = %g\nfrigid_seconds = %g\nshatter_mult = %g\nhold_share = %g\nstun_buildup = %g\nslow_buildup = %g\n"
+               "; her rifle on a weak spot: that one deals shatter_mult times and thaws it. Her rifle's shots on a Frozen or Frigid enemy\n"
+               "; pierce frozen_ap more armour (her passive: its stability does not count).\n"
+               "frozen_seconds = %g\nfrozen_bonus = %g\nfrozen_ap = %g\nchill_cold = %g\nchill_shot = %g\nfrigid_seconds = %g\nshatter_mult = %g\nhold_share = %g\nstun_buildup = %g\nslow_buildup = %g\n"
                "; Her ice: barrier_fx the snow globe of her barrier (1 shown), shatter_fx the burst of a shattered enemy, tracer_fx the\n"
                "; white line and the blast of Alert's shot, and their sizes: the globe's radius in metres, the burst's width over its enemy's height.\n"
                "; alert_sound 1: each of Alert's shots is heard, as her rifle's.\n"
@@ -125,10 +138,10 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint. hellbomb_on_exhaustion 1 sets off a\n"
                "; Hellbomb on her if she runs her stamina dry (a T-Doll's price).\n"
                "hp_mult = 1.5\nstamina_mult = 2\nhellbomb_on_exhaustion = 1\n",
-            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_anyGun, (double)s_s1Cd, s_s1Shots, (double)s_s1Mult, (double)s_conviction, s_convictionMax,
+            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_rifleKey, s_keys[3].label, (double)s_callCd, s_anyGun, (double)s_s1Cd, s_s1Shots, (double)s_s1Mult, (double)s_conviction, s_convictionMax,
             (double)s_s2Cd, (double)s_s2Mult, (double)s_s2Stagger, (double)s_approachCut, s_s2Conf, s_confMax, (double)s_s3Cd, (double)s_barrier, (double)s_barrierSeconds,
             (double)s_alertRange, (double)s_alertDamage, s_alertPer, (double)s_alertEvery, (double)s_insightWeak, (double)s_steadyHealth, (double)s_insightRange,
-            (double)s_frozenSeconds, (double)s_frozenBonus, (double)s_chillCold, (double)s_chillShot, (double)s_frigidSeconds, (double)s_shatterMult, (double)s_holdShare,
+            (double)s_frozenSeconds, (double)s_frozenBonus, (double)s_frozenAp, (double)s_chillCold, (double)s_chillShot, (double)s_frigidSeconds, (double)s_shatterMult, (double)s_holdShare,
             (double)s_stunBuildup, (double)s_slowBuildup, s_barrierFx, s_shatterFx, s_tracerFx, s_alertSound, (double)s_bubbleSize, (double)s_burstSize, s_waDamage, s_waDurable, s_waAp, s_waMagazine, s_waSpares, s_waRpm, (double)s_waRecoil);
 }
 
@@ -149,6 +162,7 @@ static void HoldFrame(void)
 #include "fx.h"
 #include "cold.h"
 #include "rifle.h"
+#include "call.h"
 
 static void Confect(int n) { g_conf += n; if (g_conf > s_confMax) g_conf = s_confMax; if (g_conf < 0) g_conf = 0; }
 
@@ -414,6 +428,28 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     if (g_shattered) Shattered(d, "her rifle on a weak spot");
     NoteTarget(d);
 }
+/* Battlefield Insight: her rifle's shots on a Frozen or Frigid enemy pierce frozen_ap more armour, for the game's
+ * calculation of that hit and then put back (the kit base restores it), as the Executor's skill raises his (hit +0x9C,
+ * +0xA0, +0xA4: the penetration by impact angle). In GFL2 her shots ignore a Frozen target's stability. */
+static _Atomic unsigned g_pierced;
+static void HitBefore(KbHitCall* c)
+{
+    if (c->kind != KB_HIT_CALC || s_frozenAp <= 0 || !g_inMission || !kb_kit_on || !g_rifleHeld) return;
+    uint32_t me = atomic_load(&g_avatar);
+    uint8_t h[HIT_SIZE];
+    if (!me || !ReadAt((uintptr_t)c->hit, h, sizeof h)) return;
+    uint32_t kind = Word(h), target = Word(h + 0x20), dealer = Word(h + 0x80), owner = Word(h + 0x100);
+    if (!target || target == me || !(kind == 0 || kind == 1 || kind == 3)) return;
+    if (!(dealer == me || (owner == me && (!dealer || Mine(dealer))))) return;
+    if (!Frozen(target) && !Frigid(target)) return;
+    memcpy(c->saved, h + 0x9C, 12);
+    for (int k = 0; k < 3; k++) if (!(c->saved[k] >= 0 && c->saved[k] <= 12)) return;   /* not the reviewed layout */
+    float up[3];
+    for (int k = 0; k < 3; k++) up[k] = c->saved[k] + s_frozenAp;
+    memcpy((uint8_t*)c->hit + 0x9C, up, 12);
+    c->restore = 1;
+    if (atomic_fetch_add(&g_pierced, 1) < 3) Log("Battlefield Insight: a shot on a cold enemy (entity %u) pierces %.0f more armour (%.0f -> %.0f)", target, (double)s_frozenAp, (double)c->saved[0], (double)up[0]);
+}
 /* the hit code (kb_hits.h): the part each hit of hers met; and Professional Tactics' stagger */
 static void HitAfter(KbHitCall* c)
 {
@@ -543,6 +579,7 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 static void Reset(const char* why)
 {
     int start = !strcmp(why, "mission start");
+    g_w = W_IDLE; g_called = g_wNew = 0; g_callLeft = 0; memset(g_wGone, 0, sizeof g_wGone);   /* (her called rifle went with the mission) */
     if (start) KitDecide();
     if (g_casts[0] || g_casts[1] || g_casts[2])
         Log("%s: casts %u / %u / %u; %u Cold Precision hits, %u weak-spot hits, %u enemies Frigid, %u shattered, %u hits shrugged off, %u answered by Alert, %u barriers broken",
@@ -578,6 +615,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HitsInstall("own-blast guard");
     KbWorldInstall();
     KbHoldInstall();
+    if (!WieldPins()) Log("her rifle on its key: off (the inventory's code is not the reviewed one)");
     FxInstall();
     g_staminaOk = hf->code_matches(game + 0xA50E2D, "f3 42 0f 11 8c 11 54 78 54 00");
 }
@@ -681,13 +719,15 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (inMission != g_inMission) { Reset(inMission ? "mission start" : "mission end"); g_inMission = inMission; }
     if (!g_inMission || !kb_kit_on) return;
     MyItems();
-    static int prev[3];
-    static unsigned long long fired[3];
+    static int prev[4];
+    static unsigned long long fired[4];
+    CallFrame(dt);
     int focused = Focused(), presses = atomic_exchange(&g_bindPress, 0);
     int mods = focused ? ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? KM_SHIFT : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? KM_CTRL : 0) |
                          ((GetAsyncKeyState(VK_MENU) & 0x8000) ? KM_ALT : 0) : 0;
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 4; i++)
     {
+        if (i == 3 && !s_rifleKey) continue;
         int own = s_keys[i].vk == VK_SHIFT ? KM_SHIFT : s_keys[i].vk == VK_CONTROL ? KM_CTRL : s_keys[i].vk == VK_MENU ? KM_ALT : 0;
         int down = focused && (GetAsyncKeyState(s_keys[i].vk) & 0x8000) != 0 && (mods & ~own) == s_keys[i].mods;
         int press = (down && !prev[i]) || (presses >> i & 1);
@@ -696,7 +736,8 @@ static void Tick(HfMod* mod, float dt, void* user)
         fired[i] = GetTickCount64();
         if (i == 0) ColdPrecision();
         else if (i == 1) Tactics();
-        else MentalDefense();
+        else if (i == 2) MentalDefense();
+        else CallPress();
     }
     /* test_keys: J shows her three effects ahead of the camera, with no enemy needed (not F4: the armour system's panel) */
     static int f4;
@@ -756,7 +797,8 @@ static const KbOpSkill kSkills[] = {
         "enemies within {alert_range} m that pick her as their target. Whoever breaks it is frozen solid. Cooldown {s3_cooldown} s.", NULL},
     {-1, "FROZEN, THEN FRIGID", "A Frozen enemy is slowed and takes {frozen_bonus%} more from her. More of her cold makes it Frigid for {frigid_seconds} s: it "
         "stands almost still and shrugs off everything but an explosion or her shot on a weak spot, which deals {shatter_mult} times. "
-        "Her shots and Alert on a Frigid enemy start its {frigid_seconds} s over.", NULL},
+        "Her shots and Alert on a Frigid enemy start its {frigid_seconds} s over. Her rifle's shots on a Frozen or Frigid enemy pierce "
+        "{frozen_ap} more armour.", NULL},
     {-1, "BATTLEFIELD INSIGHT", "Weak spots take {insight_weakspot%} more from her rifle. Above {steady_health%} health she cannot be knocked down, and "
         "Alert reaches {insight_range} m farther.", NULL},
     {-1, "CONFECTANCE", "At {conf_max}, her next Cold Precision hit freezes its target solid at once.", NULL},
@@ -777,6 +819,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_key_names[0] = "key_s1";
     kb_key_names[1] = "key_s2";
     kb_key_names[2] = "key_s3";
+    kb_key_names[3] = "key_rifle";
+    ParseKey("V", &s_keys[3]);
     KB_SETTINGS(kSettings);
     KB_OPTIONS(kOptions);
     kb_option_after = OptionAfter;
@@ -784,6 +828,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_damage_taken = DamageTaken;
     kb_damage_dealt = DamageDealt;
     kb_hit_after = HitAfter;
+    kb_hit_before = HitBefore;
     kb_hellbomb_fired = HellbombFired;
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
