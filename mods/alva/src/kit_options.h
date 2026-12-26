@@ -54,6 +54,8 @@ static const OpRow kOpRows[] = {
      "Chill each Nix Requiem round puts on an enemy.", NULL, 1, OP_LIVE},
     {"stun_buildup", "Freeze", "Freeze Stun Strength", OP_FIELD, 0, 1000, 1,
      "How strong the stun is when an enemy freezes.", NULL, 1, OP_LIVE},
+    {"hold_share", "Freeze", "Frozen Hold", OP_SLIDER, 0, 0.99f, 0.01f,
+     "Share of its speed a frozen enemy loses.", NULL, 1, OP_LIVE},
     {"slow_buildup", "Freeze", "Chill Slow Strength", OP_FIELD, 0, 1000, 1,
      "How much each chill slows an enemy.", NULL, 1, OP_LIVE},
     {"chill_fx", "Freeze", "Chill Bursts", OP_TOGGLE, 0, 1, 1,

@@ -56,6 +56,7 @@ kitbase/                 source of truth (header-only)
                          back; magazines and backpack ammunition (W's King of Hearts, Hina's gun)
   kb_offhand.h           layer 2: a model in her other hand, hung on one of her joints by the engine's unit link
   kb_guard.h             layer 2: a hit on her before it lands: a share of it, a leap's landing, a fatal hit
+  kb_frozen.h            layer 2: frozen-solid enemies: the hold that keeps one almost still, and the shatter numbers (Alva, Macchiato)
   hud/bindings.lua       HUD: key bindings (Mod Bindings Menu) the always-show-cooldowns option and the roster picker
                          (both left off the Mod Options Menu when the options screen is there: its HUD row and character column)
   hud/list.lua           HUD: finding the open stratagem list to sit beside
