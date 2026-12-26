@@ -176,16 +176,10 @@
    "How wide the burst is, times the enemy's height."
   ],
   [
-   "rifle_key",
-   "Rifle",
-   "WA 2000 on a Key",
-   "On: her rifle's key puts the WA 2000 in her support slot, and again gives her support weapon back (its key is the last of Keys below: V)."
-  ],
-  [
    "rifle_key_cooldown",
    "Rifle",
-   "WA 2000 Key Cooldown",
-   "Seconds before the rifle can be called again after it is put away or lost."
+   "WA 2000 Key: Cooldown",
+   "Seconds before the rifle's key works again after the rifle is put away or lost."
   ]
  ],
  "hidden": [
@@ -207,6 +201,6 @@
   "Cold Precision Shot",
   "Professional Tactics",
   "Absolute Mental Defense",
-  "WA 2000 (with WA 2000 on a Key)"
+  "WA 2000 (into your support slot)"
  ]
 }

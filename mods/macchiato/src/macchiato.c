@@ -37,10 +37,10 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.23"
+#define VERSION "0.1.24"
 #define BUILD "25480438"
 
-#define KB_KEYS 4   /* her three skills, and her rifle's key (rifle_key) */
+#define KB_KEYS 4   /* her three skills, and her rifle's key (key_rifle) */
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -72,7 +72,6 @@ static float s_s3Cd = 45, s_barrier = 300, s_barrierSeconds = 20, s_alertRange =
 static int s_alertPer = 2;
 static float s_insightWeak = 0.4f, s_frozenBonus = 0.2f, s_steadyHealth = 0.8f, s_insightRange = 3;
 static float s_frozenAp = 3;       /* Battlefield Insight: her rifle's shots on a Frozen or Frigid enemy pierce this much more armour */
-static int s_rifleKey = 0;         /* her WA 2000 on a key (call.h) */
 static float s_callCd = 30;
 static float s_frozenSeconds = 8, s_frigidSeconds = 5, s_shatterMult = 8, s_holdShare = 0.98f, s_stunBuildup = 200, s_slowBuildup = 60;
 static int s_waDamage = 380, s_waDurable = 120, s_waAp = 4, s_waMagazine = 5, s_waSpares = 12, s_waRpm = 180;
@@ -90,7 +89,7 @@ static const KbSetting kSettings[] = {
     KB_F("insight_weakspot", s_insightWeak, 0, 20), KB_F("steady_health", s_steadyHealth, 0, 1.01f), KB_F("insight_range", s_insightRange, 0, 100),
     KB_F("frozen_bonus", s_frozenBonus, 0, 20), KB_F("frozen_seconds", s_frozenSeconds, 0.5f, 60), KB_F("frigid_seconds", s_frigidSeconds, 0.5f, 60),
     KB_F("shatter_mult", s_shatterMult, 1, 50), KB_F("chill_cold", s_chillCold, 0, 100), KB_F("chill_shot", s_chillShot, 0, 100),
-    KB_F("frozen_ap", s_frozenAp, 0, 10), KB_I("rifle_key", s_rifleKey, 0, 1), KB_F("rifle_key_cooldown", s_callCd, 0, 600),
+    KB_F("frozen_ap", s_frozenAp, 0, 10), KB_F("rifle_key_cooldown", s_callCd, 0, 600),
     KB_F("hold_share", s_holdShare, 0, 0.99f), KB_F("stun_buildup", s_stunBuildup, 0, 1000), KB_F("slow_buildup", s_slowBuildup, 0, 1000),
     KB_I("barrier_fx", s_barrierFx, 0, 1), KB_I("shatter_fx", s_shatterFx, 0, 1), KB_I("tracer_fx", s_tracerFx, 0, 1), KB_I("alert_sound", s_alertSound, 0, 1), KB_I("test_keys", s_testKeys, 0, 1), KB_F("bubble_size", s_bubbleSize, 0.5f, 4), KB_F("burst_size", s_burstSize, 0.3f, 5),
     KB_I("wa_damage", s_waDamage, 1, 100000), KB_I("wa_durable", s_waDurable, 0, 100000), KB_I("wa_ap", s_waAp, 0, 10), KB_I("wa_magazine", s_waMagazine, 1, 200),
@@ -103,9 +102,9 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
     fprintf(f, "; Macchiato %s. Keys: a letter, digit, F1-F24, Mouse3, Mouse4 or Mouse5, with Shift+, Ctrl+ or Alt+ in front for a\n"
                "; combo (Shift+Q). The game still sees the keys too (Shift sprints, R reloads), so pick ones it leaves alone.\n"
                "key_s1 = %s\nkey_s2 = %s\nkey_s3 = %s\n"
-               "; rifle_key = 1: key_rifle puts her WA 2000 in her support slot (for a loadout without it), and again gives her a\n"
-               "; support weapon of her own kind back; rifle_key_cooldown s after it is put away or lost.\n"
-               "rifle_key = %d\nkey_rifle = %s\nrifle_key_cooldown = %g\n"
+               "; key_rifle (none until you bind one): puts her WA 2000 in her support slot, for a loadout without it, and pressed\n"
+               "; again gives her a support weapon of her own kind back; rifle_key_cooldown s after it is put away or lost.\n"
+               "key_rifle = %s\nrifle_key_cooldown = %g\n"
                "; Her skills and passives work with a sniper, marksman or anti-materiel rifle in hand; any_gun = 1: with any gun.\n"
                "any_gun = %d\n"
                "; Cold Precision Shot: cooldown; her next s1_shots shots that hit deal s1_mult times and freeze. Each gives a stack of Cold\n"
@@ -138,7 +137,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; Her body: hp_mult times a Helldiver's health, stamina_mult times her sprint. hellbomb_on_exhaustion 1 sets off a\n"
                "; Hellbomb on her if she runs her stamina dry (a T-Doll's price).\n"
                "hp_mult = 1.5\nstamina_mult = 2\nhellbomb_on_exhaustion = 1\n",
-            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_rifleKey, s_keys[3].label, (double)s_callCd, s_anyGun, (double)s_s1Cd, s_s1Shots, (double)s_s1Mult, (double)s_conviction, s_convictionMax,
+            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_keys[3].label, (double)s_callCd, s_anyGun, (double)s_s1Cd, s_s1Shots, (double)s_s1Mult, (double)s_conviction, s_convictionMax,
             (double)s_s2Cd, (double)s_s2Mult, (double)s_s2Stagger, (double)s_approachCut, s_s2Conf, s_confMax, (double)s_s3Cd, (double)s_barrier, (double)s_barrierSeconds,
             (double)s_alertRange, (double)s_alertDamage, s_alertPer, (double)s_alertEvery, (double)s_insightWeak, (double)s_steadyHealth, (double)s_insightRange,
             (double)s_frozenSeconds, (double)s_frozenBonus, (double)s_frozenAp, (double)s_chillCold, (double)s_chillShot, (double)s_frigidSeconds, (double)s_shatterMult, (double)s_holdShare,
@@ -727,7 +726,7 @@ static void Tick(HfMod* mod, float dt, void* user)
                          ((GetAsyncKeyState(VK_MENU) & 0x8000) ? KM_ALT : 0) : 0;
     for (int i = 0; i < 4; i++)
     {
-        if (i == 3 && !s_rifleKey) continue;
+        if (!s_keys[i].vk) continue;   /* (her rifle's key, until it is bound) */
         int own = s_keys[i].vk == VK_SHIFT ? KM_SHIFT : s_keys[i].vk == VK_CONTROL ? KM_CTRL : s_keys[i].vk == VK_MENU ? KM_ALT : 0;
         int down = focused && (GetAsyncKeyState(s_keys[i].vk) & 0x8000) != 0 && (mods & ~own) == s_keys[i].mods;
         int press = (down && !prev[i]) || (presses >> i & 1);
@@ -820,7 +819,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     kb_key_names[1] = "key_s2";
     kb_key_names[2] = "key_s3";
     kb_key_names[3] = "key_rifle";
-    ParseKey("V", &s_keys[3]);
+    ParseKey("none", &s_keys[3]);   /* no key until the player binds one (V, 0.1.22's, is the game's stim) */
     KB_SETTINGS(kSettings);
     KB_OPTIONS(kOptions);
     kb_option_after = OptionAfter;

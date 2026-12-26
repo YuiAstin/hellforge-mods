@@ -1,4 +1,4 @@
-/* Her WA 2000 on a key (rifle_key = 1; off unless asked): for players who would rather not carry it in their loadout.
+/* Her WA 2000 on a key (key_rifle, bound to nothing until the player gives it one): for players who would rather not carry it in their loadout.
  * As Loreley's DSR-50: the key puts it in her support slot, the key again gives her a support weapon of her own kind
  * back. The swap is kitbase wield's: the rifle spawned at her feet with its package loaded, the inventory's take into
  * the slot (it drops what the slot held, removed after) and her switch request. */
@@ -61,7 +61,7 @@ static void CallBack(void)
 }
 static void CallPress(void)
 {
-    if (!s_rifleKey || g_now < g_wSwapAt + 1.5) return;   /* (a swap a moment ago: let it settle) */
+    if (g_now < g_wSwapAt + 1.5) return;   /* (a swap a moment ago: let it settle) */
     if (g_w == W_IDLE) CallOut();
     else if (g_w == W_HELD) CallBack();
 }
