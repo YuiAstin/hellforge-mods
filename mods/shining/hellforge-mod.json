@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.shining",
+  "name": "Shining",
+  "version": "0.1.0",
+  "description": "Shining from Arknights as a companion, not a kit. Her stratagem (Right Up Left Down Right) calls her to the beacon: she follows the nearest Helldiver and fights with a rifle. Faith: she heals Helldivers within 15 m every 2 s and mends injured limbs. Black Fiend's Protection: Helldivers near her take 20% less damage. Auto Protect: a hit that would bring one of them low raises a 4 s barrier instead (45 s each). She repairs herself out of combat. One at a time. She wears the SEAF trooper's body until her model pack exists. Co-op built in, not tested yet. Settings in shining.ini.",
+  "gameplay": true,
+  "code": {
+    "dll": "shining.dll",
+    "sdk": 17
+  }
+}
