@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.14.0"
+#define VERSION "0.15.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -1029,6 +1029,25 @@ static float DirectorSetup(void* hivemind, void* settings, float encounter, floa
     if (told != players && said != players + 1) { said = players + 1; Log("the director: %u Helldiver%s, told %u (she counts as one)", players, players == 1 ? "" : "s", told); }
     return o_directorSetup(hivemind, settings, encounter, guard, tech, told, g, kind);
 }
+/* 0.15.0: the squad's reinforcements too (Yui: "the editor can change the counts, could trace from there"). Traced from
+ * the Increased Reinforcement Budget booster, in Yui's private dump (offsets only): game.dll+0x8F3A20 answers the
+ * reinforcements one Helldiver brings (5, plus the booster's, then the mission's modifiers), and its two callers
+ * multiply that by the session's player count (the whole budget, and what is left of it). The count itself bounds
+ * loops over the players and is left alone: the answer per Helldiver is raised so that the product is one Helldiver
+ * more (5 for one becomes 10; for two, 8 each: 16 for the 15 of three). On every machine, since each works the number
+ * out for its own HUD. */
+typedef uint32_t (*PerDiverFn)(void* manager);
+static PerDiverFn o_perDiver;
+static uint32_t PerDiver(void* manager)
+{
+    static uint32_t said;
+    uint32_t each = o_perDiver(manager), players = 0;
+    uintptr_t session = Pointer(game + 0x3326468);
+    if (s_countAsPlayer < 0.5f || s_autoDrop < 0.5f || !each || !session || !ReadAt(session + 0x84, &players, 4) || !players || players > 8) return each;
+    uint32_t more = (each * (players + 1) + players - 1) / players;
+    if (said != each * 16 + players) { said = each * 16 + players; Log("reinforcements: %u for each of %u Helldiver%s (%u), answered %u each (%u): she counts as one", each, players, players == 1 ? "" : "s", each * players, more, more * players); }
+    return more;
+}
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
     size_t gs = 0, xs = 0;
@@ -1039,6 +1058,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     KbWorldInstall();
     if (hf->code_matches(game + 0x94C9C0, "40 53 55 56 57 41 55 41 56 41 57 48 81 EC 00 01 00 00") && !hf->hook(self, game + 0x94C9C0, (void*)DirectorSetup, (void**)&o_directorSetup)) Log("the director's set-up is hooked: she counts as a player");
     else Log("the director's set-up is not the reviewed code: she does not count as a player");
+    if (hf->code_matches(game + 0x8F3A20, "48 89 6C 24 18 57 48 83 EC 20 48 8B 05") && !hf->hook(self, game + 0x8F3A20, (void*)PerDiver, (void**)&o_perDiver)) Log("the reinforcement budget is hooked: she brings her share");
+    else Log("the reinforcement budget is not the reviewed code: it stays as it is");
     KbSpawnInstall();
     if (hf->code_matches(game + 0x699E40, "40 55 53 57 41 55 41 57 48 8d 6c 24 d0 48 81 ec 30 01 00 00") && !hf->hook(self, game + 0x699E40, (void*)AddStatus, (void**)&original_add))
         Log("status hook placed");
