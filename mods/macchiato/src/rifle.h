@@ -37,18 +37,8 @@ static void WaReady(HfMod* mod, HfEvent event, void* user)
         wd->recoil_drift_horizontal *= s_waRecoil; wd->recoil_drift_vertical *= s_waRecoil;
         wd->recoil_climb_horizontal *= s_waRecoil; wd->recoil_climb_vertical *= s_waRecoil;
     }
-    /* no paint on it: a paint puts the Diligence's colour table on its material, and its wood turns to the paint's metal */
-    uint32_t sc = 0;
-    uintptr_t cr = hf->component_record("WeaponCustomizationComponentData", g_waRes, &sc);
-    if (cr && sc >= sizeof(HfWeaponCustomization))
-    {
-        HfWeaponCustomization* c = (HfWeaponCustomization*)cr;
-        int off = 0;
-        for (int i = 0; i < 10; i++) if (c->defaults[2 * i] == 3) { Log("WA 2000: default paint %08x taken off", c->defaults[2 * i + 1]); c->defaults[2 * i] = c->defaults[2 * i + 1] = 0; off++; }
-        for (int i = 0; i < 10; i++) if (c->slots[i] == 3) { c->slots[i] = 0; off++; }
-        Log("WA 2000: no paint slot (%d entries off): it keeps its own walnut and steel", off);
-    }
-    else Log("WA 2000: its WeaponCustomization record was not found: paints recolour it");
+    /* its customization record is left whole: with the paint slot taken off it (0.1.14), the armory's customize screen
+     * crashed the game on opening (game.dll+0x149370c, reading a null) */
     if (!pw || !mag || !wd) Log("WA 2000: a record of its own is missing (rounds %d, magazine %d, handling %d): that part stays the Diligence's", pw != 0, mag != 0, wd != 0);
 }
 static void WaAdd(const HfApi* api, HfMod* mod)
