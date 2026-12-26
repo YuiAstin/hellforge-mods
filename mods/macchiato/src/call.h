@@ -44,11 +44,13 @@ static void CallOut(void)
     g_wSel = slots[7] >= 1 && slots[7] <= 3 ? slots[7] : 1;
     g_wOld = slots[2];
     g_wOldRes = ResOf(g_wOld);
-    if (!g_calledPkg && !LoadoutPackage(g_waRes, &g_calledPkg)) g_calledPkg = ~0ull;
+    /* its unit and its material are in the Diligence's bundle (hellforge-data.json), so the Diligence's package is the one
+     * to load: with another primary in her loadout the game does not have the WA 2000's unit (0.1.24 played: no rifle came) */
+    if (!g_calledPkg && !LoadoutPackage(UINT64_C(0x03e67a19b07c6523), &g_calledPkg) && !LoadoutPackage(g_waRes, &g_calledPkg)) g_calledPkg = ~0ull;
     g_wPkg = g_calledPkg == ~0ull ? 0 : g_calledPkg;
     g_w = W_PACKAGE;
     g_wAt = g_now + 8;
-    Log("her rifle on its key: out (her selection %u, her support weapon %u, %016llx)", g_wSel, g_wOld, (unsigned long long)g_wOldRes);
+    Log("her rifle on its key: out (her selection %u, her support weapon %u, %016llx; package %016llx)", g_wSel, g_wOld, (unsigned long long)g_wOldRes, (unsigned long long)g_wPkg);
 }
 static void CallBack(void)
 {
@@ -83,6 +85,8 @@ static void CallFrame(float dt)
         if (st == HF_PACKAGE_LOADING) { if (g_now > g_wAt) CallAbort("a package did not load"); break; }
         if (g_w == W_PACKAGE)
         {
+            /* the package is asked for: its unit may take a few frames more */
+            if (EntityLoaded(g_waRes) == 0 && g_now <= g_wAt) break;
             if (!(g_called = SpawnNear(g_waRes, "her WA 2000"))) { CallAbort("no rifle came"); break; }
             g_w = W_SPAWNED;
         }
