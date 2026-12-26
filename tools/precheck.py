@@ -111,7 +111,7 @@ def all_icon_digests(skip_mod):
     return out
 
 
-SHARED_ICONS = {('macchiato', 'macchiato_frozen')}
+SHARED_ICONS = {('macchiato', 'macchiato_frozen'), ('alva', 'alva_frozen')}   # one frozen mark for both kits
 
 
 def check_picture(r, what, path, others, want=(256, 256)):

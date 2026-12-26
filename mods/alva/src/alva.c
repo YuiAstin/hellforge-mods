@@ -37,13 +37,14 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.14"
+#define VERSION "0.2.17"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her chill bursts come often */
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_frozen.h"
 #include "kitbase/kb_allies.h"
 #include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
@@ -64,6 +65,7 @@ static float s_confEvery = 0.3f;
 static float s_chillHit = 10, s_chillBurst = 25, s_chillS3 = 20, s_chillShot = 15;
 static float s_fieldFreeze = 3, s_burstFieldRadius = 10, s_burstFieldSeconds = 6;   /* 0.2.2: 10 m, an EMS field's */
 static float s_frozenSeconds = 4, s_shatterMult = 8, s_stunBuildup = 200, s_slowBuildup = 60;
+static float s_holdShare = 0.98f;   /* 0.2.17: a frozen enemy is held, as Macchiato's Frigid ones (kitbase/kb_frozen.h) */
 static float s_s1Cd = 25, s_s1Seconds = 12, s_s1Range = 30, s_s1Reach = 150, s_s1Every = 0.4f;
 static int s_s1Round = 305;
 static float s_s2Cd = 18, s_s2Every = 0.25f, s_s2Spread = 3, s_s2FieldSeconds = 12, s_s2FieldRadius = 8, s_s2Cone = 10, s_s2Range = 150;
@@ -86,7 +88,7 @@ static const KbSetting kSettings[] = {
     KB_F("chill_s3", s_chillS3, 0, 100), KB_F("field_freeze_seconds", s_fieldFreeze, 0.1, 60), KB_F("burst_field_radius", s_burstFieldRadius, 0, 30),
     KB_F("burst_field_seconds", s_burstFieldSeconds, 0, 60),
     KB_F("frozen_seconds", s_frozenSeconds, 0, 60), KB_F("shatter_mult", s_shatterMult, 1, 50), KB_F("stun_buildup", s_stunBuildup, 0, 1000),
-    KB_F("slow_buildup", s_slowBuildup, 0, 1000),
+    KB_F("slow_buildup", s_slowBuildup, 0, 1000), KB_F("hold_share", s_holdShare, 0, 0.99f),
     KB_F("s1_cooldown", s_s1Cd, 0, 600), KB_F("s1_seconds", s_s1Seconds, 1, 120), KB_F("s1_range", s_s1Range, 1, 500),
     KB_F("s1_reach", s_s1Reach, 10, 1000), KB_F("s1_every", s_s1Every, 0.05, 10), KB_I("s1_round", s_s1Round, 1, 100000),
     KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("s2_every", s_s2Every, 0.05, 5), KB_F("s2_spread", s_s2Spread, 0, 30),
@@ -121,9 +123,9 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; A frozen enemy takes no damage except from an explosion (not EMS, anyone's): that hit deals shatter_mult times\n"
                "; its damage, once, and the enemy thaws; a shell's direct hit (an orbital's, a recoilless's) joins its blast. Snow fields (Frosted Echo's nitrogen field, and one of burst_field_radius m\n"
                "; for burst_field_seconds where each of its bursts lands) freeze an enemy standing in them in field_freeze_seconds,\n"
-               "; divided by how many fields overlap there.\n"
+               "; divided by how many fields overlap there. A frozen enemy stands almost still: hold_share of its speed is gone.\n"
                "chill_hit = %g\nchill_shot = %g\nchill_burst = %g\nchill_s3 = %g\nfield_freeze_seconds = %g\nburst_field_radius = %g\nburst_field_seconds = %g\n"
-               "frozen_seconds = %g\nshatter_mult = %g\nstun_buildup = %g\nslow_buildup = %g\n"
+               "frozen_seconds = %g\nshatter_mult = %g\nstun_buildup = %g\nslow_buildup = %g\nhold_share = %g\n"
                "; chill_fx 1: every chill on an enemy sets off a burst on it (chill_fx_explosion, 150: the EMS mortar's; it stuns too),\n"
                "; at most one per enemy each chill_fx_every s and chill_fx_rate a second in all. Her bursts spare her allies.\n"
                "chill_fx = %d\nchill_fx_explosion = %d\nchill_fx_every = %g\nchill_fx_rate = %g\n"
@@ -153,7 +155,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "hp_mult = 1.5\nstamina_mult = 2\nhellbomb_on_exhaustion = 1\n",
             VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_shieldAmount, (double)s_shieldRange, (double)s_shieldEvery,
             s_shieldOnCast, s_confMax, (double)s_confEvery, s_prepMax, (double)s_chillHit, (double)s_chillShot, (double)s_chillBurst,
-            (double)s_chillS3, (double)s_fieldFreeze, (double)s_burstFieldRadius, (double)s_burstFieldSeconds, (double)s_frozenSeconds, (double)s_shatterMult, (double)s_stunBuildup, (double)s_slowBuildup, s_chillFx, s_fxExplosion, (double)s_fxEvery, (double)s_fxRate, s_emsShell, (double)s_emsShellHeight,
+            (double)s_chillS3, (double)s_fieldFreeze, (double)s_burstFieldRadius, (double)s_burstFieldSeconds, (double)s_frozenSeconds, (double)s_shatterMult, (double)s_stunBuildup, (double)s_slowBuildup, (double)s_holdShare, s_chillFx, s_fxExplosion, (double)s_fxEvery, (double)s_fxRate, s_emsShell, (double)s_emsShellHeight,
             s_allyGuard, s_emsImmune, s_emsSt[0], s_emsSt[1], s_emsSt[2], s_emsSt[3], s_emsBoom[0], s_emsBoom[1],
             (double)s_s1Cd, (double)s_s1Seconds, (double)s_s1Range, (double)s_s1Reach, (double)s_s1Every, s_s1Round, (double)s_s2Cd,
             (double)s_s2Every, (double)s_s2Spread, (double)s_s2FieldSeconds, (double)s_s2FieldRadius, (double)s_s2Cone, (double)s_s2Range,
@@ -168,9 +170,7 @@ static int g_conf, g_prep;
 static double g_confAt = -100, g_pulseAt;
 static unsigned g_shatters;
 /* 0.1.5: the last shatter hits for the HUD's damage numbers: x, y, z, damage, sequence */
-#define SHATTER_RING 32
-static float g_shRing[SHATTER_RING][5];
-static volatile unsigned g_shSeq;
+/* (the shatter numbers' list is kitbase/kb_frozen.h's since 0.2.17) */
 static double g_shatterBonus;
 static unsigned g_casts[3], g_grants, g_intercepts, g_bursts, g_rounds, g_freezes, g_refunds;
 
@@ -409,7 +409,7 @@ static int FoeIndex(uint32_t e) { for (int k = 0; k < FOES; k++) if (e && g_foe[
 
 /* ---- Freezing Touch: chill, frozen, shatter ---------------------------------------------------------------------- */
 #define COLD 256
-typedef struct Cold { uint32_t e; float chill; double frozenUntil, at, fxAt;
+typedef struct Cold { uint32_t e; float chill; double frozenUntil, at, fxAt, stunAt;
                       /* 0.2.1: a shell's direct hit and its blast are one shatter (either order, same owner, 0.25 s) */
                       int shrug; uint32_t shrugOwner, shatterOwner; double shrugAt, shatterAt; } Cold;
 static Cold g_cold[COLD];
@@ -471,6 +471,7 @@ static void Freeze(uint32_t e, const char* why)
     c->at = g_now;
     c->chill = 0;
     c->frozenUntil = g_now + s_frozenSeconds;
+    c->stunAt = g_now;
     Status(e, HF_STATUS_STUN_LARGE, s_stunBuildup, "frozen (stun)");
     g_freezes++;
     static unsigned told;
@@ -483,7 +484,21 @@ static void Chill(uint32_t e, float amount, const char* why)
     Cold* c = ColdOf(e, 1);
     c->at = g_now;
     Status(e, HF_STATUS_FLAMER_SLOWED, s_slowBuildup, "chill (slow)");
-    if (c->frozenUntil > g_now) return;   /* (0.2.0: frozen is still: no bursts on it) */
+    if (c->frozenUntil > g_now)
+    {
+        /* 0.2.15: more cold on a frozen enemy keeps it frozen: its time starts over, and the stun that holds it is given
+         * again as the first runs out (0.2.14: the cold was dropped, and an enemy standing in her snow thawed every
+         * frozen_seconds and took field_freeze_seconds to freeze again). Still no bursts on it (0.2.0). */
+        c->frozenUntil = g_now + s_frozenSeconds;
+        if (g_now - c->stunAt >= s_frozenSeconds * 0.75)
+        {
+            c->stunAt = g_now;
+            Status(e, HF_STATUS_STUN_LARGE, s_stunBuildup, "frozen for longer (stun)");
+            static unsigned kept;
+            if (kept++ < 12) Log("Freezing Touch: entity %u stays frozen (%s)", e, why);
+        }
+        return;
+    }
     c->chill += amount;
     if (c->chill >= 100) Freeze(e, why);
     ChillFx(c, e);
@@ -911,10 +926,7 @@ static void ShatterNumber(HfDamageEvent* d, int before, const char* what)
     ScaleDamage(d, s_shatterMult);
     g_shatters++;
     g_shatterBonus += d->amount - before;
-    unsigned q = g_shSeq + 1;
-    float* r = g_shRing[q % SHATTER_RING];
-    r[0] = d->position[0]; r[1] = d->position[1]; r[2] = d->position[2]; r[3] = (float)d->amount; r[4] = (float)q;
-    g_shSeq = q;
+    KbShatterNote(d->position, (float)d->amount);
     static unsigned told;
     if (told++ < 20) Log("SHATTER: entity %u, %s (owner %u, kind %u) %d -> %d", d->target, what, d->owner, d->kind, before, d->amount);
 }
@@ -1034,6 +1046,7 @@ static void OnPlayer(HfMod* mod, const HfEventInfo* info, void* user)
 }
 static void Reset(const char* why)
 {
+    KbHoldFrame(NULL, 0, 0);   /* lets go of every enemy held */
     int start = !strcmp(why, "mission start");
     if (start) KitDecide();
     if (g_casts[0] || g_casts[1] || g_casts[2])
@@ -1078,6 +1091,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     HitsInstall("own-blast guard");
     StatusInstall();
+    KbHoldInstall();
     if (hf->code_matches(exe + 0x79F860, "33 c0 4c 8d 05 c7 b2 01 02 0f 1f 80 00 00 00 00 49 39 0c c0 74 0c ff c0 83 f8 04 75 f3") &&
         hf->code_matches(exe + 0x7F4590, "48 8b c4 f3 0f 11 58 20 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48"))
     {
@@ -1149,9 +1163,18 @@ static void FrozenFrame(void)
     }
     g_nfrozen = n;
 }
+/* 0.2.17: the frozen enemies are held almost still (kitbase/kb_frozen.h), as Macchiato's Frigid ones */
+static void HoldFrame(void)
+{
+    uint32_t list[KB_HOLD_MAX];
+    int n = 0;
+    for (int i = 0; i < COLD && n < KB_HOLD_MAX && g_inMission && kb_kit_on; i++) if (g_cold[i].e && g_cold[i].frozenUntil > g_now) list[n++] = g_cold[i].e;
+    KbHoldFrame(list, n, s_holdShare);
+}
 static void HudFrame(void)
 {
     FrozenFrame();
+    HoldFrame();
     g_shielded = AllyShielded(&g_total);
     KbAlly* a = AllyOf(atomic_load(&g_avatar));
     g_ownPool = a ? a->pool : 0;
@@ -1181,18 +1204,7 @@ HF_MOD_EXPORT int alva_frozen(unsigned version, float* out, int max)
 /* 0.1.5: the shatter hits since `after` (a sequence number), 5 floats each (x, y, z, damage, sequence); how many */
 HF_MOD_EXPORT int alva_shatters(unsigned version, unsigned after, float* out, int max)
 {
-    if (version != 1 || !out || max <= 0 || !g_inMission) return 0;
-    unsigned last = g_shSeq, first = after + 1;
-    if (last - after > SHATTER_RING) first = last - SHATTER_RING + 1;
-    int n = 0;
-    for (unsigned q = first; q != last + 1 && n < max; q++)
-    {
-        const float* r = g_shRing[q % SHATTER_RING];
-        if ((unsigned)r[4] != q) continue;
-        memcpy(out + 5 * n, r, 20);
-        n++;
-    }
-    return n;
+    return version == 1 && g_inMission ? KbShatters(after, out, max) : 0;
 }
 HF_MOD_EXPORT int alva_view(unsigned version, float* out)
 {
@@ -1290,7 +1302,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 static const KbOption kOptions[] = {
     {"shield_amount", &s_shieldAmount, NULL}, {"shield_range", &s_shieldRange, NULL}, {"shield_every", &s_shieldEvery, NULL},
     {"conf_max", NULL, &s_confMax}, {"shatter_mult", &s_shatterMult, NULL}, {"field_freeze_seconds", &s_fieldFreeze, NULL},
-    {"burst_field_radius", &s_burstFieldRadius, NULL}, {"burst_field_seconds", &s_burstFieldSeconds, NULL}, {"frozen_seconds", &s_frozenSeconds, NULL},
+    {"burst_field_radius", &s_burstFieldRadius, NULL}, {"burst_field_seconds", &s_burstFieldSeconds, NULL}, {"frozen_seconds", &s_frozenSeconds, NULL}, {"hold_share", &s_holdShare, NULL},
     {"s1_cooldown", &s_s1Cd, NULL}, {"s1_seconds", &s_s1Seconds, NULL}, {"s2_cooldown", &s_s2Cd, NULL}, {"s2_field_seconds", &s_s2FieldSeconds, NULL},
     {"s3_cooldown", &s_s3Cd, NULL}, {"s3_freeze_at", NULL, &s_s3FreezeAt}, {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
     {"hellbomb_on_exhaustion", NULL, &s_hellbomb},
@@ -1315,7 +1327,7 @@ static const KbOpSkill kSkills[] = {
         "cap.", NULL},
     {-1, "FREEZING TOUCH", "Her hits give Confectance (up to {conf_max}) and chill enemies. A fully chilled enemy freezes for "
         "{frozen_seconds} s. A frozen enemy only takes damage from explosions, and the first one deals "
-        "{shatter_mult} times.", NULL},
+        "{shatter_mult} times. More cold on it, her hits' or her snow's, keeps it frozen.", NULL},
     {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
         "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
 };
