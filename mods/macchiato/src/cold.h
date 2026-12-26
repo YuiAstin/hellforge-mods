@@ -18,9 +18,13 @@ typedef struct Cold
 } Cold;
 static Cold g_cold[COLD];
 static unsigned g_freezes, g_shatters, g_shrugged;
+/* an enemy's cold is its whole body's: a part that is an enemy of its own to the game (a tank's turret, a strider's guns)
+ * shares the cold of the enemy that carries it (kitbase/kb_parts.h), as Lemuen's marks do. Played without: each part
+ * froze, held and thawed apart. */
 static Cold* ColdOf(uint32_t e, int make)
 {
     Cold* free_ = NULL, *oldest = NULL;
+    if (e) e = WholeOf(e, ResOf(e));
     for (int i = 0; e && i < COLD; i++)
     {
         if (g_cold[i].e == e) return &g_cold[i];
