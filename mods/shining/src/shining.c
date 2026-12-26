@@ -1,27 +1,35 @@
 /* Shining (yui.shining): Shining from Arknights as a companion, not a kit. Call her in with her stratagem and she
  * walks with the squad as another body in the fight, and keeps it alive.
  *
- * What she is: a copy of the SEAF trooper (cha_battlefront_seaf) with a health record of her own. The trooper's own AI
- * walks, aims and fires; the mod only tells her where to go and does her medic's work. Until a Shining model pack
- * exists she wears the trooper's body and carries the trooper's rifle (a player's weapon in a trooper's hands breaks
- * its arms; her tags are the trooper's: a Helldiver tag on a trooper crashed another mod on reinforce).
+ * What she is: a copy of the SEAF squad's medic (battlefront_seaf_soldier_medic, entity 14453b8fcb040099) with a health
+ * record of her own. The medic's own AI walks, fights and stims hurt Helldivers with its stim pistol; the mod tells her
+ * where to go, sizes her heals and runs her skills. Until a Shining model pack exists she wears the medic's body.
  *
- * Her kit, after the operator's:
- *   Faith                     every `heal_every` s she heals each living Helldiver within `range` m of her by
- *                             `heal` of their full health, and mends one injured limb
- *   Black Fiend's Protection  Helldivers within `range` m of her take `guard` less damage
- *   Auto Protect              a hit that would take a Helldiver in range under `protect_below` of their health raises
- *                             a barrier on them instead: no damage for `protect_time` s, once per `protect_cooldown` s
- *                             for each of them
- *   herself                   `health` health; `repair` of it back each second once `repair_after` s have passed
- *                             without a hit
- * She follows the nearest living Helldiver (a spot 1.5 m beside them, sent every 0.5 s while more than 5 m away), and
- * one more than 40 m behind for 3 s is put 3 m from them. One Shining at a time: called again while she lives, she is
- * brought to the new beacon.
+ * Her heal (Yui: "she only heals via the stim pistol she's carrying ... base healing amount is 42 HP total"): a dart of
+ * hers on a Helldiver is the game's own stim status; the mod lets it run until it has given `stim_heal` health (times
+ * her skills' bonus), then ends the status and tops up the last points. In exchange she goes to the most hurt Helldiver
+ * first, not the nearest.
+ *
+ * Her skills (`skill` in shining.ini: 1, 2 or 3, or 4 for all three), all used by herself:
+ *   1 Creed         +`creed_bonus` healing for `creed_time` s, then `creed_cooldown` s; starts when a Helldiver near her is hurt
+ *   2 Auto Protect  charges in `protect_cooldown` s; her next dart also raises a barrier bubble on the Helldiver it heals,
+ *                   which takes `protect_pool` damage or lasts `protect_time` s
+ *   3 Creed Field   +`field_bonus` healing and +`field_armor` armour rating on Helldivers within `range` m of her (and on
+ *                   her) for `field_time` s, then `field_cooldown` s; starts when a Helldiver near her is hurt
+ *
+ * Herself: `health` health with her body parts' health raised to match (the medic's head has 75: one hit there killed
+ * her at 750 in 0.1.0), the Helldiver's own share of a blast (0.50, read from the Helldiver's health record at game
+ * start) and an armour rating of `armor` (100: the Helldiver's medium armour, no change). `repair` of her health back each
+ * second once `repair_after` s have passed without a hit.
+ * Armour rating to damage taken, from the community's table (helldivers.wiki.gg, Armor Rating Factors): 50 125%, 100
+ * 100%, 150 75%, 175 70%; past 175 the table ends, so the line goes on at its last slope down to `armor_floor`.
+ *
+ * She follows the Helldiver she is looking after (a spot beside them, sent every 0.5 s), and more than 40 m behind for
+ * 3 s she is put 3 m from them. One Shining at a time: called again while she lives, she is brought to the new beacon.
  *
  * Co-op (built in, not played yet): the beacon is told on the thrower's machine; a joined machine sends it to the host
- * and the host spawns her and walks her. Every machine finds her by her entity resource as she spawns, heals its own
- * Helldiver, and applies her protection to the hits it applies itself.
+ * and the host spawns her, walks her and runs her skills, sharing which are on (share_set). The machine that applies a
+ * dart's status or a hit to a Helldiver sizes the heal and applies the armour and the barrier.
  *
  * For tests without a throw: %LOCALAPPDATA%\HellForgeMods\shining.txt, one line "<number> call" (3 m in front of you)
  * or "<number> remove"; a line is done once, numbers rising. */
@@ -40,34 +48,63 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
 #include "kitbase/kb_spawn.h"
 
-#define SEAF UINT64_C(0x75F7E96AF7DCD303)
-#define MAGIC 0x314E4853u   /* "SHN1" */
+#define MEDIC UINT64_C(0x14453B8FCB040099)
+#define MAGIC 0x314E4853u    /* "SHN1": a joined player's beacon */
+#define MAGIC_S 0x324E4853u  /* "SHN2": the host's skill row */
+#define MAGIC_P 0x334E4853u  /* "SHN3": a joined machine used the Auto Protect charge */
+#define F_CREED 1u
+#define F_FIELD 2u
+#define F_PROTECT 4u   /* charged */
 
 /* settings (shining.ini beside the mod, read at game start) */
-static float s_range = 15, s_heal = 0.12f, s_healEvery = 2, s_guard = 0.2f, s_protectBelow = 0.35f, s_protectTime = 4, s_protectCooldown = 45;
-static float s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
-static int s_health = 900, s_limbs = 1;
+static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 20, s_creedCd = 42;
+static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
+static float s_armor = 100, s_allyArmor = 100, s_armorFloor = 0.25f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
+static int s_health = 900, s_skill = 4;
 
-static uint64_t g_res;          /* her entity resource */
-static uint32_t g_type;         /* her stratagem */
-static atomic_uint g_she;       /* her entity on this machine (0: not out) */
-static int g_mine;              /* this machine walks her (the host, or solo) */
+static uint64_t g_res, g_bubbleRes;
+static uint32_t g_type;
+static atomic_uint g_she;
+static int g_mine;              /* this machine walks her and runs her skills (the host, or solo) */
 static float g_shePos[3];
-static atomic_int g_sheNear;    /* her position is known this frame */
+static atomic_int g_sheKnown;
 static int32_t g_sheHp, g_sheMax;
 static double g_sheHurtAt, g_sheSince;
-static unsigned g_sent, g_warps, g_heals, g_mended, g_guarded, g_barriers, g_repairs;
+static unsigned g_sent, g_warps, g_darts, g_repairs, g_barriers, g_creeds, g_fields;
+static double g_healed;
 static int g_ready;
+/* her skills: the host's clocks, and the flags every machine goes by */
+static double g_creedUntil, g_creedReady, g_fieldUntil, g_fieldReady, g_protectReady;
+static atomic_uint g_flags;
+static uint32_t g_flagsShared = 0xFFFFFFFFu;
+/* her darts: the stim status's type (learnt from her first dart) and the game's status receivers */
+static atomic_uint g_stimType;
+static void* g_receivers;
+static HfFn_RemoveStatus g_removeStatus;
 
-/* the Helldivers this machine has seen spawn: where they are and their health, kept each frame for the damage hook */
-typedef struct Diver { atomic_uint e; float pos[3]; int32_t hp; int inRange; double barrierUntil, barrierReady; } Diver;
+typedef struct Diver
+{
+    atomic_uint e;
+    float pos[3];
+    int32_t hp;
+    int inRange;
+    double hurtAt;
+    /* a dart's heal being counted */
+    atomic_int dart;            /* a dart landed since the last frame */
+    int treating, lastTick;
+    double treatAt, budget, given;
+    /* Auto Protect's barrier */
+    double barrierUntil, pool;
+    uint32_t bubble;
+    int bubbleShown;
+} Diver;
 static Diver g_divers[8];
 static int32_t g_maxHp;
 
@@ -84,9 +121,17 @@ static int32_t MaxHealth(void)
     HfLiveValue v;
     memset(&v, 0, sizeof v);
     if (hf->get_live(self, AVATAR, &f, &v) && v.now.number >= 1 && v.now.number < 100000) g_maxHp = (int32_t)v.now.number;
-    return g_maxHp;
+    return g_maxHp > 0 ? g_maxHp : 138;
 }
 static int UnitPos(uint32_t e, float p[3]) { uint32_t u = UnitOf(e); return u && UnitNode(u, 0, p); }
+static int Has(int skill) { return s_skill == skill || s_skill == 4; }
+static float HealBonus(uint32_t flags) { return 1 + (flags & F_CREED ? s_creedBonus : 0) + (flags & F_FIELD ? s_fieldBonus : 0); }
+/* damage taken at an armour rating, 1 at 100 */
+static float ArmorFactor(float r)
+{
+    float f = r <= 150 ? 1 - (r - 100) * 0.005f : r <= 175 ? 0.75f - (r - 150) * 0.002f : 0.70f - (r - 175) * 0.002f;
+    return f < s_armorFloor ? s_armorFloor : f > 1.5f ? 1.5f : f;
+}
 
 /* ---- settings -------------------------------------------------------------------------------------------------- */
 static void LoadSettings(void)
@@ -99,10 +144,12 @@ static void LoadSettings(void)
     char line[160], key[48];
     float v;
     static const struct { const char* key; float* f; int* i; float lo, hi; } rows[] = {
-        {"range", &s_range, 0, 3, 60}, {"heal", &s_heal, 0, 0, 1}, {"heal_every", &s_healEvery, 0, 0.5f, 30}, {"guard", &s_guard, 0, 0, 0.9f},
-        {"protect_below", &s_protectBelow, 0, 0, 0.9f}, {"protect_time", &s_protectTime, 0, 0, 30}, {"protect_cooldown", &s_protectCooldown, 0, 1, 600},
+        {"range", &s_range, 0, 3, 60}, {"stim_heal", &s_stimHeal, 0, 1, 1000}, {"creed_bonus", &s_creedBonus, 0, 0, 10}, {"creed_time", &s_creedTime, 0, 1, 600},
+        {"creed_cooldown", &s_creedCd, 0, 0, 600}, {"protect_cooldown", &s_protectCd, 0, 1, 600}, {"protect_pool", &s_protectPool, 0, 1, 100000},
+        {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
+        {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"ally_armor", &s_allyArmor, 0, 0, 5000}, {"armor_floor", &s_armorFloor, 0, 0.05f, 1},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"health", 0, &s_health, 50, 20000}, {"heal_limbs", 0, &s_limbs, 0, 1}};
+        {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
         if (sscanf(line, " %47[a-z_] = %f", key, &v) != 2) continue;
@@ -127,6 +174,14 @@ static void HostCall(const float at[3], const char* whose)
     g_callSince = g_now;
     Log("%s beacon at %.1f %.1f %.1f", whose, (double)at[0], (double)at[1], (double)at[2]);
 }
+static void Fresh(void)
+{
+    g_sheSince = g_sheHurtAt = g_now;
+    g_sheHp = g_sheMax = 0;
+    g_creedUntil = g_fieldUntil = 0;
+    g_creedReady = g_fieldReady = g_now + 3;
+    g_protectReady = g_now + s_protectCd;
+}
 static void CallFrame(void)
 {
     if (!g_call) return;
@@ -140,10 +195,10 @@ static void CallFrame(void)
         return;
     }
     if (!g_res) { g_call = 0; return; }
-    int r = KbLoadFor(SEAF);
+    int r = KbLoadFor(MEDIC);
     if (r != HF_PACKAGE_RESIDENT)
     {
-        if (!r || g_now - g_callSince > 10) { Log("she cannot come: the trooper's package %s", r ? "did not load in 10 s" : "was refused"); g_call = 0; }
+        if (!r || g_now - g_callSince > 10) { Log("she cannot come: the medic's package %s", r ? "did not load in 10 s" : "was refused"); g_call = 0; }
         return;
     }
     g_call = 0;
@@ -151,8 +206,7 @@ static void CallFrame(void)
     if (!e) return;
     atomic_store(&g_she, e);
     g_mine = 1;
-    g_sheSince = g_sheHurtAt = g_now;
-    g_sheHp = g_sheMax = 0;
+    Fresh();
     Log("Shining is out: entity %u at %.1f %.1f %.1f", e, (double)at[0], (double)at[1], (double)at[2]);
 }
 typedef struct CallMsg { uint32_t magic; float at[3]; } CallMsg;
@@ -170,11 +224,23 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 static void OnMessage(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfMessageEvent* e = (const HfMessageEvent*)info;
+    uint32_t magic = 0;
+    if (!g_ready || e->bytes < 4 || Role() != HF_SESSION_HOST) return;
+    memcpy(&magic, e->data, 4);
+    if (magic == MAGIC_P && e->bytes == 4) { g_protectReady = g_now + s_protectCd; Log("co-op: a joined machine used the Auto Protect charge"); return; }
     CallMsg m;
-    if (!g_ready || e->bytes != sizeof m) return;
+    if (magic != MAGIC || e->bytes != sizeof m) return;
     memcpy(&m, e->data, sizeof m);
-    if (m.magic != MAGIC || !isfinite(m.at[0]) || !isfinite(m.at[1]) || !isfinite(m.at[2]) || Role() != HF_SESSION_HOST) return;
+    if (!isfinite(m.at[0]) || !isfinite(m.at[1]) || !isfinite(m.at[2])) return;
     HostCall(m.at, "a joined player's");
+}
+static void OnShare(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfShareEvent* s = (const HfShareEvent*)(const void*)info;
+    uint32_t w[2] = {0, 0};
+    if (s->key != MAGIC_S || g_mine) return;
+    if (s->bytes == sizeof w) memcpy(w, s->value, sizeof w);
+    atomic_store(&g_flags, w[0] == MAGIC_S ? w[1] : 0);
 }
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -188,25 +254,34 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
             if (e == s->entity) return;
             if (!e && at < 0) at = i;
         }
-        if (at >= 0) { memset(&g_divers[at], 0, sizeof g_divers[at]); atomic_store(&g_divers[at].e, s->entity); }
+        if (at >= 0)
+        {
+            uint32_t bubble = g_divers[at].bubble;
+            memset(&g_divers[at], 0, sizeof g_divers[at]);
+            g_divers[at].bubble = bubble;
+            atomic_store(&g_divers[at].e, s->entity);
+        }
         return;
     }
     if (!g_res || s->resource != g_res) return;
-    if (atomic_load(&g_she) != s->entity) { g_sheSince = g_sheHurtAt = g_now; g_sheHp = g_sheMax = 0; }
+    if (atomic_load(&g_she) != s->entity) Fresh();
     atomic_store(&g_she, s->entity);
     if (s->authority) g_mine = 1;
-    Log("Shining spawned here: entity %u, network %u, %s", s->entity, s->network, s->authority ? "this machine walks her" : "another machine walks her");
+    Log("Shining spawned here: entity %u, %s", s->entity, s->authority ? "this machine walks her" : "another machine walks her");
 }
 static void Gone(const char* why)
 {
     uint32_t she = atomic_load(&g_she);
     if (!she) return;
-    Log("Shining (entity %u) %s after %.0f s: sent to you %u times, put back %u; %u heals, %u limbs mended, %u hits softened, %u barriers, %u repairs", she, why, g_now - g_sheSince, g_sent, g_warps,
-        g_heals, g_mended, g_guarded, g_barriers, g_repairs);
+    Log("Shining (entity %u) %s after %.0f s: sent to you %u times, put back %u; %u darts, %.0f health given, %u Creeds, %u Creed Fields, %u barriers, %u repairs", she, why, g_now - g_sheSince, g_sent,
+        g_warps, g_darts, g_healed, g_creeds, g_fields, g_barriers, g_repairs);
     atomic_store(&g_she, 0);
-    atomic_store(&g_sheNear, 0);
+    atomic_store(&g_sheKnown, 0);
+    if (g_mine) atomic_store(&g_flags, 0);
     g_mine = 0;
-    g_sent = g_warps = g_heals = g_mended = g_guarded = g_barriers = g_repairs = 0;
+    g_sent = g_warps = g_darts = g_repairs = g_barriers = g_creeds = g_fields = 0;
+    g_healed = 0;
+    if (hf->set_status) hf->set_status(self, "Shining is not out");
 }
 static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -215,27 +290,170 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
     for (int i = 0; i < 8; i++) if (atomic_load(&g_divers[i].e) == k->victim) atomic_store(&g_divers[i].e, 0);
 }
 
-/* ---- each frame ------------------------------------------------------------------------------------------------ */
-/* the Helldivers: where they are, their health, whether she is near; the nearest living one to her (-1: none) */
+/* ---- her darts ------------------------------------------------------------------------------------------------- */
+/* A status's source: her, or one of the things she carries (spawned right after her: the next entity ids) */
+static int FromHer(uint32_t from)
+{
+    uint32_t she = atomic_load(&g_she);
+    return she && from && (from == she || ((from & 0x3FFFFF) > (she & 0x3FFFFF) && (from & 0x3FFFFF) <= (she & 0x3FFFFF) + 8 && ResOf(from) != AVATAR && !FoeKind(ResOf(from))));
+}
+typedef void (*AddStatusFn)(void*, uint32_t, uint32_t, uint32_t, float, uint32_t, uint64_t);
+static AddStatusFn original_add;
+static void AddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float buildup, uint32_t from, uint64_t z)
+{
+    g_receivers = m;
+    if (e && from != e && atomic_load(&g_she))
+        for (int i = 0; i < 8; i++)
+        {
+            Diver* d = &g_divers[i];
+            if (atomic_load(&d->e) != e) continue;
+            int hers = FromHer(from);
+            static atomic_uint told;
+            if (atomic_fetch_add(&told, 1) < 60) Log("  status %u on Helldiver %u: build-up %.1f, from %u%s", st, e, (double)buildup, from, hers ? ": HERS" : "");
+            if (hers)
+            {
+                if (!atomic_load(&g_stimType)) Log("her dart's status is type %u", st);
+                atomic_store(&g_stimType, st);
+                atomic_store(&d->dart, 1);
+            }
+            break;
+        }
+    original_add(m, e, st, r9, buildup, from, z);
+}
+static void EndTreatment(Diver* d, uint32_t e, const char* why)
+{
+    uint32_t st = atomic_load(&g_stimType);
+    d->treating = 0;
+    if (g_removeStatus && g_receivers && st) g_removeStatus(g_receivers, e, st);
+    double left = d->budget - d->given;
+    int32_t hp = 0, max = MaxHealth();
+    uint32_t life = 1;
+    if (left >= 1 && e == atomic_load(&g_avatar) && hf->heal && HealthOf(e, &hp, &life) && hp > 0 && hp < max)
+    {
+        float amount = fminf((float)left, (float)(max - hp));
+        if (amount >= 1 && Act("her dart's last points", hf->heal(self, amount))) { d->given += amount; g_healed += amount; }
+    }
+    Log("her dart on Helldiver %u: %.0f of %.0f health given (%s)", e, d->given, d->budget, why);
+}
+/* every heal of a Helldiver being treated counts against her dart's amount */
+static void OnHeal(HfMod* mod, const HfEventInfo* info, void* user)
+{
+    const HfHealEvent* h = (const HfHealEvent*)info;
+    for (int i = 0; i < 8; i++)
+    {
+        Diver* d = &g_divers[i];
+        if (atomic_load(&d->e) != h->entity || !d->treating) continue;
+        d->given += h->amount;
+        g_healed += h->amount;
+        if (h->amount > d->lastTick) d->lastTick = h->amount;
+        if (d->budget - d->given < d->lastTick) EndTreatment(d, h->entity, "her amount is reached");
+        return;
+    }
+}
+/* the bubble: a unit of the mod's, sized round the Helldiver */
+static void BubbleFrame(Diver* d, uint32_t e)
+{
+    int on = d->barrierUntil > g_now && d->pool > 0 && e && d->hp > 0;
+    HfFn_UnitSetUnitVisibility show = hf_fn_UnitSetUnitVisibility(self);
+    HfFn_UnitSetLocalPose pose = hf_fn_UnitSetLocalPose(self);
+    if (!on)
+    {
+        if (d->bubbleShown) { if (show && d->bubble) show(d->bubble, 0, 1); d->bubbleShown = 0; }
+        if (d->barrierUntil) Log("barrier on Helldiver %u: over (%s)", e, d->pool <= 0 ? "broken" : "its time ran out");
+        d->barrierUntil = 0;
+        return;
+    }
+    if (!d->bubble && g_bubbleRes) d->bubble = KbSpawnUnit(g_bubbleRes, d->pos);
+    if (!d->bubble || !show || !pose) return;
+    float r = 1.5f, l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f, r, r, r, 0};
+    pose(d->bubble, 0, l);
+    if (!d->bubbleShown) { show(d->bubble, 1, 1); d->bubbleShown = 1; }
+}
+/* the Helldivers: where they are, their health, her darts on them; the one she looks after (-1: none) */
 static int DiversFrame(void)
 {
-    int best = -1;
-    float bestD = 1e30f;
-    int known = atomic_load(&g_sheNear);
+    int best = -1, hurt = -1;
+    float bestD = 1e30f, worst = 0.95f;
+    int known = atomic_load(&g_sheKnown);
+    uint32_t flags = atomic_load(&g_flags);
+    int32_t max = MaxHealth();
     for (int i = 0; i < 8; i++)
     {
         Diver* d = &g_divers[i];
         uint32_t e = atomic_load(&d->e), life = 1;
+        int32_t was = d->hp;
         d->inRange = 0;
-        if (!e) continue;
-        if (ResOf(e) != AVATAR) { atomic_store(&d->e, 0); continue; }
-        if (!HealthOf(e, &d->hp, &life) || d->hp <= 0 || life != 0 || !UnitPos(e, d->pos)) { d->hp = 0; continue; }
-        if (!known) continue;
-        float d2 = Dist2(d->pos, g_shePos);
-        d->inRange = d2 <= s_range * s_range;
-        if (d2 < bestD) { bestD = d2; best = i; }
+        if (!e) { BubbleFrame(d, 0); continue; }
+        if (ResOf(e) != AVATAR) { atomic_store(&d->e, 0); BubbleFrame(d, 0); continue; }
+        if (!HealthOf(e, &d->hp, &life) || d->hp <= 0 || life != 0 || !UnitPos(e, d->pos)) { d->hp = 0; d->treating = 0; BubbleFrame(d, e); continue; }
+        if (d->hp < was) d->hurtAt = g_now;
+        if (known)
+        {
+            float d2 = Dist2(d->pos, g_shePos), part = (float)d->hp / (float)max;
+            d->inRange = d2 <= s_range * s_range;
+            if (d2 < bestD) { bestD = d2; best = i; }
+            if (part < worst && d2 < 60 * 60) { worst = part; hurt = i; }
+        }
+        if (atomic_exchange(&d->dart, 0) && (!d->treating || g_now - d->treatAt > 0.8))
+        {
+            d->treating = 1;
+            d->treatAt = g_now;
+            d->budget = s_stimHeal * HealBonus(flags);
+            d->given = 0;
+            if (d->lastTick < 1) d->lastTick = 8;
+            g_darts++;
+            Log("her dart on Helldiver %u (health %d of %d): %.0f health to give (x%.2f)", e, d->hp, max, d->budget, (double)HealBonus(flags));
+            if (Has(2) && (flags & F_PROTECT))
+            {
+                d->barrierUntil = g_now + s_protectTime;
+                d->pool = s_protectPool;
+                g_barriers++;
+                if (g_mine) g_protectReady = g_now + s_protectCd;
+                else { uint32_t p = MAGIC_P; hf->send(self, HF_TO_HOST, &p, sizeof p); atomic_fetch_and(&g_flags, ~F_PROTECT); }
+                Log("Auto Protect: a barrier on Helldiver %u: %.0f damage or %.0f s", e, (double)s_protectPool, (double)s_protectTime);
+            }
+        }
+        if (d->treating && g_now - d->treatAt > 6) EndTreatment(d, e, "6 s passed");
+        BubbleFrame(d, e);
     }
-    return best;
+    return hurt >= 0 ? hurt : best;
+}
+/* her skills' clocks: the machine that walks her */
+static void SkillsFrame(void)
+{
+    if (!g_mine) return;
+    int need = 0;
+    for (int i = 0; i < 8; i++) if (atomic_load(&g_divers[i].e) && g_divers[i].inRange && g_divers[i].hp > 0 && (g_divers[i].hp < MaxHealth() * 0.9f || g_now - g_divers[i].hurtAt < 3)) need = 1;
+    if (Has(1) && need && g_now >= g_creedReady && g_now >= g_creedUntil)
+    {
+        g_creedUntil = g_now + s_creedTime;
+        g_creedReady = g_creedUntil + s_creedCd;
+        g_creeds++;
+        Log("Creed: +%.0f%% healing for %.0f s", (double)s_creedBonus * 100, (double)s_creedTime);
+    }
+    if (Has(3) && need && g_now >= g_fieldReady && g_now >= g_fieldUntil)
+    {
+        g_fieldUntil = g_now + s_fieldTime;
+        g_fieldReady = g_fieldUntil + s_fieldCd;
+        g_fields++;
+        Log("Creed Field: +%.0f%% healing and +%.0f armour rating within %.0f m for %.0f s", (double)s_fieldBonus * 100, (double)s_fieldArmor, (double)s_range, (double)s_fieldTime);
+    }
+    uint32_t flags = (g_now < g_creedUntil ? F_CREED : 0) | (g_now < g_fieldUntil ? F_FIELD : 0) | (Has(2) && g_now >= g_protectReady ? F_PROTECT : 0);
+    atomic_store(&g_flags, flags);
+    if (flags != g_flagsShared && hf->share_set)
+    {
+        uint32_t w[2] = {MAGIC_S, flags};
+        if (Role() == HF_SESSION_HOST) hf->share_set(self, MAGIC_S, w, sizeof w);
+        g_flagsShared = flags;
+    }
+    static double next;
+    if (hf->set_status && g_now >= next)
+    {
+        char line[160];
+        next = g_now + 1;
+        snprintf(line, sizeof line, "Shining %d of %d%s%s%s", g_sheHp, g_sheMax, flags & F_CREED ? ", Creed on" : "", flags & F_FIELD ? ", Creed Field on" : "", flags & F_PROTECT ? ", Auto Protect charged" : "");
+        hf->set_status(self, line);
+    }
 }
 static void FollowFrame(int lead)
 {
@@ -245,7 +463,8 @@ static void FollowFrame(int lead)
     uint32_t she = atomic_load(&g_she);
     if (!g_mine || lead < 0 || g_now < next) return;
     next = g_now + 0.5;
-    const float* me = g_divers[lead].pos;
+    const Diver* who = &g_divers[lead];
+    const float* me = who->pos;
     float dx = me[0] - last[0], dy = me[1] - last[1], m = sqrtf(dx * dx + dy * dy), d2 = Dist2(me, g_shePos), way[2] = {1, 0};
     if (lead == lastLead && m > 0.4f && m < 10) { way[0] = dx / m; way[1] = dy / m; }
     else { float tx = me[0] - g_shePos[0], ty = me[1] - g_shePos[1], t = sqrtf(tx * tx + ty * ty); if (t > 0.1f) { way[0] = tx / t; way[1] = ty / t; } }
@@ -259,15 +478,16 @@ static void FollowFrame(int lead)
         if (g_setVelocity) g_setVelocity(NULL, she, zero);
         farSince = 0;
         g_warps++;
-        Log("she was %.0f m behind for 3 s: put 3 m from the Helldiver she follows", (double)d);
+        Log("she was %.0f m behind for 3 s: put 3 m from the Helldiver she looks after", (double)d);
         return;
     }
-    if (d2 < 25 || !g_setDest || !Walks(she)) return;
+    /* a hurt Helldiver: she comes within 3 m, where her pistol reaches for sure; otherwise she keeps within 5 m */
+    float keep = who->hp < MaxHealth() * 0.95f ? 3 : 5;
+    if (d2 < keep * keep || !g_setDest || !Walks(she)) return;
     float to[3] = {me[0] + way[0] * 0.5f - way[1] * 1.5f, me[1] + way[1] * 0.5f + way[0] * 1.5f, me[2]};
     g_setDest(NULL, she, to);
     g_sent++;
 }
-/* her own health: a hit restarts the wait; then `repair` of her full health a second, written to her live record */
 static void RepairFrame(void)
 {
     static double next;
@@ -288,61 +508,33 @@ static void RepairFrame(void)
     g_sheHp = to;
     g_repairs++;
 }
-/* Faith: this machine's own Helldiver */
-static void HealFrame(void)
-{
-    static double next;
-    if (g_now < next) return;
-    next = g_now + s_healEvery;
-    uint32_t me = atomic_load(&g_avatar), life = 1;
-    int32_t hp = 0, max = MaxHealth();
-    float pos[3];
-    if (!me || max <= 0 || !hf->heal || !HealthOf(me, &hp, &life) || hp <= 0 || life != 0 || !UnitPos(me, pos)) return;
-    if (Dist2(pos, g_shePos) > s_range * s_range) return;
-    if (hp < max && s_heal > 0)
-    {
-        float amount = fminf(s_heal * (float)max, (float)(max - hp));   /* never past the maximum: a heal over it crashed the game once */
-        if (amount >= 1 && Act("her heal", hf->heal(self, amount)))
-        {
-            g_heals++;
-            static unsigned told;
-            if (told++ < 20) Log("Faith: +%.0f (your health %d of %d)", (double)amount, hp, max);
-        }
-    }
-    if (!s_limbs || !hf->heal_limb || !hf->limb_state) return;
-    for (uint32_t l = HF_LIMB_HEAD; l <= HF_LIMB_RIGHT_LEG; l++)
-    {
-        HfLimbState st;
-        memset(&st, 0, sizeof st);
-        if (!hf->limb_state(self, me, l, &st) || !st.injured) continue;
-        if (Act("her limb mend", hf->heal_limb(self, l))) { g_mended++; Log("Faith: an injured limb mended"); }
-        break;
-    }
-}
-/* Black Fiend's Protection and Auto Protect: the hits this machine applies to a Helldiver near her (any thread) */
+/* the hits this machine applies: her armour, Creed Field's armour on Helldivers near her, and the barrier */
 static void OnDamagePre(HfMod* mod, HfDamagePreEvent* e, void* user)
 {
     HfDamageEvent* d = &e->damage;
-    if (!atomic_load(&g_she) || !atomic_load(&g_sheNear) || d->amount <= 0 || e->cancel) return;
+    uint32_t she = atomic_load(&g_she), flags = atomic_load(&g_flags);
+    if (!she || d->amount <= 0 || e->cancel || !d->target) return;
+    if (d->target == she)
+    {
+        float f = ArmorFactor(s_armor + (flags & F_FIELD ? s_fieldArmor : 0));
+        if (f != 1) { int32_t a = (int32_t)lroundf((float)d->amount * f); d->amount = a < 1 ? 1 : a; }
+        return;
+    }
     for (int i = 0; i < 8; i++)
     {
         Diver* p = &g_divers[i];
-        if (atomic_load(&p->e) != d->target || !d->target) continue;
-        if (!p->inRange || p->hp <= 0) return;
-        double now = g_now;
-        if (now < p->barrierUntil) { e->cancel = 1; return; }
-        int32_t max = g_maxHp > 0 ? g_maxHp : 138;
-        int32_t softened = (int32_t)lroundf((float)d->amount * (1 - s_guard));
-        if (s_protectTime > 0 && now >= p->barrierReady && (float)(p->hp - softened) < s_protectBelow * (float)max)
+        if (atomic_load(&p->e) != d->target) continue;
+        if (p->hp <= 0) return;
+        if ((flags & F_FIELD) && p->inRange)
         {
-            p->barrierUntil = now + s_protectTime;
-            p->barrierReady = now + s_protectCooldown;
-            e->cancel = 1;
-            g_barriers++;
-            Log("Auto Protect: a %d hit on Helldiver %u at %d health: barrier for %.0f s", d->amount, d->target, p->hp, (double)s_protectTime);
-            return;
+            int32_t a = (int32_t)lroundf((float)d->amount * ArmorFactor(s_allyArmor + s_fieldArmor) / ArmorFactor(s_allyArmor));
+            d->amount = a < 1 ? 1 : a;
         }
-        if (s_guard > 0 && softened < d->amount) { d->amount = softened < 1 ? 1 : softened; g_guarded++; }
+        if (p->barrierUntil > g_now && p->pool > 0)
+        {
+            if (d->amount <= p->pool) { p->pool -= d->amount; d->amount = 0; e->cancel = 1; }
+            else { d->amount -= (int32_t)p->pool; p->pool = 0; }
+        }
         return;
     }
 }
@@ -378,11 +570,10 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (!g_inMission)
     {
         if (atomic_load(&g_she)) Gone("left with the mission");
-        for (int i = 0; i < 8; i++) atomic_store(&g_divers[i].e, 0);
+        for (int i = 0; i < 8; i++) { atomic_store(&g_divers[i].e, 0); g_divers[i].bubble = 0; g_divers[i].bubbleShown = 0; g_divers[i].barrierUntil = 0; g_divers[i].treating = 0; }
         g_call = 0;
         return;
     }
-    /* this machine's own Helldiver is on the list even when its spawn was missed */
     uint32_t me = atomic_load(&g_avatar);
     if (me) { HfSpawnEvent s; memset(&s, 0, sizeof s); s.entity = me; s.resource = AVATAR; OnSpawn(mod, &s.info, NULL); }
     if (ask == 1 && Role() != HF_SESSION_JOINER)
@@ -400,31 +591,50 @@ static void Tick(HfMod* mod, float dt, void* user)
     CallFrame();
     she = atomic_load(&g_she);
     if (she && (ResOf(she) != g_res || !UnitPos(she, g_shePos))) { Gone("is gone"); she = 0; }
-    atomic_store(&g_sheNear, she != 0);
+    atomic_store(&g_sheKnown, she != 0);
     int lead = DiversFrame();
     if (!she) return;
     RepairFrame();
     if (g_sheHp <= 0 && g_now - g_sheSince > 2) { Gone("is down"); return; }
+    SkillsFrame();
     FollowFrame(lead);
-    HealFrame();
     static double line;
     if (g_now >= line)
     {
+        uint32_t flags = atomic_load(&g_flags);
         line = g_now + 5;
-        Log("she: health %d of %d, %.1f m from the Helldiver she follows; sent %u, put back %u; %u heals, %u hits softened, %u barriers, %u repairs", g_sheHp, g_sheMax,
-            lead >= 0 ? sqrt(Dist2(g_divers[lead].pos, g_shePos)) : -1.0, g_sent, g_warps, g_heals, g_guarded, g_barriers, g_repairs);
+        Log("she: health %d of %d, %.1f m from the Helldiver she looks after (health %d); sent %u, put back %u; %u darts, %.0f health given; %s%s%s", g_sheHp, g_sheMax,
+            lead >= 0 ? sqrt(Dist2(g_divers[lead].pos, g_shePos)) : -1.0, lead >= 0 ? g_divers[lead].hp : 0, g_sent, g_warps, g_darts, g_healed, flags & F_CREED ? "Creed " : "",
+            flags & F_FIELD ? "Field " : "", flags & F_PROTECT ? "Protect-charged" : "");
     }
 }
+/* a health record's numbers: parts every 0x228 bytes from +0x208 (name +0x60, armour +0xD8, health +0xE8) */
 static void HerNumbers(HfMod* mod, HfEvent event, void* user)
 {
     uint32_t stride = 0;
     uintptr_t h = g_res && hf->component_record ? hf->component_record("HealthComponentData", g_res, &stride) : 0;
-    uintptr_t base = hf->component_record ? hf->component_record("HealthComponentData", SEAF, &stride) : 0;
-    if (!h || h == base) { Log("her own health record is not there: the trooper's health"); return; }
+    uintptr_t base = hf->component_record ? hf->component_record("HealthComponentData", MEDIC, &stride) : 0;
+    uintptr_t diver = hf->component_record ? hf->component_record("HealthComponentData", AVATAR, &stride) : 0;
+    if (!h || h == base) { Log("her own health record is not there: the medic's numbers"); return; }
     int32_t hp = 0, top = s_health;
+    float share = 0, was = 0;
     ReadAt(h, &hp, 4);
     hf->write(h, &top, 4);
-    Log("her health: %d -> %d", hp, top);
+    int parts = 0;
+    for (int z = 0; z < 38 && hp > 0; z++)
+    {
+        uintptr_t zr = h + 0x208 + 0x228ull * z;
+        uint32_t name = 0;
+        int32_t zh = 0;
+        if (!ReadAt(zr + 0x60, &name, 4) || !name || !ReadAt(zr + 0xE8, &zh, 4) || zh <= 0 || zh > 100000) continue;
+        int32_t to = (int32_t)((long long)zh * top / hp);
+        hf->write(zr + 0xE8, &to, 4);
+        if (parts++ < 8) Log("  her part %d (%08x): health %d -> %d", z, name, zh, to);
+    }
+    ReadAt(h + 0x184, &was, 4);
+    if (diver && ReadAt(diver + 0x184, &share, 4) && share > 0 && share <= 1) hf->write(h + 0x184, &share, 4);
+    else share = was;
+    Log("her health: %d -> %d, %d parts raised with it; her share of a blast: %.2f (the Helldiver's; the medic's was %s)", hp, top, parts, (double)share, was > 1 ? "not set" : "set");
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
@@ -434,9 +644,16 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     KbWorldInstall();
+    KbSpawnInstall();
+    g_removeStatus = hf_fn_RemoveStatus(self);
+    if (hf->code_matches(game + 0x699E40, "40 55 53 57 41 55 41 57 48 8d 6c 24 d0 48 81 ec 30 01 00 00") && !hf->hook(self, game + 0x699E40, (void*)AddStatus, (void**)&original_add))
+        Log("status hook placed%s", g_removeStatus ? "" : " (RemoveStatus is not mapped: her darts heal the stim's full amount)");
+    else Log("the status hook could not be placed: her darts heal the stim's full amount, no barrier");
+    g_bubbleRes = hf->resource_hash("yui/shining/bubble");
     g_ready = 1;
-    Log("ready: her stratagem is %u; she heals %.0f%% every %.1f s within %.0f m, guards %.0f%%, barrier under %.0f%% for %.0f s", g_type, (double)s_heal * 100, (double)s_healEvery,
-        (double)s_range, (double)s_guard * 100, (double)s_protectBelow * 100, (double)s_protectTime);
+    Log("ready: her stratagem is %u; skill %d; a dart gives %.0f health; Creed +%.0f%% %.0f s / %.0f s; Auto Protect %.0f damage, %.0f s charge; Creed Field +%.0f%% and +%.0f armour (x%.2f damage) %.0f s / %.0f s",
+        g_type, s_skill, (double)s_stimHeal, (double)s_creedBonus * 100, (double)s_creedTime, (double)s_creedCd, (double)s_protectPool, (double)s_protectCd, (double)s_fieldBonus * 100,
+        (double)s_fieldArmor, (double)(ArmorFactor(s_allyArmor + s_fieldArmor) / ArmorFactor(s_allyArmor)), (double)s_fieldTime, (double)s_fieldCd);
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
@@ -447,7 +664,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     LoadSettings();
     static const char* const own[] = {"HealthComponentData", NULL};
     HfEntity she = {sizeof she};
-    she.base = SEAF;
+    she.base = MEDIC;
     she.name = "yui/shining/shining";
     she.own_components = own;
     g_res = api->add_entity(mod, &she);
@@ -457,7 +674,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     st.base = HF_STRATAGEM_ORBITAL_SMOKE_STRIKE;   /* a pickable base: she arrives in its smoke */
     st.name = "yui/shining/call";
     st.title = "Shining";
-    st.description = "Calls Shining to the beacon. She follows the squad, fights with a rifle, heals Helldivers near her, softens the hits they take and shields one about to fall. One at a time: called again, she comes to the new beacon.";
+    st.description = "Calls Shining to the beacon. She follows the squad, fights, and heals hurt Helldivers with her stim pistol; her skill makes her heals stronger, shields the one she heals, or armours everyone near her. One at a time: called again, she comes to the new beacon.";
     st.code = "RULDR";
     st.cooldown = s_cooldown;
     st.uses = -1;
@@ -469,8 +686,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (len && len < sizeof local) snprintf(g_file, sizeof g_file, "%s\\HellForgeMods\\shining.txt", local);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     int ok = api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
-             api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->subscribe(mod, HF_ON_MESSAGE, OnMessage, NULL, 0) &&
-             !hf_on_damage_pre(mod, OnDamagePre, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
+             api->subscribe(mod, HF_ON_STRATAGEM, OnStratagem, NULL, 0) && api->subscribe(mod, HF_ON_MESSAGE, OnMessage, NULL, 0) && api->subscribe(mod, HF_ON_SHARE, OnShare, NULL, 0) &&
+             api->subscribe(mod, HF_ON_HEAL, OnHeal, NULL, 0) && !hf_on_damage_pre(mod, OnDamagePre, NULL, 0) && api->on_game_thread(mod, Tick, NULL);
     if (!ok) Log("events or the game thread are unavailable");
     return 0;
 }
