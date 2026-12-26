@@ -1,17 +1,18 @@
 /* Her cold. Frozen: slowed (the flamer's slow), and her hits on it deal frozen_bonus more; more of her cold fills its chill.
- * Frigid: full, it stands almost still (hold.h) and shrugs off every hit but the one that shatters it: an explosion, or
+ * Frigid: full, it stands almost still (hold.h) and shrugs off every hit but the one that shatters it (her cold on it,
+ * shrugged off or not, starts its time over): an explosion, or
  * her rifle on a weak spot, for shatter_mult times its damage; that thaws it.
  *
  * Co-op: each machine keeps the same list. The one whose player froze or shattered an enemy tells the others (MsgCold); the
  * statuses go through the host (kb_act.h). */
 #define COLD 256
 #define MSG_COLD 0x3143434Du   /* "MCC1" */
-typedef struct { uint32_t net, state; float seconds; } MsgCold;   /* state 0 thawed, 1 Frozen, 2 Frigid */
+typedef struct { uint32_t net, state; float seconds; } MsgCold;   /* state 0 thawed, 1 Frozen, 2 Frigid, 3 Frigid for longer */
 typedef struct Cold
 {
     uint32_t e;
     float chill;
-    double frozenUntil, frigidUntil, at, frigidAt;
+    double frozenUntil, frigidUntil, at, frigidAt, toldAt;
     /* a shell's direct hit and its blast are one shatter (either order, same owner, 0.25 s), as on Alva */
     int shrug; uint32_t shrugOwner, shatterOwner; double shrugAt, shatterAt;
 } Cold;
@@ -49,11 +50,12 @@ static void ColdTell(uint32_t e, uint32_t state, float seconds)
 }
 static void ColdSet(uint32_t e, uint32_t state, float seconds)
 {
-    Cold* c = ColdOf(e, state != 0);
+    Cold* c = ColdOf(e, state == 1 || state == 2);
     if (!c) return;
     c->at = g_now;
     if (state == 1) c->frozenUntil = g_now + seconds;
     else if (state == 2) { c->frigidUntil = g_now + seconds; c->chill = 0; c->shrug = 0; }
+    else if (state == 3) { if (c->frigidUntil > g_now) c->frigidUntil = g_now + seconds; }
     else c->frigidUntil = c->frozenUntil = 0, c->chill = 0;
 }
 static void ColdMessage(uint64_t peer, uint32_t caster, const void* payload, uint32_t bytes)
@@ -62,7 +64,7 @@ static void ColdMessage(uint64_t peer, uint32_t caster, const void* payload, uin
     (void)peer; (void)caster; (void)bytes;
     memcpy(&m, payload, sizeof m);
     uint32_t e = EntityOfNet(m.net);
-    if (!e || FoeIndex(e) < 0 || m.state > 2 || !isfinite(m.seconds) || m.seconds < 0 || m.seconds > 60) return;
+    if (!e || FoeIndex(e) < 0 || m.state > 3 || !isfinite(m.seconds) || m.seconds < 0 || m.seconds > 60) return;
     if (m.state == 0) BurstEnemy(e);   /* (a thaw is only told when a hit shattered it) */
     ColdSet(e, m.state, m.seconds);
 }
@@ -84,11 +86,21 @@ static void MakeFrigid(uint32_t e, const char* why)
     static unsigned told;
     if (told++ < 20) Log("Frigid: entity %u for %.1f s (%s)", e, (double)s_frigidSeconds, why);
 }
-/* cold on an enemy: Frozen (again), and amount of 100 toward Frigid when it already was */
+/* cold on an enemy: Frozen (again), and amount of 100 toward Frigid when it already was; Frigid for longer when it is */
 static void Chill(uint32_t e, float amount, const char* why)
 {
     int32_t hp;
-    if (FoeIndex(e) < 0 || Frigid(e) || !HealthOf(e, &hp, NULL) || hp <= 0) return;
+    if (FoeIndex(e) < 0 || !HealthOf(e, &hp, NULL) || hp <= 0) return;
+    Cold* f = ColdOf(e, 0);
+    if (f && f->frigidUntil > g_now)
+    {
+        /* more cold on a Frigid enemy keeps it Frigid: its time starts over (told to the others twice a second at most) */
+        ColdSet(e, 3, s_frigidSeconds);
+        if (g_now - f->toldAt >= 0.5) { f->toldAt = g_now; ColdTell(e, 3, s_frigidSeconds); }
+        static unsigned kept;
+        if (kept++ < 10) Log("Frigid: entity %u for %.1f s more (%s)", e, (double)s_frigidSeconds, why);
+        return;
+    }
     int was = Frozen(e);
     Cold* c = ColdOf(e, 1);
     if (!was) c->chill = 0;

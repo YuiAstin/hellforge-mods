@@ -37,7 +37,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.18"
+#define VERSION "0.1.19"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -340,6 +340,8 @@ static void DamageSeen(HfDamagePreEvent* e, HfDamageEvent* d)
     if (FoeIndex(d->target) < 0) return;
     int what = ColdHit(e, d, HerShot(d) && WeakSpot(d));
     g_shattered = what == 2;
+    /* her shot on a Frigid enemy is shrugged off, and its cold still lands: Frigid starts over */
+    if (what == 1 && HerShot(d)) Later(d->target, DO_CHILL, s_chillShot, "her shot on it");
     if (what == 2 && !HerShot(d)) Shattered(d, d->kind == 4 ? "an explosion" : "a shell's direct hit");
 }
 static double g_boomAt = -10;
@@ -741,7 +743,8 @@ static const KbOpSkill kSkills[] = {
     {2, "ABSOLUTE MENTAL DEFENSE", "A Frost Barrier that takes {barrier_amount} damage, for {barrier_seconds} s at most. While it holds, she shoots and freezes "
         "enemies within {alert_range} m that pick her as their target. Whoever breaks it is frozen solid. Cooldown {s3_cooldown} s.", NULL},
     {-1, "FROZEN, THEN FRIGID", "A Frozen enemy is slowed and takes {frozen_bonus%} more from her. More of her cold makes it Frigid for {frigid_seconds} s: it "
-        "stands almost still and shrugs off everything but an explosion or her shot on a weak spot, which deals {shatter_mult} times.", NULL},
+        "stands almost still and shrugs off everything but an explosion or her shot on a weak spot, which deals {shatter_mult} times. "
+        "Her shots and Alert on a Frigid enemy start its {frigid_seconds} s over.", NULL},
     {-1, "BATTLEFIELD INSIGHT", "Weak spots take {insight_weakspot%} more from her rifle. Above {steady_health%} health she cannot be knocked down, and "
         "Alert reaches {insight_range} m farther.", NULL},
     {-1, "CONFECTANCE", "At {conf_max}, her next Cold Precision hit freezes its target solid at once.", NULL},

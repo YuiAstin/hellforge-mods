@@ -68,6 +68,11 @@ int main(void)
     m.seconds = NAN; m.state = 2; ColdMessage(0, 0, &m, sizeof m); CHECK(!Frigid(1), "nonsense refused");
     m.seconds = 5; m.net = 199; ColdMessage(0, 0, &m, sizeof m);
     CHECK(Hit(9, 7, 0, 10, 1, NULL) == 10, "an unknown target");
+    g_hp[2] = 1000; g_now += 20; MakeFrigid(3, "t"); g_now += 4; int sentBefore = g_sent; Chill(3, 30, "t");
+    CHECK(g_sent == sentBefore + 1 && g_lastState == 3, "more cold on a Frigid enemy is told");
+    g_now += 4; CHECK(Frigid(3), "and keeps it Frigid past its first time"); Chill(3, 30, "t"); Chill(3, 30, "t"); g_now += 0.1; Chill(3, 30, "t");
+    g_now += 4.8; CHECK(Frigid(3), "again"); g_now += 0.3; CHECK(!Frigid(3) && !Frozen(3), "then it ends");
+    m.net = 102; m.state = 3; m.seconds = 5; ColdMessage(0, 0, &m, sizeof m); CHECK(!Frigid(2), "a friend's 'longer' does not freeze a warm enemy");
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
