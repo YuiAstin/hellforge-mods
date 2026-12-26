@@ -37,7 +37,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.2.14"
+#define VERSION "0.2.15"
 #define BUILD "25480438"
 
 #define KB_OWN_SLOTS 32   /* her chill bursts come often */
@@ -409,7 +409,7 @@ static int FoeIndex(uint32_t e) { for (int k = 0; k < FOES; k++) if (e && g_foe[
 
 /* ---- Freezing Touch: chill, frozen, shatter ---------------------------------------------------------------------- */
 #define COLD 256
-typedef struct Cold { uint32_t e; float chill; double frozenUntil, at, fxAt;
+typedef struct Cold { uint32_t e; float chill; double frozenUntil, at, fxAt, stunAt;
                       /* 0.2.1: a shell's direct hit and its blast are one shatter (either order, same owner, 0.25 s) */
                       int shrug; uint32_t shrugOwner, shatterOwner; double shrugAt, shatterAt; } Cold;
 static Cold g_cold[COLD];
@@ -471,6 +471,7 @@ static void Freeze(uint32_t e, const char* why)
     c->at = g_now;
     c->chill = 0;
     c->frozenUntil = g_now + s_frozenSeconds;
+    c->stunAt = g_now;
     Status(e, HF_STATUS_STUN_LARGE, s_stunBuildup, "frozen (stun)");
     g_freezes++;
     static unsigned told;
@@ -483,7 +484,21 @@ static void Chill(uint32_t e, float amount, const char* why)
     Cold* c = ColdOf(e, 1);
     c->at = g_now;
     Status(e, HF_STATUS_FLAMER_SLOWED, s_slowBuildup, "chill (slow)");
-    if (c->frozenUntil > g_now) return;   /* (0.2.0: frozen is still: no bursts on it) */
+    if (c->frozenUntil > g_now)
+    {
+        /* 0.2.15: more cold on a frozen enemy keeps it frozen: its time starts over, and the stun that holds it is given
+         * again as the first runs out (0.2.14: the cold was dropped, and an enemy standing in her snow thawed every
+         * frozen_seconds and took field_freeze_seconds to freeze again). Still no bursts on it (0.2.0). */
+        c->frozenUntil = g_now + s_frozenSeconds;
+        if (g_now - c->stunAt >= s_frozenSeconds * 0.75)
+        {
+            c->stunAt = g_now;
+            Status(e, HF_STATUS_STUN_LARGE, s_stunBuildup, "frozen for longer (stun)");
+            static unsigned kept;
+            if (kept++ < 12) Log("Freezing Touch: entity %u stays frozen (%s)", e, why);
+        }
+        return;
+    }
     c->chill += amount;
     if (c->chill >= 100) Freeze(e, why);
     ChillFx(c, e);
@@ -1315,7 +1330,7 @@ static const KbOpSkill kSkills[] = {
         "cap.", NULL},
     {-1, "FREEZING TOUCH", "Her hits give Confectance (up to {conf_max}) and chill enemies. A fully chilled enemy freezes for "
         "{frozen_seconds} s. A frozen enemy only takes damage from explosions, and the first one deals "
-        "{shatter_mult} times.", NULL},
+        "{shatter_mult} times. More cold on it, her hits' or her snow's, keeps it frozen.", NULL},
     {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
         "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
 };
