@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.15.0"
+#define VERSION "0.16.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -80,10 +80,11 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 30, s_countAsPlayer = 1;
+static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 static int g_up[5], g_upShared, g_hostPromo = 3, g_missionFresh = 1, g_rejoin;
-static double g_returnAt, g_podUntil;
+static double g_returnAt, g_podUntil, g_herDownAt;
+static unsigned g_selfDarts;
 static uint32_t g_podCargoE;
 static float g_podAt[3];
 static int BareCall(int type, const float at[3]);
@@ -194,7 +195,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -328,6 +329,16 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfStratagemEvent* e = (const HfStratagemEvent*)info;
     if (g_ready) StratSeen(e->type, e->position);
+    /* a Reinforce while she is down brings her back with it: her pod 5 m from the beacon */
+    if (g_ready && e->type == 124 && g_herDownAt && !atomic_load(&g_she) && !g_call && !g_podUntil && Role() != HF_SESSION_JOINER)
+    {
+        float at[3] = {e->position[0] + 5, e->position[1], e->position[2]};
+        Log("a Reinforce while she is down (%.0f s): she comes back with it", g_now - g_herDownAt);
+        g_herDownAt = 0;
+        g_returnAt = 0;
+        g_rejoin = 0;
+        HostCall(at, "the Reinforce's");
+    }
     /* her own type is her hellpod now, called by the mod only: nothing to do when it activates */
 }
 static void OnMessage(HfMod* mod, const HfEventInfo* info, void* user)
@@ -386,7 +397,9 @@ static void Gone(const char* why)
 {
     uint32_t she = atomic_load(&g_she);
     if (!she) return;
-    if (g_mine && strstr(why, "down") && s_returnAfter > 0.5f) g_returnAt = g_now + s_returnAfter;   /* she drops in again */
+    /* 0.16.0 (Yui: "the player has to call in reinforcement to revive her if she's down"): down, she waits for a
+     * Reinforce (OnStratagem); return_after is only the net under it, should none come */
+    if (g_mine && strstr(why, "down")) { g_herDownAt = g_now; g_returnAt = s_returnAfter > 0.5f ? g_now + s_returnAfter : 0; }
     Log("Shining (entity %u) %s after %.0f s: sent to you %u times, put back %u; %u darts, %.0f health given, %u Creeds, %u Creed Fields, %u barriers, %u repairs", she, why, g_now - g_sheSince, g_sent,
         g_warps, g_darts, g_healed, g_creeds, g_fields, g_barriers, g_repairs);
     atomic_store(&g_she, 0);
@@ -679,6 +692,37 @@ static void RepairFrame(void)
     if (hp > g_sheMax) g_sheMax = hp;
     if (hp < g_sheHp) g_sheHurtAt = g_now;
     g_sheHp = hp;
+    /* 0.16.0 (Yui: "we need her to be able to heal herself"): under self_heal_at of her health she gives herself a
+     * dart, the same health a Helldiver gets from one (her skills' bonus with it), in five parts over 1.4 s, and not
+     * again for self_heal_every seconds */
+    {
+        static double selfNext, tickAt;
+        static float left, part;
+        static uint32_t who;
+        if (who != she) { who = she; left = 0; selfNext = 0; }
+        if (g_mine && left <= 0 && s_selfHealAt > 0 && g_sheMax > 0 && hp < s_selfHealAt * (float)g_sheMax && g_now >= selfNext)
+        {
+            uint32_t flags = (g_now < g_creedUntil ? F_CREED : 0) | (g_now < g_fieldUntil ? F_FIELD : 0);
+            /* the share of her own health that a dart is of a Helldiver's (34 of her 810 moved nothing in 0.16.0's test) */
+            left = s_stimHeal * HealBonus(flags) * (MaxHealth() > 1 ? (float)g_sheMax / MaxHealth() : 1);
+            part = left / 5;
+            tickAt = g_now;
+            selfNext = g_now + s_selfHealEvery;
+            g_selfDarts++;
+            Log("she stims herself at %d of %d: %.0f health to give (x%.2f)", hp, g_sheMax, (double)left, (double)HealBonus(flags));
+        }
+        if (g_mine && left > 0 && g_now >= tickAt)
+        {
+            uintptr_t rec1 = HealthRec(she);
+            float give = left < part ? left : part;
+            int32_t to = hp + (int32_t)lroundf(give);
+            if (to > g_sheMax) to = g_sheMax;
+            tickAt = g_now + 0.28;
+            left -= give;
+            if (rec1 && to > hp && !hf->write(rec1 + 20, &to, 4)) g_sheHp = hp = to;
+            if (hp >= g_sheMax) left = 0;
+        }
+    }
     if (!g_mine || g_now < next) return;
     next = g_now + 1.0;
     if (hp >= g_sheMax || s_repair <= 0 || g_now - g_sheHurtAt < s_repairAfter) return;
@@ -744,7 +788,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -839,8 +883,8 @@ static void Tick(HfMod* mod, float dt, void* user)
         static uint32_t lastMe;
         float p[3], aim[3];
         if (me != lastMe) { lastMe = me; stillSince = 0; }
-        if (g_missionFresh) { g_missionFresh = 0; dropped = 0; stillSince = 0; g_rejoin = 0; g_returnAt = 0; g_podUntil = 0; }
-        if (g_returnAt && g_now >= g_returnAt) { g_returnAt = 0; if (!atomic_load(&g_she)) { g_rejoin = 1; Log("she drops in again"); } }
+        if (g_missionFresh) { g_missionFresh = 0; dropped = 0; stillSince = 0; g_rejoin = 0; g_returnAt = 0; g_podUntil = 0; g_herDownAt = 0; }
+        if (g_returnAt && g_now >= g_returnAt) { g_returnAt = 0; if (!atomic_load(&g_she)) { g_rejoin = 1; g_herDownAt = 0; Log("no Reinforce came for her in %.0f s: she drops in again", (double)s_returnAfter); } }
         if (((s_autoDrop > 0.5f && !dropped) || g_rejoin) && me && Role() != HF_SESSION_JOINER && g_ready && g_res && !atomic_load(&g_she) && !g_call && !g_podUntil && PlayerPose(p, aim))
         {
             if (!stillSince || fabsf(p[2] - lastZ) > 0.6f) { stillSince = g_now; lastZ = p[2]; }
@@ -937,6 +981,14 @@ static void Tick(HfMod* mod, float dt, void* user)
     BallFrame();
     if (ask == 5 && me && hf->injure) Log("test: an injury of %d to your chest: %d", g_fileArg, hf->injure(self, HF_LIMB_CHEST, g_fileArg));
     uint32_t she = atomic_load(&g_she);
+    /* the test file's "<number> wound <health>": her health set to it; "<number> fall": she goes down, as if killed */
+    if (ask == 15 && she && g_mine && g_fileArg > 0)
+    {
+        uintptr_t rec = HealthRec(she);
+        int32_t to = g_fileArg;
+        Log("test: her health set to %d: %s", to, rec && !hf->write(rec + 20, &to, 4) ? "yes" : "refused");
+    }
+    if (ask == 16 && she && g_mine) { Log("test: she falls: %s", KbRemoveEntity(she, g_res) ? "yes" : "refused"); Gone("is down (the test's)"); she = 0; }
     if (ask == 2 && she && g_mine) { Log("taken away: %s", KbRemoveEntity(she, g_res) ? "yes" : "refused"); Gone("was taken away"); she = 0; }
     CallFrame();
     PodFrame();

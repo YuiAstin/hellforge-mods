@@ -18,6 +18,7 @@
  * resupply_every s; a Reinforce when a Helldiver has been down for reinforce_after s and nobody else has called one.
  * Each has the game's own cooldown and uses per mission. */
 #include "stratagem_names.h"
+#include "items.h"
 #define NSTRAT ((int)(sizeof kStrats / sizeof kStrats[0]))
 #define SLOTS 4
 #define SLOT_RESUPPLY 4
@@ -115,6 +116,33 @@ static void LoadoutWrite(void)
 }
 
 /* A slot's stratagem changed (or the mission is new): its row's numbers, and nothing loaded yet. */
+/* The ship's own numbers (0.16.0; Yui: "her call-in times and stratagem cooldown need to be from the player's numbers
+ * because they share the same ship"). From Yui's private dump (offsets only): the loadout screen's Cooldown, Call-in
+ * and Uses lines are worked out by three functions that start from the row and apply the ship's modules and the
+ * operation's effects: game.dll+0x8796A0 (cooldown), +0x879900 (call-in time at a place) and +0x879550 (uses), each
+ * (the session's manager at game+0x33264F8, no player, the type, ...), as that screen calls them. Game thread. */
+static float ShipCooldown(int type, float fallback)
+{
+    uintptr_t m = Pointer(game + 0x33264F8);
+    if (!m || !hf->code_matches(game + 0x8796A0, "48 8B C4 48 83 EC 78 0F 29 70 D8 44 0F 29 40 B8 48 89 58 08")) return fallback;
+    float v = ((float (*)(void*, void*, uint32_t, char, char))(game + 0x8796A0))((void*)m, NULL, (uint32_t)type, 0, 0);
+    return v >= 1 && v < 3600 ? v : fallback;
+}
+static float ShipCallIn(int type, const float at[3], float fallback)
+{
+    uintptr_t m = Pointer(game + 0x33264F8);
+    float place[4] = {at[0], at[1], at[2], 0};
+    if (!m || !hf->code_matches(game + 0x879900, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83")) return fallback;
+    float v = ((float (*)(void*, void*, uint32_t, const float*, uint32_t))(game + 0x879900))((void*)m, NULL, (uint32_t)type, place, 0);
+    return v >= 0 && v < 600 ? v : fallback;
+}
+static int ShipUses(int type, int fallback)
+{
+    uintptr_t m = Pointer(game + 0x33264F8);
+    if (!m || !hf->code_matches(game + 0x879550, "40 53 55 56 57 41 56 48 81 EC 40 0A 00 00")) return fallback;
+    int v = ((int (*)(void*, void*, uint32_t, char))(game + 0x879550))((void*)m, NULL, (uint32_t)type, 0);
+    return v > 0 && v < 1000 ? v : fallback;
+}
 static void SlotSet(int i, int type)
 {
     Slot* s = &g_slot[i];
@@ -131,16 +159,18 @@ static void SlotSet(int i, int type)
     ReadAt(row + 0x3C, &delivery, 4);
     ReadAt(row + 0x50, &uses, 4);
     if (!(s->cooldown >= 5 && s->cooldown < 3600)) s->cooldown = 60;
+    float rowCooldown = s->cooldown;
+    s->cooldown = ShipCooldown(type, s->cooldown);
     s->barrage = delivery == 5;
-    s->uses = i >= SLOTS || uses == 0xFFFFFFFFu || uses > 1000 ? -1 : (int)uses;
+    s->uses = i >= SLOTS || uses == 0xFFFFFFFFu || uses > 1000 ? -1 : ShipUses(type, (int)uses);
     /* an Eagle's uses are per rearm: when they are spent she waits the Eagle Rearm's time and has them again */
     s->eagle = delivery == 0;
     s->usesMax = s->uses;
     s->rearm = 150;
-    if (s->eagle) { uintptr_t rr = StratRow(HF_STRATAGEM_EAGLE_REARM); if (rr) ReadAt(rr + 0x68, &s->rearm, 4); if (!(s->rearm >= 10 && s->rearm < 3600)) s->rearm = 150; }
+    if (s->eagle) { uintptr_t rr = StratRow(HF_STRATAGEM_EAGLE_REARM); if (rr) ReadAt(rr + 0x68, &s->rearm, 4); if (!(s->rearm >= 10 && s->rearm < 3600)) s->rearm = 150; s->rearm = ShipCooldown((int)HF_STRATAGEM_EAGLE_REARM, s->rearm); }
     s->readyAt = g_now + 4 + i * 2;
     s->loadSince = g_now;
-    Log("slot %d: %s (type %d): delivery %u, cooldown %.0f s, uses %d", i + 1, StratName(type), type, delivery, (double)s->cooldown, s->uses);
+    Log("slot %d: %s (type %d): delivery %u, cooldown %.0f s (its row %.0f), uses %d (its row %d)%s", i + 1, StratName(type), type, delivery, (double)s->cooldown, (double)rowCooldown, s->uses, (int)uses, s->eagle ? ", an Eagle" : "");
     s->want = i != SLOT_RESUPPLY;   /* her equipment comes with her; a Resupply waits for its moment */
 }
 /* One package of a stratagem: 2 in, 1 coming, 0 cannot be had. HellForge's load_package takes only the packages its own
@@ -190,9 +220,15 @@ static int SlotLoad(Slot* s)
     uint32_t count = 0;
     int all = 1;
     if (!row) return 0;
+    int checked = 0;
+    char said[400];
+    size_t sn = 0;
+    said[0] = 0;
     if (ReadAt(row + 0xA8, &pkg, 8) && pkg && pkg != ~0ull)
     {
         int r = PackageIn(pkg);
+        checked++;
+        sn += (size_t)snprintf(said + sn, sizeof said - sn, "its own %016llx: %d", (unsigned long long)pkg, r);
         if (!r) missing = pkg; else if (r != 2) all = 0;
     }
     list = Pointer(row + 0x98);
@@ -200,10 +236,30 @@ static int SlotLoad(Slot* s)
         for (uint32_t k = 0; k < count; k++)
         {
             uint64_t res = 0;
-            if (!ReadAt(list + k * 8, &res, 8) || !res || !(pkg = KbPackageOf(res))) continue;
+            if (!ReadAt(list + k * 8, &res, 8) || !res) continue;
+            pkg = KbPackageOf(res);
+            if (sn < sizeof said) sn += (size_t)snprintf(said + sn, sizeof said - sn, "%sentity %016llx package %016llx", sn ? "; " : "", (unsigned long long)res, (unsigned long long)pkg);
+            if (!pkg) continue;
+            checked++;
             int r = PackageIn(pkg);
             if (!r) missing = pkg; else if (r != 2) all = 0;
         }
+    /* a support weapon's: the item its row names (+0xF8), whose entity has the package (0.16.0: the Commando came as
+     * a purple question mark; its row has no package and its two entities, the weapon's pod and the pod, have none) */
+    uint32_t item = 0;
+    if (ReadAt(row + 0xF8, &item, 4) && item && item != 0xFFFFFFFFu)
+    {
+        uint64_t ent = 0;
+        for (size_t k = 0; k < sizeof kItemEntity / sizeof *kItemEntity && !ent; k++) if (kItemEntity[k].item == item) ent = kItemEntity[k].entity;
+        pkg = ent ? KbPackageOf(ent) : 0;
+        if (sn < sizeof said) sn += (size_t)snprintf(said + sn, sizeof said - sn, "%sitem %08x entity %016llx package %016llx", sn ? "; " : "", item, (unsigned long long)ent, (unsigned long long)pkg);
+        if (pkg)
+        {
+            int r = PackageIn(pkg);
+            checked++;
+            if (!r) missing = pkg; else if (r != 2) all = 0;
+        }
+    }
     if (missing)
     {
         if (!s->blocked) Log("stratagem %s: its package %016llx cannot be had: she does not call it", StratName(s->type), (unsigned long long)missing);
@@ -216,7 +272,7 @@ static int SlotLoad(Slot* s)
     if (!all) return 0;
     s->loaded = 1;
     s->blocked = 0;
-    Log("stratagem %s: loaded", StratName(s->type));
+    Log("stratagem %s: loaded (%d package%s checked: %s)", StratName(s->type), checked, checked == 1 ? "" : "s", said);
     return 1;
 }
 /* The beacon's light, where she calls one (0.8.0; Yui: "research the beacon light"). From Yui's private code dump
@@ -335,6 +391,8 @@ static int StratCall(Slot* s, const float at[3], const char* why)
     if (ball) { s->pendSince = g_now; s->pendUntil = g_now + (thrown ? 25 : 3);   /* a thrown Resupply answers 9.6 s after its throw (0.14.0's test: the call "without one" came on top of it at 9 s) */ memcpy(s->pendAt, at, 12); }
     float callIn = 5;
     if (row) ReadAt(row + 0x54, &callIn, 4);
+    callIn = ShipCallIn(s->type, at, callIn);
+    s->cooldown = ShipCooldown(s->type, s->cooldown);   /* as the ship has it now */
     if (!thrown && BeaconSystem()) BeamAt(BeaconSystem(), at, callIn >= 1 && callIn <= 30 ? callIn + 1.5f : 6, s->type);
     /* her kills (upgrades.h): what dies where an offensive one falls, and the sentry that lands where she put it */
     if (s->group == G_OFF) TrustZone(at, s->barrage ? 60.0f : s->eagle ? 35.0f : 25.0f, (callIn >= 1 && callIn <= 30 ? callIn : 5) + (thrown ? 4 : 0) + (s->barrage ? 80 : 30), 0);
