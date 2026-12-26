@@ -311,20 +311,29 @@ static int BareCall(int type, const float at[3])
 }
 static uintptr_t BeaconSystem(void) { return Pointer(game + 0x33266B0); }
 static int BallCall(int type, const float at[3]);
-/* She calls one: by a real beacon when the game's call is there (one of her four picks), else with none. */
+static int BallThrow(int type, const float from[3], const float to[3]);
+/* She calls one: one of her four picks by a real ball thrown from her hand (thrown_ball), else by a real beacon when
+ * the game's call is there, else with none. */
 static int StratCall(Slot* s, const float at[3], const char* why)
 {
     uintptr_t row = StratRow((uint32_t)s->type);
-    int picked = s >= g_slot && s < g_slot + SLOTS, ball = picked && BallCall(s->type, at);
+    int picked = s >= g_slot && s < g_slot + SLOTS, thrown = 0, ball;
+    if (picked && s_thrownBall > 0.5f && g_she)
+    {
+        float dx = at[0] - g_shePos[0], dy = at[1] - g_shePos[1], n = sqrtf(dx * dx + dy * dy);
+        float from[3] = {g_shePos[0] + (n > 0.1f ? dx / n : 1) * 0.8f, g_shePos[1] + (n > 0.1f ? dy / n : 0) * 0.8f, g_shePos[2] + 1.9f};
+        thrown = n > 3 && BallThrow(s->type, from, at);
+    }
+    ball = thrown || (picked && BallCall(s->type, at));
     if (!ball && !BareCall(s->type, at)) return 0;
-    if (ball) { s->pendSince = g_now; s->pendUntil = g_now + 3; memcpy(s->pendAt, at, 12); }
+    if (ball) { s->pendSince = g_now; s->pendUntil = g_now + (thrown ? 9 : 3); memcpy(s->pendAt, at, 12); }
     float callIn = 5;
     if (row) ReadAt(row + 0x54, &callIn, 4);
-    if (BeaconSystem()) BeamAt(BeaconSystem(), at, callIn >= 1 && callIn <= 30 ? callIn + 1.5f : 6, s->type);
+    if (!thrown && BeaconSystem()) BeamAt(BeaconSystem(), at, callIn >= 1 && callIn <= 30 ? callIn + 1.5f : 6, s->type);
     s->readyAt = g_now + s->cooldown;
     if (s->uses > 0) s->uses--;
     g_calls++;
-    Log("stratagem: %s at %.0f %.0f %.0f (%s)%s; the next in %.0f s%s", StratName(s->type), (double)at[0], (double)at[1], (double)at[2], why, ball ? ", by a beacon" : "", (double)s->cooldown,
+    Log("stratagem: %s at %.0f %.0f %.0f (%s)%s; the next in %.0f s%s", StratName(s->type), (double)at[0], (double)at[1], (double)at[2], why, thrown ? ", by a thrown ball" : ball ? ", by a beacon" : "", (double)s->cooldown,
         s->uses == 0 ? (s->eagle ? ", then she rearms" : ", her last") : "");
     if (s->eagle && s->uses == 0) { s->readyAt = g_now + s->rearm; s->uses = s->usesMax; }
     return 1;
@@ -347,6 +356,77 @@ static int BallCall(int type, const float at[3])
     if (!g_ballOk || !ReadAt(game + 0x3483C20, &none, 4) || !ReadAt(game + 0x3483C34, &none2, 4)) return 0;
     ((SpawnBallFn)(game + 0x6A79C0))(NULL, NULL, (uint32_t)type, none, none2, 0xFFFFFFFFu, place);
     return 1;
+}
+/* A real ball, thrown (0.10.0). From the research on the thrown ball (Yui's private dump, offsets only) and the ball's
+ * entity type as his own throw showed it (16F397CA5F51F271, 0.9.3's log): the ball is an entity of its own, whose
+ * system flies it, sticks it, gives it its colour and beam, and spawns the beacon when it lands. Its spawn record
+ * holds what the beacon's does: +0x398 the stratagem type, +0x39C the slot (-1), +0x3A0 the thrower and +0x3A4 the
+ * second entity (none: a ball that names a player asks that player's slot table when it lands), +0x3A8 the place. It
+ * does nothing until it is thrown: game.dll+0x6C51F0 (unused, the ball, a target, the thrower) solves the arc from
+ * where the ball is and throws it. Thrown a moment after it is made (an entity taken in its spawn frame stays put). */
+#define BALL_ENTITY 0x16F397CA5F51F271ull
+typedef void (*ThrowAtFn)(void* unused, uint32_t entity, const float* target, uint32_t thrower);
+typedef void (*ThrowVelFn)(void* throwables, uint32_t entity, const float* pos, const float* vel, uint32_t thrower);
+static struct { uint32_t e; double at; float from[3], to[3]; } g_thrown[4];
+static int BallThrow(int type, const float from[3], const float to[3])
+{
+    HfFn_RequestEntitySpawn spawn = hf_fn_RequestEntitySpawn(self);
+    uint32_t out = 0, none = 0;
+    int slot = -1;
+    for (int i = 0; i < 4; i++) if (!g_thrown[i].e) { slot = i; break; }
+    if (!spawn || slot < 0 || !ReadAt(game + 0x3483C34, &none, 4) || !hf->code_matches(game + 0x6C51F0, "4C 8B DC 49 89 5B 18 55 56 57 49 8D AB F8 FE FF FF 48 81 EC F0 01 00 00")) return 0;
+    static uint8_t context[0x8A0];
+    struct { uint32_t one, network; float pose[16]; void* context; uint64_t pad; } info;
+    memset(&info, 0, sizeof info);
+    memset(context, 0, sizeof context);
+    info.one = 1;
+    info.network = 0x7FFF;
+    info.pose[0] = info.pose[5] = info.pose[10] = info.pose[15] = 1.0f;
+    info.pose[12] = from[0]; info.pose[13] = from[1]; info.pose[14] = from[2];
+    info.context = context;
+    uint32_t t = (uint32_t)type, minus = 0xFFFFFFFFu;
+    memcpy(context + 0x398, &t, 4);
+    memcpy(context + 0x39C, &minus, 4);
+    memcpy(context + 0x3A0, &none, 4);
+    memcpy(context + 0x3A4, &none, 4);
+    memcpy(context + 0x3A8, from, 12);
+    spawn(&out, BALL_ENTITY, &info);
+    if (!out || out == UINT32_MAX) { Log("ball: no ball entity came back for %s", StratName(type)); return 0; }
+    g_thrown[slot].e = out;
+    g_thrown[slot].at = g_now + 0.2;
+    memcpy(g_thrown[slot].to, to, 12);
+    memcpy(g_thrown[slot].from, from, 12);
+    Log("ball: %s's ball is entity %u at %.1f %.1f %.1f, to be thrown to %.1f %.1f %.1f", StratName(type), out, (double)from[0], (double)from[1], (double)from[2], (double)to[0], (double)to[1], (double)to[2]);
+    return 1;
+}
+static void BallThrowFrame(void)
+{
+    for (int i = 0; i < 4; i++)
+    {
+        uint32_t none = 0;
+        if (!g_thrown[i].e || g_now < g_thrown[i].at) continue;
+        uint32_t e = g_thrown[i].e;
+        g_thrown[i].e = 0;
+        if (!ReadAt(game + 0x3483C34, &none, 4)) continue;
+        /* a lob of her own (the game's solver throws flat and a crate in the way caught the ball 13 m short): the
+         * Throwables call with a place and a velocity, game.dll+0x6C65F0 (Throwables, the ball, place, velocity, the
+         * thrower); 50 degrees up, ball_gravity 13 put two 29 m throws 0 and 3 m from the mark (9.81 fell 7 m short) */
+        uintptr_t throwables = 0;
+        float* f = g_thrown[i].from; float* t = g_thrown[i].to;
+        float dx = t[0] - f[0], dy = t[1] - f[1], dz = t[2] - f[2], d = sqrtf(dx * dx + dy * dy), drop = d * 1.19f - dz;
+        if (s_ballGravity > 0.5f && d > 1 && drop > 0.5f && ReadAt(game + 0x33264C0, &throwables, 8) && throwables
+            && hf->code_matches(game + 0x6C65F0, "48 89 5C 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 80 48 81 EC"))
+        {
+            float T = sqrtf(2 * drop / s_ballGravity), pos[4] = {f[0], f[1], f[2], 0}, vel[4] = {dx / T, dy / T, (dz + 0.5f * s_ballGravity * T * T) / T, 0};
+            ((ThrowVelFn)(game + 0x6C65F0))((void*)throwables, e, pos, vel, none);
+            Log("ball: entity %u lobbed, %.1f m in %.2f s", e, (double)d, (double)T);
+        }
+        else
+        {
+            ((ThrowAtFn)(game + 0x6C51F0))(NULL, e, t, none);
+            Log("ball: entity %u thrown by the game's own aim", e);
+        }
+    }
 }
 static Slot g_ballSlot;
 static float g_ballAt[3];
@@ -540,7 +620,7 @@ static void StratFrame(int lead)
         /* a beacon of hers the game has not answered for: taken (its activation was heard), or refused there */
         if (s->pendUntil > 0)
         {
-            int took = atomic_load(&g_seenType) == s->type && g_seenWhen >= s->pendSince - 0.1 && Dist2(g_seenAt, s->pendAt) < 100;
+            int took = atomic_load(&g_seenType) == s->type && g_seenWhen >= s->pendSince - 0.1 && Dist2(g_seenAt, s->pendAt) < 400;
             if (took) s->pendUntil = 0;
             else if (g_now >= s->pendUntil)
             {
