@@ -800,7 +800,7 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
     /* her sheet */
     d->rect(cx0, cy, cx1, y1 - 100, C_ROW, HF_RGBA(80, 84, 104, 255), 1);
     d->text(cx0 + 22, cy + 34, "SHINING", 26, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
-    snprintf(line, sizeof line, "%s  |  trust %.0f%%", kPromoName[lv[UP_PROMO]], (double)trust * 100);
+    snprintf(line, sizeof line, "%s  |  trust %.1f%%", kPromoName[lv[UP_PROMO]], (double)trust * 100);
     d->text(cx1 - 22, cy + 36, line, 18, HF_FACE_TITLE, HF_ALIGN_RIGHT, C_TEXT);
     const char* names[7] = {"Health", "A dart heals", "Armour rating", "Creed", "Auto Protect", "Creed Field", "Her stratagems"};
     char vals[7][64];
