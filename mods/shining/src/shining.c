@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.12.0"
+#define VERSION "0.13.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -80,9 +80,9 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 1, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1;
+static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 1, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
-static int g_up[5], g_upShared, g_hostPromo = 3;
+static int g_up[5], g_upShared, g_hostPromo = 3, g_missionFresh = 1, g_rejoin;
 
 static uint64_t g_res, g_bubbleRes;
 static uint32_t g_type;
@@ -189,7 +189,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -747,12 +747,36 @@ static void Tick(HfMod* mod, float dt, void* user)
         for (int i = 0; i < 8; i++) atomic_store(&g_downPeer[i], 0);
         for (int i = 0; i < SLOTS + 2; i++) atomic_store(&g_slotWait[i], -1);
         if (atomic_load(&g_she)) Gone("left with the mission");
+        g_missionFresh = 1;
         for (int i = 0; i < 8; i++) { atomic_store(&g_divers[i].e, 0); g_divers[i].bubble = 0; g_divers[i].bubbleShown = 0; g_divers[i].barrierUntil = 0; g_divers[i].treating = 0; }
         g_call = 0;
         return;
     }
     uint32_t me = atomic_load(&g_avatar);
     if (me) { HfSpawnEvent s; memset(&s, 0, sizeof s); s.entity = me; s.resource = AVATAR; OnSpawn(mod, &s.info, NULL); }
+    /* 0.13.0 (Yui: "she should be dropped in with the Helldiver at mission start"): once a mission, when the host's
+     * Helldiver has stood on the ground for two seconds, she arrives beside him as her stratagem brings her. */
+    {
+        static int dropped;
+        static double stillSince;
+        static float lastZ;
+        static uint32_t lastMe;
+        float p[3], aim[3];
+        if (me != lastMe) { lastMe = me; stillSince = 0; }
+        if (g_missionFresh) { g_missionFresh = 0; dropped = 0; stillSince = 0; g_rejoin = 0; }
+        if (((s_autoDrop > 0.5f && !dropped) || g_rejoin) && me && Role() != HF_SESSION_JOINER && g_ready && g_res && !atomic_load(&g_she) && !g_call && PlayerPose(p, aim))
+        {
+            if (!stillSince || fabsf(p[2] - lastZ) > 0.6f) { stillSince = g_now; lastZ = p[2]; }
+            else if (g_now - stillSince > 2)
+            {
+                float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]), at[3] = {p[0] - (n > 0.01f ? aim[1] / n : 0) * 3, p[1] + (n > 0.01f ? aim[0] / n : 1) * 3, p[2]};
+                dropped = 1;
+                HostCall(at, g_rejoin ? "her return's" : "the drop's");
+                g_rejoin = 0;
+            }
+        }
+        else if (atomic_load(&g_she) || g_call) dropped = 1;
+    }
     if (ask == 1 && Role() != HF_SESSION_JOINER)
     {
         float p[3], aim[3];
@@ -839,7 +863,32 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (ask == 2 && she && g_mine) { Log("taken away: %s", KbRemoveEntity(she, g_res) ? "yes" : "refused"); Gone("was taken away"); she = 0; }
     CallFrame();
     she = atomic_load(&g_she);
-    if (she && (ResOf(she) != g_res || !UnitPos(she, g_shePos))) { Gone("is gone"); she = 0; }
+    /* 0.13.0: she is gone when her entity is no longer her. Her place not reading is not that: on 27 Dec it stopped
+     * reading while the only Helldiver came back down in a pod 745 m up, and she was written off though nothing had
+     * killed her (Yui: "Shining got despawned at one point"). Now she is kept, and written off only after 30 s of it. */
+    if (she && ResOf(she) != g_res)
+    {
+        /* the game takes her away, alive, when the only Helldiver comes back down in a pod (seen again in 0.13.0's
+         * test, 7 s after her Reinforce): she comes back beside him when he stands (the mission-start drop, again) */
+        int alive = g_sheHp > 0 && g_mine;
+        Gone("is gone (her entity is no longer hers)");
+        if (alive) { g_rejoin = 1; Log("she was taken away alive: she comes back when a Helldiver stands"); }
+        she = 0;
+    }
+    if (she)
+    {
+        static double lostAt;
+        static uint32_t lostWho;
+        if (UnitPos(she, g_shePos)) { if (lostAt && lostWho == she) Log("her place reads again after %.1f s", g_now - lostAt); lostAt = 0; }
+        else
+        {
+            if (!lostAt || lostWho != she) { lostAt = g_now; lostWho = she; Log("her place does not read (entity %u, unit %08x): kept, waiting", she, UnitOf(she)); }
+            if (g_now - lostAt > 30) { lostAt = 0; Gone("is gone (her place has not read for 30 s)"); }
+            atomic_store(&g_sheKnown, atomic_load(&g_she) != 0);
+            DiversFrame();
+            return;
+        }
+    }
     atomic_store(&g_sheKnown, she != 0);
     int lead = DiversFrame();
     if (!she) return;

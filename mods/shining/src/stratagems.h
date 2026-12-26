@@ -623,7 +623,15 @@ static void StratFrame(int lead)
         /* a beacon of hers the game has not answered for: taken (its activation was heard), or refused there */
         if (s->pendUntil > 0)
         {
-            int took = atomic_load(&g_seenType) == s->type && g_seenWhen >= s->pendSince - 0.1 && Dist2(g_seenAt, s->pendAt) < 400;
+            /* a thrown ball can stick far from its mark (27 Dec: 24 m off, down a cliff; the call "without one" then came on top of it): any beacon of its type since the throw is hers */
+            int thrown = s->pendUntil - s->pendSince > 5;
+            int took = atomic_load(&g_seenType) == s->type && g_seenWhen >= s->pendSince - 0.1 && (thrown || Dist2(g_seenAt, s->pendAt) < 400);
+            if (took && thrown && Dist2(g_seenAt, s->pendAt) > 64)
+            {
+                if (s->group == G_OFF) TrustZone(g_seenAt, s->barrage ? 60.0f : s->eagle ? 35.0f : 25.0f, s->barrage ? 90 : 40, 0);
+                else if (s->group == G_DEF) TrustZone(g_seenAt, 10, 24, 1);
+                Log("stratagem: %s's ball stuck %.0f m from its mark", StratName(s->type), (double)sqrtf(Dist2(g_seenAt, s->pendAt)));
+            }
             if (took) s->pendUntil = 0;
             else if (g_now >= s->pendUntil)
             {
