@@ -2,74 +2,17 @@
   "format": 1,
   "patches": [
     {
-      "package": "yui/shining",
+      "package": "yui/shining/package",
       "load": "session",
       "resources": [
         {
-          "type": "material",
-          "copy": "0xBF6C75E150316E2A",
-          "name": "yui/shining/m_barrier",
-          "colours": {
-            "0x06776dda": [
-              0.45,
-              0.45,
-              0.5
-            ],
-            "0xf7a19ea6": [
-              1.0,
-              0.78,
-              0.3
-            ]
+          "shader": "refract",
+          "name": "yui/shining/barrier",
+          "dxbc": "shaders/barrier.dxbc",
+          "mesh": {
+            "obj": "models/barrier.obj",
+            "yUp": false
           }
-        },
-        {
-          "type": "unit",
-          "copy": "0xC6E942A840EF3E09",
-          "name": "yui/shining/bubble",
-          "replace": [
-            {
-              "from": "0xBF6C75E150316E2A",
-              "to": "yui/shining/m_barrier"
-            }
-          ]
-        },
-        {
-          "type": "material",
-          "copy": "0xBF6C75E150316E2A",
-          "name": "yui/shining/m_barrier_edge",
-          "colours": {
-            "0x06776dda": [
-              0.6,
-              0.42,
-              0.12
-            ],
-            "0xf7a19ea6": [
-              1.0,
-              0.78,
-              0.3
-            ]
-          }
-        },
-        {
-          "type": "unit",
-          "copy": "0xC6E942A840EF3E09",
-          "name": "yui/shining/bubble_edge",
-          "replace": [
-            {
-              "from": "0xBF6C75E150316E2A",
-              "to": "yui/shining/m_barrier_edge"
-            }
-          ]
-        },
-        {
-          "type": "texture",
-          "include": [
-            "0xC7EAB4E6F8545F4C",
-            "0xF37A4E756300AB32",
-            "0xADE577895418CA9B",
-            "0x371EF38CF24B6CC2",
-            "0x2342A389F1904C56"
-          ]
         }
       ]
     }
