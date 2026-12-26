@@ -203,6 +203,66 @@ static int SlotLoad(Slot* s)
     Log("stratagem %s: loaded", StratName(s->type));
     return 1;
 }
+/* The beacon's light, where she calls one (0.8.0; Yui: "research the beacon light"). From Yui's private code dump
+ * (offsets only): a thrown beacon's beam is a particle effect the stratagem manager makes for each beacon element
+ * (game.dll+0x6A80C0), through the engine's world calls in the game's API table (game+0x3326308, its +8: +0x280 makes
+ * particles in a world from an effect resource at a pose, +0x358 finds one of the effect's variables by name id,
+ * +0x368 sets one to three floats, +0x2A0 destroys the particles): the manager's world (+0x10) and beam effect (+0x20),
+ * with two variables, 0x88F1AF97 where the beam starts (the beacon) and 0xE783D2BD where it ends (the thrower's ship;
+ * 1000 m up when there is none). Hers stands for the stratagem's call-in time and is this machine's only. */
+typedef uint32_t (*MakeParticlesFn)(void* world, void* effect, const float* pose);
+typedef uint32_t (*FindVariableFn)(void* world, void* effect, uint32_t name);
+typedef void (*SetVariableFn)(void* world, uint32_t particles, uint32_t variable, const float* value);
+typedef void (*DestroyParticlesFn)(void* world, uint32_t particles);
+static struct { uint32_t id; double until; uintptr_t world; } g_beams[8];
+static uintptr_t WorldCall(unsigned at)
+{
+    uintptr_t fn = Pointer(Pointer(Pointer(game + 0x3326308) + 8) + at);
+    size_t size = 0;
+    uintptr_t base = hf->module_base("helldivers2.exe", &size);
+    return fn && base && fn >= base && fn < base + size ? fn : 0;   /* the engine's own code, or nothing */
+}
+static void BeamAt(uintptr_t manager, const float at[3], float seconds)
+{
+    MakeParticlesFn make = (MakeParticlesFn)WorldCall(0x280);
+    FindVariableFn find = (FindVariableFn)WorldCall(0x358);
+    SetVariableFn set = (SetVariableFn)WorldCall(0x368);
+    uintptr_t world = Pointer(manager + 0x10), effect = 0;
+    ReadAt(manager + 0x20, &effect, 8);   /* the effect's resource name, not a pointer */
+    int slot = -1;
+    static int said;
+    for (int i = 0; i < 8; i++) if (!g_beams[i].id) { slot = i; break; }
+    if (s_beaconLight < 0.5f || slot < 0) return;
+    if (!make || !find || !set || !WorldCall(0x2A0) || !world || !effect)
+    {
+        if (!said) Log("beacon light: not in reach: make %p find %p set %p destroy %p (table %p, raw %p), world %p effect %p, manager %p (the beacon system %p)", (void*)make, (void*)find, (void*)set, (void*)WorldCall(0x2A0),
+                       (void*)Pointer(Pointer(game + 0x3326308) + 8), (void*)Pointer(Pointer(Pointer(game + 0x3326308) + 8) + 0x280), (void*)world, (void*)effect, (void*)manager, (void*)Pointer(game + 0x33266B0));
+        said = 1;
+        return;
+    }
+    float pose[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, at[0], at[1], at[2], 1}, from[3] = {at[0], at[1], at[2]}, to[3] = {at[0], at[1], at[2] + 1000};
+    uint32_t id = make((void*)world, (void*)effect, pose);
+    if (!id) return;
+    set((void*)world, id, find((void*)world, (void*)effect, 0x88F1AF97u), from);
+    set((void*)world, id, find((void*)world, (void*)effect, 0xE783D2BDu), to);
+    g_beams[slot].id = id;
+    g_beams[slot].until = g_now + seconds;
+    g_beams[slot].world = world;
+    if (!said) Log("beacon light: particles %u at the spot for %.0f s", id, (double)seconds);
+    said = 1;
+}
+static void BeamFrame(int inMission)
+{
+    DestroyParticlesFn destroy = (DestroyParticlesFn)WorldCall(0x2A0);
+    for (int i = 0; i < 8; i++)
+    {
+        if (!g_beams[i].id) continue;
+        if (!inMission) { g_beams[i].id = 0; continue; }   /* the mission's world went with it */
+        if (g_now < g_beams[i].until) continue;
+        if (destroy) destroy((void*)g_beams[i].world, g_beams[i].id);
+        g_beams[i].id = 0;
+    }
+}
 /* The call itself. thrower: a living Helldiver (the game credits and scales it as that player's), or nobody. */
 static int StratCall(Slot* s, const float at[3], const char* why)
 {
@@ -226,6 +286,9 @@ static int StratCall(Slot* s, const float at[3], const char* why)
     memset(record, 0, sizeof record);
     memcpy(record + 0x610, place, 12);
     activate((void*)manager, -1, thrower, place, record, (uint32_t)s->type, 0xFFFFFFFFu, 0, 0, 0);
+    float callIn = 5;
+    ReadAt(row + 0x54, &callIn, 4);
+    BeamAt(manager, at, callIn >= 1 && callIn <= 30 ? callIn + 1.5f : 6);
     s->readyAt = g_now + s->cooldown;
     if (s->uses > 0) s->uses--;
     g_calls++;
@@ -270,6 +333,27 @@ static void SpotNear(const float from[3], const float to[3], float reach, float 
         if (clear && Dist2(out, g_shePos) >= 16) return;
     }
 }
+/* Whether she has a clear line from her head to a place (1.2 m above it): the kits' wall ray, which leaves and bodies
+ * do not stop. Without the raycast everything counts as seen. */
+static int SheSees(const float to[3])
+{
+    uint32_t id = 0, she = atomic_load(&g_she);
+    float from[3] = {g_shePos[0], g_shePos[1], g_shePos[2] + 1.6f}, dir[3] = {to[0] - from[0], to[1] - from[1], to[2] + 1.2f - from[2]};
+    float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+    if (!g_raycast || !WorldId(&id) || len < 2) return 1;
+    for (int k = 0; k < 3; k++) dir[k] /= len;
+    float wall = FirstWall(id, from, dir, len - 1.5f, she ? UnitOf(she) : 0, 0, 0, NULL);
+    /* a Helldiver in the way is no wall (0.8.0's run: the one she follows stood 4.8 m along the line): looked past once */
+    if (wall <= len - 1.5f && g_lastWallUnit)
+        for (int i = 0; i < 8; i++)
+        {
+            uint32_t e = atomic_load(&g_divers[i].e);
+            if (e && UnitOf(e) == g_lastWallUnit) { wall = FirstWall(id, from, dir, len - 1.5f, she ? UnitOf(she) : 0, 0, g_lastWallUnit, NULL); break; }
+        }
+    static double saidAt;
+    if (wall <= len - 1.5f && g_now >= saidAt) { saidAt = g_now + 5; Log("sight: a wall %.1f m along the %.1f m to %.0f %.0f %.0f (filter %08x, unit %08x)", (double)wall, (double)len, (double)to[0], (double)to[1], (double)to[2], g_lastWallFilter, g_lastWallUnit); }
+    return wall > len - 1.5f;
+}
 /* Once a second while she is out, on the machine that walks her. lead: the Helldiver she follows (g_divers index), -1 none. */
 static void StratFrame(int lead)
 {
@@ -284,6 +368,8 @@ static void StratFrame(int lead)
     }
     static float fp[256][3];
     static int32_t fh[256];
+    static uint8_t seen[256];   /* this look: 0 not asked, 1 she sees it, 2 something is in the way */
+    memset(seen, 0, sizeof seen);
     int nf = 0, near_ = 0, combat = 0;
     float mid[3] = {0, 0, 0};
     const float* leadPos = lead >= 0 ? g_divers[lead].pos : g_shePos;
@@ -342,15 +428,19 @@ static void StratFrame(int lead)
             if (!combat || g_now < g_offLock) continue;
             for (int a = 0; a < nf; a++)
             {
-                int n = 0, clear = Dist2(fp[a], g_shePos) >= safe * safe;
+                int n = 0, clear = Dist2(fp[a], g_shePos) >= safe * safe && Dist2(fp[a], g_shePos) <= 75.0f * 75.0f && seen[a] != 2;
                 float score = 0;
                 for (int d = 0; d < 8 && clear; d++) if (g_divers[d].hp > 0 && Dist2(fp[a], g_divers[d].pos) < safe * safe) clear = 0;
                 if (!clear) continue;
                 for (int b = 0; b < nf; b++) if (Dist2(fp[a], fp[b]) <= R * R) { n++; score += 1 + (fh[b] > 3000 ? 3000 : fh[b]) / 600.0f; }
-                if (score > best) { best = score; bi = a; bn = n; }
+                if (score <= best) continue;
+                /* she has to see the place, as a player throwing a beacon does: asked once a look for each enemy, and only for
+                 * one that would be the best yet */
+                if (!seen[a]) seen[a] = SheSees(fp[a]) ? 1 : 2;
+                if (seen[a] == 1) { best = score; bi = a; bn = n; }
             }
             if (bi < 0 || best < 4) continue;
-            snprintf(why, sizeof why, "%d enemies there", bn);
+            snprintf(why, sizeof why, "%d enemies there, in her sight", bn);
             if (StratCall(s, fp[bi], why)) g_offLock = g_now + 8;
             continue;
         }
@@ -379,6 +469,8 @@ static void StratFrame(int lead)
     }
 }
 
+#include "icons.h"
+
 /* ---- her screen (the host's render thread: it reads and sets the atomics above, and never calls the game) ---------- */
 #define C_PANEL HF_RGBA(14, 16, 26, 238)
 #define C_GOLD HF_RGBA(255, 214, 120, 255)
@@ -387,80 +479,163 @@ static void StratFrame(int lead)
 #define C_ROW HF_RGBA(34, 37, 54, 255)
 #define C_HOT HF_RGBA(70, 62, 40, 255)
 static int g_screen, g_menuSel;
-static float g_menuScroll[3];
+static float g_menuScroll;
+static char g_menuFind[32];
+static HfImage* g_iconImg[NSTRAT];
 static int In(const HfInput* in, float x0, float y0, float x1, float y1) { return in->x >= x0 && in->x < x1 && in->y >= y0 && in->y < y1; }
 static int SlotOf(int type) { for (int s = 0; s < SLOTS; s++) if (atomic_load(&g_pick[s]) == type) return s; return -1; }
+static int Matches(const char* name, const char* find)
+{
+    size_t n = strlen(find);
+    if (!n) return 1;
+    for (; *name; name++)
+    {
+        size_t k = 0;
+        while (k < n && name[k] && (name[k] | 32) == (find[k] | 32)) k++;
+        if (k == n) return 1;
+    }
+    return 0;
+}
+/* A stratagem's icon in a square box: the game's own (icons.h), or its first letters on a plate when there is none. */
+static void IconAt(const HfDraw* d, int i, float x, float y, float size)
+{
+    if (i >= 0 && !g_iconImg[i] && atomic_load(&g_iconReady[i]) && g_iconPx[i]) g_iconImg[i] = d->image_create(ICON, ICON, g_iconPx[i]);
+    d->rect(x, y, x + size, y + size, HF_RGBA(43, 43, 43, 255), 0, 0);
+    if (i >= 0 && g_iconImg[i]) { HfRect box = {x, y, x + size, y + size}; d->image(g_iconImg[i], &box, NULL, HF_RGBA(255, 255, 255, 255)); return; }
+    char two[3] = {0, 0, 0};
+    const char* n = i >= 0 ? kStrats[i].name : "";
+    const char* sp = strrchr(n, ' ');
+    two[0] = n[0]; two[1] = sp && sp[1] ? sp[1] : 0;
+    d->text(x + size / 2, y + size / 2, two, size * 0.36f, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_DIM);
+}
+/* A name on up to two centred lines no wider than w, broken at a space. */
+static void NameAt(const HfDraw* d, const char* name, float cx, float y, float w, float size, HfColour colour)
+{
+    char a[64], b[64];
+    snprintf(a, sizeof a, "%s", name);
+    b[0] = 0;
+    if (d->text_width(a, size, HF_FACE_BODY) > w)
+    {
+        size_t cut = 0;
+        for (size_t k = 0; a[k]; k++)
+            if (a[k] == ' ') { char keep = a[k]; a[k] = 0; if (d->text_width(a, size, HF_FACE_BODY) <= w) cut = k; a[k] = keep; }
+        if (cut) { snprintf(b, sizeof b, "%s", a + cut + 1); a[cut] = 0; }
+    }
+    d->text(cx, y, a, size, HF_FACE_BODY, HF_ALIGN_CENTRE, colour);
+    if (b[0]) d->text(cx, y + size + 3, b, size, HF_FACE_BODY, HF_ALIGN_CENTRE, colour);
+}
 static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
 {
     static const char* const heads[3] = {"OFFENSIVE", "DEFENSIVE", "SUPPLY"};
-    static const char* const notes[3] = {"at the thickest group of enemies, clear of the squad", "put down beside her when enemies close in", "dropped beside you when she arrives and after a reinforcement"};
+    static const char* const notes[3] = {"at the thickest group of enemies she can see, clear of the squad", "put down beside her when enemies close in", "dropped beside you when she arrives and after a reinforcement"};
     if (in->closing) { atomic_store(&g_loadoutDirty, 1); return 0; }
     int click = (in->pressed & HF_MOUSE_LEFT) != 0, rclick = (in->pressed & HF_MOUSE_RIGHT) != 0, known = atomic_load(&g_stKnown);
     float x0 = d->width / 2 - 820, x1 = d->width / 2 + 820, y0 = 70, y1 = 1010;
     char line[160];
+    /* the search box takes what is typed, wherever the mouse is */
+    for (uint32_t k = 0; k < in->key_count && k < 16; k++)
+    {
+        uint32_t vk = in->keys[k];
+        size_t n = strlen(g_menuFind);
+        char c = (vk >= 'A' && vk <= 'Z') ? (char)(vk + 32) : (vk >= '0' && vk <= '9') ? (char)vk : vk == VK_SPACE ? ' ' : vk == VK_OEM_MINUS ? '-' : vk == VK_OEM_2 ? '/' : 0;
+        if (vk == VK_BACK && n) g_menuFind[n - 1] = 0;
+        else if (vk == VK_DELETE) g_menuFind[0] = 0;
+        else if (c && n + 1 < sizeof g_menuFind && !(c == ' ' && !n)) { g_menuFind[n] = c; g_menuFind[n + 1] = 0; g_menuScroll = 0; }
+    }
     d->backdrop(0.55f, 0.4f, 10);
     d->rect(x0, y0, x1, y1, C_PANEL, C_GOLD, 2);
     d->text(x0 + 36, y0 + 44, "SHINING'S STRATAGEMS", 34, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
-    d->text(x1 - 36, y0 + 44, "click a slot, then a stratagem; right-click a slot to empty it; Esc closes and saves", 18, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM);
+    {
+        float bx0 = x1 - 36 - 460, bx1 = x1 - 36, by0 = y0 + 22, by1 = y0 + 66;
+        int hot = In(in, bx1 - 44, by0, bx1, by1);
+        static float blink;
+        blink += dt;
+        d->rect(bx0, by0, bx1, by1, C_ROW, g_menuFind[0] ? C_GOLD : HF_RGBA(80, 84, 104, 255), g_menuFind[0] ? 2 : 1);
+        d->circle(bx0 + 24, by0 + 20, 8, 0, C_DIM, 2);
+        { HfPoint handle[2] = {{bx0 + 30, by0 + 26}, {bx0 + 37, by0 + 33}}; d->lines(handle, 2, C_DIM, 2, 0); }
+        float w = d->text(bx0 + 50, by0 + 22, g_menuFind[0] ? g_menuFind : "type to search", 20, HF_FACE_BODY, HF_ALIGN_LEFT, g_menuFind[0] ? C_TEXT : C_DIM);
+        if (g_menuFind[0] && fmodf(blink, 1.0f) < 0.5f) d->rect(bx0 + 52 + w, by0 + 10, bx0 + 54 + w, by1 - 10, C_GOLD, 0, 0);
+        if (g_menuFind[0])
+        {
+            d->text(bx1 - 22, by0 + 22, "x", 20, HF_FACE_TITLE, HF_ALIGN_CENTRE, hot ? C_GOLD : C_DIM);
+            if (hot && click) { g_menuFind[0] = 0; click = 0; }
+        }
+    }
     /* her four slots */
     float sw = (x1 - x0 - 72 - 3 * 16) / 4;
     for (int s = 0; s < SLOTS; s++)
     {
-        float sx = x0 + 36 + s * (sw + 16), sy = y0 + 84;
-        int type = atomic_load(&g_pick[s]), wait = atomic_load(&g_slotWait[s]), hot = In(in, sx, sy, sx + sw, sy + 84);
+        float sx = x0 + 36 + s * (sw + 16), sy = y0 + 88;
+        int type = atomic_load(&g_pick[s]), wait = atomic_load(&g_slotWait[s]), hot = In(in, sx, sy, sx + sw, sy + 92);
         if (hot && click) g_menuSel = s;
         if (hot && rclick) atomic_store(&g_pick[s], 0);
-        d->rect(sx, sy, sx + sw, sy + 84, hot ? C_HOT : C_ROW, s == g_menuSel ? C_GOLD : HF_RGBA(80, 84, 104, 255), s == g_menuSel ? 3 : 1);
-        snprintf(line, sizeof line, "%d", s + 1);
-        d->text(sx + 14, sy + 24, line, 20, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
-        d->clip_push(sx + 8, sy, sx + sw - 8, sy + 84);
-        d->text(sx + 40, sy + 26, type ? StratName(type) : "Empty", 22, HF_FACE_TITLE, HF_ALIGN_LEFT, type ? C_TEXT : C_DIM);
+        d->rect(sx, sy, sx + sw, sy + 92, hot ? C_HOT : C_ROW, s == g_menuSel ? C_GOLD : HF_RGBA(80, 84, 104, 255), s == g_menuSel ? 3 : 1);
+        if (type) IconAt(d, StratIndex(type), sx + 10, sy + 10, 72);
+        else { d->rect(sx + 10, sy + 10, sx + 82, sy + 82, HF_RGBA(26, 28, 40, 255), HF_RGBA(80, 84, 104, 255), 1); snprintf(line, sizeof line, "%d", s + 1); d->text(sx + 46, sy + 46, line, 30, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_DIM); }
+        d->clip_push(sx + 8, sy, sx + sw - 8, sy + 92);
+        snprintf(line, sizeof line, "SLOT %d", s + 1);
+        d->text(sx + 94, sy + 20, line, 14, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
+        d->text(sx + 94, sy + 45, type ? StratName(type) : "Empty", 20, HF_FACE_TITLE, HF_ALIGN_LEFT, type ? C_TEXT : C_DIM);
         if (type && wait == -2) snprintf(line, sizeof line, "loading");
         else if (type && wait == -3) snprintf(line, sizeof line, "used up this mission");
         else if (type && wait == -4) snprintf(line, sizeof line, "its package cannot be loaded");
         else if (type && wait > 0) snprintf(line, sizeof line, "ready in %d s", wait);
         else if (type && wait == 0) snprintf(line, sizeof line, "ready");
         else line[0] = 0;
-        d->text(sx + 40, sy + 60, line, 17, HF_FACE_BODY, HF_ALIGN_LEFT, wait == -4 ? HF_RGBA(255, 120, 90, 255) : C_DIM);
+        d->text(sx + 94, sy + 72, line, 16, HF_FACE_BODY, HF_ALIGN_LEFT, wait == -4 ? HF_RGBA(255, 120, 90, 255) : C_DIM);
         d->clip_pop();
     }
-    /* the three lists */
-    float ly0 = y0 + 250, ly1 = y1 - 110, cw = (x1 - x0 - 72 - 2 * 16) / 3, rh = 36;
-    for (int g = 0; g < 3; g++)
+    /* every stratagem she can call, as tiles under its heading; one list, scrolled as a whole */
+    float gx0 = x0 + 36, gx1 = x1 - 36 - 12, gy0 = y0 + 200, gy1 = y1 - 100, tw = 150, th = 124;
+    int cols = (int)((gx1 - gx0) / tw), shown = 0;
+    float gap = cols > 1 ? ((gx1 - gx0) - cols * tw) / (cols - 1) : 0, y = gy0 - g_menuScroll;
+    d->clip_push(gx0 - 4, gy0, gx1 + 16, gy1);
+    for (int g = 0; g < 3 && known; g++)
     {
-        float cx = x0 + 36 + g * (cw + 16), y = ly0 - g_menuScroll[g];
-        int rows = 0;
-        d->text(cx, ly0 - 50, heads[g], 22, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
-        d->text(cx, ly0 - 22, notes[g], 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
-        d->clip_push(cx, ly0, cx + cw, ly1);
+        int n = 0, col = 0;
+        for (int i = 0; i < NSTRAT; i++) if (g_stGroup[i] == g && Matches(kStrats[i].name, g_menuFind)) n++;
+        if (!n) continue;
+        float w = d->text(gx0, y + 22, heads[g], 22, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
+        d->text(gx0 + w + 16, y + 23, notes[g], 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        y += 46;
         for (int i = 0; i < NSTRAT; i++)
         {
-            if (!known || g_stGroup[i] != g) continue;
-            int at = SlotOf(kStrats[i].type), hot = In(in, cx, y, cx + cw, y + rh - 4) && In(in, cx, ly0, cx + cw, ly1);
+            if (g_stGroup[i] != g || !Matches(kStrats[i].name, g_menuFind)) continue;
+            float tx = gx0 + col * (tw + gap);
+            int at = SlotOf(kStrats[i].type), hot = In(in, tx, y, tx + tw, y + th - 8) && In(in, gx0, gy0, gx1, gy1);
             if (hot && click)
             {
                 if (at >= 0 && at != g_menuSel) atomic_store(&g_pick[at], atomic_load(&g_pick[g_menuSel]));   /* picked already: the two slots swap */
                 atomic_store(&g_pick[g_menuSel], kStrats[i].type);
                 g_menuSel = (g_menuSel + 1) % SLOTS;
             }
-            d->rect(cx, y, cx + cw, y + rh - 4, hot ? C_HOT : C_ROW, at >= 0 ? C_GOLD : 0, at >= 0 ? 2 : 0);
-            d->text(cx + 14, y + (rh - 4) / 2, kStrats[i].name, 19, HF_FACE_BODY, HF_ALIGN_LEFT, g_stBlocked[i] ? HF_RGBA(255, 120, 90, 255) : C_TEXT);
-            if (g_stBlocked[i] && at < 0) d->text(cx + cw - 14, y + (rh - 4) / 2, "cannot load", 15, HF_FACE_BODY, HF_ALIGN_RIGHT, HF_RGBA(255, 120, 90, 255));
-            if (at >= 0) { snprintf(line, sizeof line, "slot %d", at + 1); d->text(cx + cw - 14, y + (rh - 4) / 2, line, 16, HF_FACE_TITLE, HF_ALIGN_RIGHT, C_GOLD); }
-            y += rh;
-            rows++;
+            if (y + th > gy0 && y < gy1)
+            {
+                d->rect(tx, y, tx + tw, y + th - 8, hot ? C_HOT : C_ROW, at >= 0 ? C_GOLD : 0, at >= 0 ? 2 : 0);
+                IconAt(d, i, tx + (tw - 64) / 2, y + 8, 64);
+                NameAt(d, kStrats[i].name, tx + tw / 2, y + 86, tw - 10, 13, g_stBlocked[i] ? HF_RGBA(255, 120, 90, 255) : C_TEXT);
+                if (at >= 0) { d->rect(tx + tw - 30, y + 6, tx + tw - 6, y + 30, C_GOLD, 0, 0); snprintf(line, sizeof line, "%d", at + 1); d->text(tx + tw - 18, y + 18, line, 17, HF_FACE_TITLE, HF_ALIGN_CENTRE, HF_RGBA(20, 20, 24, 255)); }
+            }
+            shown++;
+            if (++col == cols) { col = 0; y += th; }
         }
-        d->clip_pop();
-        float most = rows * rh - (ly1 - ly0);
-        if (In(in, cx, ly0, cx + cw, ly1)) g_menuScroll[g] -= in->wheel * rh * 3;
-        if (g_menuScroll[g] > most) g_menuScroll[g] = most;
-        if (g_menuScroll[g] < 0) g_menuScroll[g] = 0;
+        if (col) y += th;
+        y += 10;
+    }
+    d->clip_pop();
+    if (!known) d->text(gx0, gy0 + 30, "the game's stratagems are not read yet: open this again in a moment", 19, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    else if (!shown) { snprintf(line, sizeof line, "nothing she can call is named \"%s\"", g_menuFind); d->text(gx0, gy0 + 30, line, 19, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM); }
+    {
+        float all = y + g_menuScroll - gy0, most = all - (gy1 - gy0);
+        if (In(in, x0, gy0, x1, gy1)) g_menuScroll -= in->wheel * th;
+        if (g_menuScroll > most) g_menuScroll = most;
+        if (g_menuScroll < 0) g_menuScroll = 0;
         if (most > 0)
         {
-            float bar = (ly1 - ly0) * (ly1 - ly0) / (rows * rh), by = ly0 + (ly1 - ly0 - bar) * g_menuScroll[g] / most;
-            d->rect(cx + cw + 4, by, cx + cw + 9, by + bar, C_GOLD, 0, 0);
+            float bar = (gy1 - gy0) * (gy1 - gy0) / all, by = gy0 + (gy1 - gy0 - bar) * g_menuScroll / most;
+            d->rect(x1 - 36 - 6, gy0, x1 - 36, gy1, HF_RGBA(30, 32, 46, 255), 0, 0);
+            d->rect(x1 - 36 - 6, by, x1 - 36, by + bar, C_GOLD, 0, 0);
         }
-        if (!known && g == 0) d->text(cx, ly0 + 30, "the game's stratagems are not read yet: open this again in a moment", 19, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
     }
     /* Resupply and Reinforce */
     static const char* const opts[2] = {"Calls a Resupply (after a Helldiver comes back, and in calm moments)", "Reinforces a Helldiver nobody has called back"};
@@ -474,7 +649,7 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         d->text(ox + 42, oy + 20, opts[o], 19, HF_FACE_BODY, HF_ALIGN_LEFT, hot ? C_GOLD : C_TEXT);
         if (on && wait > 0) { snprintf(line, sizeof line, "%d s", wait); d->text(ox + (x1 - x0 - 72) / 2 - 30, oy + 20, line, 16, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM); }
     }
-    d->text(x0 + 36, y1 - 18, "Eagles and vehicles need a thrown beacon and are not offered. In co-op the host's picks are the ones she uses.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click a slot to empty it. Esc closes and saves. Eagles and vehicles need a thrown beacon and are not offered. In co-op the host's picks are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
     return 1;
 }
 static void MenuStart(void)

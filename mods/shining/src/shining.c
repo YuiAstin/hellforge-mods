@@ -57,7 +57,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.7.1"
+#define VERSION "0.8.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -77,7 +77,7 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6;
+static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 1;
 
 static uint64_t g_res, g_bubbleRes;
 static uint32_t g_type;
@@ -179,7 +179,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"beacon_light", &s_beaconLight, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -694,6 +694,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     static double learnAt;
     if (!atomic_load(&g_stKnown) && g_now >= learnAt) { learnAt = g_now + 2; StratLearn(); }
     if (atomic_exchange(&g_loadoutDirty, 0)) LoadoutWrite();
+    BeamFrame(g_inMission);
+    static double iconsAt;
+    if (atomic_load(&g_stKnown) && !atomic_load(&g_iconsDone) && g_now >= iconsAt) { iconsAt = g_now + 2; if (IconsLoad()) atomic_store(&g_iconsDone, 1); }
     if (!g_inMission)
     {
         memset(g_foe, 0, sizeof g_foe);
