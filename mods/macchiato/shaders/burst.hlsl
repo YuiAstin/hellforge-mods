@@ -41,7 +41,7 @@ Out main(In i)
     float2 bit = Shards(Turn(p, 1.3), 24.0, 9.0, 0.08 + 0.86 * o, 0.09, k, px);
     float ringAt = 0.15 + 0.8 * o, rd = (rad - ringAt) / 0.07, ring = exp(-rd * rd) * (1.0 - k);
     float2 way = rad > 0.001 ? p / rad : float2(0.0, 0.0);
-    float3 back = hf_scene(hf_bend(i, hf_screen(i), float2(way.x, -way.y) * (0.022 * ring + 0.014 * max(big.x, mid.x))));
+    float3 back = hf_scene(hf_bend(i, hf_screen(i), float2(way.x, -way.y) * (0.022 * ring + 0.014 * max(big.x, mid.x)) * (1.0 - smoothstep(0.80, 0.92, rad))));
     float light = clamp(Luma(back), 0.08, 6.0);
     float fade = (1.0 - smoothstep(0.65, 1.0, k)) * (1.0 - smoothstep(0.84, 0.92, rad));
     float3 deep = float3(0.10, 0.36, 0.46), pale = float3(0.95, 1.0, 1.0), c = back;
