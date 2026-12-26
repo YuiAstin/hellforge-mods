@@ -54,7 +54,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.5.1"
+#define VERSION "0.5.2"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -72,7 +72,7 @@
 /* settings (shining.ini beside the mod, read at game start) */
 static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 20, s_creedCd = 42;
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
-static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.15f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
+static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
 
 static uint64_t g_res, g_bubbleRes;
@@ -437,7 +437,8 @@ static void BubbleFrame(Diver* d, uint32_t e)
     /* Yui: "bubble size should be similar to that of a personal shield pack". The unit is a ball of radius 1 about its
      * origin, so it is scaled to bubble_radius and set at the chest. (Up to 0.5.0 the two engine calls were asked for by
      * name only, were not there, and the bubble stayed as it spawned: full size at the feet, and never hidden.) */
-    float r = s_bubbleRadius, l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f, r, r, r, 0};
+    /* measured on 0.5.1's screenshot: scale 1.15 drew a ball 1.31 m in radius, so the unit's own radius is 1.14 */
+    float r = s_bubbleRadius / 1.14f, l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f, r, r, r, 0};
     pose(d->bubble, 0, l);
     if (!d->bubbleShown) { show(d->bubble, 1, 1); d->bubbleShown = 1; }
 }
