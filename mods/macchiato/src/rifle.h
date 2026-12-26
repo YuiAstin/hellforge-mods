@@ -13,6 +13,27 @@ static void WaRounds(HfMod* mod, HfEvent event, void* user)
     d->durable_damage = s_waDurable;
     for (int i = 0; i < 3; i++) d->armor_penetration[i] = (uint32_t)s_waAp;
 }
+/* The armory's trait line follows its armour penetration. A mod weapon's loadout entry ({id, type, 0, five traits}, 32
+ * bytes) is HellForge's own record in the game's table 29 ([[game + 0x346BF98] + 0xF12478 + 8 * 29]: an index, then the records), which
+ * no lookup by entity finds; it is found by its id. The game's own weapons carry 11ef4115 (light) at penetration 2, b7e2c047
+ * (medium) at 3 and 273e3c6d (heavy: the Senator's and the Eruptor's, seen in the armory) at 4. */
+static void WaTrait(void)
+{
+    uint64_t size = 0;
+    uintptr_t g = hf->module_base("game.dll", &size), state = g && size == 74727424u ? Pointer(g + 0x346BF98u) : 0,
+        t = state ? Pointer(state + 0xF12478u + 8 * 29) : 0;
+    for (uint32_t o = 0; t && o < 0x10000; o += 4)
+    {
+        uint32_t w[4];
+        if (!ReadAt(t + o, w, 16)) break;
+        if (w[0] != g_wa || w[1] != 1 || w[2] != 0 || (w[3] != 0x11ef4115u && w[3] != 0xb7e2c047u && w[3] != 0x273e3c6du)) continue;
+        uint32_t trait = s_waAp >= 4 ? 0x273e3c6du : s_waAp == 3 ? 0xb7e2c047u : 0x11ef4115u;
+        *(volatile uint32_t*)(t + o + 12) = trait;
+        Log("WA 2000: armory trait %08x -> %08x (armour penetration %d)", w[3], trait, s_waAp);
+        return;
+    }
+    Log("WA 2000: its loadout entry was not found: the armory shows the Diligence's trait");
+}
 static void WaReady(HfMod* mod, HfEvent event, void* user)
 {
     uint32_t sp = 0, sm = 0, sd = 0;
@@ -48,6 +69,7 @@ static void WaReady(HfMod* mod, HfEvent event, void* user)
                 (unsigned long long)c->magazine_secondary_unit, (unsigned long long)c->muzzle_unit, (unsigned long long)c->underbarrel_entity);
         }
     }
+    WaTrait();
     /* its customization record is left whole: with the paint slot taken off it (0.1.14), the armory's customize screen
      * crashed the game on opening (game.dll+0x149370c, reading a null) */
     if (!pw || !mag || !wd) Log("WA 2000: a record of its own is missing (rounds %d, magazine %d, handling %d): that part stays the Diligence's", pw != 0, mag != 0, wd != 0);

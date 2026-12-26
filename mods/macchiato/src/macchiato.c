@@ -37,7 +37,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.17"
+#define VERSION "0.1.18"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
