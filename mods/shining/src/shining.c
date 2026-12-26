@@ -49,7 +49,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.3.1"
+#define VERSION "0.3.2"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -578,7 +578,7 @@ static void OnDamagePre(HfMod* mod, HfDamagePreEvent* e, void* user)
 static char g_file[MAX_PATH];
 static long long g_fileDone = -1;
 static int g_fileArg;
-static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health> */
+static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injure <health> */
 {
     static double at;
     if (!g_file[0] || g_now < at) return 0;
@@ -597,7 +597,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health> */
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : 0;
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
@@ -637,6 +637,20 @@ static void Tick(HfMod* mod, float dt, void* user)
             Log("test: your health %d -> %d (%s)", now, want, hf->write(r + 20, &want, 4) ? "the write FAILED" : "written");
         }
     }
+    /* a real hit for tests (0.3.1's written-down health drew no dart from her: the medic answers hits, not low health):
+     * a Liberator round fired at your chest from 4 m in front of you, or the game's own limb injury */
+    if (ask == 4 && me)
+    {
+        float p[3], aim[3];
+        if (PlayerPose(p, aim))
+        {
+            float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+            float ax = n > 0.01f ? aim[0] / n : 1, ay = n > 0.01f ? aim[1] / n : 0;
+            float from[3] = {p[0] + ax * 4, p[1] + ay * 4, p[2] + 1.2f}, dir[3] = {-ax, -ay, 0};
+            Log("test: a round at you: %d", hf->spawn_projectile ? hf->spawn_projectile(self, HF_PROJECTILE_AR23_LIBERATOR, from, dir) : -1);
+        }
+    }
+    if (ask == 5 && me && hf->injure) Log("test: an injury of %d to your chest: %d", g_fileArg, hf->injure(self, HF_LIMB_CHEST, g_fileArg));
     uint32_t she = atomic_load(&g_she);
     if (ask == 2 && she && g_mine) { Log("taken away: %s", KbRemoveEntity(she, g_res) ? "yes" : "refused"); Gone("was taken away"); she = 0; }
     CallFrame();
