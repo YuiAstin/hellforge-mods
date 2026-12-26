@@ -21,8 +21,13 @@
  * her at 750 in 0.1.0), the Helldiver's own share of a blast (0.50, read from the Helldiver's health record at game
  * start) and an armour rating of `armor` (100: the Helldiver's medium armour, no change). `repair` of her health back each
  * second once `repair_after` s have passed without a hit.
- * Armour rating to damage taken, from the community's table (helldivers.wiki.gg, Armor Rating Factors): 50 125%, 100
- * 100%, 150 75%, 175 70%; past 175 the table ends, so the line goes on at its last slope down to `armor_floor`.
+ * Armour rating to damage taken, from the game's code (the dump; Yui: "the armour calc can be looked directly"): a
+ * Helldiver's armour value is the average of the worn pieces' weight class (light 0, medium 1, heavy 2: the armory's
+ * 50 / 100 / 150) plus the armour passive's bonus (key AFAE3B47, added: Extra Padding 1.0, Unflinching 0.5); a hit adds
+ * the body part's own value and clamps the sum to -1 .. 3 (InitHitInfo, game.dll+0x12A15E0), and the damage factor is
+ * read off a 5-point line (game.dll+0x129C940, its table at +0x21CEFF0): -1 1.66, 0 1.25, 1 1.00, 2 0.75, 3 0.65.
+ * So 50 points of the armory's rating are 1, and nothing past 200 (3) counts: Creed Field's +600 takes anyone to the
+ * game's best, 0.65 of the damage. Each Helldiver's own value is asked of the game (game.dll+0x878160).
  *
  * She follows the Helldiver she is looking after (a spot beside them, sent every 0.5 s), and more than 40 m behind for
  * 3 s she is put 3 m from them. One Shining at a time: called again while she lives, she is brought to the new beacon.
@@ -49,7 +54,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.3.2"
+#define VERSION "0.4.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -67,7 +72,7 @@
 /* settings (shining.ini beside the mod, read at game start) */
 static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 20, s_creedCd = 42;
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
-static float s_armor = 100, s_allyArmor = 100, s_armorFloor = 0.25f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
+static float s_armor = 100, s_allyArmor = 100, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
 
 static uint64_t g_res, g_bubbleRes;
@@ -94,7 +99,8 @@ typedef struct Diver
     float pos[3];
     int32_t hp;
     int inRange;
-    double hurtAt;
+    double hurtAt, armorAt;
+    float armor;         /* the game's armour value of this Helldiver (1 = the armory's 100) */
     /* a dart's heal being counted */
     atomic_int dart;            /* a dart landed since the last frame */
     int treating, lastTick;
@@ -126,11 +132,22 @@ static int32_t MaxHealth(void)
 static int UnitPos(uint32_t e, float p[3]) { uint32_t u = UnitOf(e); return u && UnitNode(u, 0, p); }
 static int Has(int skill) { return s_skill == skill || s_skill == 4; }
 static float HealBonus(uint32_t flags) { return 1 + (flags & F_CREED ? s_creedBonus : 0) + (flags & F_FIELD ? s_fieldBonus : 0); }
-/* damage taken at an armour rating, 1 at 100 */
-static float ArmorFactor(float r)
+/* damage taken at an armour value (the game's own table; 1 = the armory's 100) */
+static float ArmorFactor(float a)
 {
-    float f = r <= 150 ? 1 - (r - 100) * 0.005f : r <= 175 ? 0.75f - (r - 150) * 0.002f : 0.70f - (r - 175) * 0.002f;
-    return f < s_armorFloor ? s_armorFloor : f > 1.5f ? 1.5f : f;
+    static const float at[5] = {3, 2, 1, 0, -1}, f[5] = {0.65f, 0.75f, 1.0f, 1.25f, 1.66f};
+    if (a >= at[0]) return f[0];
+    for (int i = 1; i < 5; i++) if (a >= at[i]) return f[i] + (a - at[i]) / (at[i - 1] - at[i]) * (f[i - 1] - f[i]);
+    return f[4];
+}
+static float Units(float rating) { return (rating - 50) / 50; }   /* the armory's rating as the game's armour value */
+typedef float (*RatingFn)(void*, uint32_t);
+static RatingFn g_rating;
+/* a Helldiver's armour value now (kit and passive); the setting's when the game cannot be asked */
+static float DiverArmor(uint32_t e)
+{
+    float a = g_rating ? g_rating(NULL, e) : Units(s_allyArmor);
+    return isfinite(a) && a >= -1 && a <= 20 ? a : Units(s_allyArmor);
 }
 
 /* ---- settings -------------------------------------------------------------------------------------------------- */
@@ -147,7 +164,7 @@ static void LoadSettings(void)
         {"range", &s_range, 0, 3, 60}, {"stim_heal", &s_stimHeal, 0, 1, 1000}, {"creed_bonus", &s_creedBonus, 0, 0, 10}, {"creed_time", &s_creedTime, 0, 1, 600},
         {"creed_cooldown", &s_creedCd, 0, 0, 600}, {"protect_cooldown", &s_protectCd, 0, 1, 600}, {"protect_pool", &s_protectPool, 0, 1, 100000},
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
-        {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"ally_armor", &s_allyArmor, 0, 0, 5000}, {"armor_floor", &s_armorFloor, 0, 0.05f, 1},
+        {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
@@ -421,6 +438,7 @@ static int DiversFrame(void)
         if (ResOf(e) != AVATAR) { atomic_store(&d->e, 0); BubbleFrame(d, 0); continue; }
         if (!HealthOf(e, &d->hp, &life) || d->hp <= 0 || life != 0 || !UnitPos(e, d->pos)) { d->hp = 0; d->treating = 0; BubbleFrame(d, e); continue; }
         if (d->hp < was) d->hurtAt = g_now;
+        if (g_now >= d->armorAt) { d->armor = DiverArmor(e); d->armorAt = g_now + 1; }
         if (known)
         {
             float d2 = Dist2(d->pos, g_shePos), part = (float)d->hp / (float)max;
@@ -552,7 +570,7 @@ static void OnDamagePre(HfMod* mod, HfDamagePreEvent* e, void* user)
     if (!she || d->amount <= 0 || e->cancel || !d->target) return;
     if (d->target == she)
     {
-        float f = ArmorFactor(s_armor + (flags & F_FIELD ? s_fieldArmor : 0));
+        float f = ArmorFactor(Units(s_armor) + (flags & F_FIELD ? s_fieldArmor / 50 : 0));
         if (f != 1) { int32_t a = (int32_t)lroundf((float)d->amount * f); d->amount = a < 1 ? 1 : a; }
         return;
     }
@@ -563,7 +581,8 @@ static void OnDamagePre(HfMod* mod, HfDamagePreEvent* e, void* user)
         if (p->hp <= 0) return;
         if ((flags & F_FIELD) && p->inRange)
         {
-            int32_t a = (int32_t)lroundf((float)d->amount * ArmorFactor(s_allyArmor + s_fieldArmor) / ArmorFactor(s_allyArmor));
+            /* the game applies her own armour's factor afterwards: this is the rest of the way to the raised one */
+            int32_t a = (int32_t)lroundf((float)d->amount * ArmorFactor(p->armor + s_fieldArmor / 50) / ArmorFactor(p->armor));
             d->amount = a < 1 ? 1 : a;
         }
         if (p->barrierUntil > g_now && p->pool > 0)
@@ -597,7 +616,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : 0;
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
@@ -649,6 +668,11 @@ static void Tick(HfMod* mod, float dt, void* user)
             float from[3] = {p[0] + ax * 4, p[1] + ay * 4, p[2] + 1.2f}, dir[3] = {-ax, -ay, 0};
             Log("test: a round at you: %d", hf->spawn_projectile ? hf->spawn_projectile(self, HF_PROJECTILE_AR23_LIBERATOR, from, dir) : -1);
         }
+    }
+    if (ask == 6 && me)
+    {
+        float a = DiverArmor(me);
+        Log("test: your armour value %.2f (the armory's %.0f): damage x%.2f; in Creed Field x%.2f", (double)a, (double)(a * 50 + 50), (double)ArmorFactor(a), (double)ArmorFactor(a + s_fieldArmor / 50));
     }
     if (ask == 5 && me && hf->injure) Log("test: an injury of %d to your chest: %d", g_fileArg, hf->injure(self, HF_LIMB_CHEST, g_fileArg));
     uint32_t she = atomic_load(&g_she);
@@ -714,10 +738,12 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         Log("status hook placed");
     else Log("the status hook could not be placed: her darts heal the stim's full amount, no barrier");
     g_bubbleRes = hf->resource_hash("yui/shining/bubble");
+    if (hf->code_matches(game + 0x878160, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 3B 15 ?? ?? ?? ?? 4C 8B 15")) g_rating = (RatingFn)(game + 0x878160);
+    else Log("armour: the game's armour value function is not the reviewed code: Helldivers are counted at rating %.0f", (double)s_allyArmor);
     g_ready = 1;
-    Log("ready: her stratagem is %u; skill %d; a dart gives %.0f health; Creed +%.0f%% %.0f s / %.0f s; Auto Protect %.0f damage, %.0f s charge; Creed Field +%.0f%% and +%.0f armour (x%.2f damage) %.0f s / %.0f s",
+    Log("ready: her stratagem is %u; skill %d; a dart gives %.0f health; Creed +%.0f%% %.0f s / %.0f s; Auto Protect %.0f damage, %.0f s charge; Creed Field +%.0f%% and +%.0f armour (to x%.2f damage) %.0f s / %.0f s",
         g_type, s_skill, (double)s_stimHeal, (double)s_creedBonus * 100, (double)s_creedTime, (double)s_creedCd, (double)s_protectPool, (double)s_protectCd, (double)s_fieldBonus * 100,
-        (double)s_fieldArmor, (double)(ArmorFactor(s_allyArmor + s_fieldArmor) / ArmorFactor(s_allyArmor)), (double)s_fieldTime, (double)s_fieldCd);
+        (double)s_fieldArmor, (double)ArmorFactor(Units(s_allyArmor) + s_fieldArmor / 50), (double)s_fieldTime, (double)s_fieldCd);
 }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
