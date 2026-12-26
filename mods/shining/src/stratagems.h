@@ -25,6 +25,7 @@
 enum { G_OFF, G_DEF, G_SUP, G_NONE };
 #define ROWS 0x37CB600u   /* game.dll: each stratagem type's settings row (HfStratagemSettings) */
 
+static int g_ballOk;   /* the game's beacon call is the reviewed code */
 static uint8_t g_stGroup[NSTRAT];
 static volatile uint8_t g_stBlocked[NSTRAT];   /* found this session: HellForge cannot load it */
 static atomic_int g_stKnown;
@@ -33,7 +34,7 @@ static atomic_int g_optResupply = 1, g_optReinforce = 1, g_loadoutDirty;
 static atomic_int g_slotWait[SLOTS + 2];   /* seconds until ready, for the screen: -1 no such slot, -2 loading, -3 used up, -4 cannot be loaded */
 static char g_loadoutFile[MAX_PATH];
 
-typedef struct Slot { int type, group, out, uses, loaded, want, barrage, blocked; double readyAt, loadSince; float cooldown; } Slot;
+typedef struct Slot { int type, group, out, uses, loaded, want, barrage, blocked, eagle, usesMax; double readyAt, loadSince, pendUntil, pendSince; float cooldown, rearm, pendAt[3]; } Slot;
 static Slot g_slot[SLOTS + 2];
 static unsigned g_calls;
 static double g_offLock, g_defLock, g_supLock, g_lastResupply, g_stratAt;
@@ -55,6 +56,8 @@ static int StratIndex(int type) { for (int i = 0; i < NSTRAT; i++) if (kStrats[i
 static void StratLearn(void)
 {
     int n[4] = {0, 0, 0, 0}, rows = 0;
+    g_ballOk = hf->code_matches(game + 0x6A79C0, "48 89 5C 24 10 55 56 57 48 8D AC 24 80 F6 FF FF 48 81 EC 80 0A 00 00");
+    if (!g_ballOk) Log("her stratagems: the beacon call is not the reviewed code: called without a beacon, and no Eagles");
     for (int i = 0; i < NSTRAT; i++)
     {
         uintptr_t row = StratRow(kStrats[i].type);
@@ -62,13 +65,13 @@ static void StratLearn(void)
         g_stGroup[i] = G_NONE;
         if (!row || !ReadAt(row + 0x3C, &delivery, 4) || !ReadAt(row + 0xB8, &hud, 4)) continue;
         rows++;
-        if ((delivery == 1 || delivery == 5) && hud == 0) g_stGroup[i] = G_OFF;
+        if ((delivery == 1 || delivery == 5 || (delivery == 0 && g_ballOk)) && hud == 0) g_stGroup[i] = G_OFF;
         else if (delivery == 2 && hud == 3) g_stGroup[i] = G_DEF;
         else if (delivery == 2 && hud == 2) g_stGroup[i] = G_SUP;
         n[g_stGroup[i]]++;
     }
     if (!rows) return;
-    Log("her stratagems: of the game's %d, %d offensive, %d defensive and %d supply ones can be called without a beacon (%d cannot: Eagles, vehicles, mission ones)", rows, n[G_OFF], n[G_DEF], n[G_SUP], n[G_NONE]);
+    Log("her stratagems: of the game's %d, %d offensive, %d defensive and %d supply ones are hers to call (%d are not: vehicles, mission ones)", rows, n[G_OFF], n[G_DEF], n[G_SUP], n[G_NONE]);
     for (int s = 0; s < SLOTS; s++)
     {
         int at = StratIndex(atomic_load(&g_pick[s]));
@@ -122,6 +125,11 @@ static void SlotSet(int i, int type)
     if (!(s->cooldown >= 5 && s->cooldown < 3600)) s->cooldown = 60;
     s->barrage = delivery == 5;
     s->uses = i >= SLOTS || uses == 0xFFFFFFFFu || uses > 1000 ? -1 : (int)uses;
+    /* an Eagle's uses are per rearm: when they are spent she waits the Eagle Rearm's time and has them again */
+    s->eagle = delivery == 0;
+    s->usesMax = s->uses;
+    s->rearm = 150;
+    if (s->eagle) { uintptr_t rr = StratRow(HF_STRATAGEM_EAGLE_REARM); if (rr) ReadAt(rr + 0x68, &s->rearm, 4); if (!(s->rearm >= 10 && s->rearm < 3600)) s->rearm = 150; }
     s->readyAt = g_now + 4 + i * 2;
     s->loadSince = g_now;
     Log("slot %d: %s (type %d): delivery %u, cooldown %.0f s, uses %d", i + 1, StratName(type), type, delivery, (double)s->cooldown, s->uses);
@@ -263,11 +271,13 @@ static void BeamFrame(int inMission)
         g_beams[i].id = 0;
     }
 }
-/* The call itself. thrower: a living Helldiver (the game credits and scales it as that player's), or nobody. */
-static int StratCall(Slot* s, const float at[3], const char* why)
+/* A stratagem with no beacon at all (0.6.1 .. 0.8.0's way, kept for Resupply and Reinforce and for a place the game's
+ * beacon refuses): the beacon's activation called directly with no beacon element. thrower: a living Helldiver (the
+ * game credits and scales it as that player's), or nobody. Not for Eagles: they read the beacon itself. */
+static int BareCall(int type, const float at[3])
 {
     HfFn_ActivateStratagemBeacon activate = hf_fn_ActivateStratagemBeacon(self);
-    uintptr_t list = Pointer(game + 0x3326E68), manager = 0, row = StratRow((uint32_t)s->type);
+    uintptr_t list = Pointer(game + 0x3326E68), manager = 0, row = StratRow((uint32_t)type);
     uint32_t count = 0, thrower = 0;
     int32_t kind = 0;
     if (!activate || !list || !row || !ReadAt(list + 0x5B98, &count, 4) || count > 4096 || !ReadAt(row + 0x3C, &kind, 4) || kind == 0) return 0;
@@ -285,15 +295,69 @@ static int StratCall(Slot* s, const float at[3], const char* why)
     float place[4] = {at[0], at[1], at[2], 0};
     memset(record, 0, sizeof record);
     memcpy(record + 0x610, place, 12);
-    activate((void*)manager, -1, thrower, place, record, (uint32_t)s->type, 0xFFFFFFFFu, 0, 0, 0);
+    activate((void*)manager, -1, thrower, place, record, (uint32_t)type, 0xFFFFFFFFu, 0, 0, 0);
+    return 1;
+}
+static uintptr_t BeaconSystem(void) { return Pointer(game + 0x33266B0); }
+static int BallCall(int type, const float at[3]);
+/* She calls one: by a real beacon when the game's call is there (one of her four picks), else with none. */
+static int StratCall(Slot* s, const float at[3], const char* why)
+{
+    uintptr_t row = StratRow((uint32_t)s->type);
+    int picked = s >= g_slot && s < g_slot + SLOTS, ball = picked && BallCall(s->type, at);
+    if (!ball && !BareCall(s->type, at)) return 0;
+    if (ball) { s->pendSince = g_now; s->pendUntil = g_now + 3; memcpy(s->pendAt, at, 12); }
     float callIn = 5;
-    ReadAt(row + 0x54, &callIn, 4);
-    BeamAt(manager, at, callIn >= 1 && callIn <= 30 ? callIn + 1.5f : 6);
+    if (row) ReadAt(row + 0x54, &callIn, 4);
+    if (BeaconSystem()) BeamAt(BeaconSystem(), at, callIn >= 1 && callIn <= 30 ? callIn + 1.5f : 6);
     s->readyAt = g_now + s->cooldown;
     if (s->uses > 0) s->uses--;
     g_calls++;
-    Log("stratagem: %s at %.0f %.0f %.0f (%s); the next in %.0f s%s", StratName(s->type), (double)at[0], (double)at[1], (double)at[2], why, (double)s->cooldown, s->uses == 0 ? ", her last" : "");
+    Log("stratagem: %s at %.0f %.0f %.0f (%s)%s; the next in %.0f s%s", StratName(s->type), (double)at[0], (double)at[1], (double)at[2], why, ball ? ", by a beacon" : "", (double)s->cooldown,
+        s->uses == 0 ? (s->eagle ? ", then she rearms" : ", her last") : "");
+    if (s->eagle && s->uses == 0) { s->readyAt = g_now + s->rearm; s->uses = s->usesMax; }
     return 1;
+}
+/* A real beacon without a throw (0.8.1; Yui: "look into the ball"). From Yui's private code dump (offsets only): the
+ * game can spawn a stratagem's beacon at a place itself (game.dll+0x6A79C0, what rpc_hellpad_spawn_stratagem runs on
+ * every machine): the beacon entity 10631A43E2E7F735 with a spawn record holding the stratagem type (+0x398), the
+ * RPC's number (+0x39C), its second entity (+0x3A0), its first (+0x3A4) and the place (+0x3A8); its first two arguments
+ * are not read. Tried in game: with no entities and number -1 the beacon activates by itself (HF_ON_STRATAGEM, at once
+ * for a pod, after a second for an orbital) and the stratagem arrives as a thrown one does, Eagles included, with no
+ * player's slot or HUD touched. With a player as the second entity the number is that player's stratagem slot (0 called
+ * the player's own first stratagem whatever the type; -1 crashed the game), so hers never names a player. The game's
+ * own rules for where a stratagem may be called apply: a spot it refuses gives no activation (12 m out on the landing
+ * pad, 0.8.1's run), which is how a refusal is known here. This beacon shows no ball and no light of its own. */
+typedef void (*SpawnBallFn)(void* a, void* b, uint32_t type, uint32_t first, uint32_t second, uint32_t number, const float* place);
+static int BallCall(int type, const float at[3])
+{
+    uint32_t none = 0, none2 = 0;
+    float place[4] = {at[0], at[1], at[2] + 0.3f, 0};
+    if (!g_ballOk || !ReadAt(game + 0x3483C20, &none, 4) || !ReadAt(game + 0x3483C34, &none2, 4)) return 0;
+    ((SpawnBallFn)(game + 0x6A79C0))(NULL, NULL, (uint32_t)type, none, none2, 0xFFFFFFFFu, place);
+    return 1;
+}
+static Slot g_ballSlot;
+static float g_ballAt[3];
+static void BallFrame(void)   /* the test file's "<number> ball <stratagem type>": 25 m in front of you */
+{
+    Slot* s = &g_ballSlot;
+    if (s->type <= 0) return;
+    if (!SlotLoad(s)) { if (s->blocked || g_now - s->loadSince > 30) { Log("ball test: its packages cannot be had"); s->type = 0; } return; }
+    int type = s->type;
+    s->type = 0;
+    Log("ball test: %s (type %d) at %.1f %.1f %.1f: %s", StratName(type), type, (double)g_ballAt[0], (double)g_ballAt[1], (double)g_ballAt[2], BallCall(type, g_ballAt) ? "asked for" : "the call is not the reviewed code");
+}
+/* A stratagem's beacon activated on this machine (HF_ON_STRATAGEM): a ball of hers that took is known by it. */
+static atomic_int g_seenType;
+static float g_seenAt[3];
+static double g_seenWhen;
+static void StratSeen(uint32_t type, const float* at)
+{
+    memcpy(g_seenAt, at, 12);
+    g_seenWhen = g_now;
+    atomic_store(&g_seenType, (int)type);
+    Log("a beacon activated: %s (type %u) at %.1f %.1f %.1f", StratName((int)type), type, (double)at[0], (double)at[1], (double)at[2]);
 }
 static void OnPlayerDown(HfMod* mod, const HfPlayerEvent* e, void* user)
 {
@@ -409,6 +473,18 @@ static void StratFrame(int lead)
         float at[3];
         char why[96];
         if (s->type <= 0) { atomic_store(&g_slotWait[i], -1); continue; }
+        /* a beacon of hers the game has not answered for: taken (its activation was heard), or refused there */
+        if (s->pendUntil > 0)
+        {
+            int took = atomic_load(&g_seenType) == s->type && g_seenWhen >= s->pendSince - 0.1 && Dist2(g_seenAt, s->pendAt) < 100;
+            if (took) s->pendUntil = 0;
+            else if (g_now >= s->pendUntil)
+            {
+                s->pendUntil = 0;
+                if (!s->eagle && BareCall(s->type, s->pendAt)) Log("stratagem: %s's beacon did not take at %.0f %.0f %.0f: called there without one", StratName(s->type), (double)s->pendAt[0], (double)s->pendAt[1], (double)s->pendAt[2]);
+                else { Log("stratagem: %s cannot be called at %.0f %.0f %.0f: she tries again in 10 s", StratName(s->type), (double)s->pendAt[0], (double)s->pendAt[1], (double)s->pendAt[2]); s->readyAt = g_now + 10; if (s->uses >= 0 && s->uses < s->usesMax) s->uses++; }
+            }
+        }
         if (s->uses == 0) { atomic_store(&g_slotWait[i], -3); continue; }
         if (!SlotLoad(s)) { atomic_store(&g_slotWait[i], s->blocked ? -4 : -2); continue; }
         atomic_store(&g_slotWait[i], g_now >= s->readyAt ? 0 : (int)(s->readyAt - g_now) + 1);
@@ -423,7 +499,7 @@ static void StratFrame(int lead)
         }
         if (s->group == G_OFF)
         {
-            float R = s->barrage ? 25 : 12, safe = s->barrage ? 70 : 24, best = 0;
+            float R = s->barrage ? 25 : 12, safe = s->barrage ? 70 : s->eagle ? 32 : 24, best = 0;
             int bi = -1, bn = 0;
             if (!combat || g_now < g_offLock) continue;
             for (int a = 0; a < nf; a++)
@@ -649,7 +725,7 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         d->text(ox + 42, oy + 20, opts[o], 19, HF_FACE_BODY, HF_ALIGN_LEFT, hot ? C_GOLD : C_TEXT);
         if (on && wait > 0) { snprintf(line, sizeof line, "%d s", wait); d->text(ox + (x1 - x0 - 72) / 2 - 30, oy + 20, line, 16, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM); }
     }
-    d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click a slot to empty it. Esc closes and saves. Eagles and vehicles need a thrown beacon and are not offered. In co-op the host's picks are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click a slot to empty it. Esc closes and saves. Vehicles are not offered. In co-op the host's picks are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
     return 1;
 }
 static void MenuStart(void)

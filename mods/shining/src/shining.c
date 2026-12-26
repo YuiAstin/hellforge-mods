@@ -57,7 +57,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.8.0"
+#define VERSION "0.8.1"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -247,6 +247,7 @@ typedef struct CallMsg { uint32_t magic; float at[3]; } CallMsg;
 static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfStratagemEvent* e = (const HfStratagemEvent*)info;
+    if (g_ready) StratSeen(e->type, e->position);
     if (!g_ready || !g_type || e->type != g_type) return;
     if (Role() == HF_SESSION_JOINER)
     {
@@ -650,7 +651,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -765,6 +766,19 @@ static void Tick(HfMod* mod, float dt, void* user)
         float p[3];
         if (UnitPos(me, p)) { p[2] += (float)(g_fileArg > 0 ? g_fileArg : 60); g_setPosition(NULL, me, p); Log("test: you are %d m up", g_fileArg > 0 ? g_fileArg : 60); }
     }
+    if (ask == 9 && me && Role() != HF_SESSION_JOINER)
+    {
+        float p[3], aim[3];
+        if (PlayerPose(p, aim))
+        {
+            float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
+            g_ballAt[0] = p[0] + (n > 0.01f ? aim[0] / n : 1) * 25; g_ballAt[1] = p[1] + (n > 0.01f ? aim[1] / n : 0) * 25; g_ballAt[2] = p[2] + 0.3f;
+            memset(&g_ballSlot, 0, sizeof g_ballSlot);
+            g_ballSlot.type = g_fileArg > 0 ? g_fileArg : (int)HF_STRATAGEM_ORBITAL_PRECISION_STRIKE;
+            g_ballSlot.loadSince = g_now;
+        }
+    }
+    BallFrame();
     if (ask == 5 && me && hf->injure) Log("test: an injury of %d to your chest: %d", g_fileArg, hf->injure(self, HF_LIMB_CHEST, g_fileArg));
     uint32_t she = atomic_load(&g_she);
     if (ask == 2 && she && g_mine) { Log("taken away: %s", KbRemoveEntity(she, g_res) ? "yes" : "refused"); Gone("was taken away"); she = 0; }
