@@ -48,7 +48,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.1"
+#define VERSION "0.2.2"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -361,7 +361,8 @@ static void BubbleFrame(Diver* d, uint32_t e)
     }
     if (!d->bubble && g_bubbleRes) d->bubble = KbSpawnUnit(g_bubbleRes, d->pos);
     if (!d->bubble || !show || !pose) return;
-    float r = 1.5f, l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f, r, r, r, 0};
+    /* the unit at scale 1 is well under a metre across: 1.5 only reached the Helldiver's waist (played) */
+    float r = 2.4f, l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f, r, r, r, 0};
     pose(d->bubble, 0, l);
     if (!d->bubbleShown) { show(d->bubble, 1, 1); d->bubbleShown = 1; }
 }
