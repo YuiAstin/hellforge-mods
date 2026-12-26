@@ -54,7 +54,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.5.0"
+#define VERSION "0.5.1"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -409,12 +409,22 @@ static void OnHeal(HfMod* mod, const HfEventInfo* info, void* user)
         return;
     }
 }
-/* the bubble: a unit of the mod's, sized round the Helldiver */
+/* the bubble: a unit of the mod's, sized round the Helldiver. The engine's two calls: by name, else at their reviewed
+ * addresses in helldivers2.exe (Hoshino's) */
+static HfFn_UnitSetUnitVisibility g_show;
+static HfFn_UnitSetLocalPose g_pose;
+static void* EngineFn(const char* name, uintptr_t rva, const char* code)
+{
+    void* f = (void*)hf->function(self, name);
+    if (!f && exe && hf->code_matches(exe + rva, code)) f = (void*)(exe + rva);
+    if (!f) Log("%s is not there: the barrier works without its bubble", name);
+    return f;
+}
 static void BubbleFrame(Diver* d, uint32_t e)
 {
     int on = d->barrierUntil > g_now && d->pool > 0 && e && d->hp > 0;
-    HfFn_UnitSetUnitVisibility show = hf_fn_UnitSetUnitVisibility(self);
-    HfFn_UnitSetLocalPose pose = hf_fn_UnitSetLocalPose(self);
+    HfFn_UnitSetUnitVisibility show = g_show;
+    HfFn_UnitSetLocalPose pose = g_pose;
     if (!on)
     {
         if (d->bubbleShown) { if (show && d->bubble) show(d->bubble, 0, 1); d->bubbleShown = 0; }
@@ -424,10 +434,10 @@ static void BubbleFrame(Diver* d, uint32_t e)
     }
     if (!d->bubble && g_bubbleRes) d->bubble = KbSpawnUnit(g_bubbleRes, d->pos);
     if (!d->bubble || !show || !pose) return;
-    /* Yui: "bubble size should be similar to that of a personal shield pack". The unit is a ball about 0.6 m in radius
-     * at scale 1 with its origin at its top (measured on 0.2.2's screenshot: scale 1.5 set 1 m up gave a 0.9 m ball
-     * centred 0.1 m up), so for a ball of bubble_radius round the chest it is set that much above the chest. */
-    float r = s_bubbleRadius / 0.6f, l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f + s_bubbleRadius, r, r, r, 0};
+    /* Yui: "bubble size should be similar to that of a personal shield pack". The unit is a ball of radius 1 about its
+     * origin, so it is scaled to bubble_radius and set at the chest. (Up to 0.5.0 the two engine calls were asked for by
+     * name only, were not there, and the bubble stayed as it spawned: full size at the feet, and never hidden.) */
+    float r = s_bubbleRadius, l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f, r, r, r, 0};
     pose(d->bubble, 0, l);
     if (!d->bubbleShown) { show(d->bubble, 1, 1); d->bubbleShown = 1; }
 }
@@ -750,6 +760,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         Log("status hook placed");
     else Log("the status hook could not be placed: her darts heal the stim's full amount, no barrier");
     g_bubbleRes = hf->resource_hash("yui/shining/bubble");
+    g_show = (HfFn_UnitSetUnitVisibility)EngineFn("UnitSetUnitVisibility", 0x205680, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 41 0F B6 F0 8B FA 8B D9 E8");
+    g_pose = (HfFn_UnitSetLocalPose)EngineFn("UnitSetLocalPose", 0x1FCAD0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 49 8B D8 48 63 FA E8");
     if (hf->code_matches(game + 0x878160, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 3B 15 ?? ?? ?? ?? 4C 8B 15")) g_rating = (RatingFn)(game + 0x878160);
     else Log("armour: the game's armour value function is not the reviewed code: Helldivers are counted at rating %.0f", (double)s_allyArmor);
     g_ready = 1;
