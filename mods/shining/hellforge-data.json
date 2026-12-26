@@ -5,7 +5,39 @@
       "package": "yui/shining",
       "load": "session",
       "resources": [
-        { "type": "unit", "copy": "0xC6E942A840EF3E09", "name": "yui/shining/bubble" }
+        {
+          "texture": "textures/barrier.png",
+          "name": "yui/shining/barrier_pattern",
+          "format": "bc3"
+        },
+        {
+          "type": "material",
+          "copy": "0xBF6C75E150316E2A",
+          "name": "yui/shining/m_barrier",
+          "textures": {
+            "0x55c87149": "yui/shining/barrier_pattern"
+          }
+        },
+        {
+          "type": "unit",
+          "copy": "0xC6E942A840EF3E09",
+          "name": "yui/shining/bubble",
+          "replace": [
+            {
+              "from": "0xBF6C75E150316E2A",
+              "to": "yui/shining/m_barrier"
+            }
+          ]
+        },
+        {
+          "type": "texture",
+          "include": [
+            "0xF37A4E756300AB32",
+            "0xADE577895418CA9B",
+            "0x371EF38CF24B6CC2",
+            "0x2342A389F1904C56"
+          ]
+        }
       ]
     }
   ]

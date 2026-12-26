@@ -26,8 +26,8 @@
  * 50 / 100 / 150) plus the armour passive's bonus (key AFAE3B47, added: Extra Padding 1.0, Unflinching 0.5); a hit adds
  * the body part's own value and clamps the sum to -1 .. 3 (InitHitInfo, game.dll+0x12A15E0), and the damage factor is
  * read off a 5-point line (game.dll+0x129C940, its table at +0x21CEFF0): -1 1.66, 0 1.25, 1 1.00, 2 0.75, 3 0.65.
- * So 50 points of the armory's rating are 1, and nothing past 200 (3) counts: Creed Field's +600 takes anyone to the
- * game's best, 0.65 of the damage. Each Helldiver's own value is asked of the game (game.dll+0x878160).
+ * So 50 points of the armory's rating are 1, and the game counts nothing past 200 (3): the mod carries the line on
+ * for its own armour (ArmorFactor below), so Creed Field's +600 on medium armour is 0.16 of the damage. Each Helldiver's own value is asked of the game (game.dll+0x878160).
  *
  * She follows the Helldiver she is looking after (a spot beside them, sent every 0.5 s), and more than 40 m behind for
  * 3 s she is put 3 m from them. One Shining at a time: called again while she lives, she is brought to the new beacon.
@@ -54,7 +54,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.4.0"
+#define VERSION "0.5.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -72,7 +72,7 @@
 /* settings (shining.ini beside the mod, read at game start) */
 static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 20, s_creedCd = 42;
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
-static float s_armor = 100, s_allyArmor = 100, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
+static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.15f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
 
 static uint64_t g_res, g_bubbleRes;
@@ -132,13 +132,22 @@ static int32_t MaxHealth(void)
 static int UnitPos(uint32_t e, float p[3]) { uint32_t u = UnitOf(e); return u && UnitNode(u, 0, p); }
 static int Has(int skill) { return s_skill == skill || s_skill == 4; }
 static float HealBonus(uint32_t flags) { return 1 + (flags & F_CREED ? s_creedBonus : 0) + (flags & F_FIELD ? s_fieldBonus : 0); }
-/* damage taken at an armour value (the game's own table; 1 = the armory's 100) */
-static float ArmorFactor(float a)
+/* damage taken at an armour value (1 = the armory's 100). Up to 3 it is the game's own table. Past 3, where the game
+ * stops counting, the mod goes on (Yui: "add more steps with 50 armor point per step with diminishing returns capped at
+ * 90% DR"): each further step keeps `armor_step` of what is left above the floor `1 - armor_cap`, so 3 0.65, 4 0.54,
+ * 5 0.45, 6 0.38, 8 0.28, 10 0.22, 13 0.16 and never under 0.10. Only the mod's own armour (Creed Field) gets there. */
+static float GameArmorFactor(float a)
 {
     static const float at[5] = {3, 2, 1, 0, -1}, f[5] = {0.65f, 0.75f, 1.0f, 1.25f, 1.66f};
     if (a >= at[0]) return f[0];
     for (int i = 1; i < 5; i++) if (a >= at[i]) return f[i] + (a - at[i]) / (at[i - 1] - at[i]) * (f[i - 1] - f[i]);
     return f[4];
+}
+static float ArmorFactor(float a)
+{
+    float floor_ = 1 - s_armorCap;
+    if (a <= 3 || floor_ >= 0.65f) return GameArmorFactor(a);
+    return floor_ + (0.65f - floor_) * powf(s_armorStep, a - 3);
 }
 static float Units(float rating) { return (rating - 50) / 50; }   /* the armory's rating as the game's armour value */
 typedef float (*RatingFn)(void*, uint32_t);
@@ -164,7 +173,7 @@ static void LoadSettings(void)
         {"range", &s_range, 0, 3, 60}, {"stim_heal", &s_stimHeal, 0, 1, 1000}, {"creed_bonus", &s_creedBonus, 0, 0, 10}, {"creed_time", &s_creedTime, 0, 1, 600},
         {"creed_cooldown", &s_creedCd, 0, 0, 600}, {"protect_cooldown", &s_protectCd, 0, 1, 600}, {"protect_pool", &s_protectPool, 0, 1, 100000},
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
-        {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
+        {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
@@ -415,8 +424,10 @@ static void BubbleFrame(Diver* d, uint32_t e)
     }
     if (!d->bubble && g_bubbleRes) d->bubble = KbSpawnUnit(g_bubbleRes, d->pos);
     if (!d->bubble || !show || !pose) return;
-    /* the unit at scale 1 is well under a metre across: 1.5 only reached the Helldiver's waist (played) */
-    float r = 2.4f, l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f, r, r, r, 0};
+    /* Yui: "bubble size should be similar to that of a personal shield pack". The unit is a ball about 0.6 m in radius
+     * at scale 1 with its origin at its top (measured on 0.2.2's screenshot: scale 1.5 set 1 m up gave a 0.9 m ball
+     * centred 0.1 m up), so for a ball of bubble_radius round the chest it is set that much above the chest. */
+    float r = s_bubbleRadius / 0.6f, l[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f + s_bubbleRadius, r, r, r, 0};
     pose(d->bubble, 0, l);
     if (!d->bubbleShown) { show(d->bubble, 1, 1); d->bubbleShown = 1; }
 }
@@ -570,6 +581,7 @@ static void OnDamagePre(HfMod* mod, HfDamagePreEvent* e, void* user)
     if (!she || d->amount <= 0 || e->cancel || !d->target) return;
     if (d->target == she)
     {
+        /* she is no Helldiver to the game: her whole armour factor is the mod's */
         float f = ArmorFactor(Units(s_armor) + (flags & F_FIELD ? s_fieldArmor / 50 : 0));
         if (f != 1) { int32_t a = (int32_t)lroundf((float)d->amount * f); d->amount = a < 1 ? 1 : a; }
         return;
@@ -582,7 +594,7 @@ static void OnDamagePre(HfMod* mod, HfDamagePreEvent* e, void* user)
         if ((flags & F_FIELD) && p->inRange)
         {
             /* the game applies her own armour's factor afterwards: this is the rest of the way to the raised one */
-            int32_t a = (int32_t)lroundf((float)d->amount * ArmorFactor(p->armor + s_fieldArmor / 50) / ArmorFactor(p->armor));
+            int32_t a = (int32_t)lroundf((float)d->amount * ArmorFactor(p->armor + s_fieldArmor / 50) / GameArmorFactor(p->armor));
             d->amount = a < 1 ? 1 : a;
         }
         if (p->barrierUntil > g_now && p->pool > 0)
