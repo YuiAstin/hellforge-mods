@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.shining",
   "name": "Shining",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Shining from Arknights as a companion, not a kit. Her stratagem (Right Up Left Down Right) calls her to the beacon: she follows the squad, fights, and heals hurt Helldivers with her stim pistol, 42 health a dart. Her skill (shining.ini: 1, 2, 3 or all): Creed, +67% healing for 20 s; Auto Protect, a barrier bubble on the Helldiver she heals; Creed Field, +40% healing and +600 armour rating near her. She repairs herself out of combat. One at a time. She wears the SEAF medic's body until her model pack exists. Co-op built in, not tested yet.",
   "gameplay": true,
   "code": {

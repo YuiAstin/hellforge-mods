@@ -32,7 +32,8 @@
  * dart's status or a hit to a Helldiver sizes the heal and applies the armour and the barrier.
  *
  * For tests without a throw: %LOCALAPPDATA%\HellForgeMods\shining.txt, one line "<number> call" (3 m in front of you)
- * or "<number> remove"; a line is done once, numbers rising. */
+ * "<number> remove", or "<number> hurt <health>" (your own Helldiver's health written down, to test her heals); a line
+ * is done once, numbers rising. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -48,7 +49,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -576,7 +577,8 @@ static void OnDamagePre(HfMod* mod, HfDamagePreEvent* e, void* user)
 
 static char g_file[MAX_PATH];
 static long long g_fileDone = -1;
-static int FileAsk(void)   /* 1 call, 2 remove */
+static int g_fileArg;
+static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health> */
 {
     static double at;
     if (!g_file[0] || g_now < at) return 0;
@@ -585,14 +587,17 @@ static int FileAsk(void)   /* 1 call, 2 remove */
     char word[16] = "";
     long long n = -1;
     if (!f) { if (g_fileDone < 0) g_fileDone = 0; return 0; }
-    int got = fscanf(f, "%lld %15s", &n, word);
+    int arg = 0;
+    int got = fscanf(f, "%lld %15s %d", &n, word, &arg);
+    if (got == 3) got = 2;
+    g_fileArg = arg;
     fclose(f);
     if (got != 2 || n < 0) { if (g_fileDone < 0) g_fileDone = 0; return 0; }
     if (g_fileDone < 0) { g_fileDone = n; return 0; }
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : 0;
 }
 static void Tick(HfMod* mod, float dt, void* user)
 {
@@ -619,6 +624,17 @@ static void Tick(HfMod* mod, float dt, void* user)
             float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]);
             float at[3] = {p[0] + (n > 0.01f ? aim[0] / n : 1) * 3, p[1] + (n > 0.01f ? aim[1] / n : 0) * 3, p[2]};
             HostCall(at, "the test file's");
+        }
+    }
+    /* a test's own wound (Yui: enemies are finicky): this machine's Helldiver's health written down, never under 1 */
+    if (ask == 3 && me)
+    {
+        uintptr_t r = HealthRec(me);
+        int32_t now = 0;
+        if (r && ReadAt(r + 20, &now, 4) && now > 1)
+        {
+            int32_t want = now - g_fileArg < 1 ? 1 : now - g_fileArg;
+            Log("test: your health %d -> %d (%s)", now, want, hf->write(r + 20, &want, 4) ? "the write FAILED" : "written");
         }
     }
     uint32_t she = atomic_load(&g_she);
