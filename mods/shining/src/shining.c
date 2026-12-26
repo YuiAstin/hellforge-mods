@@ -7,7 +7,7 @@
  *
  * Her heal (Yui: "she only heals via the stim pistol she's carrying ... base healing amount is 42 HP total"): a dart of
  * hers on a Helldiver is the game's own stim status; the mod lets it run until it has given `stim_heal` health (times
- * her skills' bonus), then takes back every further heal of that stim. In exchange she goes to the most hurt Helldiver
+ * her skills' bonus) by rewriting that status's own record on the Helldiver as it lands. In exchange she goes to the most hurt Helldiver
  * first, not the nearest.
  *
  * Her skills (`skill` in shining.ini: 1, 2 or 3, or 4 for all three), all used by herself:
@@ -48,7 +48,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.2"
+#define VERSION "0.3.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -97,7 +97,8 @@ typedef struct Diver
     /* a dart's heal being counted */
     atomic_int dart;            /* a dart landed since the last frame */
     int treating, lastTick;
-    double treatAt, tickAt, budget, given, undone;
+    double treatAt, tickAt, budget, given;
+    int fitted;
     /* Auto Protect's barrier */
     double barrierUntil, pool;
     uint32_t bubble;
@@ -316,14 +317,57 @@ static void AddStatus(void* m, uint32_t e, uint32_t st, uint32_t r9, float build
         }
     original_add(m, e, st, r9, buildup, from, z);
 }
-/* A dart's heal is the game's stim: about 8 health every quarter second until it has run out or the Helldiver is whole.
- * It runs as it is until it has given her amount; every heal after that is taken back at once (the health record
- * written back down, Executor's stim undo) until the stim's ticks stop. Ending the status itself (RemoveStatus) crashed
- * the game in 0.2.0. */
+/* A dart's heal is a status of the game's (Yui: "stim should have its own record in the game we can edit"). From the
+ * code dump: each status an entity has is a record of its own in the status receivers (game+0x3326620): the entity's
+ * block at [receivers+0x12E0] + 0xDD8 x its index (the map at +0x12C0), a count at +8 and 0x30-byte records from +0x530:
+ * +0 type, +0xC seconds run, +0x10 seconds it lasts, +0x18 strength. The healing type (27: the status update's case at
+ * game.dll+0x690FB0) adds strength x 0.25 of full health every 0.25 s until its time is up. So her dart's own record is
+ * rewritten as it lands: its time cut to the ticks her amount needs and its strength set to give that amount. The
+ * game's settings row for the status is not touched, so players' stims and stim pistols stay as they are.
+ * 0.2.0 ended the status instead (RemoveStatus) and crashed the game; 0.2.1 took heals back after the fact. */
+#define HEAL_STATUS 27u
+static int FitDart(Diver* d, uint32_t e)
+{
+    uintptr_t recv = (uintptr_t)hf_global_StatusReceivers(self), blocks;
+    uint32_t idx = 0, count = 0;
+    static unsigned told;
+    int say = told < 4, done = 0;
+    if (!recv || !Lookup(recv + 0x12C0, e, 1048576, &idx) || !(blocks = Pointer(recv + 0x12E0)) || !ReadAt(blocks + 0xDD8ull * idx + 8, &count, 4) || count > 24)
+    { if (told++ < 4) Log("her dart: the Helldiver's statuses could not be read: the stim heals its own amount"); return 0; }
+    int32_t max = MaxHealth();
+    int ticks = (int)lround(d->budget / 8.0);
+    if (ticks < 2) ticks = 2;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        uintptr_t r = blocks + 0xDD8ull * idx + 0x530 + 0x30ull * i;
+        uint32_t type = 0;
+        float run = 0, lasts = 0, strength = 0;
+        if (!ReadAt(r, &type, 4) || !ReadAt(r + 0xC, &run, 4) || !ReadAt(r + 0x10, &lasts, 4) || !ReadAt(r + 0x18, &strength, 4)) continue;
+        if (say) Log("  her dart: status %u on Helldiver %u: run %.2f of %.2f s, strength %.3f", type, e, (double)run, (double)lasts, (double)strength);
+        if (type != HEAL_STATUS || done || !(lasts > 0.2f && lasts < 120) || !(strength > 0 && strength < 10) || !(run >= 0 && run < lasts)) continue;
+        float newLasts = run + ticks * 0.25f + 0.1f, newStrength = (float)(d->budget / ticks / (0.25 * max));
+        if (!hf->write(r + 0x10, &newLasts, 4) && !hf->write(r + 0x18, &newStrength, 4))
+        {
+            done = 1;
+            if (say) Log("  her dart: its healing set to %.0f health in %d ticks (lasts %.2f -> %.2f s, strength %.3f -> %.3f)", d->budget, ticks, (double)lasts, (double)newLasts, (double)strength, (double)newStrength);
+        }
+    }
+    if (say) told++;
+    if (!done) { static unsigned miss; if (miss++ < 4) Log("her dart: no healing status %u on Helldiver %u: the stim heals its own amount", HEAL_STATUS, e); }
+    return done;
+}
 static void EndTreatment(Diver* d, uint32_t e, const char* why)
 {
     d->treating = 0;
-    Log("her dart on Helldiver %u: %.0f of %.0f health given, %.0f taken back (%s)", e, d->given, d->budget, d->undone, why);
+    double left = d->budget - d->given;
+    int32_t hp = 0, max = MaxHealth();
+    uint32_t life = 1;
+    if (d->fitted && left >= 1 && e == atomic_load(&g_avatar) && hf->heal && HealthOf(e, &hp, &life) && hp > 0 && hp < max)
+    {
+        float amount = fminf((float)left, (float)(max - hp));
+        if (amount >= 1 && Act("her dart's last points", hf->heal(self, amount))) { d->given += amount; g_healed += amount; }
+    }
+    Log("her dart on Helldiver %u: %.0f of %.0f health given (%s)", e, d->given, d->budget, why);
 }
 static void OnHeal(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -333,16 +377,8 @@ static void OnHeal(HfMod* mod, const HfEventInfo* info, void* user)
         Diver* d = &g_divers[i];
         if (atomic_load(&d->e) != h->entity || !d->treating || h->amount <= 0) continue;
         d->tickAt = g_now;
-        double room = d->budget - d->given, keep = h->amount <= room ? h->amount : room > 0 ? room : 0, over = h->amount - keep;
-        d->given += keep;
-        g_healed += keep;
-        if (over < 1) return;
-        uintptr_t r = HealthRec(h->entity);
-        int32_t now = 0;
-        if (!r || !ReadAt(r + 20, &now, 4) || now <= 1) return;
-        int32_t want = now - (int32_t)over;
-        if (want < 1) want = 1;
-        if (!hf->write(r + 20, &want, 4)) d->undone += over;
+        d->given += h->amount;
+        g_healed += h->amount;
         return;
     }
 }
@@ -396,11 +432,12 @@ static int DiversFrame(void)
             d->treating = 1;
             d->treatAt = g_now;
             d->budget = s_stimHeal * HealBonus(flags);
-            d->given = d->undone = 0;
+            d->given = 0;
             d->tickAt = g_now;
             if (d->lastTick < 1) d->lastTick = 8;
             g_darts++;
-            Log("her dart on Helldiver %u (health %d of %d): %.0f health to give (x%.2f)", e, d->hp, max, d->budget, (double)HealBonus(flags));
+            d->fitted = FitDart(d, e);
+            Log("her dart on Helldiver %u (health %d of %d): %.0f health to give (x%.2f)%s", e, d->hp, max, d->budget, (double)HealBonus(flags), d->fitted ? "" : ": NOT sized");
             if (Has(2) && (flags & F_PROTECT))
             {
                 d->barrierUntil = g_now + s_protectTime;
@@ -411,7 +448,7 @@ static int DiversFrame(void)
                 Log("Auto Protect: a barrier on Helldiver %u: %.0f damage or %.0f s", e, (double)s_protectPool, (double)s_protectTime);
             }
         }
-        if (d->treating && (g_now - d->treatAt > 8 || g_now - d->tickAt > 1.2)) EndTreatment(d, e, g_now - d->treatAt > 8 ? "8 s passed" : "the stim ran out");
+        if (d->treating && (g_now - d->treatAt > 12 || g_now - d->tickAt > 1.0)) EndTreatment(d, e, g_now - d->treatAt > 12 ? "12 s passed" : "the stim ran out");
         BubbleFrame(d, e);
     }
     return hurt >= 0 ? hurt : best;
