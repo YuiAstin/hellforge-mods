@@ -179,7 +179,7 @@
    "rifle_key",
    "Rifle",
    "WA 2000 on a Key",
-   "On: her rifle's key puts the WA 2000 in her support slot, and again gives her support weapon back (set the key in the .ini: key_rifle, V)."
+   "On: her rifle's key puts the WA 2000 in her support slot, and again gives her support weapon back (its key is the last of Keys below: V)."
   ],
   [
    "rifle_key_cooldown",
@@ -202,5 +202,11 @@
   "wa_spares": "restart",
   "wa_rpm": "restart",
   "wa_recoil": "restart"
- }
+ },
+ "keys": [
+  "Cold Precision Shot",
+  "Professional Tactics",
+  "Absolute Mental Defense",
+  "WA 2000 (with WA 2000 on a Key)"
+ ]
 }

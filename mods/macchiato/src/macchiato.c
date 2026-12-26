@@ -37,7 +37,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.22"
+#define VERSION "0.1.23"
 #define BUILD "25480438"
 
 #define KB_KEYS 4   /* her three skills, and her rifle's key (rifle_key) */

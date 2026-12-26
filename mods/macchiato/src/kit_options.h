@@ -97,8 +97,8 @@ static const OpRow kOpRows[] = {
     {"burst_size", "Looks", "Burst Size", OP_SLIDER, 0.3f, 5, 0.05f,
      "How wide the burst is, times the enemy's height.", NULL, 1, OP_LIVE},
     {"rifle_key", "Rifle", "WA 2000 on a Key", OP_TOGGLE, 0, 1, 1,
-     "On: her rifle's key puts the WA 2000 in her support slot, and again gives her support weapon back (set the key in the .ini: key_rifle, V).", NULL, 1, OP_LIVE},
+     "On: her rifle's key puts the WA 2000 in her support slot, and again gives her support weapon back (its key is the last of Keys below: V).", NULL, 1, OP_LIVE},
     {"rifle_key_cooldown", "Rifle", "WA 2000 Key Cooldown", OP_FIELD, 0, 600, 1,
      "Seconds before the rifle can be called again after it is put away or lost.", NULL, 1, OP_LIVE},
 };
-static const char* const kOpKeyLabels[3] = {"Cold Precision Shot", "Professional Tactics", "Absolute Mental Defense"};
+static const char* const kOpKeyLabels[4] = {"Cold Precision Shot", "Professional Tactics", "Absolute Mental Defense", "WA 2000 (with WA 2000 on a Key)"};
