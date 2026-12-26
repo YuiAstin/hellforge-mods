@@ -29,19 +29,19 @@
    "alert_damage",
    "Absolute Mental Defense",
    "Alert Damage",
-   "Damage of the shot back at an enemy that hits her."
+   "Damage of Alert's shot at an enemy that targets her."
   ],
   [
    "alert_per",
    "Absolute Mental Defense",
    "Alert Shots",
-   "Shots back in each interval."
+   "Shots in each interval."
   ],
   [
    "alert_every",
    "Absolute Mental Defense",
    "Alert Interval",
-   "Seconds: the interval of Alert's shots."
+   "Seconds: the interval of Alert's shots, and the least time between two at the same enemy."
   ],
   [
    "steady_health",

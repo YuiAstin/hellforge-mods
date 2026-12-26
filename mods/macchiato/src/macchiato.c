@@ -12,7 +12,7 @@
  *   Professional Tactics (key_s2, X)     her next rifle shot deals s2_mult and staggers; 2 stacks of Standard Approach (each cuts
  *     the next blast on her by approach_cut); +s2_conf Confectance
  *   Absolute Mental Defense (key_s3, C)  Frost Barrier: a shield of barrier_amount for barrier_seconds; the enemy that breaks it is Frigid.
- *     Alert: while it holds, an enemy within alert_range that hits her gets a round back and is Frozen
+ *     Alert: while it holds, an enemy within alert_range that picks her as its target (or hits her) is shot and Frozen
  *   Battlefield Insight (passive)        weak spots take insight_weakspot more from her rifle; Frozen enemies frozen_bonus more; above
  *     steady_health of her health she cannot be knocked down and Alert reaches insight_range farther
  *   Confectance: full, her next Cold Precision hit makes its target Frigid at once
@@ -36,7 +36,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.9"
+#define VERSION "0.1.10"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -102,8 +102,8 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; It gives s2_conf Confectance (at most conf_max): full, her next Cold Precision hit freezes its target solid.\n"
                "s2_cooldown = %g\ns2_mult = %g\ns2_stagger = %g\napproach_cut = %g\ns2_conf = %d\nconf_max = %d\n"
                "; Absolute Mental Defense: cooldown; a shield of barrier_amount for barrier_seconds; whoever breaks it is frozen solid.\n"
-               "; While it holds, an enemy within alert_range m that hits her gets a round of alert_damage back and is Frozen, at most\n"
-               "; alert_per every alert_every s.\n"
+               "; While it holds, an enemy within alert_range m that picks her as its target (or hits her) is shot for alert_damage and\n"
+               "; Frozen: at most alert_per shots every alert_every s, the same enemy no more often than that.\n"
                "s3_cooldown = %g\nbarrier_amount = %g\nbarrier_seconds = %g\nalert_range = %g\nalert_damage = %g\nalert_per = %d\nalert_every = %g\n"
                "; Battlefield Insight: weak spots take insight_weakspot more from her rifle (0.4: +40%%). Above steady_health of her\n"
                "; health (0.8: 80%%; 1.01: never) she cannot be knocked down and Alert reaches insight_range m farther.\n"
@@ -168,28 +168,28 @@ static void AnswerDamage(HfMod* mod, HfEvent event, void* user)
     HfDamageInfo* b = g_answerBlastDamage ? (HfDamageInfo*)hf->damage_row(g_answerBlastDamage) : NULL;
     if (b) { b->standard_damage = b->durable_damage = 0; b->demolition = b->stagger = b->push_force = 0; }
 }
-static void Answer(uint32_t e)
+static int Answer(uint32_t e, const char* what)
 {
     float q[3], me[3], from[3], dir[3];
     uint8_t d[24];
     int k = FoeIndex(e), slot = -1;
     static unsigned why;
     /* (her barrier was up when the hit landed: DamageTaken asked for this, also for the hit that broke it) */
-    if (k < 0 || !Alive(e) || !TargetPos(e, g_foeRes[k], q) || !PlayerPose(me, NULL)) { if (why++ < 8) Log("Alert: no answer to entity %u: %s", e, k < 0 ? "not an enemy it knows" : "it or she has no place"); return; }
+    if (k < 0 || !Alive(e) || !TargetPos(e, g_foeRes[k], q) || !PlayerPose(me, NULL)) { if (why++ < 8) Log("Alert: no answer to entity %u: %s", e, k < 0 ? "not an enemy it knows" : "it or she has no place"); return 0; }
     float reach = s_alertRange + (s_steady ? s_insightRange : 0);
-    if (Dist2(q, me) > reach * reach) { if (why++ < 8) Log("Alert: no answer to entity %u: %.0f m away, Alert reaches %.0f m", e, (double)sqrtf(Dist2(q, me)), (double)reach); return; }
+    if (Dist2(q, me) > reach * reach) { if (why++ < 8) Log("Alert: no answer to entity %u: %.0f m away, Alert reaches %.0f m", e, (double)sqrtf(Dist2(q, me)), (double)reach); return 0; }
     for (int i = 0; i < s_alertPer && i < 20; i++) if (g_now - g_answerAt[i] >= s_alertEvery) slot = i;
-    if (slot < 0 || !g_answerRound || !Descriptor(atomic_load(&g_avatar), d) || !UnitNode(Word(d + 12), NODE_HEAD, from)) { if (slot >= 0 && why++ < 8) Log("Alert: no answer to entity %u: %s", e, g_answerRound ? "her head was not found" : "it has no round"); return; }
+    if (slot < 0 || !g_answerRound || !Descriptor(atomic_load(&g_avatar), d) || !UnitNode(Word(d + 12), NODE_HEAD, from)) { if (slot >= 0 && why++ < 8) Log("Alert: no answer to entity %u: %s", e, g_answerRound ? "her head was not found" : "it has no round"); return 0; }
     for (int i = 0; i < 3; i++) dir[i] = q[i] - from[i];
     float n = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-    if (!(n > 0.5f)) return;
+    if (!(n > 0.5f)) return 0;
     for (int i = 0; i < 3; i++) { dir[i] /= n; from[i] += dir[i] * 1.2f; }   /* clear of her own body */
     int free_ = 0;
     for (int i = 0; i < 8; i++) if (g_answeredUntil[i] < g_answeredUntil[free_]) free_ = i;
     g_answered[free_] = e;
     g_answeredUntil[free_] = g_now + 0.5;
     int r = KbShot(g_answerRound, from, dir);
-    if (r == HF_ACT_WAITING || !Act("Alert's round", r)) { g_answeredUntil[free_] = 0; return; }
+    if (r == HF_ACT_WAITING || !Act("Alert's round", r)) { g_answeredUntil[free_] = 0; return 0; }
     g_answerAt[slot] = g_now;
     g_answers++;
     Tracer(from, q);
@@ -207,7 +207,66 @@ static void Answer(uint32_t e)
     if (KbInCoop()) { MsgTracer m; memcpy(m.from, from, 12); memcpy(m.to, q, 12); KbSend(HF_TO_ALL, MSG_TRACER, &m, sizeof m); }
     Chill(e, s_chillCold, "Alert");
     static unsigned told;
-    if (told++ < 12) Log("Alert: entity %u hit her from %.0f m: answered", e, (double)sqrtf(Dist2(q, me)));
+    if (told++ < 16) Log("Alert: entity %u %s from %.0f m: answered", e, what, (double)sqrtf(Dist2(q, me)));
+    return 1;
+}
+/* What an enemy is after: its behaviour record's target (the layout Lost Contact reads, HD2Runtime's research by SkyeShade:
+ * [game+0x3326740]: map +0x40, count +0x20, records +0x60, 0x1F8 each, +0x18 the target). *known: it has a record here
+ * (a joiner's machine has none: the host thinks for the enemies, and there Alert answers hits only). */
+static uint32_t FoeTarget(uint32_t e, int* known)
+{
+    uintptr_t m = Pointer(game + 0x3326740), recs;
+    uint32_t i, count = 0, t = 0;
+    if (!m || !Lookup(m + 0x40, e, 1048576, &i) || !ReadAt(m + 0x20, &count, 4) || i >= count || i >= 16384 || !(recs = Pointer(m + 0x60))) return 0;
+    *known = 1;
+    return ReadAt(recs + 0x1F8ull * i + 0x18, &t, 4) ? t : 0;
+}
+/* Alert: while her barrier holds, the enemies within reach that have picked her as their target are shot, the one waiting
+ * longest first (then the nearest), each no more often than alert_every; walls are respected. */
+#define ALERT_SEEN 48
+static struct { uint32_t e; double at; } g_alertSeen[ALERT_SEEN];
+static void AlertFrame(void)
+{
+    static double next;
+    static unsigned told, blind;
+    uint32_t me = atomic_load(&g_avatar);
+    float at[3], head[3];
+    uint8_t d[24];
+    if (g_now < next || !Barrier() || !PlayerPose(at, NULL) || !Descriptor(me, d) || !UnitNode(Word(d + 12), NODE_HEAD, head)) return;
+    next = g_now + 0.15;
+    float reach = s_alertRange + (s_steady ? s_insightRange : 0);
+    int known = 0, after = 0;
+    for (int shots = 0; shots < s_alertPer; shots++)
+    {
+        int best = -1, bestSeen = -1;
+        double bestAt = 1e300;
+        float bestD = 1e30f;
+        for (int k = 0; k < FOES; k++)
+        {
+            uint32_t e = g_foe[k];
+            float q[3], dir[3];
+            if (!e || FoeTarget(e, &known) != me || !Alive(e) || !TargetPos(e, g_foeRes[k], q)) continue;
+            float d2 = Dist2(q, at);
+            if (!shots) after++;
+            if (d2 > reach * reach) continue;
+            int seen = -1;
+            for (int j = 0; j < ALERT_SEEN; j++) if (g_alertSeen[j].e == e) seen = j;
+            double last = seen >= 0 ? g_alertSeen[seen].at : -1e9;
+            if (g_now - last < s_alertEvery || (last > bestAt) || (last == bestAt && d2 >= bestD)) continue;
+            for (int j = 0; j < 3; j++) dir[j] = q[j] - head[j];
+            if (!InSight(head, dir, q, e)) continue;
+            best = k; bestSeen = seen; bestAt = last; bestD = d2;
+        }
+        if (best < 0) break;
+        if (bestSeen < 0) { bestSeen = 0; for (int j = 1; j < ALERT_SEEN; j++) if (g_alertSeen[j].at < g_alertSeen[bestSeen].at) bestSeen = j; }
+        g_alertSeen[bestSeen].e = g_foe[best];
+        g_alertSeen[bestSeen].at = g_now;
+        if (!Answer(g_foe[best], "is after her")) break;   /* (no round to spare just now: the next look) */
+    }
+    if (after && told++ < 6) Log("Alert: %d enemies are after her (reach %.0f m)", after, (double)reach);
+    int any = 0;
+    for (int k = 0; k < FOES; k++) any |= g_foe[k] != 0;
+    if (!known && any && blind++ < 2) Log("Alert: the enemies' targets cannot be read here (a joiner's machine, or the game changed): it answers hits only");
 }
 static int Answered(uint32_t e)
 {
@@ -372,7 +431,7 @@ static void DoFrame(void)
         case DO_CHILL: Chill(e, g_do[g_doOut % DOS].amount, why); break;
         case DO_FRIGID: MakeFrigid(e, why); break;
         case DO_THAW: ColdTell(e, 0, 0); BurstEnemy(e); break;
-        case DO_ANSWER: Answer(e); break;
+        case DO_ANSWER: Answer(e, "hit her"); break;
         case DO_BROKEN:
             BubbleBreak(e);
             if (KbInCoop()) { MsgBarrier m = {0, -1}; KbSend(HF_TO_ALL, MSG_BARRIER, &m, sizeof m); }
@@ -437,6 +496,7 @@ static void Reset(const char* why)
     memset(g_casts, 0, sizeof g_casts);
     memset(g_cold, 0, sizeof g_cold);
     memset(g_answeredUntil, 0, sizeof g_answeredUntil);
+    memset(g_alertSeen, 0, sizeof g_alertSeen);
     for (int i = 0; i < 20; i++) g_answerAt[i] = -100;
     g_coldHits = g_weakHits = g_freezes = g_shatters = g_shrugged = g_answers = g_broke = 0;
     g_coldLeft = g_tacticsLeft = g_conviction = g_approach = g_conf = 0;
@@ -593,6 +653,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     f4 = f4now;
     WeakFrame();
     if (g_alive) PassiveFrame();
+    if (g_alive) AlertFrame();
     DoFrame();
     HoldFrame();
     KbAlly* barrier = Barrier();
@@ -626,8 +687,8 @@ static const KbOpSkill kSkills[] = {
         "Conviction: {conviction_mult%} more damage, up to {conviction_max} stacks, lost when she uses another skill. Cooldown {s1_cooldown} s.", NULL},
     {1, "PROFESSIONAL TACTICS", "Her next rifle shot deals {s2_mult} times its damage and staggers. She gains 2 stacks of Standard Approach: "
         "each cuts the next explosion on her by {approach_cut%}. Gives {s2_conf} Confectance. Cooldown {s2_cooldown} s.", NULL},
-    {2, "ABSOLUTE MENTAL DEFENSE", "A Frost Barrier that takes {barrier_amount} damage, for {barrier_seconds} s at most. While it holds, enemies "
-        "within {alert_range} m that hit her get a shot back and freeze. Whoever breaks it is frozen solid. Cooldown {s3_cooldown} s.", NULL},
+    {2, "ABSOLUTE MENTAL DEFENSE", "A Frost Barrier that takes {barrier_amount} damage, for {barrier_seconds} s at most. While it holds, she shoots and freezes "
+        "enemies within {alert_range} m that pick her as their target. Whoever breaks it is frozen solid. Cooldown {s3_cooldown} s.", NULL},
     {-1, "FROZEN, THEN FRIGID", "A Frozen enemy is slowed and takes {frozen_bonus%} more from her. More of her cold makes it Frigid for {frigid_seconds} s: it "
         "stands almost still and shrugs off everything but an explosion or her shot on a weak spot, which deals {shatter_mult} times.", NULL},
     {-1, "BATTLEFIELD INSIGHT", "Weak spots take {insight_weakspot%} more from her rifle. Above {steady_health%} health she cannot be knocked down, and "

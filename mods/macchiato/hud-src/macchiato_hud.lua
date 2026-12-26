@@ -486,7 +486,7 @@ local OPTIONS = {
     {'s3_cooldown', 'slider', 'Absolute Mental Defense: Cooldown', 0, 300, 5, 'Seconds before Absolute Mental Defense can be used again.', true},
     {'barrier_amount', 'slider', 'Absolute Mental Defense: Barrier', 50, 3000, 50, 'Damage her Frost Barrier takes.'},
     {'barrier_seconds', 'slider', 'Absolute Mental Defense: Duration', 2, 120, 1, 'Seconds the barrier lasts at most.'},
-    {'alert_range', 'slider', 'Absolute Mental Defense: Alert Range', 0, 100, 1, 'Metres within which an enemy that hits her gets a shot back.'},
+    {'alert_range', 'slider', 'Absolute Mental Defense: Alert Range', 0, 100, 1, 'Metres within which she shoots an enemy that targets her.'},
     {'insight_weakspot', 'slider', 'Battlefield Insight: Weak Spots', 0, 3, 0.05, 'Extra share of damage her rifle deals to a weak spot (0.4: 40%).', true},
     {'frozen_seconds', 'slider', 'Freeze: Frozen', 1, 30, 0.5, 'Seconds an enemy stays Frozen (slowed).'},
     {'frigid_seconds', 'slider', 'Freeze: Frigid', 1, 20, 0.5, 'Seconds an enemy stays Frigid (frozen solid).'},
