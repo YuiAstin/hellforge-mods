@@ -129,7 +129,9 @@ JOINTS = {
     'IK_right': D_RIGHT[0],
     'IK_left': D_LEFT[0],
     'attach_muzzle': at(0.905, BORE),
-    'attach_mag': at(0.180, 0.118),           # the magazine well, behind the grip
+    # the magazine well, behind the grip. The Diligence's magazine reaches forward of its joint: played at the well's
+    # middle (0.180), it sat in the thumb hole
+    'attach_mag': at(0.095, 0.118),
     'attach_optic': at(0.420, 0.195),         # on the rail
     'attach_underbarrel': at(0.700, 0.087),
     'attach_paintjob': at(0.380, 0.150),
@@ -140,7 +142,7 @@ JOINTS['sight'] = (0.0, 0.002, JOINTS['attach_optic'][2] + 0.018)
 JOINTS.update({
     'root': (0.0, 0.0, 0.0), 'boss': (0.0, 0.0, 0.0), 'pivot': (0.0, 0.0, 0.0), 'shadow_mesh': (0.0, 0.0, 0.0),
     'cog': at(0.400, 0.140),
-    'attach_ammo': at(0.180, 0.118),
+    'attach_ammo': at(0.095, 0.118),
 })
 
 
