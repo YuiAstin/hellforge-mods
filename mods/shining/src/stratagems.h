@@ -129,13 +129,38 @@ static void SlotSet(int i, int type)
 }
 /* One package of a stratagem: 2 in, 1 coming, 0 cannot be had. HellForge's load_package takes only the packages its own
  * list names, and that list lacks some of the game's loadout packages (0.7.0's runs: gatling_turret and orbital_laser
- * were refused, rocket_turret was taken). Whether the engine has a refused one anyway (a player brought that stratagem)
- * cannot be asked: CanGetResource answers yes for a package that is not loaded (the Gatling Sentry then came as a
- * purple question mark). */
+ * were refused, rocket_turret was taken). A refused one is asked of the game's package system itself (RequestPackages,
+ * as Yui's Spawner does for enemies of other factions): on the game thread, once a session, never with the reference
+ * map over two thirds full (a full map writes to address 0), and held like HellForge's. Whether it has arrived cannot
+ * be asked (CanGetResource answers yes for a package that is not loaded), so it is given 8 s. */
+static struct { uint64_t pkg; double at; } g_asked[32];
 static int PackageIn(uint64_t pkg)
 {
+    int free_ = -1;
+    for (int i = 0; i < 32; i++)
+    {
+        if (g_asked[i].pkg == pkg) return g_now - g_asked[i].at >= 8 ? 2 : 1;
+        if (!g_asked[i].pkg && free_ < 0) free_ = i;
+    }
     int r = hf->load_package(self, pkg);
-    return r == HF_PACKAGE_RESIDENT ? 2 : r ? 1 : 0;
+    if (r) return r == HF_PACKAGE_RESIDENT ? 2 : 1;
+    HfFn_RequestPackages request = hf_fn_RequestPackages(self);
+    HfPackageSystem* system = hf_global_PackageSystem(self);
+    uintptr_t map = 0;
+    uint32_t capacity = 0, used = 0;
+    if (free_ < 0 || !request || !system || !ReadAt((uintptr_t)system, &map, 8) || !ReadAt((uintptr_t)system + 8, &capacity, 4) || !map || !capacity || capacity > 65536) return 0;
+    for (uint32_t i = 0; i < capacity; i++)
+    {
+        uint64_t key = 0;
+        if (!ReadAt(map + (uintptr_t)i * 16, &key, 8)) return 0;
+        if (key) used++;
+    }
+    if (used * 3 > capacity * 2) { Log("package %016llx not asked for: the game's reference map is %u of %u full", (unsigned long long)pkg, used, capacity); return 0; }
+    request(system, &pkg, 1);
+    g_asked[free_].pkg = pkg;
+    g_asked[free_].at = g_now;
+    Log("package %016llx: not in HellForge's list, asked of the game's package system (its map %u of %u)", (unsigned long long)pkg, used + 1, capacity);
+    return 1;
 }
 /* Its packages: the row's own and its payload entities'. 1 once all are in. A slot with one that cannot be had is
  * blocked and she does not call it: it would come without
@@ -165,7 +190,7 @@ static int SlotLoad(Slot* s)
         }
     if (missing)
     {
-        if (!s->blocked) Log("stratagem %s: HellForge cannot load its package %016llx (not in its list): she does not call it", StratName(s->type), (unsigned long long)missing);
+        if (!s->blocked) Log("stratagem %s: its package %016llx cannot be had: she does not call it", StratName(s->type), (unsigned long long)missing);
         int at = StratIndex(s->type);
         if (at >= 0) g_stBlocked[at] = 1;
         s->blocked = 1;
@@ -392,7 +417,7 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         d->text(sx + 40, sy + 26, type ? StratName(type) : "Empty", 22, HF_FACE_TITLE, HF_ALIGN_LEFT, type ? C_TEXT : C_DIM);
         if (type && wait == -2) snprintf(line, sizeof line, "loading");
         else if (type && wait == -3) snprintf(line, sizeof line, "used up this mission");
-        else if (type && wait == -4) snprintf(line, sizeof line, "HellForge cannot load this one yet");
+        else if (type && wait == -4) snprintf(line, sizeof line, "its package cannot be loaded");
         else if (type && wait > 0) snprintf(line, sizeof line, "ready in %d s", wait);
         else if (type && wait == 0) snprintf(line, sizeof line, "ready");
         else line[0] = 0;
