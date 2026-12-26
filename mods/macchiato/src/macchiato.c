@@ -37,13 +37,14 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.19"
+#define VERSION "0.1.20"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
+#include "kitbase/kb_frozen.h"
 #include "kitbase/kb_allies.h"
 #include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
@@ -138,7 +139,13 @@ static double g_barrierUntil;
 static float g_healthMost;
 static unsigned g_casts[3], g_coldHits, g_weakHits, g_answers, g_broke;
 #include "weak.h"
-#include "hold.h"
+/* the hold on the enemies that are Frigid now (kitbase/kb_frozen.h) */
+static int FrigidList(uint32_t* out, int max);
+static void HoldFrame(void)
+{
+    uint32_t list[KB_HOLD_MAX];
+    KbHoldFrame(list, FrigidList(list, KB_HOLD_MAX), s_holdShare);
+}
 #include "fx.h"
 #include "cold.h"
 #include "rifle.h"
@@ -570,7 +577,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     exe = x;
     HitsInstall("own-blast guard");
     KbWorldInstall();
-    SlowInstall();
+    KbHoldInstall();
     FxInstall();
     g_staminaOk = hf->code_matches(game + 0xA50E2D, "f3 42 0f 11 8c 11 54 78 54 00");
 }
@@ -617,6 +624,11 @@ HF_MOD_EXPORT int macchiato_cold(unsigned version, float* out, int max)
     int n = g_ncold < max ? g_ncold : max;
     memcpy(out, g_coldOut, (size_t)n * 20);
     return n;
+}
+/* the shatter hits since `after` (a sequence number), 5 floats each (x, y, z, damage, sequence): how many */
+HF_MOD_EXPORT int macchiato_shatters(unsigned version, unsigned after, float* out, int max)
+{
+    return version == 1 && g_inMission ? KbShatters(after, out, max) : 0;
 }
 HF_MOD_EXPORT int macchiato_view(unsigned version, float* out)
 {

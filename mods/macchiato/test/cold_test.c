@@ -28,6 +28,7 @@ static int KbSend(uint64_t to, uint32_t tag, const void* p, uint32_t n);
 static int HealthOf(uint32_t e, int32_t* hp, uint32_t* l) { *hp = g_hp[e - 1]; return 1; }
 static void ScaleDamage(HfDamageEvent* d, double m) { d->amount = (int32_t)floor(d->amount * m + 0.5); }
 static int g_bursts; static void BurstEnemy(uint32_t e) { g_bursts++; }
+static int g_noted; static void KbShatterNote(const float* p, float a) { g_noted++; }
 #include "../src/cold.h"
 static int KbSend(uint64_t to, uint32_t tag, const void* p, uint32_t n) { g_sent++; g_lastState = (int)((const MsgCold*)p)->state; return 1; }
 static int fails, checks;

@@ -1,5 +1,5 @@
 /* Her cold. Frozen: slowed (the flamer's slow), and her hits on it deal frozen_bonus more; more of her cold fills its chill.
- * Frigid: full, it stands almost still (hold.h) and shrugs off every hit but the one that shatters it (her cold on it,
+ * Frigid: full, it stands almost still (kitbase/kb_frozen.h's hold) and shrugs off every hit but the one that shatters it (her cold on it,
  * shrugged off or not, starts its time over): an explosion, or
  * her rifle on a weak spot, for shatter_mult times its damage; that thaws it.
  *
@@ -128,6 +128,7 @@ static void Later(uint32_t e, int what, float amount, const char* why)
 static void Shattered(const HfDamageEvent* d, const char* what)
 {
     g_shatters++;
+    KbShatterNote(d->position, (float)d->amount);   /* the number over it (kb_frozen.h; her HUD draws it) */
     static unsigned told;
     if (told++ < 20) Log("SHATTER: entity %u by %s: %d damage", d->target, what, d->amount);
 }
