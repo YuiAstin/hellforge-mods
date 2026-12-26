@@ -11,7 +11,11 @@
  * For 20 s the log says, twice a second: whether the entity still reads as a Helldiver, its unit, where it is, its
  * health, whether it has an inventory record and what is in it; everything that spawns within 3 s of the call (armour,
  * a cape, weapons?); and every hit it takes. A crash is one of the possible answers: modloader.log has it.
- * Nothing is written to it and nothing drives it yet. */
+ * Nothing is written to it and nothing drives it yet.
+ *
+ * 0.1.1 (Yui: test it through the Game Bridge): the two keys also come from a file, since the bridge's keys go to the
+ * game itself and not to Windows' key state: %LOCALAPPDATA%\HellForgeMods\companion-probe.txt holding
+ * "<number> spawn" or "<number> remove", done once per number (a number already there at the start is skipped). */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -26,7 +30,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -102,6 +106,26 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
     static unsigned shown;
     if (shown++ < 60) Log("  spawned near our call: entity %u, resource %016llx, network %u%s", s->entity, (unsigned long long)s->resource, s->network, s->resource == AVATAR ? " (a Helldiver)" : "");
 }
+static char g_file[MAX_PATH];
+static long long g_fileDone = -1;
+static int FileAsk(void)   /* 1 spawn, 2 remove, 0 nothing new */
+{
+    static double at;
+    if (!g_file[0] || g_now < at) return 0;
+    at = g_now + 0.3;
+    FILE* f = fopen(g_file, "rb");
+    char word[16] = "";
+    long long n = -1;
+    if (!f) { if (g_fileDone < 0) g_fileDone = 0; return 0; }
+    int got = fscanf(f, "%lld %15s", &n, word);
+    fclose(f);
+    if (got != 2 || n < 0) { if (g_fileDone < 0) g_fileDone = 0; return 0; }
+    if (g_fileDone < 0) { g_fileDone = n; return 0; }   /* what was there at the start */
+    if (n <= g_fileDone) return 0;
+    g_fileDone = n;
+    Log("file: %lld %s", n, word);
+    return !strcmp(word, "spawn") ? 1 : !strcmp(word, "remove") ? 2 : 0;
+}
 static void Tick(HfMod* mod, float dt, void* user)
 {
     static int prev[2];
@@ -110,9 +134,12 @@ static void Tick(HfMod* mod, float dt, void* user)
     uintptr_t pool = Pointer(game + 0x347CEA8);
     uint8_t running = 0;
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
-    if (!g_inMission) { if (g_pup) { Log("mission over: the Helldiver (entity %u) forgotten", g_pup); g_pup = 0; } g_want = 0; return; }
+    if (!g_inMission) { FileAsk(); if (g_pup) { Log("mission over: the Helldiver (entity %u) forgotten", g_pup); g_pup = 0; } g_want = 0; return; }
     int f = Focused(), mods = f && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000);
     int k[2] = {mods && (GetAsyncKeyState('O') & 0x8000), mods && (GetAsyncKeyState('L') & 0x8000)};
+    int ask = FileAsk();
+    if (ask == 1) { k[0] = 1; prev[0] = 0; }
+    if (ask == 2) { k[1] = 1; prev[1] = 0; }
     if (k[0] && !prev[0])
     {
         if (g_pup) Log("Ctrl+Shift+O: one is out already (entity %u): Ctrl+Shift+L first", g_pup);
@@ -144,6 +171,9 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     self = mod;
     if (!api || api->version < 16 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Companion Probe " VERSION ": can the game hold a Helldiver no player owns?");
+    char local[MAX_PATH - 64];
+    DWORD len = GetEnvironmentVariableA("LOCALAPPDATA", local, sizeof local);
+    if (len && len < sizeof local) snprintf(g_file, sizeof g_file, "%s\\HellForgeMods\\companion-probe.txt", local);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
     int ok = api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->subscribe(mod, HF_ON_DAMAGE, OnDamage, NULL, 0) && api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) &&
              api->on_game_thread(mod, Tick, NULL);
