@@ -384,7 +384,7 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     int same = d->target == g_shotTarget && g_shotAt == g_now;
     if (!same)
     {
-        if (Answered(d->target)) return;
+        if (Answered(d->target)) { if (g_shattered) Shattered(d, "a hit of hers"); return; }   /* (a shatter is told and numbered whatever dealt it) */
         g_shotTarget = d->target;
         g_shotAt = g_now;
         double m = 1 + (double)s_conviction * g_conviction;
