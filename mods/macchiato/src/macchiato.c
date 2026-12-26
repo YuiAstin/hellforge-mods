@@ -37,7 +37,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.26"
+#define VERSION "0.1.27"
 #define BUILD "25480438"
 
 #define KB_KEYS 4   /* her three skills, and her rifle's key (key_rifle) */
@@ -73,7 +73,7 @@ static float s_s3Cd = 45, s_barrier = 300, s_barrierSeconds = 20, s_alertRange =
 static int s_alertPer = 2;
 static float s_insightWeak = 0.4f, s_frozenBonus = 0.2f, s_steadyHealth = 0.8f, s_insightRange = 3;
 static float s_frozenAp = 3;       /* Battlefield Insight: her rifle's shots on a Frozen or Frigid enemy pierce this much more armour */
-static float s_callCd = 0;   /* (0.1.26: 30 s, and with no sign of it the key seemed to fail: Yui) */
+static float s_callCd = 0;   /* (0.1.27: 30 s, and with no sign of it the key seemed to fail: Yui) */
 static float s_frozenSeconds = 8, s_frigidSeconds = 5, s_shatterMult = 8, s_holdShare = 0.98f, s_stunBuildup = 200, s_slowBuildup = 60;
 static int s_waDamage = 380, s_waDurable = 120, s_waAp = 4, s_waMagazine = 5, s_waSpares = 12, s_waRpm = 180;
 static float s_waRecoil = 0.6f;
