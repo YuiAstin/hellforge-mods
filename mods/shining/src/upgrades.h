@@ -15,9 +15,33 @@
  * Her stratagems are bought one by one (Orbital Precision Strike and the Machine Gun Sentry are hers from the start;
  * Resupply and Reinforce are every Helldiver's).
  *
- * Paying: the player's own requisition and common samples, on the ship, through the kits' wallet (kb_wallet.h, as the
- * Shared Mods' shop pays): a price goes out in parts, each part paid is saved, and a part refused stops it with what
- * was paid kept towards that thing. Kept in %LOCALAPPDATA%\HellForgeMods\shining-upgrades.txt.
+ * Prices (0.11.0; Yui: "use their own table of price too, like stratagems that are in warbonds cost medals and basic
+ * ones cost their actual requisition costs. For Shining the same approach, translated from Arknights: yellow
+ * materials = super samples, purple materials = rare samples etc., and LMD cost = REQ"):
+ *   A stratagem      what the game itself charges (prices.h): the ship's requisition price, or its warbond page's
+ *                    medals; free where the game gives it away. One the game sells nowhere keeps 0.9.0's price by kind.
+ *   Level 50         26,719 LMD (Elite 0, level 1 to 50; arknights.wiki.gg/wiki/EXP_(Operator)), as 26,720
+ *   Elite 1          30,000 LMD, 5 Medic Chips, 6 Polyketon, 5 Polyester: 16 common samples
+ *   Elite 2          180,000 LMD, 4 Medic Dualchips and 4 Bipolar Nanoflake (yellow): 8 super; 5 Oriron Block (purple): 5 rare
+ *   Trust            nothing: hers is earned, not bought (still Elite 2 first)
+ *   Creed            M1 6 Skill Summary 3 + 4 RMA70-24 (purple), 5 Manganese Ore (blue): 10 rare, 5 common
+ *                    M2 12 + 4 Polyester Lump + 10 Orirock Concentration: 26 rare
+ *                    M3 15 + 4 Oriron Block: 19 rare; 6 Bipolar Nanoflake: 6 super
+ *   Auto Protect     M1 6 + 4 Orirock Concentration, 7 Grindstone (blue): 10 rare, 7 common
+ *                    M2 12 + 4 Oriron Block + 7 Sugar Lump: 23 rare
+ *                    M3 15 + 5 Grindstone Pentahydrate: 20 rare; 6 Bipolar Nanoflake: 6 super
+ *   Creed Field      M1 6 + 4 Sugar Lump, 5 RMA70-12 (blue): 10 rare, 5 common
+ *                    M2 12 + 4 Keton Colloid + 7 Polyester Lump: 23 rare
+ *                    M3 15 + 6 Grindstone Pentahydrate: 21 rare; 6 Polymerization Preparation: 6 super
+ * (materials from her page; blue, green and grey ones are common samples, the levelling inside Elite 1 and Elite 2 and
+ * skill levels 2 to 7 are not charged.) shining.ini lmd_rate scales the requisition of her own upgrades.
+ *
+ * Paying: the player's own currencies, on the ship. Requisition and tens of common samples go through the kits'
+ * wallet (kb_wallet.h, as the Shared Mods' shop pays). Rare and super samples, medals and single common samples have
+ * nothing in the game's shop to be paid with, so the mod brings a warbond of its own ("Shining's Ledger",
+ * hellforge-warbonds.json): repeatable items of 1, 5, 10 or 50 of a currency, bought through the game's own warbond
+ * purchase (wbpay.h). A price goes out in parts, each part paid is saved, and a part refused stops it with what was
+ * paid kept towards that thing. Kept in %LOCALAPPDATA%\\HellForgeMods\\shining-upgrades.txt.
  * Co-op: she is the host's, so the host's upgrades are the ones that count; the numbers a joined machine needs (it
  * sizes the darts and the armour for its own Helldiver) are shared with the skill flags (share_set).
  * shining.ini upgrades = 0 turns all of it off: everything hers, at its full numbers. */
@@ -27,41 +51,68 @@ static const char* const kUpName[UP_N] = {"Promotion", "Trust", "Creed mastery",
 static const char* const kPromoName[4] = {"Level 1", "Level 50", "Elite 1", "Elite 2"};
 static const float kHp[4] = {854, 1204, 1451, 1613}, kAtk[4] = {180, 296, 424, 530}, kDef[4] = {60, 88, 110, 138};
 static const float kCreedM[4] = {0.75f, 0.83f, 0.92f, 1}, kPoolM[4] = {0.7f, 0.8f, 0.9f, 1}, kFieldArmorM[4] = {0.5f, 0.67f, 0.83f, 1}, kFieldBonusM[4] = {0.625f, 0.75f, 0.875f, 1};
+enum { CUR_REQ, CUR_COM, CUR_RARE, CUR_SUP, CUR_MEDAL, CUR_N };
+static const uint32_t kCurMix[CUR_N] = {KB_REQUISITION, KB_COMMON, KB_RARE, KB_SUPER, KB_MEDALS};
+static const char* const kCurName[CUR_N] = {"requisition", "common samples", "rare samples", "super samples", "medals"};
+static const int kCurCap[CUR_N] = {50000, 500, 250, 100, 250};
+#include "prices.h"
+#include "wbpay.h"
 #define ITEM_STRAT 100                 /* a thing to buy: 0 .. UP_N - 1 an upgrade's next level, ITEM_STRAT + i stratagem i */
 
 static uint8_t g_own[NSTRAT];
 static atomic_int g_upLevel[UP_N];     /* for the screen */
-static int g_payItem = -1, g_paid[2];  /* a purchase cut short: the thing, and what was paid towards it (requisition, samples) */
+static int g_payItem = -1, g_paid[CUR_N];  /* a purchase cut short: the thing, and what was paid towards it, by currency */
 static char g_upFile[MAX_PATH];
 static SRWLOCK g_upLock = SRWLOCK_INIT;
 static char g_upSay[140];
 static atomic_int g_upSaid, g_buyAsk, g_buying, g_shopOpen, g_grantAsk;
-static atomic_llong g_haveReq, g_haveCom;
-static int g_part, g_partAmount;
+static atomic_llong g_have[CUR_N];
+static int g_part, g_partAmount, g_partVia;   /* the part on its way: its currency, how much, and by the wallet (0) or the ledger (1) */
 /* the .ini's numbers: her full ones */
 static float i_stim, i_creed, i_pool, i_fieldArmor, i_fieldBonus, i_armor;
 static int i_health;
 
 static int UpOn(void) { return s_upgrades > 0.5f; }
 static int Owned(int i) { return i >= 0 && i < NSTRAT && (!UpOn() || g_own[i]); }
-static int Starter(int type) { return type == (int)HF_STRATAGEM_ORBITAL_PRECISION_STRIKE || type == (int)HF_STRATAGEM_AMG43_MACHINE_GUN_SENTRY; }
-/* What a thing costs, in requisition and common samples (each a multiple of 10: the wallet's smallest payment). */
-static void Price(int item, int* req, int* com)
+static const GamePrice* GamePriceOf(int type)
 {
-    *req = *com = 0;
+    for (size_t k = 0; k < sizeof kGamePrice / sizeof *kGamePrice; k++) if (kGamePrice[k].type == type) return &kGamePrice[k];
+    return NULL;
+}
+/* Hers from the start: what the game gives away (Orbital Precision Strike among them) */
+static int Starter(int type) { const GamePrice* g = GamePriceOf(type); return type == (int)HF_STRATAGEM_ORBITAL_PRECISION_STRIKE || (g && !g->amount); }
+static int Lmd(int lmd) { float v = (float)lmd * s_lmdRate / 10; int r = (int)lroundf(v) * 10; return r < 0 ? 0 : r; }
+/* What a thing costs, by currency (requisition a multiple of 10: the wallet's smallest payment). */
+static void Price(int item, int p[CUR_N])
+{
+    memset(p, 0, sizeof(int) * CUR_N);
     if (item >= ITEM_STRAT)
     {
         int i = item - ITEM_STRAT;
+        const GamePrice* g = i < NSTRAT ? GamePriceOf(kStrats[i].type) : NULL;
+        if (g) { p[g->currency < CUR_N ? g->currency : 0] = g->amount; return; }
         uintptr_t row = i < NSTRAT ? StratRow(kStrats[i].type) : 0;
         uint32_t delivery = 1;
         if (row) ReadAt(row + 0x3C, &delivery, 4);
-        *req = g_stGroup[i] == G_SUP ? 3000 : g_stGroup[i] == G_DEF ? 4000 : delivery == 5 ? 8000 : delivery == 0 ? 6000 : 5000;
+        p[CUR_REQ] = g_stGroup[i] == G_SUP ? 3000 : g_stGroup[i] == G_DEF ? 4000 : delivery == 5 ? 8000 : delivery == 0 ? 6000 : 5000;
         return;
     }
     int next = g_up[item] + 1;
-    if (item == UP_PROMO) { static const int r[4] = {0, 5000, 15000, 30000}, c[4] = {0, 20, 60, 120}; *req = r[next > 3 ? 3 : next]; *com = c[next > 3 ? 3 : next]; }
-    else if (item == UP_TRUST) { *req = 20000; *com = 100; }
-    else { *req = 6000 * next; *com = 30 * next; }
+    if (item == UP_PROMO)
+    {
+        if (next <= 1) p[CUR_REQ] = Lmd(26719);
+        else if (next == 2) { p[CUR_REQ] = Lmd(30000); p[CUR_COM] = 16; }
+        else { p[CUR_REQ] = Lmd(180000); p[CUR_RARE] = 5; p[CUR_SUP] = 8; }
+    }
+    else if (item == UP_TRUST) return;
+    else
+    {
+        static const int rare[3][3] = {{10, 26, 19}, {10, 23, 20}, {10, 23, 21}}, com[3] = {5, 7, 5};
+        int s = item - UP_CREED, m = next < 1 ? 1 : next > 3 ? 3 : next;
+        p[CUR_RARE] = rare[s][m - 1];
+        if (m == 1) p[CUR_COM] = com[s];
+        if (m == 3) p[CUR_SUP] = 6;
+    }
 }
 /* Why a thing cannot be bought now, or NULL. */
 static const char* Barred(int item)
@@ -91,8 +142,8 @@ static void UpSave(void)
 {
     FILE* f = g_upFile[0] ? fopen(g_upFile, "w") : NULL;
     if (!f) { Log("upgrades: could not be saved"); return; }
-    fprintf(f, "promotion %d\ntrust %d\ncreed %d\nprotect %d\nfield %d\npaying %d %d %d\nown", g_up[UP_PROMO], g_up[UP_TRUST], g_up[UP_CREED], g_up[UP_PROTECT], g_up[UP_FIELD],
-            g_payItem < 0 ? -1 : g_payItem >= ITEM_STRAT ? 1000 + kStrats[g_payItem - ITEM_STRAT].type : g_payItem, g_paid[0], g_paid[1]);
+    fprintf(f, "promotion %d\ntrust %d\ncreed %d\nprotect %d\nfield %d\npaid %d %d %d %d %d %d\nown", g_up[UP_PROMO], g_up[UP_TRUST], g_up[UP_CREED], g_up[UP_PROTECT], g_up[UP_FIELD],
+            g_payItem < 0 ? -1 : g_payItem >= ITEM_STRAT ? 1000 + kStrats[g_payItem - ITEM_STRAT].type : g_payItem, g_paid[0], g_paid[1], g_paid[2], g_paid[3], g_paid[4]);
     for (int i = 0; i < NSTRAT; i++) if (g_own[i]) fprintf(f, " %d", kStrats[i].type);
     fprintf(f, "\n");
     fclose(f);
@@ -105,14 +156,15 @@ static void UpRead(void)
     if (!f) return;
     while (fscanf(f, " %15s", word) == 1)
     {
-        int v = 0, a = 0, b = 0;
+        int v = 0;
         if (!strcmp(word, "own")) { while (fscanf(f, " %d", &v) == 1) { int at = StratIndex(v); if (at >= 0) g_own[at] = 1; } continue; }
-        if (!strcmp(word, "paying"))
+        if (!strcmp(word, "paying") || !strcmp(word, "paid"))   /* "paying": 0.9's, requisition and common samples only */
         {
-            if (fscanf(f, " %d %d %d", &v, &a, &b) != 3) break;
+            int n = !strcmp(word, "paid") ? CUR_N : 2, got[CUR_N] = {0};
+            if (fscanf(f, " %d", &v) != 1) break;
+            for (int k = 0; k < n; k++) if (fscanf(f, " %d", &got[k]) != 1) got[k] = 0;
             g_payItem = v >= 1000 ? (StratIndex(v - 1000) >= 0 ? ITEM_STRAT + StratIndex(v - 1000) : -1) : v >= 0 && v < UP_N ? v : -1;
-            g_paid[0] = g_payItem >= 0 && a > 0 && a <= 50000 ? a : 0;
-            g_paid[1] = g_payItem >= 0 && b > 0 && b <= 500 ? b : 0;
+            for (int k = 0; k < CUR_N; k++) g_paid[k] = g_payItem >= 0 && got[k] > 0 && got[k] <= 1000000 ? got[k] : 0;
             continue;
         }
         if (fscanf(f, " %d", &v) != 1) break;
@@ -152,15 +204,29 @@ static void Grant(int item)
     if (item >= ITEM_STRAT) g_own[item - ITEM_STRAT] = 1;
     else if (g_up[item] < kUpMax[item]) g_up[item]++;
     g_payItem = -1;
-    g_paid[0] = g_paid[1] = 0;
+    memset(g_paid, 0, sizeof g_paid);
     UpSave();
     UpApply(1);
 }
-static int Left(int item, int currency) { int r, c; Price(item, &r, &c); int l = (currency ? c : r) - (item == g_payItem ? g_paid[currency] : 0); return l > 0 ? l : 0; }
+static int Left(int item, int currency) { int p[CUR_N]; Price(item, p); int l = p[currency] - (item == g_payItem ? g_paid[currency] : 0); return l > 0 ? l : 0; }
+static int AnyPaid(void) { for (int k = 0; k < CUR_N; k++) if (g_paid[k]) return 1; return 0; }
+/* What is left of a price in words: "26,720 requisition, 16 common samples" */
+static const char* LeftWords(int item, char* out, size_t size)
+{
+    size_t at = 0;
+    out[0] = 0;
+    for (int k = 0; k < CUR_N; k++)
+        if (Left(item, k) && at < size) at += (size_t)snprintf(out + at, size - at, "%s%d %s", at ? ", " : "", Left(item, k), kCurName[k]);
+    if (!at) snprintf(out, size, "nothing");
+    return out;
+}
 static void BuyNext(int item)
 {
-    int samples = Left(item, 1), requisition = Left(item, 0);
-    if (!samples && !requisition)
+    /* the small things first, the requisition last: what is refused late has cost the least */
+    static const int order[CUR_N] = {CUR_MEDAL, CUR_SUP, CUR_RARE, CUR_COM, CUR_REQ};
+    int cur = -1;
+    for (int k = 0; k < CUR_N && cur < 0; k++) if (Left(item, order[k])) cur = order[k];
+    if (cur < 0)
     {
         Grant(item);
         atomic_store(&g_buying, 0);
@@ -169,8 +235,18 @@ static void BuyNext(int item)
         else UpSay("Bought: %s %d.", ItemName(item), g_up[item]);
         return;
     }
-    g_part = samples ? 1 : 0;
-    g_partAmount = (int)KbPaySend(g_part ? KB_COMMON : KB_REQUISITION, (uint32_t)(samples ? samples : requisition));
+    int left = Left(item, cur);
+    if (cur == CUR_REQ)
+    {
+        /* a price above what the wallet holds now is paid over several visits */
+        int64_t have = KbRequisition();
+        char words[160];
+        if (have < left && have / 10 * 10 < 10) { atomic_store(&g_buying, 0); UpSay("Your requisition is spent: %s still to pay for %s. What you paid stays towards it.", LeftWords(item, words, sizeof words), ItemName(item)); return; }
+        if (have < left) left = (int)(have / 10 * 10);
+    }
+    g_part = cur;
+    g_partVia = !(cur == CUR_REQ || (cur == CUR_COM && left >= 10));
+    g_partAmount = g_partVia ? (int)WbPaySend(cur, (uint32_t)left) : (int)KbPaySend(kCurMix[cur], (uint32_t)left);
     if (g_partAmount) return;
     atomic_store(&g_buying, 0);
     UpSay("The payment could not be sent. Nothing more was taken.");
@@ -182,11 +258,11 @@ static void UpTick(void)
     int ship = kb_walletOn && hf->game_state && hf->game_state(self) == HF_STATE_SHIP;
     if (g_now >= nextLook || !ship)
     {
+        static uint32_t at[CUR_N];
+        int all = ship;
         nextLook = g_now + 0.25;
-        int64_t q = ship ? KbRequisition() : -1, c = ship ? KbCommon() : -1;
-        atomic_store(&g_haveReq, q);
-        atomic_store(&g_haveCom, c);
-        atomic_store(&g_shopOpen, q >= 0 && c >= 0);
+        for (int k = 0; k < CUR_N; k++) { int64_t v = ship ? KbBalance(kCurMix[k], &at[k]) : -1; atomic_store(&g_have[k], v); all &= v >= 0; }
+        atomic_store(&g_shopOpen, all);
     }
     if (atomic_exchange(&g_grantAsk, 0))   /* the test file's "<number> grant": everything hers, for tests */
     {
@@ -197,21 +273,22 @@ static void UpTick(void)
         UpApply(1);
         UpSay("Test: every upgrade and stratagem granted.");
     }
-    int item = atomic_load(&g_buying) - 1, answer = KbPayAnswer();
+    int item = atomic_load(&g_buying) - 1, answer = item < 0 ? 0 : g_partVia ? WbPayAnswer() : KbPayAnswer();
     if (answer && item >= 0)
     {
+        char words[160];
         if (answer > 0)
         {
-            if (g_payItem != item) { g_payItem = item; g_paid[0] = g_paid[1] = 0; }
+            if (g_payItem != item) { g_payItem = item; memset(g_paid, 0, sizeof g_paid); }
             g_paid[g_part] += g_partAmount;
-            Log("upgrades: %s: %d %s paid, %d requisition and %d common samples to go", ItemName(item), g_partAmount, g_part ? "common samples" : "requisition", Left(item, 0), Left(item, 1));
+            Log("upgrades: %s: %d %s paid (%s), to go: %s", ItemName(item), g_partAmount, kCurName[g_part], g_partVia ? "her ledger" : "the wallet", LeftWords(item, words, sizeof words));
             UpSave();
             BuyNext(item);
         }
         else
         {
             atomic_store(&g_buying, 0);
-            UpSay("The payment was refused%s.", g_payItem == item && (g_paid[0] || g_paid[1]) ? ": what you paid stays towards it" : ": nothing was taken");
+            UpSay("The payment of %d %s was refused%s.", g_partAmount, kCurName[g_part], g_payItem == item && AnyPaid() ? ": what you paid stays towards it" : ": nothing was taken");
         }
     }
     int ask = atomic_exchange(&g_buyAsk, 0) - 1;
@@ -219,9 +296,16 @@ static void UpTick(void)
     if (ask >= ITEM_STRAT + NSTRAT || (ask >= UP_N && ask < ITEM_STRAT)) return;
     if (!ship) { UpSay("Buying is on your ship only."); return; }
     if (Barred(ask)) { UpSay("%s", Barred(ask)); return; }
-    if (g_payItem >= 0 && g_payItem != ask && (g_paid[0] || g_paid[1])) { UpSay("Finish paying for %s first (%d requisition and %d samples are paid towards it).", ItemName(g_payItem), g_paid[0], g_paid[1]); return; }
-    if (KbRequisition() < Left(ask, 0)) { UpSay("Not enough requisition: it costs %d.", Left(ask, 0)); return; }
-    if (KbCommon() < Left(ask, 1)) { UpSay("Not enough common samples: it costs %d.", Left(ask, 1)); return; }
+    char words[160];
+    if (g_payItem >= 0 && g_payItem != ask && AnyPaid()) { UpSay("Finish paying for %s first (%s still to pay).", ItemName(g_payItem), LeftWords(g_payItem, words, sizeof words)); return; }
+    for (int k = 0; k < CUR_N; k++)
+    {
+        int left = Left(ask, k);
+        if (!left) continue;
+        if (k != CUR_REQ && !(k == CUR_COM && left % 10 == 0) && !WbPayReady()) { UpSay("Her ledger is not in this session (the warbond \"Shining's Ledger\"): %s cannot be paid.", kCurName[k]); return; }
+        /* more requisition than a wallet holds is paid over several visits: each one pays what is there */
+        if (KbBalance(kCurMix[k], &(uint32_t){0}) < (k == CUR_REQ && left > kCurCap[k] ? 10 : left)) { UpSay("Not enough %s: %d to pay.", kCurName[k], left); return; }
+    }
     atomic_store(&g_buying, ask + 1);
     BuyNext(ask);
 }

@@ -752,6 +752,32 @@ static const char* Thousands(long long v, char out[24])
     else snprintf(out, 24, "%lld", v);
     return out;
 }
+/* A price as the game shows one: each currency's own icon and its number. Returns the width; with draw 0 it only measures. */
+static HfImage* g_curImg[CUR_N];
+static int g_costZero;   /* the screen's thread only: a 0 is drawn too (the balances) */
+static float CostAt(const HfDraw* d, float x, float cy, const int p[CUR_N], float size, HfColour colour, int draw)
+{
+    static const char* const brief[CUR_N] = {"REQ", "COMMON", "RARE", "SUPER", "MEDALS"};
+    float at = x, icon = size * 1.25f;
+    char num[24], text[40];
+    for (int k = 0; k < CUR_N; k++)
+    {
+        if (p[k] < 0 || (!p[k] && !g_costZero)) continue;
+        if (at > x) at += size * (g_costZero ? 1.4f : 0.7f);
+        if (!g_curImg[k] && atomic_load(&g_curReady[k])) g_curImg[k] = d->image_create(ICON, ICON, g_curPx[k]);
+        if (g_curImg[k])
+        {
+            if (draw) { HfRect box = {at, cy - icon / 2, at + icon, cy + icon / 2}; d->image(g_curImg[k], &box, NULL, HF_RGBA(255, 255, 255, 255)); }
+            at += icon + size * 0.3f;
+            snprintf(text, sizeof text, "%s", Thousands(p[k], num));
+        }
+        else snprintf(text, sizeof text, "%s %s", Thousands(p[k], num), brief[k]);   /* no icon: its name */
+        if (draw) d->text(at, cy, text, size, HF_FACE_TITLE, HF_ALIGN_LEFT, colour);
+        at += d->text_width(text, size, HF_FACE_TITLE);
+    }
+    return at - x;
+}
+static void LeftOf(int item, int p[CUR_N]) { for (int k = 0; k < CUR_N; k++) p[k] = Left(item, k); }
 /* Her numbers at a set of levels, as UpApply makes them. */
 static void NumbersAt(int promo, int trust, float* health, float* dart, float* armor)
 {
@@ -761,7 +787,7 @@ static void NumbersAt(int promo, int trust, float* health, float* dart, float* a
 }
 static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0, float x1, float y0, float y1)
 {
-    char line[200], num[24];
+    char line[200];
     int lv[UP_N];
     for (int k = 0; k < UP_N; k++) lv[k] = atomic_load(&g_upLevel[k]);
     float hp, dart, armor, cx0 = x0 + 36, cx1 = x0 + 36 + 470, cy = y0 + 96;
@@ -797,9 +823,10 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
     for (int k = 0; k < UP_N; k++)
     {
         float ry = cy + k * (rh + 12);
-        int req, com, max = lv[k] >= kUpMax[k], armed = g_menuArm == k, hot;
+        int cost[CUR_N], max = lv[k] >= kUpMax[k], armed = g_menuArm == k, hot, free = 1;
         const char* barred = Barred(k);
-        Price(k, &req, &com);
+        LeftOf(k, cost);
+        for (int c = 0; c < CUR_N; c++) free &= !cost[c];
         d->rect(rx0, ry, rx1, ry + rh, C_ROW, HF_RGBA(80, 84, 104, 255), 1);
         d->text(rx0 + 22, ry + 30, kUpName[k], 22, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
         for (int pip = 0; pip < kUpMax[k]; pip++) d->rect(rx0 + 300 + pip * 30, ry + 20, rx0 + 322 + pip * 30, ry + 40, pip < lv[k] ? C_GOLD : HF_RGBA(26, 28, 40, 255), C_GOLD, 1);
@@ -824,15 +851,13 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
                       (double)(i_fieldArmor * kFieldArmorM[lv[k]]), (double)(i_fieldArmor * kFieldArmorM[lv[k] + 1]));
         d->text(rx0 + 22, ry + rh - 30, line, 17, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
         /* its price and its button */
-        float bx0 = rx1 - 250, by0 = ry + rh / 2 - 26;
+        float bx0 = rx1 - 330, by0 = ry + rh / 2 - 26;
         hot = !barred && In(in, bx0, by0, rx1 - 22, by0 + 52);
         if (barred) { d->text(rx1 - 22, ry + 30, barred, 17, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM); continue; }
         if (hot && click) { if (armed) { atomic_store(&g_buyAsk, k + 1); g_menuArm = -1; } else g_menuArm = k; }
         d->rect(bx0, by0, rx1 - 22, by0 + 52, armed ? C_GOLD : hot ? C_HOT : HF_RGBA(26, 28, 40, 255), C_GOLD, 2);
-        if (armed) snprintf(line, sizeof line, "CLICK AGAIN TO BUY");
-        else if (Left(k, 1)) snprintf(line, sizeof line, "%s REQ + %d SAMPLES", Thousands(Left(k, 0), num), Left(k, 1));
-        else snprintf(line, sizeof line, "%s REQ", Thousands(Left(k, 0), num));
-        d->text((bx0 + rx1 - 22) / 2, by0 + 26, line, 16, HF_FACE_TITLE, HF_ALIGN_CENTRE, armed ? HF_RGBA(20, 20, 24, 255) : C_GOLD);
+        if (armed || free) d->text((bx0 + rx1 - 22) / 2, by0 + 26, armed ? "CLICK AGAIN TO BUY" : "FREE", 16, HF_FACE_TITLE, HF_ALIGN_CENTRE, armed ? HF_RGBA(20, 20, 24, 255) : C_GOLD);
+        else { float w = CostAt(d, 0, 0, cost, 16, C_GOLD, 0); CostAt(d, (bx0 + rx1 - 22) / 2 - w / 2, by0 + 26, cost, 16, C_GOLD, 1); }
     }
 }
 static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
@@ -945,13 +970,12 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
                 NameAt(d, kStrats[i].name, tx + tw / 2, y + 86, tw - 10, 13, g_stBlocked[i] ? HF_RGBA(255, 120, 90, 255) : locked ? C_DIM : C_TEXT);
                 if (locked)
                 {
-                    int req, com;
-                    char num[24];
-                    Price(ITEM_STRAT + i, &req, &com);
-                    int armed = g_menuArm == ITEM_STRAT + i;
-                    snprintf(line, sizeof line, armed ? "CLICK AGAIN" : "%s REQ", Thousands(Left(ITEM_STRAT + i, 0) ? Left(ITEM_STRAT + i, 0) : req, num));
-                    d->rect(tx + 6, y + 6, tx + 12 + d->text_width(line, 13, HF_FACE_TITLE) + 6, y + 26, armed ? C_GOLD : HF_RGBA(20, 20, 24, 235), C_GOLD, 1);
-                    d->text(tx + 12, y + 16, line, 13, HF_FACE_TITLE, HF_ALIGN_LEFT, armed ? HF_RGBA(20, 20, 24, 255) : C_GOLD);
+                    int cost[CUR_N], armed = g_menuArm == ITEM_STRAT + i;
+                    LeftOf(ITEM_STRAT + i, cost);
+                    float w = armed ? d->text_width("CLICK AGAIN", 13, HF_FACE_TITLE) : CostAt(d, 0, 0, cost, 13, C_GOLD, 0);
+                    d->rect(tx + 6, y + 6, tx + 12 + w + 6, y + 26, armed ? C_GOLD : HF_RGBA(20, 20, 24, 235), C_GOLD, 1);
+                    if (armed) d->text(tx + 12, y + 16, "CLICK AGAIN", 13, HF_FACE_TITLE, HF_ALIGN_LEFT, HF_RGBA(20, 20, 24, 255));
+                    else CostAt(d, tx + 12, y + 16, cost, 13, C_GOLD, 1);
                 }
                 if (at >= 0) { d->rect(tx + tw - 30, y + 6, tx + tw - 6, y + 30, C_GOLD, 0, 0); snprintf(line, sizeof line, "%d", at + 1); d->text(tx + tw - 18, y + 18, line, 17, HF_FACE_TITLE, HF_ALIGN_CENTRE, HF_RGBA(20, 20, 24, 255)); }
             }
@@ -992,15 +1016,21 @@ foot:
     {
         static float sayFor;
         static char say[140];
-        char num[24];
         if (atomic_exchange(&g_upSaid, 0)) { AcquireSRWLockShared(&g_upLock); memcpy(say, g_upSay, sizeof say); ReleaseSRWLockShared(&g_upLock); sayFor = 7; }
         if (sayFor > 0) { sayFor -= dt; d->text(x0 + 36, y1 - 18, say, 17, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD); }
         else d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click a slot to empty it. Tab changes page, Esc closes and saves. Vehicles are not offered. In co-op the host's picks and upgrades are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
         if (UpOn())
         {
-            if (atomic_load(&g_shopOpen)) snprintf(line, sizeof line, "REQUISITION %s   |   COMMON SAMPLES %lld", Thousands(atomic_load(&g_haveReq), num), (long long)atomic_load(&g_haveCom));
-            else snprintf(line, sizeof line, "Buying is on your ship only");
-            d->text(x1 - 36, y1 - 18, line, 16, HF_FACE_TITLE, HF_ALIGN_RIGHT, atomic_load(&g_shopOpen) ? C_GOLD : C_DIM);
+            if (atomic_load(&g_shopOpen))
+            {
+                /* what you hold, as the game shows it: the five icons and their numbers */
+                int have[CUR_N];
+                for (int k = 0; k < CUR_N; k++) { long long v = atomic_load(&g_have[k]); have[k] = v > 0 ? (int)v : 0; }
+                g_costZero = 1;
+                CostAt(d, x1 - 36 - CostAt(d, 0, 0, have, 16, C_GOLD, 0), y1 - 18, have, 16, C_GOLD, 1);
+                g_costZero = 0;
+            }
+            else d->text(x1 - 36, y1 - 18, "Buying is on your ship only", 16, HF_FACE_TITLE, HF_ALIGN_RIGHT, C_DIM);
         }
     }
     return 1;

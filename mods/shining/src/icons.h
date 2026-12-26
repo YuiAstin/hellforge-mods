@@ -176,10 +176,12 @@ static int IcDraw(const char* x, const char* end, const char* key, uint8_t* px)
     if (!t) return 0;
     const char* tEnd = IcFind(t, end, "</DataTemplate>");
     if (!tEnd) return 0;
-    float size = 256;
+    float size = 256, cw = 256, ch = 256;
     const char* canvas = IcFind(t, tEnd, "<Canvas ");
-    if (canvas) { const char* ce = memchr(canvas, '>', (size_t)(tEnd - canvas)); if (ce) size = IcAttrF(canvas, ce, "Width", 256); }
-    if (!(size >= 8 && size <= 4096)) size = 256;
+    if (canvas) { const char* ce = memchr(canvas, '>', (size_t)(tEnd - canvas)); if (ce) { cw = IcAttrF(canvas, ce, "Width", 256); ch = IcAttrF(canvas, ce, "Height", cw); } }
+    if (!(cw >= 8 && cw <= 4096)) cw = 256;
+    if (!(ch >= 8 && ch <= 4096)) ch = cw;
+    size = cw > ch ? cw : ch;   /* a canvas that is not square (the medal's) sits in the middle of a square one */
     memset(acc, 0, sizeof acc);
     for (const char* p = IcFind(t, tEnd, "<Path "); p; p = IcFind(p + 6, tEnd, "<Path "))
     {
@@ -188,10 +190,11 @@ static int IcDraw(const char* x, const char* end, const char* key, uint8_t* px)
         if (!pe) break;
         const char* fill = IcAttr(p, pe, "Fill", &fl);
         const char* data = IcAttr(p, pe, "Data", &dl);
+        if (fill && fl == 5 && !memcmp(fill, "black", 5)) { fill = "#FF000000"; fl = 9; }
         if (!fill || !data || fl != 9 || fill[0] != '#') continue;
         /* the tile behind every icon: the whole canvas in one colour. Her screen draws its own. */
         if (IcAttrF(p, pe, "Width", 0) >= size - 1 && IcAttrF(p, pe, "Height", 0) >= size - 1) continue;
-        float m[6] = {1, 0, 0, 1, 0, 0}, o[2] = {IcAttrF(p, pe, "Canvas.Left", 0), IcAttrF(p, pe, "Canvas.Top", 0)};
+        float m[6] = {1, 0, 0, 1, 0, 0}, o[2] = {IcAttrF(p, pe, "Canvas.Left", 0) + (size - cw) / 2, IcAttrF(p, pe, "Canvas.Top", 0) + (size - ch) / 2};
         if (pe[-1] != '/')
         {
             const char* close = IcFind(pe, tEnd, "</Path>");
@@ -215,26 +218,95 @@ static int IcDraw(const char* x, const char* end, const char* key, uint8_t* px)
     }
     return any;
 }
-/* Game thread, once the game's UI resources are in: 1 done (with or without icons), 0 ask again. */
-static int IconsLoad(void)
+/* One of the game's XAML dictionaries as text (malloc'd, zero-ended), NULL when it is not what was reviewed; *wait is
+ * set while the game has not loaded it yet. Game thread. */
+static char* IcDict(uint64_t name, uint32_t* length, int* wait)
 {
     HfFn_ResourceManagerGet get = hf_fn_ResourceManagerGet(self);
     HfFn_CanGetResource can = hf_fn_CanGetResource(self);
-    uint64_t type = TYPE_XAML, name = NAME_ICONS;
+    uint64_t type = TYPE_XAML;
     uintptr_t mgr = Pointer(Pointer(exe + 0x1A10208) + 0x3F8), res;
     uint32_t len = 0;
-    if (!get || !can || !mgr) { Log("icons: the resource manager is not in reach: her screen shows names only"); return 1; }
-    if (!can(type, name)) return 0;
+    *wait = 0;
+    if (!get || !can || !mgr) return NULL;
+    if (!can(type, name)) { *wait = 1; return NULL; }
     res = (uintptr_t)get((void*)mgr, &type, &name, NULL);
-    if (!res || !ReadAt(res, &len, 4) || len < 1000 || len > 8u * 1024 * 1024) { Log("icons: the game's icon dictionary is not what was reviewed (%u bytes): names only", len); return 1; }
+    if (!res || !ReadAt(res, &len, 4)) return NULL;
+    if (len < 500 || len > 8u * 1024 * 1024)
+    {
+        /* the currency dictionary is held another way: its file as text from the start, the length in front of it
+         * no longer a number (its 0xFF byte reads as U+FFFD). Read from "<ResourceDictionary" to its closing tag. */
+        char head[96];
+        uint32_t from = 0, cap = 256 * 1024, got = 0;
+        if (!ReadAt(res, head, sizeof head)) return NULL;
+        while (from + 19 <= sizeof head && memcmp(head + from, "<ResourceDictionary", 19)) from++;
+        if (from + 19 > sizeof head) { static int said; if (said++ < 2) Log("icons: dictionary %016llx is not text where it was looked for", (unsigned long long)name); return NULL; }
+        char* t = (char*)malloc(cap + 1);
+        if (!t) return NULL;
+        while (got < cap)
+        {
+            uint32_t step = 1024;
+            if (!ReadAt(res + from + got, t + got, step)) break;
+            t[got + step] = 0;
+            const char* close = strstr(t + (got > 32 ? got - 32 : 0), "</ResourceDictionary>");
+            size_t text = strlen(t + got);
+            if (close) { got = (uint32_t)(close - t) + 21; break; }
+            if (text < step) { got += (uint32_t)text; break; }
+            got += step;
+        }
+        if (got < 500) { free(t); return NULL; }
+        t[got] = 0;
+        *length = got;
+        return t;
+    }
     char* x = (char*)malloc(len + 1);
-    if (!x) return 1;
+    if (!x) return NULL;
     for (uint32_t at = 0; at < len; at += 4096)
-        if (!ReadAt(res + 16 + at, x + at, len - at < 4096 ? len - at : 4096)) { free(x); Log("icons: the dictionary could not be read: names only"); return 1; }
+        if (!ReadAt(res + 16 + at, x + at, len - at < 4096 ? len - at : 4096)) { free(x); return NULL; }
     x[len] = 0;
+    if (memcmp(x, "<ResourceDictionary", 19)) { free(x); return NULL; }
+    *length = len;
+    return x;
+}
+/* The five currencies' own icons (0.11.0; Yui: "use the game's own icons of those resources"): the requisition and
+ * medal templates of generated_icons/currency_icons, the three samples of generated_icons/sample_icons. */
+#define NAME_CURRENCY 0x7DB31550D264126Full   /* content/ui/shared/resources/generated_icons/currency_icons */
+#define NAME_SAMPLES 0x72A67F1B1A186503ull    /* content/ui/shared/resources/generated_icons/sample_icons */
+static uint8_t g_curPx[5][ICON * ICON * 4];
+static atomic_int g_curReady[5];
+static int CurrencyIcons(int last)
+{
+    static const char* const keys[5] = {"CurrencyRequisitions", "SampleCommon", "SampleRare", "SampleSuper", "CurrencyMedal"};
+    int have = 0, wait = 0;
+    for (int part = 0; part < 2; part++)
+    {
+        uint32_t len = 0;
+        int need = 0;
+        for (int k = 0; k < 5; k++) need |= (k >= 1 && k <= 3) == part && !atomic_load(&g_curReady[k]);
+        char* x = need ? IcDict(part ? NAME_SAMPLES : NAME_CURRENCY, &len, &wait) : NULL;
+        if (!x) continue;   /* not loaded yet (the game says it can be had before it is): asked again */
+        for (int k = 0; k < 5; k++)
+            if ((k >= 1 && k <= 3) == part && !atomic_load(&g_curReady[k]))
+            {
+                static int said;
+                if (IcDraw(x, x + len, keys[k], g_curPx[k])) atomic_store(&g_curReady[k], 1);
+                else if (said++ < 4) Log("icons: %s was not drawn from its dictionary (%u bytes)", keys[k], len);
+            }
+        free(x);
+    }
+    for (int k = 0; k < 5; k++) have += atomic_load(&g_curReady[k]);
+    if (have == 5 || last) Log("icons: %d of the 5 currency icons drawn from the game's own dictionaries%s", have, have == 5 ? "" : ": the others show as words");
+    return have == 5;
+}
+/* Game thread, once the game's UI resources are in: 1 done (with or without icons), 0 ask again. */
+static int IconsLoad(void)
+{
+    uint32_t len = 0;
+    int wait = 0;
+    char* x = IcDict(NAME_ICONS, &len, &wait);
+    if (!x) { if (wait) return 0; Log("icons: the game's icon dictionary is not in reach or not what was reviewed: her screen shows names only"); return 1; }
     const char* end = x + len;
     int made = 0, missing = 0;
-    if (memcmp(x, "<ResourceDictionary", 19)) { free(x); Log("icons: the dictionary does not start as XAML: names only"); return 1; }
     for (int i = 0; i < NSTRAT; i++)
     {
         char trig[112], key[64];

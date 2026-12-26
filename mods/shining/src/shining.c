@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.10.0"
+#define VERSION "0.11.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -80,7 +80,7 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 1, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f;
+static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 1, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 static int g_up[5], g_upShared, g_hostPromo = 3;
 
@@ -189,7 +189,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -666,7 +666,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -713,6 +713,24 @@ static void Tick(HfMod* mod, float dt, void* user)
     BeamFrame(g_inMission);
     if (ask == 10) atomic_store(&g_grantAsk, 1);
     /* the test file's "<number> buy <thing>": 0..4 an upgrade's next level, 1000 + a stratagem's type that stratagem */
+    /* the test file's "<number> ledger <currency 1..4>": one unit of it paid through her ledger (common, rare, super, medal) */
+    {
+        static int testing;
+        if (ask == 14 && g_fileArg >= 1 && g_fileArg < CUR_N && !atomic_load(&g_buying))
+        {
+            uint32_t at = 0;
+            long long before = KbBalance(kCurMix[g_fileArg], &at);
+            uint32_t sent = WbPaySend(g_fileArg, 1);
+            testing = sent != 0;
+            Log("ledger test: 1 of %s (you hold %lld): %s", kCurName[g_fileArg], before, sent ? "sent" : "could not be sent");
+        }
+        if (testing && !atomic_load(&g_buying))
+        {
+            int answer = WbPayAnswer();
+            uint32_t at = 0;
+            if (answer) { testing = 0; Log("ledger test: %s; you hold %lld %s now", answer > 0 ? "paid" : "refused", (long long)KbBalance(kCurMix[g_wbCur], &at), kCurName[g_wbCur]); }
+        }
+    }
     if (ask == 11) atomic_store(&g_buyAsk, (g_fileArg >= 1000 ? (StratIndex(g_fileArg - 1000) >= 0 ? ITEM_STRAT + StratIndex(g_fileArg - 1000) : -1) : g_fileArg) + 1);
     if (ask == 12) BallsLook();
     if (g_inMission) BallsWatch();
@@ -720,6 +738,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     UpShare();
     static double iconsAt;
     if (atomic_load(&g_stKnown) && !atomic_load(&g_iconsDone) && g_now >= iconsAt) { iconsAt = g_now + 2; if (IconsLoad()) atomic_store(&g_iconsDone, 1); }
+    { static double curAt; static int curDone, curTries; if (!curDone && g_now >= curAt) { curAt = g_now + 2; curTries++; curDone = CurrencyIcons(curTries >= 90) || curTries >= 90; } }
     if (!g_inMission)
     {
         memset(g_foe, 0, sizeof g_foe);
