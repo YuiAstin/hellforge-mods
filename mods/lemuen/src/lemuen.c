@@ -37,7 +37,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.1.20"
+#define VERSION "0.1.22"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -69,20 +69,25 @@ static float s_modusAfter = 20, s_modusMult = 1.10f;
 static float s_s1Cd = 15, s_s1Mult = 3.1f;
 static int s_s1AnyGun = 0;
 static int s_sight = 1;   /* 0.1.6: marks and Honesta Missio's lock need a clear view (0: through walls, as 0.1.5) */
-static float s_s2Cd = 20, s_s2Min = 1.8f, s_s2Max = 4.25f, s_s2Hold = 3.5f, s_s2Cone = 4, s_s2Range = 600, s_fpDistance = 0.45f;
+static float s_s2Cd = 20, s_s2Min = 1.8f, s_s2Max = 4.25f, s_s2Hold = 3.5f, s_s2Cone = 4, s_s2Assist = 0.75f, s_s2Range = 600, s_fpDistance = 0.45f;
 static float s_s3Cd = 90, s_s3Every = 0.35f, s_s3Height = 120;
 static int s_s3Max = 8, s_s3Shell = 194;
+static int s_hullHealth = 600;   /* 0.1.13 */
+/* 0.1.21: the game's own pings (pings.h). ping_again 1: pinging an enemy whose marker still shows takes its mark away;
+ * 2: any second ping does; 0: never. mark_auto 0: only pings mark (no watching, no crosshair) */
+static int s_pingMark = 1, s_pingFriends = 1, s_pingAgain = 1, s_markAuto = 1;
 
 static const KbSetting kSettings[] = {
     KB_F("mark_range", s_markRange, 10, 1000), KB_F("mark_cone", s_markCone, 1, 90), KB_F("mark_seconds", s_markSeconds, 0, 30),
     KB_F("mark_last", s_markLast, 0, 600), KB_F("mark_mult", s_markMult, 1, 5), KB_I("mark_armour", s_markArmour, 0, 10), KB_I("mark_max", s_markMax, 1, 32), KB_F("mark_aim", s_markAim, 0, 20), KB_F("mark_rewatch", s_markRewatch, 0, 600), KB_F("numbers_at", s_numbersAt, 0, 20),
-    KB_I("mark_health", s_markHealth, 0, 100000),
+    KB_I("mark_health", s_markHealth, 0, 100000), KB_I("mark_auto", s_markAuto, 0, 1),
+    KB_I("ping_mark", s_pingMark, 0, 1), KB_I("ping_friends", s_pingFriends, 0, 1), KB_I("ping_again", s_pingAgain, 0, 2),
     KB_F("modus_after", s_modusAfter, 0, 600), KB_F("modus_mult", s_modusMult, 1, 3),
     KB_F("s1_cooldown", s_s1Cd, 0, 600), KB_F("s1_mult", s_s1Mult, 1, 20), KB_I("s1_any_gun", s_s1AnyGun, 0, 1),
     KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("s2_min", s_s2Min, 1, 20), KB_F("s2_max", s_s2Max, 1, 20), KB_F("s2_hold", s_s2Hold, 0.1, 30),
-    KB_F("s2_cone", s_s2Cone, 0.5, 30), KB_I("line_of_sight", s_sight, 0, 1), KB_F("s2_range", s_s2Range, 10, 1000), KB_F("first_person", s_fpDistance, 0.1, 2),
+    KB_F("s2_cone", s_s2Cone, 0.5, 30), KB_F("s2_assist", s_s2Assist, 0, 5), KB_I("line_of_sight", s_sight, 0, 1), KB_F("s2_range", s_s2Range, 10, 1000), KB_F("first_person", s_fpDistance, 0.1, 2),
     KB_F("s3_cooldown", s_s3Cd, 0, 3600), KB_F("s3_every", s_s3Every, 0.05, 5), KB_F("s3_height", s_s3Height, 20, 500),
-    KB_I("s3_max", s_s3Max, 1, 32), KB_I("s3_shell", s_s3Shell, 1, 100000),
+    KB_I("s3_max", s_s3Max, 1, 32), KB_I("s3_shell", s_s3Shell, 1, 100000), KB_I("hull_health", s_hullHealth, 0, 1000000),
     KB_F("hp_mult", s_hpMult, 0.1, 10), KB_F("stamina_mult", s_staminaMult, 0.1, 20), KB_I("hellbomb_on_exhaustion", s_hellbomb, 0, 1),
     KB_I("hellbomb_explosion", s_hellbombRow, 0, 100000), KB_F("hellbomb_hold", s_hellbombHold, 0, 10),
 };
@@ -108,8 +113,9 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; Honesta Missio: cooldown; until she reloads, the enemy in the middle of her scope (first person: the first thing\n"
                "; a ray from the middle of her view meets, within s2_range m; s2_cone degrees only without the raycast) builds up:\n"
                "; her next shot on it deals s2_min rising to s2_max times its damage over s2_hold s. first_person: the camera this\n"
-               "; close to her head (m) counts as scoped.\n"
-               "s2_cooldown = %g\ns2_min = %g\ns2_max = %g\ns2_hold = %g\ns2_cone = %g\ns2_range = %g\nfirst_person = %g\n"
+               "; close to her head (m) counts as scoped. s2_assist: when the ray meets nothing to hold (a gap between enemies, the\n"
+               "; ground behind them), the enemy in sight within this many degrees of her crosshair is held (0: none).\n"
+               "s2_cooldown = %g\ns2_min = %g\ns2_max = %g\ns2_hold = %g\ns2_cone = %g\ns2_assist = %g\ns2_range = %g\nfirst_person = %g\n"
                "; Memento Mori: cooldown; an Orbital 120mm HE Barrage shell (s3_shell, 194) falls from s3_height m on every enemy\n"
                "; she has marked, s3_every s apart, at most s3_max.\n"
                "s3_cooldown = %g\ns3_every = %g\ns3_height = %g\ns3_max = %d\ns3_shell = %d\n"
@@ -120,13 +126,20 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; more, as Arknights' red numbers (Modus and Salve Etiam are ATK buffs, the shells her ATK: no number). 0: every hit.\n"
                "numbers_at = %g\n"
                "; Line of sight: 1, marks and Honesta Missio's lock only on enemies she can see (no walls or terrain between);\n"
-               "; 0 through walls (0.1.5's way).\nline_of_sight = %d\n",
+               "; 0 through walls (0.1.5's way).\nline_of_sight = %d\n"
+               "; hull_health: Honesta Missio also holds a thing that is health alone (a tank's hull) with this much health or\n"
+               "; more (0: never).\nhull_health = %d\n"
+               "; Pings: ping_mark 1, an enemy you ping (the game's own ping key) is marked at once. ping_friends 1, a squadmate's\n"
+               "; ping marks it for her too. ping_again 1, pinging it again while the ping still shows takes the mark away; 2, any\n"
+               "; second ping does; 0, never. mark_auto 0: only pings mark, not watching nor the crosshair.\n"
+               "ping_mark = %d\nping_friends = %d\nping_again = %d\nmark_auto = %d\n",
             VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, (double)s_markRange, (double)s_markCone, (double)s_markSeconds,
             (double)s_markLast, (double)s_markMult, s_markArmour, s_markHealth, s_markMax, (double)s_markAim, (double)s_markRewatch, (double)s_modusAfter, (double)s_modusMult, (double)s_s1Cd,
-            (double)s_s1Mult, s_s1AnyGun, (double)s_s2Cd, (double)s_s2Min, (double)s_s2Max, (double)s_s2Hold, (double)s_s2Cone,
-            (double)s_s2Range, (double)s_fpDistance, (double)s_s3Cd, (double)s_s3Every, (double)s_s3Height, s_s3Max, s_s3Shell, (double)s_numbersAt, s_sight);
+            (double)s_s1Mult, s_s1AnyGun, (double)s_s2Cd, (double)s_s2Min, (double)s_s2Max, (double)s_s2Hold, (double)s_s2Cone, (double)s_s2Assist,
+            (double)s_s2Range, (double)s_fpDistance, (double)s_s3Cd, (double)s_s3Every, (double)s_s3Height, s_s3Max, s_s3Shell, (double)s_numbersAt, s_sight, s_hullHealth, s_pingMark, s_pingFriends, s_pingAgain, s_markAuto);
 }
 
+static int g_pingsOk;   /* the marker code is the reviewed build's (Loaded) */
 /* ---- state ---------------------------------------------------------------------------------------------------- */
 static double g_cd[3];
 static int g_s1On, g_s2On;
@@ -161,21 +174,23 @@ static int HealthOf(uint32_t entity, int32_t* health, uint32_t* life)
 }
 static int ArmourOf(uint64_t res)
 {
-    static uint64_t keys[128];
-    static int8_t vals[128];
-    unsigned h = (unsigned)(res ^ (res >> 29)) & 127;
-    for (unsigned i = 0; i < 128; i++)
+    static uint64_t keys[2048];   /* (0.1.21: 2048, not 128: a full table read every new kind as unarmoured) */
+    static int8_t vals[2048];
+    unsigned h = (unsigned)(res ^ (res >> 29)) & 2047;
+    for (unsigned i = 0; i <= 2048; i++)
     {
-        unsigned k = (h + i) & 127;
-        if (keys[k] == res) return vals[k];
-        if (keys[k]) continue;
+        unsigned k = (h + i) & 2047;
+        int full = i == 2048;
+        if (!full && keys[k] == res) return vals[k];
+        if (!full && keys[k]) continue;
         HfField f = HF_FIELD(Health, armor_118);
         HfLiveValue v;
         memset(&v, 0, sizeof v);
-        int a = hf->get_live(self, res, &f, &v) ? (int)v.base.number : 0;
-        vals[k] = (int8_t)(a < 0 ? 0 : a > 10 ? 10 : a);
-        keys[k] = res;
-        return vals[k];
+        if (!hf->get_live(self, res, &f, &v)) return 0;   /* not readable (yet): not kept */
+        int a = (int)v.base.number;
+        a = a < 0 ? 0 : a > 10 ? 10 : a;
+        if (!full) { vals[k] = (int8_t)a; keys[k] = res; }
+        return a;
     }
     return 0;
 }
@@ -337,175 +352,9 @@ static int InSight(const float cam[3], const float fwd[3], const float q[3], uin
     return 0;
 }
 
-/* ---- Persecution: her marks --------------------------------------------------------------------------------------- */
-#define MARKS 64
-/* 0.1.6d: mate, an enemy riding with it (a rider and its vehicle): one mark, both marked. noMark: a mark replaced by a
- * newer one is not marked again by watching until then (0.1.6c's queue swapped six enemies every 0.2 s) */
-#define MATES 3   /* 0.1.6e: a strider is three entities (walker, pilot, its seat): a mark holds the one it was made on and up to three riding with it */
-typedef struct Mark { uint32_t e, mate[MATES]; uint64_t res, mateRes[MATES]; double seen, last, until, made, noMark; } Mark;
-static int MateIndex(const Mark* m, uint32_t e) { for (int j = 0; j < MATES; j++) if (e && m->mate[j] == e) return j; return -1; }
-static int Mates(const Mark* m) { int n = 0; for (int j = 0; j < MATES; j++) n += m->mate[j] != 0; return n; }
-static void DropMate(Mark* m, int j) { for (; j < MATES - 1; j++) { m->mate[j] = m->mate[j + 1]; m->mateRes[j] = m->mateRes[j + 1]; } m->mate[MATES - 1] = 0; m->mateRes[MATES - 1] = 0; }
-/* the first mate takes the lead (the one it was made on died) */
-static int Promote(Mark* m) { if (!m->mate[0]) return 0; m->e = m->mate[0]; m->res = m->mateRes[0]; DropMate(m, 0); return 1; }
-static float Flat2(const float a[3], const float b[3]) { float x = a[0] - b[0], y = a[1] - b[1]; return x * x + y * y; }
-static Mark g_marks[MARKS];
-static int Elite(uint32_t e, uint64_t res)
-{
-    int32_t hp;
-    uint32_t life;
-    if (ArmourOf(res) >= s_markArmour) return 1;
-    return s_markHealth > 0 && HealthOf(e, &hp, &life) && hp >= s_markHealth;
-}
-static Mark* MarkOf(uint32_t e) { for (int i = 0; i < MARKS; i++) if (e && (g_marks[i].e == e || MateIndex(&g_marks[i], e) >= 0)) return &g_marks[i]; return NULL; }
-static int Marked(uint32_t e) { Mark* m = MarkOf(e); return m && m->until > g_now; }
-static unsigned MarkedCount(void) { unsigned n = 0; for (int i = 0; i < MARKS; i++) n += g_marks[i].e && g_marks[i].until > g_now; return n; }
-/* the enemies riding with it (a strider's walker, pilot and seat; a rider and its vehicle): spawned together (entity
- * numbers within 4), another kind, alive, within 2.5 m across the ground and 6 m up or down (0.1.6d measured in 3D
- * from each one's root, and a walker's root on the ground was over 3 m from its pilot: a second mark). One already in
- * a group is taken only if this mark is nearer to it; one with a mark of its own and no group joins, its mark freed */
-static void FindMates(Mark* m, const float q[3])
-{
-    for (int pass = 0; pass < MATES && Mates(m) < MATES; pass++)
-    {
-        uint32_t best = 0;
-        uint64_t bestRes = 0;
-        float bestD2 = 2.5f * 2.5f;
-        for (int k = 0; k < FOES; k++)
-        {
-            uint32_t f = g_foe[k];
-            float p[3], d2;
-            int32_t hp;
-            uint32_t life;
-            if (!f || f == m->e || MateIndex(m, f) >= 0 || g_foeRes[k] == m->res || (f > m->e ? f - m->e : m->e - f) > 4) continue;
-            if (!TargetPos(f, g_foeRes[k], p) || (d2 = Flat2(p, q)) >= bestD2 || fabsf(p[2] - q[2]) > 6 || !HealthOf(f, &hp, &life) || hp <= 0) continue;
-            int taken = 0;
-            for (int i = 0; i < MARKS && !taken; i++)
-            {
-                Mark* o = &g_marks[i];
-                float op[3];
-                if (o == m || !o->e || o->until <= g_now) continue;
-                if (MateIndex(o, f) >= 0 && TargetPos(o->e, o->res, op) && Flat2(op, p) <= d2) taken = 1;   /* nearer to its group */
-                if (o->e == f && Mates(o)) taken = 1;                                                    /* leads a group already */
-            }
-            if (taken) continue;
-            best = f; bestRes = g_foeRes[k]; bestD2 = d2;
-        }
-        if (!best) return;
-        for (int i = 0; i < MARKS; i++)
-        {
-            Mark* o = &g_marks[i];
-            int j;
-            if (o == m) continue;
-            if (o->e == best) memset(o, 0, sizeof *o);          /* its own entry or mark goes: one mark for the group */
-            else if ((j = MateIndex(o, best)) >= 0) DropMate(o, j);   /* it leaves a farther group */
-        }
-        int slot = Mates(m);
-        m->mate[slot] = best; m->mateRes[slot] = bestRes;
-        static unsigned told;
-        if (told++ < 16) Log("Persecution: entity %u (%016llx) rides with entity %u (%.1f m across): one mark for the group", best, (unsigned long long)bestRes, m->e, sqrtf(bestD2));
-    }
-}
-static int64_t Crosshair(const float cam[3], const float fwd[3]);
-static uint64_t ResOf(uint32_t e);
-static void MarkFrame(void)
-{
-    static double next;
-    if (g_now < next) return;
-    double step = 0.2;
-    next = g_now + step;
-    float cam[3], fwd[3], q[3];
-    int fp;
-    if (!View(cam, fwd, &fp)) return;
-    /* 0.1.6d: in first person, the enemy under her crosshair (within mark_aim degrees, in sight, any enemy) is marked at
-     * once (Yui) */
-    uint32_t aimed = 0;
-    /* 0.1.11: the first thing the crosshair ray meets, as Honesta Missio holds it: a big enemy aimed at anywhere on
-     * its body (a War Strider's hull is metres above the point the cone measured to), and one the spawn test missed
-     * becomes one of her foes here (Yui: a War Strider was marked only after Honesta Missio held it) */
-    int64_t ray = fp ? Crosshair(cam, fwd) : -1;
-    if (ray > 0)
-    {
-        uint32_t e = (uint32_t)ray;
-        uint64_t r = ResOf(e);
-        float d;
-        if (r && TargetPos(e, r, q) && (Off(cam, fwd, q, &d), d <= s_markRange))
-        {
-            int known = 0;
-            for (int k = 0; k < FOES && !known; k++) known = g_foe[k] == e;
-            if (!known) AddFoe(e, r);
-            aimed = e;
-        }
-    }
-    else if (fp && ray < 0)
-    {
-        float bestOff = s_markAim;
-        for (int k = 0; k < FOES; k++)
-        {
-            uint32_t e = g_foe[k];
-            int32_t hp;
-            uint32_t life;
-            float d, o;
-            if (!e || !TargetPos(e, g_foeRes[k], q) || (o = Off(cam, fwd, q, &d)) >= bestOff || d > s_markRange) continue;
-            if (!HealthOf(e, &hp, &life) || hp <= 0 || !InSight(cam, fwd, q, e)) continue;
-            bestOff = o; aimed = e;
-        }
-    }
-    for (int k = 0; k < FOES; k++)
-    {
-        uint32_t e = g_foe[k];
-        int32_t hp;
-        uint32_t life;
-        if (!e || !TargetPos(e, g_foeRes[k], q)) continue;
-        float d;
-        if (e != aimed)
-        {
-            if (Off(cam, fwd, q, &d) > s_markCone || d > s_markRange) continue;
-            if (!HealthOf(e, &hp, &life) || hp <= 0 || !Elite(e, g_foeRes[k])) continue;
-            if (!InSight(cam, fwd, q, e)) continue;                                         /* 0.1.6: not through walls */
-        }
-        Mark* m = MarkOf(e);
-        if (!m)
-        {
-            for (int i = 0; i < MARKS && !m; i++) if (!g_marks[i].e || (g_marks[i].until < g_now && g_now - g_marks[i].last > 2)) m = &g_marks[i];
-            if (!m) continue;
-            memset(m, 0, sizeof *m);
-            m->e = e; m->res = g_foeRes[k];
-        }
-        m->seen = g_now - m->last <= 2 * step + 0.05 ? m->seen + step : step;   /* in sight without a break */
-        m->last = g_now;
-        if (e == aimed && m->until <= g_now) m->seen = s_markSeconds, m->noMark = 0;
-        else if (m->until <= g_now && g_now < m->noMark) continue;
-        if (m->seen >= s_markSeconds)
-        {
-            if (m->until <= g_now)
-            {
-                /* a new mark: past mark_max, the oldest standing mark gives way */
-                Mark* oldest = NULL;
-                int standing = 0;
-                for (int i = 0; i < MARKS; i++)
-                    if (g_marks[i].e && g_marks[i].until > g_now && &g_marks[i] != m)
-                    {
-                        standing++;
-                        if (!oldest || g_marks[i].made < oldest->made) oldest = &g_marks[i];
-                    }
-                if (standing >= s_markMax && oldest)
-                {
-                    oldest->until = 0; oldest->seen = 0; oldest->noMark = g_now + s_markRewatch;
-                    static unsigned toldOut;
-                    if (toldOut++ < 10) Log("Persecution: entity %u gives way to a newer mark (mark_max %d)", oldest->e, s_markMax);
-                }
-                m->made = g_now;
-                memset(m->mate, 0, sizeof m->mate);
-                FindMates(m, q);
-                g_marksMade++;
-                static unsigned told;
-                if (told++ < 16) Log("Persecution: entity %u (%016llx) marked%s", e, (unsigned long long)m->res, e == aimed ? " (aimed at)" : "");
-            }
-            m->until = s_markLast > 0 ? g_now + s_markLast : 1e18;   /* 0.1.6b: mark_last 0, a mark stands until it is replaced or dies (Yui) */
-        }
-    }
-}
+/* ---- Persecution: her marks (marks.h), and what an enemy is made of (parts.h) -------------------------------------- */
+#include "parts.h"
+#include "marks.h"
 
 /* ---- the gun in hand, and her reloads (the HUD's magazine report) ------------------------------------------------- */
 static uint32_t g_heldEntity;
@@ -608,45 +457,129 @@ static void SeeAny(uint32_t e, uint64_t res)
     unsigned i = g_anyNext++ % ANY;
     g_any[i] = e; g_anyRes[i] = res;
 }
-/* the entity whose unit this is: her foes first, then everything seen; 0 none */
+/* the entity whose unit this is: her foes first, then everything seen; 0 none.
+ * 0.1.19: from an index of every known entity's unit, rebuilt at most every 0.3 s. Before, each unit a ray met that
+ * was not in the last 32 asked about was looked for among her foes and all 4096 seen entities, a descriptor read each;
+ * since 0.1.17 the ray goes on past clutter, up to 48 units a frame while she is in her scope (Yui: the game lagged
+ * more with her) */
+#define UX 8192
+static struct { uint32_t u, e; uint64_t r; } g_ux[UX];
+static double g_uxAt = -1;
+static void UxPut(uint32_t u, uint32_t e, uint64_t r)
+{
+    if (!u || u == UINT32_MAX) return;
+    unsigned h = (u * 2654435761u) >> 19;
+    for (unsigned i = 0; i < 64; i++)
+    {
+        unsigned k = (h + i) & (UX - 1);
+        if (g_ux[k].u == u) return;                       /* her foes first */
+        if (!g_ux[k].u) { g_ux[k].u = u; g_ux[k].e = e; g_ux[k].r = r; return; }
+    }
+}
 static uint32_t EntityOfUnit(uint32_t u, uint64_t* res)
 {
-    /* the last 32 units asked about, for a second each (the ground and walls are asked about every frame) */
-    static struct { uint32_t u, e; uint64_t r; double at; } c[32];
-    static unsigned cn;
-    for (int i = 0; i < 32; i++) if (c[i].u == u && g_now - c[i].at < 1.0) { *res = c[i].r; return c[i].e; }
-    uint32_t e = 0;
-    uint64_t r = 0;
-    for (int k = 0; k < FOES && !e; k++) if (g_foe[k] && UnitOf(g_foe[k]) == u) { e = g_foe[k]; r = g_foeRes[k]; }
-    for (unsigned i = 0; i < ANY && !e; i++)
-        if (g_any[i] && UnitOf(g_any[i]) == u)
+    if (g_uxAt < 0 || g_now - g_uxAt > 0.3 || g_now < g_uxAt)
+    {
+        g_uxAt = g_now;
+        memset(g_ux, 0, sizeof g_ux);
+        uint8_t d[24];
+        for (int k = 0; k < FOES; k++) if (g_foe[k] && Descriptor(g_foe[k], d)) UxPut(Word(d + 12), g_foe[k], g_foeRes[k]);
+        for (unsigned i = 0; i < ANY; i++)
         {
-            uint8_t d[24];
-            if (Descriptor(g_any[i], d) && Quad(d) == g_anyRes[i]) { e = g_any[i]; r = g_anyRes[i]; }   /* not an id a later spawn took */
-            else g_any[i] = 0;
+            if (!g_any[i]) continue;
+            if (Descriptor(g_any[i], d) && Quad(d) == g_anyRes[i]) UxPut(Word(d + 12), g_any[i], g_anyRes[i]);
+            else g_any[i] = 0;                            /* gone, or an id a later spawn took */
         }
-    unsigned k = cn++ % 32;
-    c[k].u = u; c[k].e = e; c[k].r = r; c[k].at = g_now;
-    *res = r;
-    return e;
+    }
+    unsigned h = (u * 2654435761u) >> 19;
+    for (unsigned i = 0; i < 64; i++)
+    {
+        unsigned k = (h + i) & (UX - 1);
+        if (g_ux[k].u == u) { *res = g_ux[k].r; return g_ux[k].e; }
+        if (!g_ux[k].u) break;
+    }
+    *res = 0;
+    return 0;
 }
 /* something to hold in her scope: no friend, no Helldiver, alive, and a fighting thing (her foes, enemy turrets, or
  * anything with health that runs a behaviour, has a faction or carries seats: 0.1.8, a War Strider's walker is a
  * vehicle its pilot rides, with no behaviour of its own, and it is what her shots hit) */
-static int Holdable(uint32_t e, uint64_t res)
+/* 0.1.12: what a kind is made of, for the log (B behaviour, T turret, A AI enemy, H health, F faction, S seats, V avatar) */
+static const char* Records(uint64_t res, char out[16])
+{
+    static const struct { const char* name; char c; } r[] = {{"BehaviorComponentData", 'B'}, {"TurretComponentData", 'T'}, {"AiEnemyComponentData", 'A'},
+        {"HealthComponentData", 'H'}, {"FactionComponentData", 'F'}, {"SeatCollectionComponentData", 'S'}, {"AvatarComponentData", 'V'}};
+    uint32_t stride, n = 0;
+    for (unsigned i = 0; i < sizeof r / sizeof r[0]; i++) if (hf->component_record(r[i].name, res, &stride)) out[n++] = r[i].c;
+    out[n] = 0;
+    return n ? out : "none";
+}
+/* 0.1.14: a kind none of whose records are found by its resource */
+static int Unrecorded(uint64_t res)
+{
+    static const char* const r[] = {"BehaviorComponentData", "TurretComponentData", "AiEnemyComponentData", "HealthComponentData", "FactionComponentData",
+        "SeatCollectionComponentData", "AvatarComponentData"};
+    uint32_t stride;
+    for (unsigned i = 0; i < sizeof r / sizeof r[0]; i++) if (hf->component_record(r[i], res, &stride)) return 0;
+    return 1;
+}
+/* 0.1.12: one of her foes (seen spawning as an enemy, or marked by her) */
+static int IsFoe(uint32_t e) { for (int k = 0; k < FOES; k++) if (e && g_foe[k] == e) return 1; return 0; }
+static int HpOr(uint32_t e) { int32_t hp = 0; uint32_t life; return HealthOf(e, &hp, &life) ? hp : -1; }
+static int HoldableAs(uint32_t e, uint64_t res, int hull)
 {
     uint32_t stride, life;
     int32_t hp = 1;
     if (!e || res == AVATAR || FriendRes(res)) return 0;
     if (HealthOf(e, &hp, &life) && hp <= 0) return 0;
-    if (FoeKind(res) || EnemyTurret(res)) return 1;
-    if (!hf->component_record("HealthComponentData", res, &stride)) return 0;
+    if (FoeKind(res) || EnemyTurret(res) || AiEnemy(res) || IsFoe(e)) return 1;
+    /* 0.1.14: a kind whose records are not found by its resource (Yui's log: one she aimed at, a Berserker by her
+     * account, read "records none"): the thing itself is in the game's health table, alive, and no friend */
+    if (!hf->component_record("HealthComponentData", res, &stride)) return Unrecorded(res) && HealthOf(e, &hp, &life) && hp > 0;
+    /* 0.1.13: a tank's hull is health alone (2c1a7790c435fd67, Yui's log: records H): held when it is a big one
+     * (hull_health or more; crates and fences are small) */
+    if (hull && hp >= s_hullHealth && s_hullHealth > 0) return 1;
+    /* 0.1.12: a tank (the Barrager's, the Annihilator's): its hull carries a turret and health (reported 2026-11) */
+    /* 0.1.17: or a gun of its own (Yui's log: the bots' HMG emplacement, a98f8b559c7993d8, health 421, read "records H") */
     return hf->component_record("BehaviorComponentData", res, &stride) || hf->component_record("FactionComponentData", res, &stride) ||
-           hf->component_record("SeatCollectionComponentData", res, &stride);
+           hf->component_record("SeatCollectionComponentData", res, &stride) || hf->component_record("TurretComponentData", res, &stride) ||
+           hf->component_record("ProjectileWeaponComponentData", res, &stride);
 }
+static int Holdable(uint32_t e, uint64_t res) { return HoldableAs(e, res, 1); }
+/* 0.1.15: of her living foes whose body is within `radius` m of `at` (where a ray met something of theirs), the one
+ * nearest the ray itself: 0.1.9 took the one nearest `at`, which in a pack was often the neighbour of the one she aimed at */
+static uint32_t NearAim(const float from[3], const float fwd[3], const float at[3], float radius, uint64_t carries, uint64_t* nres, float* off)
+{
+    uint32_t closest = 0;
+    float best = 1e9f;
+    Foes();
+    for (int k = 0; k < g_nfs; k++)
+    {
+        const float* q = g_fs[k].p;
+        float dx = q[0] - at[0], dy = q[1] - at[1], dz = q[2] - at[2];
+        if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
+        if (carries && !Carries(g_fs[k].res, carries, 0)) continue;
+        float v[3] = {q[0] - from[0], q[1] - from[1], q[2] - from[2]}, along = v[0] * fwd[0] + v[1] * fwd[1] + v[2] * fwd[2];
+        float px = v[0] - along * fwd[0], py = v[1] - along * fwd[1], pz = v[2] - along * fwd[2], perp = sqrtf(px * px + py * py + pz * pz);
+        if (perp < best) { best = perp; closest = g_fs[k].e; *nres = g_fs[k].res; }
+    }
+    *off = best;
+    return closest;
+}
+/* 0.1.15: what the last crosshair ray met first when it found nothing to hold, for the log */
+static char g_chWhy[160];
 /* the first thing the ray from the middle of her camera meets (her, leaves and bodies of the dead skipped): the
  * entity when it is one to hold, 0 when it is a wall, the ground or nothing; -1 when the ray cannot be cast */
+static int64_t CrosshairRay(const float cam[3], const float fwd[3]);
+/* 0.1.19: once a frame (her marks and Honesta Missio each asked) */
 static int64_t Crosshair(const float cam[3], const float fwd[3])
+{
+    static double at = -1;
+    static int64_t was;
+    if (at != g_now) { at = g_now; was = CrosshairRay(cam, fwd); }
+    return was;
+}
+static int64_t CrosshairRay(const float cam[3], const float fwd[3])
 {
     if (!g_raycast || !g_worldId) return -1;
     uintptr_t world = Pointer(game + 0x346BFA0);
@@ -708,9 +641,54 @@ static int64_t Crosshair(const float cam[3], const float fwd[3])
                     static unsigned ntold;
                     int seen = 0;
                     for (unsigned t = 0; t < ntold && t < 16; t++) seen |= toldRes[t] == res;
-                    if (!seen && ntold < 16) { toldRes[ntold++] = res; Log("Honesta Missio: entity %u (%016llx) in her crosshair at %.0f m: not one to hold (a friend, a Helldiver, a prop)", e, (unsigned long long)res, (double)(steps[st] + d)); }
+                    char rec[16];
+                    if (!seen && ntold < 16) { toldRes[ntold++] = res; Log("Honesta Missio: entity %u (%016llx) in her crosshair at %.0f m: not one to hold (a friend, a Helldiver, a prop; records %s, friend %d, foe kind %d, enemy turret %d, AI enemy %d, its health %d)", e, (unsigned long long)res, (double)(steps[st] + d), Records(res, rec), FriendRes(res), FoeKind(res), EnemyTurret(res), AiEnemy(res), HpOr(e)); }
                 }
-                return 0;                                                                 /* a friend, a Helldiver, a prop */
+                {
+                    /* 0.1.16: whose is it? Its wielder (the game's own record of who holds an item); else the enemy near
+                     * it whose kind carries its kind (the Mount record); else, 0.1.15's rule, for a thing with no health and
+                     * no records of its own (Yui's log: entities 333 and 1430 in the way of the enemy she aimed at), the
+                     * enemy within 4 m of where the ray met it */
+                    float at[3] = {from[0] + fwd[0] * d, from[1] + fwd[1] * d, from[2] + fwd[2] * d}, off = 0;
+                    uint64_t nres = 0;
+                    uint32_t owner = 0, by = 0, life2;
+                    int32_t hp2 = 0;
+                    const char* how = "";
+                    if (WielderOf(e, &by) && by != e && by != atomic_load(&g_avatar))
+                    {
+                        uint64_t br = ResOf(by);
+                        if (br && Holdable(by, br)) { owner = by; nres = br; how = "its wielder"; }
+                    }
+                    if (!owner && (owner = NearAim(from, fwd, at, 12, res, &nres, &off))) how = "the enemy that carries its kind";
+                    if (!owner && !HealthOf(e, &hp2, &life2) && Unrecorded(res) && (owner = NearAim(from, fwd, at, 4, 0, &nres, &off))) how = "the enemy within 4 m (by distance)";
+                    if (owner)
+                    {
+                        static uint64_t toldG[24];
+                        static unsigned ntoldG;
+                        int seenG = 0;
+                        for (unsigned g = 0; g < ntoldG && g < 24; g++) seenG |= toldG[g] == res;
+                        if (!seenG && ntoldG < 24) { toldG[ntoldG++] = res; Log("Honesta Missio: entity %u (%016llx) in her crosshair is not one to hold; entity %u (%016llx) is held for it: %s", e, (unsigned long long)res, owner, (unsigned long long)nres, how); }
+                        return owner;
+                    }
+                }
+                {
+                    /* 0.1.17: a thing with no health at all is no cover: looked past. Yui's log: a Supply Box
+                     * (a94913ca014f7579) 6 to 21 m from her stopped the ray again and again while she aimed at enemies
+                     * 70 m off, and an Ammo Box (79ccffd281e3f3a9): the ray meets a pickup's reach, far wider than the box */
+                    uint32_t life3;
+                    int32_t hp3 = 0;
+                    if (!HealthOf(e, &hp3, &life3))
+                    {
+                        static uint64_t toldP[16];
+                        static unsigned ntoldP;
+                        int seenP = 0;
+                        for (unsigned g = 0; g < ntoldP && g < 16; g++) seenP |= toldP[g] == res;
+                        if (!seenP && ntoldP < 16) { toldP[ntoldP++] = res; Log("Honesta Missio: entity %u (%016llx) in her crosshair at %.0f m has no health: looked past (a pickup, a marker)", e, (unsigned long long)res, (double)(steps[st] + d)); }
+                        continue;
+                    }
+                }
+                snprintf(g_chWhy, sizeof g_chWhy, "entity %u (%016llx), not one to hold, at %.0f m", e, (unsigned long long)res, (double)(steps[st] + d));
+                return 0;                                                                 /* a friend, a Helldiver, a prop with health */
             }
             if (hu && (filt == 0x236122F0u || filt == 0xD5B33D56u)) continue;             /* a body she does not know */
             if (hu && filt && filt != 0xEDC5EBE0u)
@@ -718,25 +696,18 @@ static int64_t Crosshair(const float cam[3], const float fwd[3])
                 /* 0.1.9: a part of a big enemy with a unit of its own (a War Strider's legs and armour: filters
                  * e5727f8e, 19dc4f24, 2026-11-08): the enemy whose body is nearest where the ray met it, within 10 m */
                 float at[3] = {from[0] + fwd[0] * d, from[1] + fwd[1] * d, from[2] + fwd[2] * d}, q[3];
-                uint32_t closest = 0;
                 uint64_t nres = 0;
-                float bd = 10.f * 10.f;
-                for (int k = 0; k < FOES; k++)
-                {
-                    uint32_t f = g_foe[k];
-                    if (!f || !TargetPos(f, g_foeRes[k], q)) continue;
-                    float dx = q[0] - at[0], dy = q[1] - at[1], dz = q[2] - at[2], d2 = dx * dx + dy * dy + dz * dz;
-                    uint32_t life;
-                    int32_t hp = 1;
-                    if (d2 < bd && !(HealthOf(f, &hp, &life) && hp <= 0)) { bd = d2; closest = f; nres = g_foeRes[k]; }
-                }
+                float bd = 0;
+                (void)q;
+                uint32_t closest = NearAim(from, fwd, at, 10, 0, &nres, &bd);   /* 0.1.15: the one nearest her aim, not nearest the part */
+                if (closest && bd > 3.5f) closest = 0;                         /* 0.1.17: and no farther than 3.5 m from it (one was held 6.1 m off) */
                 if (closest)
                 {
                     static uint64_t toldN[16];
                     static unsigned ntoldN;
                     int seen = 0;
                     for (unsigned t = 0; t < ntoldN && t < 16; t++) seen |= toldN[t] == nres;
-                    if (!seen && ntoldN < 16) { toldN[ntoldN++] = nres; Log("Honesta Missio: her crosshair meets unit %08x (filter %08x) %.1f m from entity %u (%016llx): held as part of it", hu, filt, (double)sqrtf(bd), closest, (unsigned long long)nres); }
+                    if (!seen && ntoldN < 16) { toldN[ntoldN++] = nres; Log("Honesta Missio: her crosshair meets unit %08x (filter %08x) %.1f m off her aim at entity %u (%016llx): held as part of it", hu, filt, (double)bd, closest, (unsigned long long)nres); }
                     return closest;
                 }
                 /* 0.1.8: a unit no entity she has seen owns: named in the log (a few), to find what a big enemy is made of */
@@ -746,15 +717,25 @@ static int64_t Crosshair(const float cam[3], const float fwd[3])
                 for (unsigned t = 0; t < ntoldU && t < 24; t++) seen |= toldU[t] == hu;
                 if (!seen && ntoldU < 24) { toldU[ntoldU++] = hu; Log("Honesta Missio: her crosshair meets unit %08x (filter %08x) at %.0f m: no entity she knows", hu, filt, (double)(steps[st] + d)); }
             }
+            /* 0.1.17: only the world stops the ray: the ground (no unit) and the level's own rocks, walls and buildings
+             * (filter edc5ebe0, a1ff2f13). Any other unit no entity owns is clutter and looked past: Yui's log has locks
+             * at 230 m and more refused by such units 24 m from her (filter 7d610d33), and others by 5cafbe87, e76094db,
+             * e54b0d81, f2760503 */
+            if (hu && filt != 0xEDC5EBE0u && filt != 0xA1FF2F13u)
+            {
+                static uint32_t toldF[16];
+                static unsigned ntoldF;
+                int seenF = 0;
+                for (unsigned g = 0; g < ntoldF && g < 16; g++) seenF |= toldF[g] == filt;
+                if (!seenF && ntoldF < 16) { toldF[ntoldF++] = filt; Log("Honesta Missio: unit %08x (filter %08x) at %.0f m is no entity's and not the world's: looked past", hu, filt, (double)(steps[st] + d)); }
+                continue;
+            }
+            snprintf(g_chWhy, sizeof g_chWhy, "unit %08x (filter %08x) at %.0f m", hu, filt, (double)(steps[st] + d));
             return 0;                                                                     /* a wall, the ground */
         }
     }
+    snprintf(g_chWhy, sizeof g_chWhy, "nothing within %.0f m", (double)s_s2Range);
     return 0;
-}
-static uint64_t ResOf(uint32_t e)
-{
-    uint8_t d[24];
-    return Descriptor(e, d) ? Quad(d) : 0;
 }
 static uint32_t g_s2Cand;
 static double g_s2CandAt;
@@ -772,7 +753,37 @@ static void ScopeFrame(double dt)
     uint32_t best = 0;
     int64_t aimed = Crosshair(cam, fwd);
     if (aimed >= 0) best = (uint32_t)aimed;
-    else
+    if (aimed == 0)
+    {
+        /* 0.1.15: the ray met nothing to hold (a gap between enemies, the ground behind them, a thing in the way): the
+         * living enemy in sight nearest her crosshair, within s2_assist degrees, is held; and what was in the way goes
+         * to the log when an enemy stood within 2 degrees (Yui: some enemies in a pack would not lock) */
+        float bestOff = 2, nearOff = 180, nearD = 0;
+        uint32_t nearE = 0;
+        uint64_t nearRes = 0;
+        Foes();
+        for (int k = 0; k < g_nfs; k++)
+        {
+            float d;
+            float o = Off(cam, fwd, g_fs[k].p, &d);
+            if (o >= bestOff || d > s_s2Range) continue;
+            bestOff = o; nearE = g_fs[k].e; nearRes = g_fs[k].res; nearOff = o; nearD = d;
+        }
+        static double toldAt;
+        static unsigned told;
+        if (nearE && nearOff < s_s2Assist && TargetPos(nearE, nearRes, q) && InSight(cam, fwd, q, nearE))
+        {
+            best = nearE;
+            if (told < 40 && g_now - toldAt > 1.0) { told++; toldAt = g_now; Log("Honesta Missio: her ray met %s; entity %u (%016llx) %.2f degrees off her crosshair at %.0f m is held (s2_assist %.2f)", g_chWhy, nearE, (unsigned long long)nearRes, (double)nearOff, (double)nearD, (double)s_s2Assist); }
+        }
+        else if (nearE && told < 40 && g_now - toldAt > 1.0)
+        {
+            told++; toldAt = g_now;
+            Log("Honesta Missio: no lock: her ray met %s; the nearest enemy to her crosshair is entity %u (%016llx), %.2f degrees off at %.0f m%s", g_chWhy, nearE,
+                (unsigned long long)nearRes, (double)nearOff, (double)nearD, nearOff < s_s2Assist ? " (not in sight)" : "");
+        }
+    }
+    if (aimed < 0)
     {
         /* no raycast (another build): the enemy nearest the middle, as 0.1.6 */
         float bestOff = s_s2Cone;
@@ -785,6 +796,7 @@ static void ScopeFrame(double dt)
             if (o < bestOff && d <= s_s2Range && InSight(cam, fwd, q, e)) { bestOff = o; best = e; }
         }
     }
+    if (best) best = RootOf(best, ResOf(best));   /* 0.1.18: a part of a big enemy is the big enemy */
     if (best && best != g_s2Target && g_s2Target)
     {
         /* 0.1.7: another enemy in the middle (one crossing in front, the aim slipping onto its neighbour): the lock
@@ -962,13 +974,14 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
     if (IsShot(d))
     {
         if (g_s1On) { mult *= xS1 = s_s1Mult; g_empowered++; }                           /* Salve Etiam */
-        if (g_s2On && d->target && d->target == g_s2PrevTarget && g_now - g_s2PrevAt < 1.5 && g_s2PrevHeld > 0 &&
-            !(d->target == g_s2Target && g_s2Held > 0))
+        uint32_t whole = g_s2On && d->target ? RootOf(d->target, ResOf(d->target)) : d->target;   /* 0.1.18: a hit on a part is a hit on the whole */
+        if (g_s2On && whole && whole == g_s2PrevTarget && g_now - g_s2PrevAt < 1.5 && g_s2PrevHeld > 0 &&
+            !(whole == g_s2Target && g_s2Held > 0))
         {
             /* the lock it just left (see g_s2PrevTarget) */
             g_s2Target = g_s2PrevTarget; g_s2Held = g_s2PrevHeld; g_s2PrevTarget = 0;
         }
-        if (g_s2On && g_s2Target && d->target == g_s2Target && g_s2Held > 0)             /* Honesta Missio */
+        if (g_s2On && g_s2Target && whole == g_s2Target && g_s2Held > 0)                 /* Honesta Missio */
         {
             double x = S2Mult();
             mult *= x;
@@ -1001,18 +1014,23 @@ static void DamageDealt(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
  * behaviour and is no friend (the kit base's list of Helldiver sentries, emplacements and their mods' copies) is one */
 static int EnemyTurret(uint64_t res)
 {
-    static uint64_t keys[128];
-    static int8_t vals[128];
-    unsigned h = (unsigned)(res ^ (res >> 31)) & 127;
-    for (unsigned i = 0; i < 128; i++)
+    static uint64_t keys[2048];   /* (0.1.13: 2048, not 128: the table filled in a long session and every new kind read as no) */
+    static int8_t vals[2048];
+    static double at[2048];   /* 0.1.12: a no is asked again after 5 s (a kind's records can come later than its first sight) */
+    unsigned h = (unsigned)(res ^ (res >> 31)) & 2047;
+    for (unsigned i = 0; i <= 2048; i++)
     {
-        unsigned k = (h + i) & 127;
-        if (keys[k] == res) return vals[k];
-        if (keys[k]) continue;
+        unsigned k = (h + i) & 2047;
+        int full = i == 2048;   /* no place left: answered, not kept */
+        if (!full && keys[k] == res && (vals[k] || g_now - at[k] < 5.0)) return vals[k];
+        if (!full && keys[k] == res) keys[k] = 0;
+        if (!full && keys[k]) continue;
         uint32_t stride;
         int t = hf->component_record("TurretComponentData", res, &stride) != 0 && hf->component_record("BehaviorComponentData", res, &stride) != 0 &&
                 !hf->component_record("AvatarComponentData", res, &stride) && !FriendRes(res);
+        if (full) return t;
         vals[k] = (int8_t)t;
+        at[k] = g_now;
         keys[k] = res;
         if (t) { static unsigned told; if (told++ < 8) Log("an enemy turret kind: %016llx (markable)", (unsigned long long)res); }
         return t;
@@ -1024,23 +1042,52 @@ static int EnemyTurret(uint64_t res)
  * saw it once Honesta Missio had held it (Yui). Anything with the AI's enemy record and health, and no friend, is one */
 static int AiEnemy(uint64_t res)
 {
-    static uint64_t keys[128];
-    static int8_t vals[128];
-    unsigned h = (unsigned)(res ^ (res >> 27)) & 127;
-    for (unsigned i = 0; i < 128; i++)
+    static uint64_t keys[2048];   /* (0.1.13: 2048, not 128: the table filled in a long session and every new kind read as no) */
+    static int8_t vals[2048];
+    static double at[2048];   /* 0.1.12: a no is asked again after 5 s (a kind's records can come later than its first sight) */
+    unsigned h = (unsigned)(res ^ (res >> 27)) & 2047;
+    for (unsigned i = 0; i <= 2048; i++)
     {
-        unsigned k = (h + i) & 127;
-        if (keys[k] == res) return vals[k];
-        if (keys[k]) continue;
+        unsigned k = (h + i) & 2047;
+        int full = i == 2048;   /* no place left: answered, not kept */
+        if (!full && keys[k] == res && (vals[k] || g_now - at[k] < 5.0)) return vals[k];
+        if (!full && keys[k] == res) keys[k] = 0;
+        if (!full && keys[k]) continue;
         uint32_t stride;
         int t = res != AVATAR && hf->component_record("AiEnemyComponentData", res, &stride) != 0 && hf->component_record("HealthComponentData", res, &stride) != 0 &&
                 !hf->component_record("AvatarComponentData", res, &stride) && !FriendRes(res);
+        if (full) return t;
         vals[k] = (int8_t)t;
+        at[k] = g_now;
         keys[k] = res;
         if (t && !FoeKind(res) && !EnemyTurret(res)) { static unsigned told; if (told++ < 8) Log("an enemy kind the kit base misses: %016llx (one of her foes)", (unsigned long long)res); }
         return t;
     }
     return 0;
+}
+#define LATE 256
+static struct { uint32_t e; uint64_t res; double at; } g_late[LATE];
+static unsigned g_lateNext, g_lateFoes;
+static void LateFrame(void)
+{
+    for (int i = 0; i < LATE; i++)
+    {
+        if (!g_late[i].e || g_now < g_late[i].at) continue;
+        uint32_t e = g_late[i].e;
+        uint64_t res = g_late[i].res;
+        g_late[i].e = 0;
+        uint8_t d[24];
+        int32_t hp = 0;
+        uint32_t life;
+        if (!Descriptor(e, d) || Quad(d) != res || !HealthOf(e, &hp, &life) || hp <= 0) continue;
+        AddFoe(e, res);
+        g_lateFoes++;
+        static uint64_t told[16];
+        static unsigned ntold;
+        int seen = 0;
+        for (unsigned k = 0; k < ntold; k++) if (told[k] == res) seen = 1;
+        if (!seen && ntold < 16) { told[ntold++] = res; Log("an enemy kind without records by its resource: %016llx (entity %u, health %d): one of her foes", (unsigned long long)res, e, hp); }
+    }
 }
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -1059,7 +1106,18 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
                 hf->component_record("AvatarComponentData", s->resource, &st) != 0, hf->component_record("SeatCollectionComponentData", s->resource, &st) != 0);
         }
     }
-    if (s->resource != AVATAR) { if (FoeKind(s->resource) || EnemyTurret(s->resource) || AiEnemy(s->resource)) AddFoe(s->entity, s->resource); SeeAny(s->entity, s->resource); return; }
+    if (s->resource != AVATAR)
+    {
+        if (FoeKind(s->resource) || EnemyTurret(s->resource) || AiEnemy(s->resource)) AddFoe(s->entity, s->resource);
+        else if (!FriendRes(s->resource) && Unrecorded(s->resource))
+        {
+            /* 0.1.14: its kind's records are not found: asked a second later whether the thing itself has health */
+            unsigned i = g_lateNext++ % LATE;
+            g_late[i].e = s->entity; g_late[i].res = s->resource; g_late[i].at = g_now + 1.0;
+        }
+        SeeAny(s->entity, s->resource);
+        return;
+    }
     if (!s->authority) return;
     g_spawnEntity[g_spawnNext % 8] = s->entity;
     g_spawnNet[g_spawnNext % 8] = s->network;
@@ -1112,6 +1170,8 @@ static void Reset(const char* why)
     memset(g_cd, 0, sizeof g_cd);
     memset(g_casts, 0, sizeof g_casts);
     memset(g_marks, 0, sizeof g_marks);
+    memset(g_block, 0, sizeof g_block);
+    PingsForget();
     g_marksMade = g_empowered = g_held = g_shells = 0;
     g_hitLogReset = 1;
     g_s1On = g_s2On = 0;
@@ -1137,6 +1197,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         Log("line of sight ready (the game's raycast): marks and Honesta Missio's lock need a clear view");
     }
     else Log("line of sight off: the raycast is not the reviewed code (marks and locks go through walls)");
+    g_pingsOk = hf->code_matches(game + 0x13D0A90, "4C 89 4C 24 20 44 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 41 55 41 56 41 57");
+    Log(g_pingsOk ? "pings ready: an enemy you ping is marked" : "pings off: the marker code is not the reviewed one");
     g_staminaOk = hf->code_matches(game + 0xA50E2D, "f3 42 0f 11 8c 11 54 78 54 00");
 }
 
@@ -1264,16 +1326,48 @@ static void Tick(HfMod* mod, float dt, void* user)
         }
         prev[i] = down;
     }
+    /* 0.1.19: what her frame costs, in the log every 10 s of a mission (Yui: the game lagged more with her) */
+    static double tSum[3], tMax[3], tAt;
+    static unsigned tN, tTold;
+    LARGE_INTEGER qf, q0, q1, q2, q3;
+    QueryPerformanceFrequency(&qf);
+    QueryPerformanceCounter(&q0);
+    LateFrame();
+    q1 = q0; q2 = q0;
+    PingFrame();
     if (g_alive)
     {
         MarkFrame();
+        QueryPerformanceCounter(&q1);
         SpotsFrame();
         ViewFrame();
         ReloadFrame();
+        q2.QuadPart = 0;
+        LARGE_INTEGER qs;
+        QueryPerformanceCounter(&qs);
         ScopeFrame(step);
+        QueryPerformanceCounter(&q2);
+        q2.QuadPart -= qs.QuadPart;
         ShellFrame();
     }
+    else q2.QuadPart = 0;
     Exhaustion();
+    QueryPerformanceCounter(&q3);
+    if (g_inMission && qf.QuadPart > 0)
+    {
+        double ms[3] = {(double)(q3.QuadPart - q0.QuadPart) * 1000.0 / (double)qf.QuadPart, (double)(q1.QuadPart - q0.QuadPart) * 1000.0 / (double)qf.QuadPart,
+                        (double)q2.QuadPart * 1000.0 / (double)qf.QuadPart};
+        for (int i = 0; i < 3; i++) { tSum[i] += ms[i]; if (ms[i] > tMax[i]) tMax[i] = ms[i]; }
+        tN++;
+        if (g_now - tAt >= 10 || g_now < tAt)
+        {
+            if (tN > 1 && tTold++ < 120)
+                Log("her frame: %.3f ms on average, %.2f ms at most (marks %.3f / %.2f, Honesta Missio %.3f / %.2f) over %u frames; %d foes", tSum[0] / tN, tMax[0],
+                    tSum[1] / tN, tMax[1], tSum[2] / tN, tMax[2], tN, g_nfs);
+            tAt = g_now; tN = 0;
+            for (int i = 0; i < 3; i++) tSum[i] = tMax[i] = 0;
+        }
+    }
     atomic_exchange(&g_ownStopped, 0);
     atomic_exchange(&g_kdStopped, 0);
 }
