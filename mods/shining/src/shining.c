@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.11.0"
+#define VERSION "0.12.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -309,7 +309,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
         }
         return;
     }
-    if (!g_res || s->resource != g_res) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
+    if (!g_res || s->resource != g_res) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); else TrustThing(s->entity); return; }
     if (atomic_load(&g_she) != s->entity) Fresh();
     atomic_store(&g_she, s->entity);
     if (s->authority) g_mine = 1;
@@ -326,6 +326,7 @@ static void Gone(const char* why)
     if (g_mine) atomic_store(&g_flags, 0);
     g_mine = 0;
     g_sent = g_warps = g_darts = g_repairs = g_barriers = g_creeds = g_fields = g_calls = 0;
+    TrustClear();
     g_healed = 0;
     if (hf->set_status) hf->set_status(self, "Shining is not out");
 }
@@ -333,6 +334,7 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfKillEvent* k = (const HfKillEvent*)info;
     if (k->victim && k->victim == atomic_load(&g_she)) Gone("is down");
+    TrustKill(k);
     DropFoe(k->victim);
     for (int i = 0; i < 8; i++) if (atomic_load(&g_divers[i].e) == k->victim) atomic_store(&g_divers[i].e, 0);
 }

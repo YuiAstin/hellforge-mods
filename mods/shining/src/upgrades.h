@@ -8,7 +8,8 @@
  * start, Auto Protect at Elite 1, Creed Field at Elite 2; each has a mastery of its own, 0 to 3, the .ini's number
  * being mastery 3's (Creed's +67% is her skill at mastery 3).
  *   Promotion      Level 1 -> Level 50 -> Elite 1 -> Elite 2
- *   Trust          once she is Elite 2: +80 ATK, +20 DEF
+ *   Trust          her kills, up to 1,000: +80 ATK, +20 DEF at full trust, in proportion before (0.12.0; Yui: "trust
+ *                  scaled with the number of kills she gets, and max trust is 1000 kills")
  *   Creed          mastery 0..3: 75 / 83 / 92 / 100% of creed_bonus
  *   Auto Protect   mastery 0..3: 70 / 80 / 90 / 100% of protect_pool
  *   Creed Field    mastery 0..3: 50 / 67 / 83 / 100% of field_armor, 62 / 75 / 88 / 100% of field_bonus
@@ -23,7 +24,7 @@
  *   Level 50         26,719 LMD (Elite 0, level 1 to 50; arknights.wiki.gg/wiki/EXP_(Operator)), as 26,720
  *   Elite 1          30,000 LMD, 5 Medic Chips, 6 Polyketon, 5 Polyester: 16 common samples
  *   Elite 2          180,000 LMD, 4 Medic Dualchips and 4 Bipolar Nanoflake (yellow): 8 super; 5 Oriron Block (purple): 5 rare
- *   Trust            nothing: hers is earned, not bought (still Elite 2 first)
+ *   Trust            nothing: it is earned (0.12.0, below)
  *   Creed            M1 6 Skill Summary 3 + 4 RMA70-24 (purple), 5 Manganese Ore (blue): 10 rare, 5 common
  *                    M2 12 + 4 Polyester Lump + 10 Orirock Concentration: 26 rare
  *                    M3 15 + 4 Oriron Block: 19 rare; 6 Bipolar Nanoflake: 6 super
@@ -73,6 +74,11 @@ static float i_stim, i_creed, i_pool, i_fieldArmor, i_fieldBonus, i_armor;
 static int i_health;
 
 static int UpOn(void) { return s_upgrades > 0.5f; }
+/* Her trust: her kills out of 1,000 (kept in the upgrades file as "kills") */
+#define TRUST_KILLS 1000
+static int g_trustKills, g_trustDirty;
+static atomic_int g_trustShown;
+static float Trust(void) { return !UpOn() || g_trustKills >= TRUST_KILLS ? 1 : (float)g_trustKills / TRUST_KILLS; }
 static int Owned(int i) { return i >= 0 && i < NSTRAT && (!UpOn() || g_own[i]); }
 static const GamePrice* GamePriceOf(int type)
 {
@@ -119,7 +125,7 @@ static const char* Barred(int item)
 {
     if (item >= ITEM_STRAT) return g_own[item - ITEM_STRAT] ? "Hers already." : g_stGroup[item - ITEM_STRAT] == G_NONE ? "Not hers to call." : NULL;
     if (g_up[item] >= kUpMax[item]) return "At its highest.";
-    if (item == UP_TRUST && g_up[UP_PROMO] < 3) return "Needs Elite 2.";
+    if (item == UP_TRUST) return "Earned by her kills.";
     if (item == UP_PROTECT && g_up[UP_PROMO] < 2) return "Auto Protect opens at Elite 1.";
     if (item == UP_FIELD && g_up[UP_PROMO] < 3) return "Creed Field opens at Elite 2.";
     return NULL;
@@ -142,7 +148,7 @@ static void UpSave(void)
 {
     FILE* f = g_upFile[0] ? fopen(g_upFile, "w") : NULL;
     if (!f) { Log("upgrades: could not be saved"); return; }
-    fprintf(f, "promotion %d\ntrust %d\ncreed %d\nprotect %d\nfield %d\npaid %d %d %d %d %d %d\nown", g_up[UP_PROMO], g_up[UP_TRUST], g_up[UP_CREED], g_up[UP_PROTECT], g_up[UP_FIELD],
+    fprintf(f, "kills %d\npromotion %d\ntrust %d\ncreed %d\nprotect %d\nfield %d\npaid %d %d %d %d %d %d\nown", g_trustKills, g_up[UP_PROMO], g_up[UP_TRUST], g_up[UP_CREED], g_up[UP_PROTECT], g_up[UP_FIELD],
             g_payItem < 0 ? -1 : g_payItem >= ITEM_STRAT ? 1000 + kStrats[g_payItem - ITEM_STRAT].type : g_payItem, g_paid[0], g_paid[1], g_paid[2], g_paid[3], g_paid[4]);
     for (int i = 0; i < NSTRAT; i++) if (g_own[i]) fprintf(f, " %d", kStrats[i].type);
     fprintf(f, "\n");
@@ -168,6 +174,7 @@ static void UpRead(void)
             continue;
         }
         if (fscanf(f, " %d", &v) != 1) break;
+        if (!strcmp(word, "kills")) { g_trustKills = v < 0 ? 0 : v > 100000000 ? 100000000 : v; continue; }
         int which = !strcmp(word, "promotion") ? UP_PROMO : !strcmp(word, "trust") ? UP_TRUST : !strcmp(word, "creed") ? UP_CREED : !strcmp(word, "protect") ? UP_PROTECT : !strcmp(word, "field") ? UP_FIELD : -1;
         if (which >= 0) g_up[which] = v < 0 ? 0 : v > kUpMax[which] ? kUpMax[which] : v;
     }
@@ -180,7 +187,8 @@ static void UpApply(int rewriteHealth)
     for (int k = 0; k < UP_N; k++) atomic_store(&g_upLevel[k], UpOn() ? g_up[k] : kUpMax[k]);
     if (!UpOn()) return;
     int p = g_up[UP_PROMO];
-    float atk = kAtk[p] + 80.0f * g_up[UP_TRUST], def = kDef[p] + 20.0f * g_up[UP_TRUST];
+    float atk = kAtk[p] + 80.0f * Trust(), def = kDef[p] + 20.0f * Trust();
+    atomic_store(&g_trustShown, g_trustKills);
     s_health = (int)lroundf(i_health * kHp[p] / kHp[3]);
     s_stimHeal = i_stim * atk / kAtk[3];
     s_armor = def * i_armor / 100;
@@ -189,9 +197,65 @@ static void UpApply(int rewriteHealth)
     s_fieldArmor = i_fieldArmor * kFieldArmorM[g_up[UP_FIELD]];
     s_fieldBonus = i_fieldBonus * kFieldBonusM[g_up[UP_FIELD]];
     g_upShared = 0;
-    Log("upgrades: %s%s, masteries %d %d %d: health %d, a dart %.0f, armour rating %.0f, Creed +%.0f%%, barrier %.0f, Creed Field +%.0f%% and +%.0f armour", kPromoName[p], g_up[UP_TRUST] ? " with trust" : "",
+    Log("upgrades: %s%s, masteries %d %d %d: health %d, a dart %.0f, armour rating %.0f, Creed +%.0f%%, barrier %.0f, Creed Field +%.0f%% and +%.0f armour", kPromoName[p], g_trustKills >= TRUST_KILLS ? " with full trust" : "",
         g_up[UP_CREED], g_up[UP_PROTECT], g_up[UP_FIELD], s_health, (double)s_stimHeal, (double)s_armor, (double)s_creedBonus * 100, (double)s_protectPool, (double)s_fieldBonus * 100, (double)s_fieldArmor);
     if (rewriteHealth && g_ready) HerNumbers(self, 0, NULL);
+}
+/* ---- her kills ---------------------------------------------------------------------------------------------------
+ * A kill is hers when its dealer is her or a thing of hers (FromHer), a sentry or emplacement she called, or when the
+ * enemy dies where one of her offensive stratagems is falling: the game's kill names the shell, not who called it, so
+ * the place and the time stand in (a Helldiver's kill inside her barrage counts as hers too). Counted on the machine
+ * that walks her; a joined machine gets the numbers from the host. */
+static int FromHer(uint32_t from);
+typedef struct HerZone { float at[3], r2; double until; int things; } HerZone;
+static HerZone g_zone[12];
+static uint32_t g_herThing[24];
+static int g_herThings;
+static void TrustZone(const float at[3], float radius, double seconds, int things)
+{
+    int slot = 0;
+    for (int i = 0; i < 12; i++) { if (g_zone[i].until < g_now) { slot = i; break; } if (g_zone[i].until < g_zone[slot].until) slot = i; }
+    memcpy(g_zone[slot].at, at, 12);
+    g_zone[slot].r2 = radius * radius;
+    g_zone[slot].until = g_now + seconds;
+    g_zone[slot].things = things;
+}
+/* Something that is not an enemy or a Helldiver spawned: hers, when it stands where she called a sentry */
+static void TrustThing(uint32_t e)
+{
+    float p[3];
+    if (!EntityPos(e, p)) return;
+    for (int i = 0; i < 12; i++)
+        if (g_zone[i].things && g_zone[i].until >= g_now && Dist2(p, g_zone[i].at) < g_zone[i].r2) { g_herThing[g_herThings++ % 24] = e; return; }
+}
+static void TrustClear(void) { memset(g_zone, 0, sizeof g_zone); memset(g_herThing, 0, sizeof g_herThing); g_herThings = 0; }
+/* Before the victim leaves the foes: an enemy's death, hers or not */
+static void TrustKill(const HfKillEvent* k)
+{
+    float p[3];
+    int foe = 0, hers = 0;
+    if (!UpOn() || !g_mine || !atomic_load(&g_she) || g_trustKills >= TRUST_KILLS) return;
+    for (int i = 0; i < FOES && !foe; i++) foe = g_foe[i] == k->victim;
+    if (!foe) return;
+    if (k->dealer && k->dealer != UINT32_MAX)
+    {
+        hers = FromHer(k->dealer);
+        for (int i = 0; i < 24 && !hers; i++) hers = g_herThing[i] == k->dealer;
+    }
+    if (!hers && EntityPos(k->victim, p))
+        for (int i = 0; i < 12 && !hers; i++) hers = !g_zone[i].things && g_zone[i].until >= g_now && Dist2(p, g_zone[i].at) < g_zone[i].r2;
+    if (!hers) return;
+    g_trustKills++;
+    g_trustDirty = 1;
+    atomic_store(&g_trustShown, g_trustKills);
+    int pr = g_up[UP_PROMO];
+    s_stimHeal = i_stim * (kAtk[pr] + 80.0f * Trust()) / kAtk[3];
+    s_armor = (kDef[pr] + 20.0f * Trust()) * i_armor / 100;
+    if (g_trustKills % 25 == 0 || g_trustKills == TRUST_KILLS)
+    {
+        g_upShared = 0;   /* the joined machines' numbers again */
+        Log("upgrades: her trust: %d of %d kills: a dart %.1f, armour rating %.1f", g_trustKills, TRUST_KILLS, (double)s_stimHeal, (double)s_armor);
+    }
 }
 static void UpStart(void)
 {
@@ -254,7 +318,8 @@ static void BuyNext(int item)
 /* Every tick: the balances for the screen, a payment's answer, and the screen's ask. */
 static void UpTick(void)
 {
-    static double nextLook;
+    static double nextLook, savedAt;
+    if (g_trustDirty && g_now >= savedAt + 3) { g_trustDirty = 0; savedAt = g_now; UpSave(); }
     int ship = kb_walletOn && hf->game_state && hf->game_state(self) == HF_STATE_SHIP;
     if (g_now >= nextLook || !ship)
     {

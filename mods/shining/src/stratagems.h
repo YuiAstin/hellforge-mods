@@ -330,6 +330,9 @@ static int StratCall(Slot* s, const float at[3], const char* why)
     float callIn = 5;
     if (row) ReadAt(row + 0x54, &callIn, 4);
     if (!thrown && BeaconSystem()) BeamAt(BeaconSystem(), at, callIn >= 1 && callIn <= 30 ? callIn + 1.5f : 6, s->type);
+    /* her kills (upgrades.h): what dies where an offensive one falls, and the sentry that lands where she put it */
+    if (s->group == G_OFF) TrustZone(at, s->barrage ? 60.0f : s->eagle ? 35.0f : 25.0f, (callIn >= 1 && callIn <= 30 ? callIn : 5) + (thrown ? 4 : 0) + (s->barrage ? 80 : 30), 0);
+    else if (s->group == G_DEF) TrustZone(at, 10, (callIn >= 1 && callIn <= 30 ? callIn : 5) + (thrown ? 4 : 0) + 14, 1);
     s->readyAt = g_now + s->cooldown;
     if (s->uses > 0) s->uses--;
     g_calls++;
@@ -779,7 +782,7 @@ static float CostAt(const HfDraw* d, float x, float cy, const int p[CUR_N], floa
 }
 static void LeftOf(int item, int p[CUR_N]) { for (int k = 0; k < CUR_N; k++) p[k] = Left(item, k); }
 /* Her numbers at a set of levels, as UpApply makes them. */
-static void NumbersAt(int promo, int trust, float* health, float* dart, float* armor)
+static void NumbersAt(int promo, float trust, float* health, float* dart, float* armor)
 {
     *health = i_health * kHp[promo] / kHp[3];
     *dart = i_stim * (kAtk[promo] + 80.0f * trust) / kAtk[3];
@@ -791,11 +794,13 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
     int lv[UP_N];
     for (int k = 0; k < UP_N; k++) lv[k] = atomic_load(&g_upLevel[k]);
     float hp, dart, armor, cx0 = x0 + 36, cx1 = x0 + 36 + 470, cy = y0 + 96;
-    NumbersAt(lv[UP_PROMO], lv[UP_TRUST], &hp, &dart, &armor);
+    int kills = atomic_load(&g_trustShown);
+    float trust = !UpOn() || kills >= TRUST_KILLS ? 1 : (float)kills / TRUST_KILLS;
+    NumbersAt(lv[UP_PROMO], trust, &hp, &dart, &armor);
     /* her sheet */
     d->rect(cx0, cy, cx1, y1 - 100, C_ROW, HF_RGBA(80, 84, 104, 255), 1);
     d->text(cx0 + 22, cy + 34, "SHINING", 26, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
-    snprintf(line, sizeof line, "%s%s", kPromoName[lv[UP_PROMO]], lv[UP_TRUST] ? "  |  full trust" : "");
+    snprintf(line, sizeof line, "%s  |  trust %.0f%%", kPromoName[lv[UP_PROMO]], (double)trust * 100);
     d->text(cx1 - 22, cy + 36, line, 18, HF_FACE_TITLE, HF_ALIGN_RIGHT, C_TEXT);
     const char* names[7] = {"Health", "A dart heals", "Armour rating", "Creed", "Auto Protect", "Creed Field", "Her stratagems"};
     char vals[7][64];
@@ -829,13 +834,23 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
         for (int c = 0; c < CUR_N; c++) free &= !cost[c];
         d->rect(rx0, ry, rx1, ry + rh, C_ROW, HF_RGBA(80, 84, 104, 255), 1);
         d->text(rx0 + 22, ry + 30, kUpName[k], 22, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
-        for (int pip = 0; pip < kUpMax[k]; pip++) d->rect(rx0 + 300 + pip * 30, ry + 20, rx0 + 322 + pip * 30, ry + 40, pip < lv[k] ? C_GOLD : HF_RGBA(26, 28, 40, 255), C_GOLD, 1);
+        if (k == UP_TRUST)
+        {
+            /* earned, not bought: a bar of her kills */
+            char n1[24];
+            float bx = rx0 + 300, bw = 420;
+            d->rect(bx, ry + 22, bx + bw, ry + 38, HF_RGBA(26, 28, 40, 255), C_GOLD, 1);
+            if (trust > 0) d->rect(bx, ry + 22, bx + bw * trust, ry + 38, C_GOLD, 0, 0);
+            snprintf(line, sizeof line, "%s / 1,000 KILLS", Thousands(kills > TRUST_KILLS ? TRUST_KILLS : kills, n1));
+            d->text(rx1 - 22, ry + 30, line, 17, HF_FACE_TITLE, HF_ALIGN_RIGHT, C_GOLD);
+        }
+        else for (int pip = 0; pip < kUpMax[k]; pip++) d->rect(rx0 + 300 + pip * 30, ry + 20, rx0 + 322 + pip * 30, ry + 40, pip < lv[k] ? C_GOLD : HF_RGBA(26, 28, 40, 255), C_GOLD, 1);
         /* what the next level gives */
-        if (max) snprintf(line, sizeof line, "At its highest.");
+        if (max && k != UP_TRUST) snprintf(line, sizeof line, "At its highest.");
         else if (k == UP_PROMO)
         {
             float h2, d2, a2;
-            NumbersAt(lv[k] + 1, lv[UP_TRUST], &h2, &d2, &a2);
+            NumbersAt(lv[k] + 1, trust, &h2, &d2, &a2);
             snprintf(line, sizeof line, "To %s: health %.0f > %.0f, a dart %.0f > %.0f, armour %.0f > %.0f%s", kPromoName[lv[k] + 1], (double)hp, (double)h2, (double)dart, (double)d2, (double)armor, (double)a2,
                      lv[k] + 1 == 2 ? "; opens Auto Protect" : lv[k] + 1 == 3 ? "; opens Creed Field" : "");
         }
@@ -843,7 +858,7 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
         {
             float h2, d2, a2;
             NumbersAt(lv[UP_PROMO], 1, &h2, &d2, &a2);
-            snprintf(line, sizeof line, "Her trust's +80 ATK and +20 DEF: a dart %.0f > %.0f, armour %.0f > %.0f", (double)dart, (double)d2, (double)armor, (double)a2);
+            snprintf(line, sizeof line, "Her kills earn it: +%.0f of 80 ATK, +%.0f of 20 DEF. At 1,000: a dart %.0f, armour %.0f", (double)(80 * trust), (double)(20 * trust), (double)d2, (double)a2);
         }
         else if (k == UP_CREED) snprintf(line, sizeof line, "Creed's healing: +%.0f%% > +%.0f%%", (double)(i_creed * kCreedM[lv[k]] * 100), (double)(i_creed * kCreedM[lv[k] + 1] * 100));
         else if (k == UP_PROTECT) snprintf(line, sizeof line, "The barrier takes %.0f > %.0f damage", (double)(i_pool * kPoolM[lv[k]]), (double)(i_pool * kPoolM[lv[k] + 1]));
@@ -853,6 +868,7 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
         /* its price and its button */
         float bx0 = rx1 - 330, by0 = ry + rh / 2 - 26;
         hot = !barred && In(in, bx0, by0, rx1 - 22, by0 + 52);
+        if (k == UP_TRUST) continue;
         if (barred) { d->text(rx1 - 22, ry + 30, barred, 17, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM); continue; }
         if (hot && click) { if (armed) { atomic_store(&g_buyAsk, k + 1); g_menuArm = -1; } else g_menuArm = k; }
         d->rect(bx0, by0, rx1 - 22, by0 + 52, armed ? C_GOLD : hot ? C_HOT : HF_RGBA(26, 28, 40, 255), C_GOLD, 2);
