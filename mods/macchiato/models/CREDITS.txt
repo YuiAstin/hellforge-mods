@@ -1,0 +1,8 @@
+wa2000.glb and textures/wa2000_albedo.png are based on "Walther WA 2000 Semi-auto Sniper Rifle"
+(https://sketchfab.com/3d-models/walther-wa-2000-semi-auto-sniper-rifle-d9d4b04eb0294e41b412184c9141c4e8)
+by DaLivelyGhost (https://sketchfab.com/DaLivelyGhost), licensed under CC BY 4.0
+(http://creativecommons.org/licenses/by/4.0/).
+
+Changes: its parts but the scope joined into one mesh, scaled to 0.905 m, turned to the game's axes with the trigger hand where the
+game's rifles have it; its sixteen colour textures put on one 2048 x 2048 sheet (512 x 512 each); its roughness, metal
+and normal textures are not used. Built by models/src/wa2000_build.py.

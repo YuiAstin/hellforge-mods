@@ -1,5 +1,7 @@
 /* Her WA 2000: a weapon of its own in the armory (a copy of the R-63 Diligence under its own unit), with its own round,
- * damage and magazine. Its look is the Diligence's until it has a model. */
+ * damage and magazine. Its model is its own (models/wa2000.glb, CREDITS.txt) with its own magazine, so its own
+ * WeaponCustomization record keeps the Diligence's optics alone (the game's scope: its lens is seen through and has the
+ * reticle; played with the model's own scope and no optic, the first-person view sat under the scope). */
 static uint32_t g_wa, g_waDamage, g_waRound;
 static uint64_t g_waRes;
 static void WaRounds(HfMod* mod, HfEvent event, void* user)
@@ -36,11 +38,27 @@ static void WaReady(HfMod* mod, HfEvent event, void* user)
         wd->recoil_drift_horizontal *= s_waRecoil; wd->recoil_drift_vertical *= s_waRecoil;
         wd->recoil_climb_horizontal *= s_waRecoil; wd->recoil_climb_vertical *= s_waRecoil;
     }
+    uint32_t sc = 0;
+    uintptr_t cr = hf->component_record("WeaponCustomizationComponentData", g_waRes, &sc);
+    if (cr && sc >= sizeof(HfWeaponCustomization))
+    {
+        HfWeaponCustomization* c = (HfWeaponCustomization*)cr;
+        int kept = 0;
+        for (int i = 0; i < 10; i++)
+        {
+            if (c->defaults[2 * i] == 2) { kept++; continue; }   /* slot 2: optics */
+            c->defaults[2 * i] = c->defaults[2 * i + 1] = 0;
+        }
+        for (int i = 0; i < 10; i++) if (c->slots[i] != 2) c->slots[i] = 0;
+        c->magazine_unit = c->magazine_secondary_unit = c->muzzle_unit = c->underbarrel_entity = 0;
+        Log("WA 2000: the Diligence's attachments are off but its optics (%d default, unit %016llx): the model has its own magazine", kept, (unsigned long long)c->optics_unit);
+    }
+    else Log("WA 2000: its WeaponCustomization record was not found: the Diligence's attachments are drawn on it");
     if (!pw || !mag || !wd) Log("WA 2000: a record of its own is missing (rounds %d, magazine %d, handling %d): that part stays the Diligence's", pw != 0, mag != 0, wd != 0);
 }
 static void WaAdd(const HfApi* api, HfMod* mod)
 {
-    static const char* const own[] = {"ProjectileWeaponComponentData", "WeaponMagazineComponentData", "WeaponDataComponentData", NULL};
+    static const char* const own[] = {"ProjectileWeaponComponentData", "WeaponMagazineComponentData", "WeaponDataComponentData", "WeaponCustomizationComponentData", NULL};
     HfDamage dmg = {sizeof dmg};
     dmg.base = HF_DAMAGE_R63_DILIGENCE;
     dmg.name = "yui/macchiato/wa2000_damage";

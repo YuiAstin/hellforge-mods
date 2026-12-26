@@ -6,9 +6,31 @@
       "load": "session",
       "resources": [
         {
-          "type": "unit",
-          "copy": "0x03E67A19B07C6523",
-          "name": "yui/macchiato/wa2000"
+          "texture": "textures/wa2000_albedo.png",
+          "name": "yui/macchiato/wa2000_albedo",
+          "format": "bc1"
+        },
+        {
+          "texture": "textures/flat_normal.png",
+          "name": "yui/macchiato/flat_normal",
+          "format": "bc5"
+        },
+        {
+          "type": "material",
+          "copy": "0x7CFCE6C5BD563D9A",
+          "name": "yui/macchiato/m_wa2000",
+          "textures": {
+            "color_map": "yui/macchiato/wa2000_albedo",
+            "normal_map": "yui/macchiato/flat_normal"
+          }
+        },
+        {
+          "model": "models/wa2000.glb",
+          "name": "yui/macchiato/wa2000",
+          "materials": {
+            "WA2000": "yui/macchiato/m_wa2000"
+          },
+          "physics": "0x03E67A19B07C6523"
         },
         {
           "shader": "refract",
