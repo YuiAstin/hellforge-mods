@@ -42,7 +42,13 @@ static atomic_ullong g_downPeer[8];
 static double g_downAt[8];
 static atomic_int g_cameBack;   /* a Helldiver landed (dropped in or reinforced) since the supply slots last looked */
 
-static uintptr_t StratRow(uint32_t type) { return type && type < 1200 ? Pointer(game + ROWS + (uintptr_t)type * 8) : 0; }
+static uintptr_t StratRow(uint32_t type)
+{
+    uintptr_t row = type && type < 1200 ? Pointer(game + ROWS + (uintptr_t)type * 8) : 0;
+    uint32_t is = 0;
+    if (row && ReadAt(row, &is, 4) && is == type) return row;
+    return type && hf->stratagem_row ? hf->stratagem_row(type) : 0;   /* a mod's type: HellForge's own table */
+}
 static const char* StratName(int type)
 {
     if (type == HF_STRATAGEM_RESUPPLY) return "Resupply";
@@ -317,16 +323,16 @@ static int BallThrow(int type, const float from[3], const float to[3]);
 static int StratCall(Slot* s, const float at[3], const char* why)
 {
     uintptr_t row = StratRow((uint32_t)s->type);
-    int picked = s >= g_slot && s < g_slot + SLOTS, thrown = 0, ball;
+    int picked = s >= g_slot && s < g_slot + SLOTS + 2, thrown = 0, ball;   /* 0.14.0: Resupply and Reinforce by a thrown ball too (the blue pillar was the objectives' light) */
     if (picked && s_thrownBall > 0.5f && g_she)
     {
         float dx = at[0] - g_shePos[0], dy = at[1] - g_shePos[1], n = sqrtf(dx * dx + dy * dy);
         float from[3] = {g_shePos[0] + (n > 0.1f ? dx / n : 1) * 0.8f, g_shePos[1] + (n > 0.1f ? dy / n : 0) * 0.8f, g_shePos[2] + 1.9f};
-        thrown = n > 3 && BallThrow(s->type, from, at);
+        thrown = n > 1.5f && BallThrow(s->type, from, at);
     }
     ball = thrown || (picked && BallCall(s->type, at));
     if (!ball && !BareCall(s->type, at)) return 0;
-    if (ball) { s->pendSince = g_now; s->pendUntil = g_now + (thrown ? 9 : 3); memcpy(s->pendAt, at, 12); }
+    if (ball) { s->pendSince = g_now; s->pendUntil = g_now + (thrown ? 25 : 3);   /* a thrown Resupply answers 9.6 s after its throw (0.14.0's test: the call "without one" came on top of it at 9 s) */ memcpy(s->pendAt, at, 12); }
     float callIn = 5;
     if (row) ReadAt(row + 0x54, &callIn, 4);
     if (!thrown && BeaconSystem()) BeamAt(BeaconSystem(), at, callIn >= 1 && callIn <= 30 ? callIn + 1.5f : 6, s->type);

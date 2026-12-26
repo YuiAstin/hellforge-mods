@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.13.0"
+#define VERSION "0.14.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -80,9 +80,14 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 1, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1;
+static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 30, s_countAsPlayer = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 static int g_up[5], g_upShared, g_hostPromo = 3, g_missionFresh = 1, g_rejoin;
+static double g_returnAt, g_podUntil;
+static uint32_t g_podCargoE;
+static float g_podAt[3];
+static int BareCall(int type, const float at[3]);
+static uintptr_t StratRow(uint32_t type);
 
 static uint64_t g_res, g_bubbleRes;
 static uint32_t g_type;
@@ -189,7 +194,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -226,6 +231,27 @@ static void Fresh(void)
     g_protectReady = g_now + s_protectCd;
     StratReset();
 }
+/* A hellpod's stratagem names two entities: what it brings and the pod that brings it (the arrival time is read from
+ * the second: game.dll+0x6ADED0, rows with the hellpod trait and two or more entities). With her alone the game put
+ * her on the ground at once (0.14.0's first test). So her row gets the Machine Gun Sentry's pod behind her. */
+static uint64_t g_podCargo[2];
+static int PodCargo(void)
+{
+    static int done;
+    uintptr_t mine = StratRow(g_type), theirs = StratRow(HF_STRATAGEM_AMG43_MACHINE_GUN_SENTRY), list = theirs ? Pointer(theirs + 0x98) : 0;
+    uint32_t n = 0, two = 2;
+    uint64_t have[4] = {0};
+    if (done) return done > 0;
+    done = -1;
+    if (!mine || !list || !ReadAt(theirs + 0xA0, &n, 4) || n < 2 || n > 4 || !ReadAt(list, have, n * 8ull) || !have[1]) { Log("her hellpod: the sentry's row names %u entities: no pod to borrow", n); return 0; }
+    g_podCargo[0] = g_res;
+    g_podCargo[1] = have[1];
+    uint64_t* at = g_podCargo;
+    if (hf->write(mine + 0x98, &at, 8) || hf->write(mine + 0xA0, &two, 4)) { Log("her hellpod: her row could not be written"); return 0; }
+    Log("her hellpod: the sentry's row names %u entities (%016llx, %016llx); hers now brings her in the second", n, (unsigned long long)have[0], (unsigned long long)have[1]);
+    done = 1;
+    return 1;
+}
 static void CallFrame(void)
 {
     if (!g_call) return;
@@ -246,6 +272,26 @@ static void CallFrame(void)
         return;
     }
     g_call = 0;
+    /* 0.14.0 (Yui: "she should arrive in her own hellpod, no smoke, no voice line, and discard the stratagem route"):
+     * her own stratagem type is a hellpod's whose payload is her, called with no beacon and no thrower's voice. She is
+     * taken up when the pod sets her down (OnSpawn). Without the pod in 20 s she is put there as before. */
+    int direct = g_podUntil < 0;
+    if (direct) g_podUntil = 0;
+    else if (g_type && PodCargo() && BareCall((int)g_type, g_callAt))
+    {
+        g_podUntil = g_now + 20;
+        memcpy(g_podAt, g_callAt, 12);
+        Log("her hellpod is called to %.1f %.1f %.1f", (double)g_callAt[0], (double)g_callAt[1], (double)g_callAt[2]);
+        return;
+    }
+    if (g_type && !direct)
+    {
+        uintptr_t row = StratRow(g_type);
+        uint32_t delivery = 99, n = 0;
+        if (row) { ReadAt(row + 0x3C, &delivery, 4); ReadAt(row + 0xA0, &n, 4); }
+        Log("her hellpod could not be called (type %u: row %p, delivery %u, %u payload)", g_type, (void*)row, delivery, n);
+    }
+    g_podUntil = 0;
     uint32_t e = KbSpawnEntity(g_res, at, "Shining");
     if (!e) return;
     atomic_store(&g_she, e);
@@ -253,18 +299,36 @@ static void CallFrame(void)
     Fresh();
     Log("Shining is out: entity %u at %.1f %.1f %.1f", e, (double)at[0], (double)at[1], (double)at[2]);
 }
+static void PodFrame(void)
+{
+    if (g_podCargoE)
+    {
+        float p[3];
+        uint32_t e = g_podCargoE;
+        g_podCargoE = 0;
+        if (!EntityPos(e, p)) memcpy(p, g_podAt, 12);
+        Log("her hellpod is down at %.1f %.1f %.1f (its cargo, entity %u, taken away: %s): she steps out", (double)p[0], (double)p[1], (double)p[2], e, KbRemoveEntity(e, g_res) ? "yes" : "refused");
+        memcpy(g_callAt, p, 12);
+        g_call = 1;
+        g_callSince = g_now;
+        g_podUntil = -1;   /* CallFrame: not by pod this time */
+        return;
+    }
+    if (g_podUntil <= 0) return;
+    if (atomic_load(&g_she)) { g_podUntil = 0; return; }
+    if (g_now < g_podUntil) return;
+    Log("her hellpod did not bring her in 20 s: she is put there");
+    memcpy(g_callAt, g_podAt, 12);
+    g_call = 1;
+    g_callSince = g_now;
+    g_podUntil = -1;   /* CallFrame: not by pod this time */
+}
 typedef struct CallMsg { uint32_t magic; float at[3]; } CallMsg;
 static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfStratagemEvent* e = (const HfStratagemEvent*)info;
     if (g_ready) StratSeen(e->type, e->position);
-    if (!g_ready || !g_type || e->type != g_type) return;
-    if (Role() == HF_SESSION_JOINER)
-    {
-        CallMsg m = {MAGIC, {e->position[0], e->position[1], e->position[2]}};
-        Log("her beacon: sent to the host (%s)", hf->send(self, HF_TO_HOST, &m, sizeof m) == 0 ? "ok" : "REFUSED");
-    }
-    else HostCall(e->position, "your");
+    /* her own type is her hellpod now, called by the mod only: nothing to do when it activates */
 }
 static void OnMessage(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -310,6 +374,9 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
         return;
     }
     if (!g_res || s->resource != g_res) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); else TrustThing(s->entity); return; }
+    /* the one her pod sets down stands rooted where it lands (0.14.0's test: 80 orders to walk, not a step): she is
+     * only the pod's cargo, and the one who walks takes her place in the next frame (PodFrame) */
+    if (g_podUntil > 0 && s->authority) { g_podCargoE = s->entity; return; }
     if (atomic_load(&g_she) != s->entity) Fresh();
     atomic_store(&g_she, s->entity);
     if (s->authority) g_mine = 1;
@@ -319,6 +386,7 @@ static void Gone(const char* why)
 {
     uint32_t she = atomic_load(&g_she);
     if (!she) return;
+    if (g_mine && strstr(why, "down") && s_returnAfter > 0.5f) g_returnAt = g_now + s_returnAfter;   /* she drops in again */
     Log("Shining (entity %u) %s after %.0f s: sent to you %u times, put back %u; %u darts, %.0f health given, %u Creeds, %u Creed Fields, %u barriers, %u repairs", she, why, g_now - g_sheSince, g_sent,
         g_warps, g_darts, g_healed, g_creeds, g_fields, g_barriers, g_repairs);
     atomic_store(&g_she, 0);
@@ -600,6 +668,14 @@ static void RepairFrame(void)
     int32_t hp = 0;
     if (!HealthOf(she, &hp, &life)) return;
     if (hp <= 0 || life != 0) { g_sheHp = 0; return; }
+    /* a hellpod's cargo comes with half as much health again (0.14.0: 1,008 for her 672, with or without the
+     * sentry's traits): put back to her own in her first seconds */
+    if (g_mine && s_health > 0 && hp > s_health && g_now - g_sheSince < 4)
+    {
+        uintptr_t rec0 = HealthRec(she);
+        int32_t own = s_health;
+        if (rec0 && !hf->write(rec0 + 20, &own, 4)) { Log("her health as her pod set her down: %d, put back to %d", hp, own); hp = own; g_sheMax = own; }
+    }
     if (hp > g_sheMax) g_sheMax = hp;
     if (hp < g_sheHp) g_sheHurtAt = g_now;
     g_sheHp = hp;
@@ -763,19 +839,20 @@ static void Tick(HfMod* mod, float dt, void* user)
         static uint32_t lastMe;
         float p[3], aim[3];
         if (me != lastMe) { lastMe = me; stillSince = 0; }
-        if (g_missionFresh) { g_missionFresh = 0; dropped = 0; stillSince = 0; g_rejoin = 0; }
-        if (((s_autoDrop > 0.5f && !dropped) || g_rejoin) && me && Role() != HF_SESSION_JOINER && g_ready && g_res && !atomic_load(&g_she) && !g_call && PlayerPose(p, aim))
+        if (g_missionFresh) { g_missionFresh = 0; dropped = 0; stillSince = 0; g_rejoin = 0; g_returnAt = 0; g_podUntil = 0; }
+        if (g_returnAt && g_now >= g_returnAt) { g_returnAt = 0; if (!atomic_load(&g_she)) { g_rejoin = 1; Log("she drops in again"); } }
+        if (((s_autoDrop > 0.5f && !dropped) || g_rejoin) && me && Role() != HF_SESSION_JOINER && g_ready && g_res && !atomic_load(&g_she) && !g_call && !g_podUntil && PlayerPose(p, aim))
         {
             if (!stillSince || fabsf(p[2] - lastZ) > 0.6f) { stillSince = g_now; lastZ = p[2]; }
             else if (g_now - stillSince > 2)
             {
-                float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]), at[3] = {p[0] - (n > 0.01f ? aim[1] / n : 0) * 3, p[1] + (n > 0.01f ? aim[0] / n : 1) * 3, p[2]};
+                float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]), at[3] = {p[0] - (n > 0.01f ? aim[1] / n : 0) * 6, p[1] + (n > 0.01f ? aim[0] / n : 1) * 6, p[2]};   /* her pod lands 6 m to the side */
                 dropped = 1;
                 HostCall(at, g_rejoin ? "her return's" : "the drop's");
                 g_rejoin = 0;
             }
         }
-        else if (atomic_load(&g_she) || g_call) dropped = 1;
+        else if (atomic_load(&g_she) || g_call || g_podUntil) dropped = 1;
     }
     if (ask == 1 && Role() != HF_SESSION_JOINER)
     {
@@ -862,6 +939,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     uint32_t she = atomic_load(&g_she);
     if (ask == 2 && she && g_mine) { Log("taken away: %s", KbRemoveEntity(she, g_res) ? "yes" : "refused"); Gone("was taken away"); she = 0; }
     CallFrame();
+    PodFrame();
     she = atomic_load(&g_she);
     /* 0.13.0: she is gone when her entity is no longer her. Her place not reading is not that: on 27 Dec it stopped
      * reading while the only Helldiver came back down in a pod 745 m up, and she was written off though nothing had
@@ -935,6 +1013,22 @@ static void HerNumbers(HfMod* mod, HfEvent event, void* user)
     else share = was;
     Log("her health: %d -> %d, %d parts raised with it; her share of a blast: %.2f (the Helldiver's; the medic's was %s)", hp, top, parts, (double)share, was > 1 ? "not set" : "set");
 }
+/* 0.14.0 (Yui: "see if the game checks how many players are present and make it +1; a blanket +1 to the director is
+ * fine"). From Yui's private dump (offsets only): the enemy director is set up by game.dll+0x94C9C0 (hivemind, its
+ * settings, two budgets, tech level, the number of players, ...), which picks the 1 to 4 player column of every
+ * per-player number (patrol clock, batch sizes, cooldowns) and clamps the number to 4. Its callers read the number
+ * from the session's own count, which also bounds loops over the players, so that count is left alone and the
+ * director is told one more. On the host; count_as_player = 0 leaves it. */
+typedef float (*DirectorSetupFn)(void* hivemind, void* settings, float encounter, float guard, uint32_t tech, uint32_t players, float g, int32_t kind);
+static DirectorSetupFn o_directorSetup;
+static float DirectorSetup(void* hivemind, void* settings, float encounter, float guard, uint32_t tech, uint32_t players, float g, int32_t kind)
+{
+    static uint32_t said;
+    uint32_t told = players;
+    if (s_countAsPlayer > 0.5f && s_autoDrop > 0.5f && Role() != HF_SESSION_JOINER && players < 4) told = (players ? players : 1) + 1;
+    if (told != players && said != players + 1) { said = players + 1; Log("the director: %u Helldiver%s, told %u (she counts as one)", players, players == 1 ? "" : "s", told); }
+    return o_directorSetup(hivemind, settings, encounter, guard, tech, told, g, kind);
+}
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
     size_t gs = 0, xs = 0;
@@ -943,6 +1037,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     game = g;
     exe = x;
     KbWorldInstall();
+    if (hf->code_matches(game + 0x94C9C0, "40 53 55 56 57 41 55 41 56 41 57 48 81 EC 00 01 00 00") && !hf->hook(self, game + 0x94C9C0, (void*)DirectorSetup, (void**)&o_directorSetup)) Log("the director's set-up is hooked: she counts as a player");
+    else Log("the director's set-up is not the reviewed code: she does not count as a player");
     KbSpawnInstall();
     if (hf->code_matches(game + 0x699E40, "40 55 53 57 41 55 41 57 48 8d 6c 24 d0 48 81 ec 30 01 00 00") && !hf->hook(self, game + 0x699E40, (void*)AddStatus, (void**)&original_add))
         Log("status hook placed");
@@ -974,16 +1070,23 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!g_res) { Log("her entity was refused: nothing to call"); return 1; }
     if (api->on(mod, HF_EVENT_ENTITIES_READY, HerNumbers, NULL)) Log("her health can't be set (no ENTITIES_READY)");
     HfStratagem st = {sizeof st};
-    st.base = HF_STRATAGEM_ORBITAL_SMOKE_STRIKE;   /* a pickable base: she arrives in its smoke */
+    /* her hellpod: a sentry's pod (delivery 2) that sets her down. Under Mission, so it is in no loadout section;
+     * nobody throws it: the mod calls it with no beacon. */
+    static uint64_t cargo[1];
+    cargo[0] = g_res;
+    st.base = HF_STRATAGEM_AMG43_MACHINE_GUN_SENTRY;
     st.name = "yui/shining/call";
-    st.title = "Shining";
-    st.description = "Calls Shining to the beacon. She follows the squad, fights, and heals hurt Helldivers with her stim pistol; her skill makes her heals stronger, shields the one she heals, or armours everyone near her. One at a time: called again, she comes to the new beacon.";
-    st.code = "RULDR";
-    st.cooldown = s_cooldown;
+    st.title = "Shining's Hellpod";
+    st.description = "Shining drops in with the squad by herself. This is not called by hand.";
+    st.code = "LLRRUUDDL";
+    st.cooldown = 5;
     st.uses = -1;
-    st.category = HF_CATEGORY_SUPPLY;
+    st.payload = cargo;
+    st.payload_count = 1;
+    st.category = HF_CATEGORY_MISSION;
+    st.flags = HF_TRAIT_HELLPOD;   /* not a sentry's traits: with them she came with the ship's sentry upgrades (1,008 health for 672) */
     g_type = api->add_stratagem(mod, &st);
-    Log(g_type ? "her stratagem is %u (Right Up Left Down Right)" : "her stratagem was not added (%u): the test file still calls her", g_type);
+    Log(g_type ? "her hellpod is stratagem type %u" : "her hellpod was not added (%u): she is put down without one", g_type);
     char local[MAX_PATH - 64];
     DWORD len = GetEnvironmentVariableA("LOCALAPPDATA", local, sizeof local);
     if (len && len < sizeof local) snprintf(g_file, sizeof g_file, "%s\\HellForgeMods\\shining.txt", local);
