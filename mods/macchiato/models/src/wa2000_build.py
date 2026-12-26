@@ -22,7 +22,7 @@ SRC, OUT = sys.argv[1], sys.argv[2]
 PREVIEW = sys.argv[3] if len(sys.argv) > 3 else None
 LENGTH = 0.905 * 1.25   # the real rifle's length, and a quarter more: the game's guns are large in the hands (played at 0.905: too small)
 TILE, GRID, PAD = 512, 4, 6
-LEFT_OUT = ('Scope', 'Magazine')   # the game draws the Diligence's optic and magazine at the attach_ joints
+LEFT_OUT = ('Scope', 'Magazine')   # the game's optic is drawn at attach_optic; the magazine is a unit of its own
 
 g = pygltflib.GLTF2().load(SRC)
 blob = g.binary_blob()
@@ -129,9 +129,7 @@ JOINTS = {
     'IK_right': D_RIGHT[0],
     'IK_left': D_LEFT[0],
     'attach_muzzle': at(0.905, BORE),
-    # the magazine well, behind the grip. The Diligence's magazine reaches forward of its joint: played at the well's
-    # middle (0.180), it sat in the thumb hole
-    'attach_mag': at(0.095, 0.118),
+    'attach_mag': at(0.180, 0.118),           # the magazine well, behind the grip: its own magazine hangs here
     'attach_optic': at(0.420, 0.195),         # on the rail
     'attach_underbarrel': at(0.700, 0.087),
     'attach_paintjob': at(0.380, 0.150),
@@ -142,7 +140,7 @@ JOINTS['sight'] = (0.0, 0.002, JOINTS['attach_optic'][2] + 0.018)
 JOINTS.update({
     'root': (0.0, 0.0, 0.0), 'boss': (0.0, 0.0, 0.0), 'pivot': (0.0, 0.0, 0.0), 'shadow_mesh': (0.0, 0.0, 0.0),
     'cog': at(0.400, 0.140),
-    'attach_ammo': at(0.095, 0.118),
+    'attach_ammo': at(0.180, 0.118),
 })
 
 
@@ -175,42 +173,50 @@ def to_gltf(v):
     return np.c_[v[..., 0], v[..., 2], -v[..., 1]] if v.ndim > 1 else np.array([v[0], v[2], -v[1]])
 
 
+def write(path, kept, joints, about=np.zeros(3)):
+    """one mesh "body" of these parts, moved so that `about` is its origin, and these joints"""
+    pos, nrm, uvs, idx, base = [], [], [], [], 0
+    for p in kept:
+        G = game(p['W'], origin) - about
+        n = np.c_[p['Wn'][:, 2], p['Wn'][:, 0], p['Wn'][:, 1]]
+        n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
+        pos.append(to_gltf(G))
+        nrm.append(to_gltf(n))
+        uvs.append(p['uv'])
+        idx.append(p['I'] + base)
+        base += len(G)
+    pos, nrm, uvs = (np.vstack(a).astype(np.float32) for a in (pos, nrm, uvs))
+    idx = np.vstack(idx).astype(np.uint32).reshape(-1)
+    data = b''.join(a.tobytes() for a in (pos, nrm, uvs, idx))
+    out = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0)
+    nodes = [pygltflib.Node(name='body', mesh=0)]
+    for name, where in joints.items():
+        nodes.append(pygltflib.Node(name=name, translation=to_gltf(np.array(where, float)).tolist(), rotation=TURNED.get(name)))
+    out.nodes = nodes
+    out.scenes = [pygltflib.Scene(nodes=list(range(len(nodes))))]
+    out.materials = [pygltflib.Material(name='WA2000')]
+    off, bvs = 0, []
+    for a, tgt in ((pos, 34962), (nrm, 34962), (uvs, 34962), (idx, 34963)):
+        bvs.append(pygltflib.BufferView(buffer=0, byteOffset=off, byteLength=a.nbytes, target=tgt))
+        off += a.nbytes
+    out.bufferViews = bvs
+    out.accessors = [
+        pygltflib.Accessor(bufferView=0, componentType=5126, count=len(pos), type='VEC3', min=pos.min(0).tolist(), max=pos.max(0).tolist()),
+        pygltflib.Accessor(bufferView=1, componentType=5126, count=len(pos), type='VEC3'),
+        pygltflib.Accessor(bufferView=2, componentType=5126, count=len(pos), type='VEC2'),
+        pygltflib.Accessor(bufferView=3, componentType=5125, count=idx.size, type='SCALAR')]
+    out.meshes = [pygltflib.Mesh(primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=0, NORMAL=1, TEXCOORD_0=2), indices=3, material=0)])]
+    out.buffers = [pygltflib.Buffer(byteLength=len(data))]
+    out.set_binary_blob(data)
+    out.save(OUT + path)
+    print('wrote %s: %d vertices, %d triangles' % (path, len(pos), idx.size // 3))
+
+
 kept = [p for p in parts if p['name'] not in LEFT_OUT]
-pos, nrm, uvs, idx, base = [], [], [], [], 0
-for p in kept:
-    G = game(p['W'], origin)
-    n = np.c_[p['Wn'][:, 2], p['Wn'][:, 0], p['Wn'][:, 1]]
-    n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
-    pos.append(to_gltf(G))
-    nrm.append(to_gltf(n))
-    uvs.append(p['uv'])
-    idx.append(p['I'] + base)
-    base += len(G)
-pos, nrm, uvs = (np.vstack(a).astype(np.float32) for a in (pos, nrm, uvs))
-idx = np.vstack(idx).astype(np.uint32).reshape(-1)
-data = b''.join(a.tobytes() for a in (pos, nrm, uvs, idx))
-out = pygltflib.GLTF2(asset=pygltflib.Asset(version='2.0'), scene=0)
-nodes = [pygltflib.Node(name='body', mesh=0)]
-for name, where in JOINTS.items():
-    nodes.append(pygltflib.Node(name=name, translation=to_gltf(np.array(where, float)).tolist(), rotation=TURNED.get(name)))
-out.nodes = nodes
-out.scenes = [pygltflib.Scene(nodes=list(range(len(nodes))))]
-out.materials = [pygltflib.Material(name='WA2000')]
-off, bvs = 0, []
-for a, tgt in ((pos, 34962), (nrm, 34962), (uvs, 34962), (idx, 34963)):
-    bvs.append(pygltflib.BufferView(buffer=0, byteOffset=off, byteLength=a.nbytes, target=tgt))
-    off += a.nbytes
-out.bufferViews = bvs
-out.accessors = [
-    pygltflib.Accessor(bufferView=0, componentType=5126, count=len(pos), type='VEC3', min=pos.min(0).tolist(), max=pos.max(0).tolist()),
-    pygltflib.Accessor(bufferView=1, componentType=5126, count=len(pos), type='VEC3'),
-    pygltflib.Accessor(bufferView=2, componentType=5126, count=len(pos), type='VEC2'),
-    pygltflib.Accessor(bufferView=3, componentType=5125, count=idx.size, type='SCALAR')]
-out.meshes = [pygltflib.Mesh(primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=0, NORMAL=1, TEXCOORD_0=2), indices=3, material=0)])]
-out.buffers = [pygltflib.Buffer(byteLength=len(data))]
-out.set_binary_blob(data)
-out.save(OUT + '/models/wa2000.glb')
-print('wrote models/wa2000.glb: %d vertices, %d triangles, %.3f m long' % (len(pos), idx.size // 3, LENGTH))
+write('/models/wa2000.glb', kept, JOINTS)
+# its own magazine, a unit of its own drawn at attach_mag (the weapon's magazine_unit, rifle.h): the file's, where the
+# file has it
+write('/models/wa2000_mag.glb', [p for p in parts if p['name'] == 'Magazine'], {}, np.array(JOINTS['attach_mag'], float))
 
 # ---- its textures, for a copy of the Diligence's own weapon material (the armory draws only that kind: played with a
 # plain colour material, the rifle showed in a mission and not in the armory). A weapon material has no colour

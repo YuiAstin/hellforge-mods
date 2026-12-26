@@ -66,6 +66,14 @@
             "WA2000": "yui/macchiato/wa2000/m_body"
           },
           "physics": "0x03E67A19B07C6523"
+        },
+        {
+          "model": "models/wa2000_mag.glb",
+          "name": "yui/macchiato/wa2000_mag",
+          "materials": {
+            "WA2000": "yui/macchiato/wa2000/m_body"
+          },
+          "physics": "0x07D605BD50C98461"
         }
       ]
     },

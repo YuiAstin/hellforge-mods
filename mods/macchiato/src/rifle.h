@@ -37,6 +37,17 @@ static void WaReady(HfMod* mod, HfEvent event, void* user)
         wd->recoil_drift_horizontal *= s_waRecoil; wd->recoil_drift_vertical *= s_waRecoil;
         wd->recoil_climb_horizontal *= s_waRecoil; wd->recoil_climb_vertical *= s_waRecoil;
     }
+    {
+        uint32_t sc = 0;
+        uintptr_t cr = hf->component_record("WeaponCustomizationComponentData", g_waRes, &sc);
+        if (cr && sc >= sizeof(HfWeaponCustomization))
+        {
+            HfWeaponCustomization* c = (HfWeaponCustomization*)cr;
+            for (int i = 0; i < 10; i++) if (c->defaults[2 * i] || c->slots[i]) Log("WA 2000: customization %d: default slot %u item %08x; open slot %u", i, c->defaults[2 * i], c->defaults[2 * i + 1], c->slots[i]);
+            Log("WA 2000: units: optics %016llx magazine %016llx second %016llx muzzle %016llx underbarrel %016llx", (unsigned long long)c->optics_unit, (unsigned long long)c->magazine_unit,
+                (unsigned long long)c->magazine_secondary_unit, (unsigned long long)c->muzzle_unit, (unsigned long long)c->underbarrel_entity);
+        }
+    }
     /* its customization record is left whole: with the paint slot taken off it (0.1.14), the armory's customize screen
      * crashed the game on opening (game.dll+0x149370c, reading a null) */
     if (!pw || !mag || !wd) Log("WA 2000: a record of its own is missing (rounds %d, magazine %d, handling %d): that part stays the Diligence's", pw != 0, mag != 0, wd != 0);
@@ -64,6 +75,9 @@ static void WaAdd(const HfApi* api, HfMod* mod)
     g_wa = api->add_weapon(mod, &w);
     if (!g_wa) { api->log(mod, "WA 2000: not added (HellForge's log says why): her skills work with any sniper or marksman rifle"); return; }
     if (api->on(mod, HF_EVENT_PROJECTILES_READY, WaRounds, NULL) || api->on(mod, HF_EVENT_ENTITIES_READY, WaReady, NULL)) api->log(mod, "WA 2000: its numbers can't be set");
+    /* its own 5-round magazine in place of the Diligence's (the weapon's magazine unit, drawn at attach_mag) */
+    if (hf_set(mod, api->weapon_entity(g_wa), WeaponCustomization, magazine_unit, HF_U64(api->resource_hash("yui/macchiato/wa2000_mag"))))
+        api->log(mod, "WA 2000: its own magazine was not set: the Diligence's is drawn");
     api->log(mod, "WA 2000: armory weapon %08x", g_wa);
 }
 /* ---- a sniper or marksman rifle? (Lemuen's test: by the weapon, or by its round for other mods' copies) ----------- */
