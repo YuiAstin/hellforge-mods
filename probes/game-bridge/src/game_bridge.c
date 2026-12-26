@@ -29,7 +29,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.7.0"
+#define VERSION "0.8.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -151,7 +151,7 @@ static int32_t Int(uintptr_t at);
 static void Answer(unsigned long long n, int ok, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
 static void Answer(unsigned long long n, int ok, const char* fmt, ...)
 {
-    char text[900], path[MAX_PATH + 16];
+    char text[1500], path[MAX_PATH + 16];
     va_list a;
     va_start(a, fmt);
     vsnprintf(text, sizeof text, fmt, a);
@@ -180,7 +180,15 @@ static int KeyOf(const char* name, int* mouse)
     if ((name[0] == 'F' || name[0] == 'f') && sscanf(name + 1, "%d", &f) == 1 && f >= 1 && f <= 12) return VK_F1 + f - 1;
     return 0;
 }
+#include "rawin.h"
+static void KeySendReal(int vk, int mouse, int down);
 static void KeySend(int vk, int mouse, int down)
+{
+    if (g_rawOk) { if (mouse) MsgButton(mouse, down); else MsgKey(vk, down); return; }
+    KeySendReal(vk, mouse, down);
+}
+/* through Windows, to whatever window is in front */
+static void KeySendReal(int vk, int mouse, int down)
 {
     BridgeInput in;
     memset(&in, 0, sizeof in);
@@ -199,8 +207,11 @@ static void KeySend(int vk, int mouse, int down)
     }
     u_SendInput(1, &in, sizeof in);
 }
+static struct { double at; int slot; } g_click;
 static void KeysFrame(void)
 {
+    for (int i = 0; i < 8; i++) if (g_held[i].vk && g_rawOk) { PretendFor(600); break; }
+    if (g_click.at && g_clock >= g_click.at) { g_click.at = 0; KeySend(VK_LBUTTON, 1, 1); }
     for (int i = 0; i < 8; i++)
         if (g_held[i].vk && g_clock >= g_held[i].upAt) { KeySend(g_held[i].vk, g_held[i].mouse, 0); g_held[i].vk = 0; }
 }
@@ -226,7 +237,7 @@ static int Shot(HWND win, const char* file, int width, int* w, int* h, const cha
     if (u_PrintWindow && u_PrintWindow(win, full, 1 | 2)) *how = "the window's own picture";
     else
     {
-        *how = u_GetForegroundWindow() == win ? "a copy of the screen where the game is" : "a copy of the screen where the game is, but it was NOT in front: another window may cover it";
+        *how = RealFront() == win ? "a copy of the screen where the game is" : "a copy of the screen where the game is, but it was NOT in front: another window may cover it";
         g_BitBlt(full, 0, 0, sw, sh, wdc, at.x, at.y, 0x00CC0020);
     }
     g_SetStretchBltMode(small, 4);
@@ -575,7 +586,7 @@ static const char* Front(void)
     static char text[160];
     char exe[MAX_PATH] = "";
     DWORD pid = 0, len = sizeof exe;
-    HWND w = g_winOk ? u_GetForegroundWindow() : NULL;
+    HWND w = g_winOk ? RealFront() : NULL;
     if (w) u_GetWindowThreadProcessId(w, &pid);
     HANDLE p = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : NULL;
     if (p) { if (!k_QueryFullProcessImageNameA || !k_QueryFullProcessImageNameA(p, 0, exe, &len)) exe[0] = 0; CloseHandle(p); }
@@ -605,7 +616,7 @@ static void AimFrame(void)
     uint8_t d[24];
     float at[3], cam[3], fwd[3];
     if (!g_aim.e) return;
-    if (g_clock > g_aim.until || GameWindow() != u_GetForegroundWindow() || !(DescriptorAsk(g_aim.e, d) || Descriptor(g_aim.e, d)) || !UnitNode(Word(d + 12), 0, at) || !Camera(cam, fwd)) { g_aim.e = 0; return; }
+    if (g_clock > g_aim.until || (!g_rawOk && GameWindow() != RealFront()) || !(DescriptorAsk(g_aim.e, d) || Descriptor(g_aim.e, d)) || !UnitNode(Word(d + 12), 0, at) || !Camera(cam, fwd)) { g_aim.e = 0; return; }
     float v[3] = {at[0] - cam[0], at[1] - cam[1], at[2] + g_aim.up - cam[2]};
     float yaw = atan2f(v[0], v[1]) - atan2f(fwd[0], fwd[1]), flat = sqrtf(v[0] * v[0] + v[1] * v[1]);
     float pitch = atan2f(v[2], flat) - asinf(fwd[2]);
@@ -616,7 +627,8 @@ static void AimFrame(void)
     in.u.mi.dx = (int)(yaw * 57.29578f * 6);
     in.u.mi.dy = (int)(-pitch * 57.29578f * 6);
     in.u.mi.flags = 1;
-    if (in.u.mi.dx || in.u.mi.dy) u_SendInput(1, &in, sizeof in);
+    if (g_rawOk) { if (in.u.mi.dx || in.u.mi.dy) RawMouseSend(in.u.mi.dx, in.u.mi.dy, 0, 0, 0); }
+    else if (in.u.mi.dx || in.u.mi.dy) u_SendInput(1, &in, sizeof in);
 }
 
 /* ---- an enemy in front of you, and what it is dealt --------------------------------------------------------------- */
@@ -878,7 +890,7 @@ static void Do(unsigned long long n, char* line)
         hf->session(self, &s);
         HWND win = GameWindow();
         Answer(n, 1, "Game Bridge %s; game build %s; %s; game state %u; session role %u; the game's window %s; %s", VERSION, hf->build_id(),
-               g_inMission ? "in a mission" : "not in a mission", State(), (unsigned)s.role, !win ? "not found" : win == u_GetForegroundWindow() ? "in front" : "not in front", Front());
+               g_inMission ? "in a mission" : "not in a mission", State(), (unsigned)s.role, !win ? "not found" : win == RealFront() ? "in front" : "not in front", Front());
     }
     else if (!strcmp(cmd, "where"))
     {
@@ -900,7 +912,7 @@ static void Do(unsigned long long n, char* line)
         g_held[slot].vk = vk;
         g_held[slot].mouse = mouse;
         g_held[slot].upAt = g_clock + ms / 1000.0;
-        Answer(n, 1, "%s down for %d ms; the game's window is %s", a1, ms, GameWindow() == u_GetForegroundWindow() ? "in front" : "NOT in front (the key goes to whatever is)");
+        Answer(n, 1, "%s down for %d ms; %s", a1, ms, g_rawOk ? "given to the game itself (its window need not be in front)" : GameWindow() == RealFront() ? "the game's window is in front" : "the game's window is NOT in front (the key goes to whatever is)");
     }
     else if (!strcmp(cmd, "turn"))
     {
@@ -908,14 +920,85 @@ static void Do(unsigned long long n, char* line)
         BridgeInput in;
         if (!g_winOk) { Answer(n, 0, "Windows' input calls were not found"); return; }
         if (words < 3 || dx < -5000 || dx > 5000 || dy < -5000 || dy > 5000) { Answer(n, 0, "turn <right> <down>, each -5000 to 5000"); return; }
-        if (GameWindow() != u_GetForegroundWindow()) { Answer(n, 0, "the game's window is not in front: not moved"); return; }
-        memset(&in, 0, sizeof in);
-        in.type = 0;
-        in.u.mi.dx = dx;
-        in.u.mi.dy = dy;
-        in.u.mi.flags = 1;
-        u_SendInput(1, &in, sizeof in);
+        if (g_rawOk) RawMouseSend(dx, dy, 0, 0, 0);
+        else
+        {
+            if (GameWindow() != RealFront()) { Answer(n, 0, "the game's window is not in front: not moved"); return; }
+            memset(&in, 0, sizeof in);
+            in.type = 0;
+            in.u.mi.dx = dx;
+            in.u.mi.dy = dy;
+            in.u.mi.flags = 1;
+            u_SendInput(1, &in, sizeof in);
+        }
         Answer(n, 1, "mouse moved %d right, %d down", dx, dy);
+    }
+    else if (!strcmp(cmd, "raw"))
+    {
+        Answer(n, g_rawOk, "input in the background %s: the game read %ld batches (%ld asks for size), %ld single inputs (%ld ours); Windows' own keys %ld, mouse %ld (single: mouse %ld, keys %ld, other %ld); ours put in %ld, waiting %d, lost %ld; told it is in front: %s (%s now); the game asked: front %ld, active %ld, focus %ld, catch pointer %ld, move pointer %ld, where pointer %ld; the person's input blanked %ld; keys asked of Windows: %ld now (%ld for mouse buttons), %ld held",
+               g_rawOk ? "on" : "OFF", g_rawCalls, g_rawAsks, g_rawOnes, g_rawOnesOurs, g_rawRealKeys, g_rawRealMouse, g_rawOneType[0], g_rawOneType[1], g_rawOneType[2], g_rawPut, g_rawCount, g_rawLost, g_bgOn ? "when input of ours is under way" : "never", Pretending() ? "yes" : "no", g_seenFg, g_seenActive, g_seenFocus, g_seenClip, g_seenSetPos, g_seenGetPos, g_blanked, g_seenAsync, g_seenAsyncMouse, g_seenKeyState);
+    }
+    else if (!strcmp(cmd, "cursor") || !strcmp(cmd, "click") || !strcmp(cmd, "wheel"))
+    {
+        /* cursor <x> <y>: the menus' pointer to that place in the game's picture, 0..1 across and down (0.5 0.5 the middle);
+         * click <x> <y>: there, and the left button; wheel <notches>: the wheel, up positive */
+        HWND win = GameWindow();
+        RECT r;
+        if (!strcmp(cmd, "wheel"))
+        {
+            if (!g_rawOk) { Answer(n, 0, "input in the background is off"); return; }
+            MsgWheel(atoi(a1));
+            Answer(n, 1, "wheel %d", atoi(a1));
+            return;
+        }
+        double fx = atof(a1), fy = atof(a2);
+        if (words < 3 || fx < 0 || fx > 1 || fy < 0 || fy > 1) { Answer(n, 0, "%s <x> <y>, each 0 to 1 across and down the game's picture", cmd); return; }
+        if (!win || !u_PostMessageA || !u_GetClientRect(win, &r)) { Answer(n, 0, "the game's window was not found"); return; }
+        int x = (int)(fx * (r.right - 1)), y = (int)(fy * (r.bottom - 1));
+        g_pointer.x = x;
+        g_pointer.y = y;
+        g_rawWin = win;
+        PretendFor(1500);
+        u_PostMessageA(win, 0x0200, MsgHeld(), (LPARAM)((y << 16) | (x & 0xFFFF)));
+        if (!strcmp(cmd, "click"))
+        {
+            int slot = -1;
+            for (int i = 0; i < 8; i++) if (!g_held[i].vk) { slot = i; break; }
+            if (slot < 0) { Answer(n, 0, "8 keys are held already"); return; }
+            g_click.at = g_clock + 0.10;   /* the pointer first, the button a few frames later */
+            g_click.slot = slot;
+            g_held[slot].vk = VK_LBUTTON;
+            g_held[slot].mouse = 1;
+            g_held[slot].upAt = g_clock + 0.22;
+        }
+        Answer(n, 1, "pointer to %d %d of %ld x %ld%s", x, y, r.right, r.bottom, !strcmp(cmd, "click") ? ", and the left button" : "");
+    }
+    else if (!strcmp(cmd, "post"))
+    {
+        /* post <message hex> <wparam hex> [lparam hex]: a window message to the game's window (to learn what it listens to) */
+        char a3[32] = "0";
+        sscanf(line, "%*s %*s %*s %31s", a3);
+        HWND win = GameWindow();
+        if (!win || !u_PostMessageA || words < 3) { Answer(n, 0, "post <message> <wparam> [lparam], in hex"); return; }
+        g_rawWin = win;
+        u_PostMessageA(win, (UINT)strtoul(a1, NULL, 16), (WPARAM)strtoull(a2, NULL, 16), (LPARAM)strtoull(a3, NULL, 16));
+        Answer(n, 1, "posted %s %s %s", a1, a2, a3);
+    }
+    else if (!strcmp(cmd, "pretend"))
+    {
+        /* pretend <ms>: the game is told its window is in front for that long (0: stop now) */
+        if (!g_rawWin) g_rawWin = GameWindow();
+        if (atoi(a1) <= 0) InterlockedExchange64(&g_bgUntil, 0); else PretendFor(atoi(a1));
+        Answer(n, 1, "the game is told it is in front: %s", Pretending() ? "yes" : "no (or it really is)");
+    }
+    else if (!strcmp(cmd, "unfocus"))
+    {
+        /* the front given to the desktop, so the game is in the background (to test input there, or to hand the screen back) */
+        HWND (WINAPI* shell)(void) = Proc(LoadLibraryA("user32.dll"), "GetShellWindow");
+        HWND to = shell ? shell() : NULL;
+        if (!to || RealFront() != GameWindow()) { Answer(n, RealFront() != GameWindow(), "%s (%s)", to ? "the game's window is not in front already" : "the desktop was not found", Front()); return; }
+        u_SetForegroundWindow(to);
+        Answer(n, 1, "the front given to the desktop (%s)", Front());
     }
     else if (!strcmp(cmd, "focus"))
     {
@@ -923,15 +1006,15 @@ static void Do(unsigned long long n, char* line)
         if (!win) { Answer(n, 0, "the game's window was not found"); return; }
         /* Windows gives the front only to the program the person last used. Joining its input queue for a moment
          * (and a tap of Alt, which counts as input) is the usual way a program is let through. */
-        HWND fg = u_GetForegroundWindow();
+        HWND fg = RealFront();
         DWORD them = fg ? u_GetWindowThreadProcessId(fg, NULL) : 0, us = GetCurrentThreadId();
         int joined = them && them != us && u_AttachThreadInput && u_AttachThreadInput(us, them, TRUE);
-        KeySend(VK_MENU, 0, 1);
-        KeySend(VK_MENU, 0, 0);
+        KeySendReal(VK_MENU, 0, 1);
+        KeySendReal(VK_MENU, 0, 0);
         if (u_BringWindowToTop) u_BringWindowToTop(win);
         u_SetForegroundWindow(win);
         if (joined) u_AttachThreadInput(us, them, FALSE);
-        int did = u_GetForegroundWindow() == win;
+        int did = RealFront() == win;
         if (did && u_SetWindowPos) u_SetWindowPos(win, HWND_NOTOPMOST, 0, 0, 0, 0, 0x4013);
         /* refused: the window laid over the others (asked, not waited for) and clicked, as a person would */
         RECT r;
@@ -942,8 +1025,8 @@ static void Do(unsigned long long n, char* line)
                 POINT at = {r.right * (1 + i % 9) / 10, r.bottom * (1 + i / 9) / 8};
                 if (!u_ClientToScreen(win, &at) || u_WindowFromPoint(at) != win) continue;
                 u_SetCursorPos(at.x, at.y);
-                KeySend(VK_LBUTTON, 1, 1);
-                KeySend(VK_LBUTTON, 1, 0);
+                KeySendReal(VK_LBUTTON, 1, 1);
+                KeySendReal(VK_LBUTTON, 1, 0);
                 Answer(n, 1, "clicked the game's window at %ld %ld; ask again (%s)", at.x, at.y, Front());
                 return;
             }
@@ -1183,6 +1266,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     }
     Log("Game Bridge " VERSION ": commands from %s\\cmd.txt (the last one done: %llu)", g_dir, g_done);
     WindowsInstall();
+    RawInstall();
     if (api->on(mod, HF_EVENT_GAME_LOADED, GameLoaded, NULL)) Log("the game's start is not heard: most commands fail");
     hf_on_mission_start(mod, OnMission, (void*)1, 0);
     hf_on_mission_end(mod, OnMission, NULL, 0);
