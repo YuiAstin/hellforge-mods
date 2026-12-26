@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.9.1"
+#define VERSION "0.9.3"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -189,7 +189,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"beacon_light", &s_beaconLight, 0, 0, 1}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -569,7 +569,11 @@ static void FollowFrame(int lead)
     else { float tx = me[0] - g_shePos[0], ty = me[1] - g_shePos[1], t = sqrtf(tx * tx + ty * ty); if (t > 0.1f) { way[0] = tx / t; way[1] = ty / t; } }
     memcpy(last, me, sizeof last);
     lastLead = lead;
-    if (d2 > 1600) { if (!farSince) farSince = g_now; } else farSince = 0;
+    /* far behind on the ground; not while the one she follows is high above her (0.9.2's run: put beside a Helldiver
+     * still in the reinforcement pod, 880 m up, she fell to her death) */
+    float flat2 = (me[0] - g_shePos[0]) * (me[0] - g_shePos[0]) + (me[1] - g_shePos[1]) * (me[1] - g_shePos[1]);
+    if (me[2] - g_shePos[2] > 20) { farSince = 0; return; }
+    if (flat2 > 1600) { if (!farSince) farSince = g_now; } else farSince = 0;
     if (farSince && g_now - farSince > 3 && g_setPosition)
     {
         float d = sqrtf(d2), to[3] = {me[0] + (g_shePos[0] - me[0]) / d * 3, me[1] + (g_shePos[1] - me[1]) / d * 3, me[2] + 0.3f}, zero[3] = {0, 0, 0};
@@ -662,7 +666,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -708,6 +712,10 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (atomic_exchange(&g_loadoutDirty, 0)) LoadoutWrite();
     BeamFrame(g_inMission);
     if (ask == 10) atomic_store(&g_grantAsk, 1);
+    /* the test file's "<number> buy <thing>": 0..4 an upgrade's next level, 1000 + a stratagem's type that stratagem */
+    if (ask == 11) atomic_store(&g_buyAsk, (g_fileArg >= 1000 ? (StratIndex(g_fileArg - 1000) >= 0 ? ITEM_STRAT + StratIndex(g_fileArg - 1000) : -1) : g_fileArg) + 1);
+    if (ask == 12) BallsLook();
+    if (g_inMission) BallsWatch();
     UpTick();
     UpShare();
     static double iconsAt;

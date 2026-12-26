@@ -246,7 +246,8 @@ static void BeamAt(uintptr_t manager, const float at[3], float seconds, int type
     uintptr_t row = StratRow((uint32_t)type);
     uint32_t colour = 0;
     uint64_t own = 0;
-    if (row && ReadAt(row + 0xD4, &colour, 4) && colour >= 1 && colour <= 3 && ReadAt(game + 0x32E26A0 + (colour - 1) * 0x18ull, &own, 8) && own) effect = (uintptr_t)own;
+    /* only at beacon_light = 2: in 0.9.2's run the red one, made the same way, did not show (the blue one does) */
+    if (s_beaconLight > 1.5f && row && ReadAt(row + 0xD4, &colour, 4) && colour >= 1 && colour <= 3 && ReadAt(game + 0x32E26A0 + (colour - 1) * 0x18ull, &own, 8) && own) effect = (uintptr_t)own;
     int slot = -1;
     static int said;
     for (int i = 0; i < 8; i++) if (!g_beams[i].id) { slot = i; break; }
@@ -368,6 +369,59 @@ static void StratSeen(uint32_t type, const float* at)
     g_seenWhen = g_now;
     atomic_store(&g_seenType, (int)type);
     Log("a beacon activated: %s (type %u) at %.1f %.1f %.1f", StratName((int)type), type, (double)at[0], (double)at[1], (double)at[2]);
+}
+/* Research, read only (0.9.2, test file "<number> balls"): the thrown balls' own system (game+0x3326D98: +0x20 count,
+ * +0x48 its instances: +0 the entity's type, +8 the entity, +0x14 flags) for the ball's entity type, and which of her
+ * stratagems have bit 2 of their row's +0x78, the ones whose landing asks the thrower's slot table. */
+static void BallsLook(void)
+{
+    uintptr_t sys = Pointer(game + 0x3326D98), list = sys ? Pointer(sys + 0x48) : 0;
+    uint32_t count = 0;
+    if (!sys || !ReadAt(sys + 0x20, &count, 4) || count > 256) { Log("balls: the ball system is not in reach"); return; }
+    Log("balls: system %p, %u instance(s), list %p", (void*)sys, count, (void*)list);
+    for (uint32_t i = 0; i < count && i < 16 && list; i++)
+    {
+        uintptr_t inst = Pointer(list + i * 8);
+        uint64_t type = 0;
+        uint32_t w[4] = {0, 0, 0, 0};
+        if (inst && ReadAt(inst, &type, 8) && ReadAt(inst + 8, w, 16)) Log("balls:   %u: type %016llx, entity %u, unit %08x, net %u, flags %x", i, (unsigned long long)type, w[0], w[1], w[2], w[3]);
+    }
+    char set[900] = "";
+    int n = 0, all = 0;
+    for (int i = 0; i < NSTRAT; i++)
+    {
+        uintptr_t row = StratRow(kStrats[i].type);
+        uint32_t f = 0;
+        if (g_stGroup[i] == G_NONE || !row || !ReadAt(row + 0x78, &f, 4)) continue;
+        all++;
+        if (f & 4) { n++; if (strlen(set) < 840) snprintf(set + strlen(set), sizeof set - strlen(set), " %d", kStrats[i].type); }
+    }
+    Log("balls: %d of her %d stratagems have row +0x78 bit 2:%s", n, all, set);
+}
+/* The same look kept up once a second in a mission, read only: a ball's entity type is logged the first time one is
+ * seen (a player has to hold or throw a stratagem for one to exist: the Game Bridge's keys did not open the stratagem
+ * menu, 0.9.2's run), for the real-ball work to come. */
+static void BallsWatch(void)
+{
+    static double next;
+    static uint64_t known[4];
+    if (g_now < next) return;
+    next = g_now + 1;
+    uintptr_t sys = Pointer(game + 0x3326D98), list = sys ? Pointer(sys + 0x48) : 0;
+    uint32_t count = 0;
+    if (!list || !ReadAt(sys + 0x20, &count, 4) || !count || count > 256) return;
+    for (uint32_t i = 0; i < count && i < 16; i++)
+    {
+        uintptr_t inst = Pointer(list + i * 8);
+        uint64_t type = 0;
+        uint32_t w[4] = {0, 0, 0, 0};
+        int k = 0;
+        if (!inst || !ReadAt(inst, &type, 8) || !type || !ReadAt(inst + 8, w, 16)) continue;
+        while (k < 4 && known[k] && known[k] != type) k++;
+        if (k == 4 || known[k] == type) continue;
+        known[k] = type;
+        Log("balls: a stratagem ball's entity type: %016llx (entity %u, unit %08x, flags %x)", (unsigned long long)type, w[0], w[1], w[3]);
+    }
 }
 static void OnPlayerDown(HfMod* mod, const HfPlayerEvent* e, void* user)
 {
@@ -715,7 +769,8 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         uint32_t vk = in->keys[k];
         size_t n = strlen(g_menuFind);
         char c = (vk >= 'A' && vk <= 'Z') ? (char)(vk + 32) : (vk >= '0' && vk <= '9') ? (char)vk : vk == VK_SPACE ? ' ' : vk == VK_OEM_MINUS ? '-' : vk == VK_OEM_2 ? '/' : 0;
-        if (vk == VK_BACK && n) g_menuFind[n - 1] = 0;
+        if (vk == VK_TAB && UpOn()) { g_menuTab = !g_menuTab; g_menuArm = -1; }
+        else if (vk == VK_BACK && n) g_menuFind[n - 1] = 0;
         else if (vk == VK_DELETE) g_menuFind[0] = 0;
         else if (c && n + 1 < sizeof g_menuFind && !(c == ' ' && !n)) { g_menuFind[n] = c; g_menuFind[n + 1] = 0; g_menuScroll = 0; }
     }
@@ -860,7 +915,7 @@ foot:
         char num[24];
         if (atomic_exchange(&g_upSaid, 0)) { AcquireSRWLockShared(&g_upLock); memcpy(say, g_upSay, sizeof say); ReleaseSRWLockShared(&g_upLock); sayFor = 7; }
         if (sayFor > 0) { sayFor -= dt; d->text(x0 + 36, y1 - 18, say, 17, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD); }
-        else d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click a slot to empty it. Esc closes and saves. Vehicles are not offered. In co-op the host's picks and upgrades are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        else d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click a slot to empty it. Tab changes page, Esc closes and saves. Vehicles are not offered. In co-op the host's picks and upgrades are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
         if (UpOn())
         {
             if (atomic_load(&g_shopOpen)) snprintf(line, sizeof line, "REQUISITION %s   |   COMMON SAMPLES %lld", Thousands(atomic_load(&g_haveReq), num), (long long)atomic_load(&g_haveCom));
