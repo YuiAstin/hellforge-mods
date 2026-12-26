@@ -52,6 +52,8 @@ static const char* StratName(int type)
 }
 static int StratIndex(int type) { for (int i = 0; i < NSTRAT; i++) if (kStrats[i].type == type) return i; return -1; }
 
+#include "upgrades.h"
+
 /* Which of the game's stratagems she can use, from their settings rows (game thread, once the rows are there). */
 static void StratLearn(void)
 {
@@ -82,7 +84,7 @@ static void StratLearn(void)
 
 static void LoadoutRead(void)
 {
-    static const int first[SLOTS] = {HF_STRATAGEM_ORBITAL_PRECISION_STRIKE, HF_STRATAGEM_ORBITAL_RAILCANNON_STRIKE, HF_STRATAGEM_AMLS4X_ROCKET_SENTRY, HF_STRATAGEM_AAC8_AUTOCANNON_SENTRY};
+    static const int first[SLOTS] = {HF_STRATAGEM_ORBITAL_PRECISION_STRIKE, HF_STRATAGEM_AMG43_MACHINE_GUN_SENTRY, 0, 0};
     for (int i = 0; i < SLOTS; i++) atomic_store(&g_pick[i], first[i]);
     FILE* f = g_loadoutFile[0] ? fopen(g_loadoutFile, "r") : NULL;
     if (!f) return;
@@ -427,7 +429,7 @@ static void StratFrame(int lead)
     if (atomic_exchange(&g_loadoutDirty, 0)) LoadoutWrite();
     for (int i = 0; i < SLOTS + 2; i++)
     {
-        int want = i < SLOTS ? atomic_load(&g_pick[i]) : i == SLOT_RESUPPLY ? (atomic_load(&g_optResupply) ? (int)HF_STRATAGEM_RESUPPLY : 0) : (atomic_load(&g_optReinforce) ? (int)HF_STRATAGEM_REINFORCEMENT_BEACON : 0);
+        int want = i < SLOTS ? (Owned(StratIndex(atomic_load(&g_pick[i]))) ? atomic_load(&g_pick[i]) : 0) : i == SLOT_RESUPPLY ? (atomic_load(&g_optResupply) ? (int)HF_STRATAGEM_RESUPPLY : 0) : (atomic_load(&g_optReinforce) ? (int)HF_STRATAGEM_REINFORCEMENT_BEACON : 0);
         if (g_slot[i].type != want) SlotSet(i, want);
     }
     static float fp[256][3];
@@ -573,11 +575,11 @@ static int Matches(const char* name, const char* find)
     return 0;
 }
 /* A stratagem's icon in a square box: the game's own (icons.h), or its first letters on a plate when there is none. */
-static void IconAt(const HfDraw* d, int i, float x, float y, float size)
+static void IconAt(const HfDraw* d, int i, float x, float y, float size, HfColour tint)
 {
     if (i >= 0 && !g_iconImg[i] && atomic_load(&g_iconReady[i]) && g_iconPx[i]) g_iconImg[i] = d->image_create(ICON, ICON, g_iconPx[i]);
     d->rect(x, y, x + size, y + size, HF_RGBA(43, 43, 43, 255), 0, 0);
-    if (i >= 0 && g_iconImg[i]) { HfRect box = {x, y, x + size, y + size}; d->image(g_iconImg[i], &box, NULL, HF_RGBA(255, 255, 255, 255)); return; }
+    if (i >= 0 && g_iconImg[i]) { HfRect box = {x, y, x + size, y + size}; d->image(g_iconImg[i], &box, NULL, tint); return; }
     char two[3] = {0, 0, 0};
     const char* n = i >= 0 ? kStrats[i].name : "";
     const char* sp = strrchr(n, ' ');
@@ -599,6 +601,97 @@ static void NameAt(const HfDraw* d, const char* name, float cx, float y, float w
     }
     d->text(cx, y, a, size, HF_FACE_BODY, HF_ALIGN_CENTRE, colour);
     if (b[0]) d->text(cx, y + size + 3, b, size, HF_FACE_BODY, HF_ALIGN_CENTRE, colour);
+}
+static int g_menuTab, g_menuArm = -1;
+/* 13000 -> "13,000" */
+static const char* Thousands(long long v, char out[24])
+{
+    if (v >= 1000) snprintf(out, 24, "%lld,%03lld", v / 1000, v % 1000);
+    else snprintf(out, 24, "%lld", v);
+    return out;
+}
+/* Her numbers at a set of levels, as UpApply makes them. */
+static void NumbersAt(int promo, int trust, float* health, float* dart, float* armor)
+{
+    *health = i_health * kHp[promo] / kHp[3];
+    *dart = i_stim * (kAtk[promo] + 80.0f * trust) / kAtk[3];
+    *armor = (kDef[promo] + 20.0f * trust) * i_armor / 100;
+}
+static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0, float x1, float y0, float y1)
+{
+    char line[200], num[24];
+    int lv[UP_N];
+    for (int k = 0; k < UP_N; k++) lv[k] = atomic_load(&g_upLevel[k]);
+    float hp, dart, armor, cx0 = x0 + 36, cx1 = x0 + 36 + 470, cy = y0 + 96;
+    NumbersAt(lv[UP_PROMO], lv[UP_TRUST], &hp, &dart, &armor);
+    /* her sheet */
+    d->rect(cx0, cy, cx1, y1 - 100, C_ROW, HF_RGBA(80, 84, 104, 255), 1);
+    d->text(cx0 + 22, cy + 34, "SHINING", 26, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
+    snprintf(line, sizeof line, "%s%s", kPromoName[lv[UP_PROMO]], lv[UP_TRUST] ? "  |  full trust" : "");
+    d->text(cx1 - 22, cy + 36, line, 18, HF_FACE_TITLE, HF_ALIGN_RIGHT, C_TEXT);
+    const char* names[7] = {"Health", "A dart heals", "Armour rating", "Creed", "Auto Protect", "Creed Field", "Her stratagems"};
+    char vals[7][64];
+    int owned = 0, all = 0;
+    for (int i = 0; i < NSTRAT; i++) if (g_stGroup[i] != G_NONE) { all++; owned += g_own[i] != 0; }
+    snprintf(vals[0], 64, "%.0f", (double)hp);
+    snprintf(vals[1], 64, "%.0f health", (double)dart);
+    snprintf(vals[2], 64, "%.0f", (double)armor);
+    snprintf(vals[3], 64, "+%.0f%% healing", (double)(i_creed * kCreedM[lv[UP_CREED]] * 100));
+    if (lv[UP_PROMO] >= 2) snprintf(vals[4], 64, "a %.0f damage barrier", (double)(i_pool * kPoolM[lv[UP_PROTECT]])); else snprintf(vals[4], 64, "opens at Elite 1");
+    if (lv[UP_PROMO] >= 3) snprintf(vals[5], 64, "+%.0f%% healing, +%.0f armour", (double)(i_fieldBonus * kFieldBonusM[lv[UP_FIELD]] * 100), (double)(i_fieldArmor * kFieldArmorM[lv[UP_FIELD]])); else snprintf(vals[5], 64, "opens at Elite 2");
+    snprintf(vals[6], 64, "%d of %d", owned, all);
+    for (int r = 0; r < 7; r++)
+    {
+        float ry = cy + 86 + r * 46;
+        int shut = (r == 4 && lv[UP_PROMO] < 2) || (r == 5 && lv[UP_PROMO] < 3);
+        d->text(cx0 + 22, ry, names[r], 18, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        d->text(cx1 - 22, ry, vals[r], 18, HF_FACE_TITLE, HF_ALIGN_RIGHT, shut ? C_DIM : C_TEXT);
+        d->rect(cx0 + 22, ry + 22, cx1 - 22, ry + 23, HF_RGBA(60, 64, 84, 255), 0, 0);
+    }
+    d->text(cx0 + 22, y1 - 150, "Her numbers follow her Arknights sheet: HP, ATK and DEF", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    d->text(cx0 + 22, y1 - 130, "by promotion, her skills as they open and master.", 14, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    /* the five things to buy */
+    float rx0 = cx1 + 20, rx1 = x1 - 36, rh = (y1 - 100 - cy - 4 * 12) / 5;
+    for (int k = 0; k < UP_N; k++)
+    {
+        float ry = cy + k * (rh + 12);
+        int req, com, max = lv[k] >= kUpMax[k], armed = g_menuArm == k, hot;
+        const char* barred = Barred(k);
+        Price(k, &req, &com);
+        d->rect(rx0, ry, rx1, ry + rh, C_ROW, HF_RGBA(80, 84, 104, 255), 1);
+        d->text(rx0 + 22, ry + 30, kUpName[k], 22, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
+        for (int pip = 0; pip < kUpMax[k]; pip++) d->rect(rx0 + 300 + pip * 30, ry + 20, rx0 + 322 + pip * 30, ry + 40, pip < lv[k] ? C_GOLD : HF_RGBA(26, 28, 40, 255), C_GOLD, 1);
+        /* what the next level gives */
+        if (max) snprintf(line, sizeof line, "At its highest.");
+        else if (k == UP_PROMO)
+        {
+            float h2, d2, a2;
+            NumbersAt(lv[k] + 1, lv[UP_TRUST], &h2, &d2, &a2);
+            snprintf(line, sizeof line, "To %s: health %.0f > %.0f, a dart %.0f > %.0f, armour %.0f > %.0f%s", kPromoName[lv[k] + 1], (double)hp, (double)h2, (double)dart, (double)d2, (double)armor, (double)a2,
+                     lv[k] + 1 == 2 ? "; opens Auto Protect" : lv[k] + 1 == 3 ? "; opens Creed Field" : "");
+        }
+        else if (k == UP_TRUST)
+        {
+            float h2, d2, a2;
+            NumbersAt(lv[UP_PROMO], 1, &h2, &d2, &a2);
+            snprintf(line, sizeof line, "Her trust's +80 ATK and +20 DEF: a dart %.0f > %.0f, armour %.0f > %.0f", (double)dart, (double)d2, (double)armor, (double)a2);
+        }
+        else if (k == UP_CREED) snprintf(line, sizeof line, "Creed's healing: +%.0f%% > +%.0f%%", (double)(i_creed * kCreedM[lv[k]] * 100), (double)(i_creed * kCreedM[lv[k] + 1] * 100));
+        else if (k == UP_PROTECT) snprintf(line, sizeof line, "The barrier takes %.0f > %.0f damage", (double)(i_pool * kPoolM[lv[k]]), (double)(i_pool * kPoolM[lv[k] + 1]));
+        else snprintf(line, sizeof line, "Creed Field: +%.0f%% > +%.0f%% healing, +%.0f > +%.0f armour", (double)(i_fieldBonus * kFieldBonusM[lv[k]] * 100), (double)(i_fieldBonus * kFieldBonusM[lv[k] + 1] * 100),
+                      (double)(i_fieldArmor * kFieldArmorM[lv[k]]), (double)(i_fieldArmor * kFieldArmorM[lv[k] + 1]));
+        d->text(rx0 + 22, ry + rh - 30, line, 17, HF_FACE_BODY, HF_ALIGN_LEFT, C_TEXT);
+        /* its price and its button */
+        float bx0 = rx1 - 250, by0 = ry + rh / 2 - 26;
+        hot = !barred && In(in, bx0, by0, rx1 - 22, by0 + 52);
+        if (barred) { d->text(rx1 - 22, ry + 30, barred, 17, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM); continue; }
+        if (hot && click) { if (armed) { atomic_store(&g_buyAsk, k + 1); g_menuArm = -1; } else g_menuArm = k; }
+        d->rect(bx0, by0, rx1 - 22, by0 + 52, armed ? C_GOLD : hot ? C_HOT : HF_RGBA(26, 28, 40, 255), C_GOLD, 2);
+        if (armed) snprintf(line, sizeof line, "CLICK AGAIN TO BUY");
+        else if (Left(k, 1)) snprintf(line, sizeof line, "%s REQ + %d SAMPLES", Thousands(Left(k, 0), num), Left(k, 1));
+        else snprintf(line, sizeof line, "%s REQ", Thousands(Left(k, 0), num));
+        d->text((bx0 + rx1 - 22) / 2, by0 + 26, line, 16, HF_FACE_TITLE, HF_ALIGN_CENTRE, armed ? HF_RGBA(20, 20, 24, 255) : C_GOLD);
+    }
 }
 static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
 {
@@ -637,6 +730,17 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
             if (hot && click) { g_menuFind[0] = 0; click = 0; }
         }
     }
+    /* the two pages */
+    for (int t = 0; t < 2 && UpOn(); t++)
+    {
+        static const char* const tabs[2] = {"STRATAGEMS", "UPGRADES"};
+        float tx0 = x0 + 470 + t * 176, ty0 = y0 + 24;
+        int hot = In(in, tx0, ty0, tx0 + 164, ty0 + 40);
+        if (hot && click) { g_menuTab = t; g_menuArm = -1; click = 0; }
+        d->rect(tx0, ty0, tx0 + 164, ty0 + 40, g_menuTab == t ? C_GOLD : hot ? C_HOT : C_ROW, C_GOLD, 1);
+        d->text(tx0 + 82, ty0 + 20, tabs[t], 18, HF_FACE_TITLE, HF_ALIGN_CENTRE, g_menuTab == t ? HF_RGBA(20, 20, 24, 255) : C_TEXT);
+    }
+    if (g_menuTab == 1 && UpOn()) { UpgradesPage(d, in, click, x0, x1, y0, y1); goto foot; }
     /* her four slots */
     float sw = (x1 - x0 - 72 - 3 * 16) / 4;
     for (int s = 0; s < SLOTS; s++)
@@ -646,13 +750,14 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         if (hot && click) g_menuSel = s;
         if (hot && rclick) atomic_store(&g_pick[s], 0);
         d->rect(sx, sy, sx + sw, sy + 92, hot ? C_HOT : C_ROW, s == g_menuSel ? C_GOLD : HF_RGBA(80, 84, 104, 255), s == g_menuSel ? 3 : 1);
-        if (type) IconAt(d, StratIndex(type), sx + 10, sy + 10, 72);
+        if (type) IconAt(d, StratIndex(type), sx + 10, sy + 10, 72, HF_RGBA(255, 255, 255, 255));
         else { d->rect(sx + 10, sy + 10, sx + 82, sy + 82, HF_RGBA(26, 28, 40, 255), HF_RGBA(80, 84, 104, 255), 1); snprintf(line, sizeof line, "%d", s + 1); d->text(sx + 46, sy + 46, line, 30, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_DIM); }
         d->clip_push(sx + 8, sy, sx + sw - 8, sy + 92);
         snprintf(line, sizeof line, "SLOT %d", s + 1);
         d->text(sx + 94, sy + 20, line, 14, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
         d->text(sx + 94, sy + 45, type ? StratName(type) : "Empty", 20, HF_FACE_TITLE, HF_ALIGN_LEFT, type ? C_TEXT : C_DIM);
-        if (type && wait == -2) snprintf(line, sizeof line, "loading");
+        if (type && !Owned(StratIndex(type))) snprintf(line, sizeof line, "not bought yet: she does not call it");
+        else if (type && wait == -2) snprintf(line, sizeof line, "loading");
         else if (type && wait == -3) snprintf(line, sizeof line, "used up this mission");
         else if (type && wait == -4) snprintf(line, sizeof line, "its package cannot be loaded");
         else if (type && wait > 0) snprintf(line, sizeof line, "ready in %d s", wait);
@@ -678,8 +783,13 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         {
             if (g_stGroup[i] != g || !Matches(kStrats[i].name, g_menuFind)) continue;
             float tx = gx0 + col * (tw + gap);
-            int at = SlotOf(kStrats[i].type), hot = In(in, tx, y, tx + tw, y + th - 8) && In(in, gx0, gy0, gx1, gy1);
-            if (hot && click)
+            int at = SlotOf(kStrats[i].type), hot = In(in, tx, y, tx + tw, y + th - 8) && In(in, gx0, gy0, gx1, gy1), locked = !Owned(i);
+            if (hot && click && locked)
+            {
+                if (g_menuArm == ITEM_STRAT + i) { atomic_store(&g_buyAsk, ITEM_STRAT + i + 1); g_menuArm = -1; }
+                else g_menuArm = ITEM_STRAT + i;
+            }
+            else if (hot && click)
             {
                 if (at >= 0 && at != g_menuSel) atomic_store(&g_pick[at], atomic_load(&g_pick[g_menuSel]));   /* picked already: the two slots swap */
                 atomic_store(&g_pick[g_menuSel], kStrats[i].type);
@@ -688,8 +798,18 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
             if (y + th > gy0 && y < gy1)
             {
                 d->rect(tx, y, tx + tw, y + th - 8, hot ? C_HOT : C_ROW, at >= 0 ? C_GOLD : 0, at >= 0 ? 2 : 0);
-                IconAt(d, i, tx + (tw - 64) / 2, y + 8, 64);
-                NameAt(d, kStrats[i].name, tx + tw / 2, y + 86, tw - 10, 13, g_stBlocked[i] ? HF_RGBA(255, 120, 90, 255) : C_TEXT);
+                IconAt(d, i, tx + (tw - 64) / 2, y + 8, 64, locked ? HF_RGBA(255, 255, 255, 80) : HF_RGBA(255, 255, 255, 255));
+                NameAt(d, kStrats[i].name, tx + tw / 2, y + 86, tw - 10, 13, g_stBlocked[i] ? HF_RGBA(255, 120, 90, 255) : locked ? C_DIM : C_TEXT);
+                if (locked)
+                {
+                    int req, com;
+                    char num[24];
+                    Price(ITEM_STRAT + i, &req, &com);
+                    int armed = g_menuArm == ITEM_STRAT + i;
+                    snprintf(line, sizeof line, armed ? "CLICK AGAIN" : "%s REQ", Thousands(Left(ITEM_STRAT + i, 0) ? Left(ITEM_STRAT + i, 0) : req, num));
+                    d->rect(tx + 6, y + 6, tx + 12 + d->text_width(line, 13, HF_FACE_TITLE) + 6, y + 26, armed ? C_GOLD : HF_RGBA(20, 20, 24, 235), C_GOLD, 1);
+                    d->text(tx + 12, y + 16, line, 13, HF_FACE_TITLE, HF_ALIGN_LEFT, armed ? HF_RGBA(20, 20, 24, 255) : C_GOLD);
+                }
                 if (at >= 0) { d->rect(tx + tw - 30, y + 6, tx + tw - 6, y + 30, C_GOLD, 0, 0); snprintf(line, sizeof line, "%d", at + 1); d->text(tx + tw - 18, y + 18, line, 17, HF_FACE_TITLE, HF_ALIGN_CENTRE, HF_RGBA(20, 20, 24, 255)); }
             }
             shown++;
@@ -725,7 +845,21 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         d->text(ox + 42, oy + 20, opts[o], 19, HF_FACE_BODY, HF_ALIGN_LEFT, hot ? C_GOLD : C_TEXT);
         if (on && wait > 0) { snprintf(line, sizeof line, "%d s", wait); d->text(ox + (x1 - x0 - 72) / 2 - 30, oy + 20, line, 16, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM); }
     }
-    d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click a slot to empty it. Esc closes and saves. Vehicles are not offered. In co-op the host's picks are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+foot:
+    {
+        static float sayFor;
+        static char say[140];
+        char num[24];
+        if (atomic_exchange(&g_upSaid, 0)) { AcquireSRWLockShared(&g_upLock); memcpy(say, g_upSay, sizeof say); ReleaseSRWLockShared(&g_upLock); sayFor = 7; }
+        if (sayFor > 0) { sayFor -= dt; d->text(x0 + 36, y1 - 18, say, 17, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD); }
+        else d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click a slot to empty it. Esc closes and saves. Vehicles are not offered. In co-op the host's picks and upgrades are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        if (UpOn())
+        {
+            if (atomic_load(&g_shopOpen)) snprintf(line, sizeof line, "REQUISITION %s   |   COMMON SAMPLES %lld", Thousands(atomic_load(&g_haveReq), num), (long long)atomic_load(&g_haveCom));
+            else snprintf(line, sizeof line, "Buying is on your ship only");
+            d->text(x1 - 36, y1 - 18, line, 16, HF_FACE_TITLE, HF_ALIGN_RIGHT, atomic_load(&g_shopOpen) ? C_GOLD : C_DIM);
+        }
+    }
     return 1;
 }
 static void MenuStart(void)

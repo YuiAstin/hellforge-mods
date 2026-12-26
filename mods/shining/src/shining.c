@@ -41,7 +41,9 @@
  * is done once, numbers rising. Also "injure <health>", "armor", "beacon <stratagem type>" (that stratagem 25 m in
  * front of you, with no beacon) and "drop <m>" (you, that far up in the air: a death for the Reinforce test).
  *
- * 0.7.0: her own stratagems (stratagems.h): four picks on her screen (F6), Resupply and Reinforce. */
+ * 0.7.0: her own stratagems (stratagems.h): four picks on her screen (F6), Resupply and Reinforce.
+ * 0.9.0: her upgrades (upgrades.h): promotion, trust, skill masteries and her stratagems, bought on the ship with
+ * requisition and common samples. Test file: "<number> grant" gives everything. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -57,12 +59,13 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.8.1"
+#define VERSION "0.9.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
 #include "kitbase/kb_spawn.h"
+#include "kitbase/kb_wallet.h"
 
 #define MEDIC UINT64_C(0x14453B8FCB040099)
 #define MAGIC 0x314E4853u    /* "SHN1": a joined player's beacon */
@@ -77,7 +80,9 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 1;
+static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 1, s_upgrades = 1;
+/* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
+static int g_up[5], g_upShared, g_hostPromo = 3;
 
 static uint64_t g_res, g_bubbleRes;
 static uint32_t g_type;
@@ -134,7 +139,12 @@ static int32_t MaxHealth(void)
     return g_maxHp > 0 ? g_maxHp : 138;
 }
 static int UnitPos(uint32_t e, float p[3]) { uint32_t u = UnitOf(e); return u && UnitNode(u, 0, p); }
-static int Has(int skill) { return s_skill == skill || s_skill == 4; }
+/* a skill is hers once her promotion opens it (Auto Protect at Elite 1, Creed Field at Elite 2), and the .ini lets it */
+static int Has(int skill)
+{
+    int promo = s_upgrades > 0.5f ? g_up[0] : 3;
+    return (s_skill == skill || s_skill == 4) && (skill == 1 || (skill == 2 && promo >= 2) || (skill == 3 && promo >= 3));
+}
 static float HealBonus(uint32_t flags) { return 1 + (flags & F_CREED ? s_creedBonus : 0) + (flags & F_FIELD ? s_fieldBonus : 0); }
 /* damage taken at an armour value (1 = the armory's 100). Up to 3 it is the game's own table. Past 3, where the game
  * stops counting, the mod goes on (Yui: "add more steps with 50 armor point per step with diminishing returns capped at
@@ -179,7 +189,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"beacon_light", &s_beaconLight, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"beacon_light", &s_beaconLight, 0, 0, 1}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -273,6 +283,7 @@ static void OnShare(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfShareEvent* s = (const HfShareEvent*)(const void*)info;
     uint32_t w[2] = {0, 0};
+    if (s->key == MAGIC_U) { UpShared(s); return; }
     if (s->key != MAGIC_S || g_mine) return;
     if (s->bytes == sizeof w) memcpy(w, s->value, sizeof w);
     atomic_store(&g_flags, w[0] == MAGIC_S ? w[1] : 0);
@@ -651,7 +662,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -696,6 +707,9 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (!atomic_load(&g_stKnown) && g_now >= learnAt) { learnAt = g_now + 2; StratLearn(); }
     if (atomic_exchange(&g_loadoutDirty, 0)) LoadoutWrite();
     BeamFrame(g_inMission);
+    if (ask == 10) atomic_store(&g_grantAsk, 1);
+    UpTick();
+    UpShare();
     static double iconsAt;
     if (atomic_load(&g_stKnown) && !atomic_load(&g_iconsDone) && g_now >= iconsAt) { iconsAt = g_now + 2; if (IconsLoad()) atomic_store(&g_iconsDone, 1); }
     if (!g_inMission)
@@ -848,6 +862,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     g_pose = (HfFn_UnitSetLocalPose)EngineFn("UnitSetLocalPose", 0x1FCAD0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 49 8B D8 48 63 FA E8");
     if (hf->code_matches(game + 0x878160, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 3B 15 ?? ?? ?? ?? 4C 8B 15")) g_rating = (RatingFn)(game + 0x878160);
     else Log("armour: the game's armour value function is not the reviewed code: Helldivers are counted at rating %.0f", (double)s_allyArmor);
+    Log(KbWalletInit() ? "upgrades: the wallet is in reach: buying is open on the ship" : "upgrades: the game's payment code is not the reviewed one: nothing can be bought");
     g_ready = 1;
     Log("ready: her stratagem is %u; skill %d; a dart gives %.0f health; Creed +%.0f%% %.0f s / %.0f s; Auto Protect %.0f damage, %.0f s charge; Creed Field +%.0f%% and +%.0f armour (to x%.2f damage) %.0f s / %.0f s",
         g_type, s_skill, (double)s_stimHeal, (double)s_creedBonus * 100, (double)s_creedTime, (double)s_creedCd, (double)s_protectPool, (double)s_protectCd, (double)s_fieldBonus * 100,
@@ -883,6 +898,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     DWORD len = GetEnvironmentVariableA("LOCALAPPDATA", local, sizeof local);
     if (len && len < sizeof local) snprintf(g_file, sizeof g_file, "%s\\HellForgeMods\\shining.txt", local);
     if (len && len < sizeof local) snprintf(g_loadoutFile, sizeof g_loadoutFile, "%s\\HellForgeMods\\shining-loadout.txt", local);
+    if (len && len < sizeof local) snprintf(g_upFile, sizeof g_upFile, "%s\\HellForgeMods\\shining-upgrades.txt", local);
+    UpStart();
     LoadoutRead();
     if (s_menuKey >= 1) MenuStart();
     if (hf_on_player_down(mod, OnPlayerDown, NULL, 0) || hf_on_player_spawn(mod, OnPlayerSpawn, NULL, 0)) Log("player events are unavailable: she will not reinforce");
