@@ -25,7 +25,14 @@
  *   2  its position stepped each frame, velocity zero: it slides
  *   3  as 2, with the jog event while it moves and idle when it stops
  *   4  as 3, and its root turned to face the way it moves (the unit's local rotation)
- * Its place is read from its unit now (0.1.x read none). Every 0.5 s: where it is, how far, and how fast it really went. */
+ * Its place is read from its unit now (0.1.x read none). Every 0.5 s: where it is, how far, and how fast it really went.
+ *   Played: 1 does nothing; 2 to 4 move it at the speed asked (whether it jogs and turns was out of the camera's view).
+ *
+ * 0.3.0 (Yui: "can you try giving it an AI like seafs"): two more entities, made when the game starts (add_entity):
+ *   kind 1 "ai"     the Helldiver with the SEAF trooper's AI records added (parts: Behavior, AiEnemy, SensorEye)
+ *   kind 2 "body"   the SEAF trooper (its AI, health and all) wearing the Helldiver's model (model_from)
+ * File words "<number> spawn <kind>" (0 the plain Helldiver as before). The log says what each became, whether it has a
+ * behaviour record, and each 0.5 s where it is and whether it walks by itself. Either may hang or crash the game. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -40,7 +47,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.2.0"
+#define VERSION "0.3.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -48,6 +55,9 @@
 #include "kitbase/kb_spawn.h"
 
 static uint32_t g_pup, g_pupNet;
+#define SEAF UINT64_C(0x75F7E96AF7DCD303)
+static uint64_t g_kindRes[3] = {AVATAR, 0, 0}, g_pupRes = AVATAR;
+static int g_kind;
 static double g_pupSince, g_nextLine, g_callAt = -100;
 static int g_want, g_hits, g_lines;
 static double g_wantSince;
@@ -77,10 +87,11 @@ static void Line(const char* why)
     if (inv) ReadAt(inv, w, sizeof w);
     double dist = pos && PlayerPose(me, NULL) ? sqrt(Dist2(me, p)) : -1;
     Log("%s (+%.1f s): entity %u: %s; unit %08X (object %p); at %.1f %.1f %.1f (%.1f m from you)%s; %.1f m/s, follow %d; health %d, life %u%s; network %u; %d hits", why, g_now - g_pupSince, g_pup,
-        !desc ? "NO descriptor (gone)" : Quad(d) == AVATAR ? "a Helldiver" : "another resource now", unit, (void*)UnitObject(unit), (double)p[0], (double)p[1], (double)p[2], dist,
+        !desc ? "NO descriptor (gone)" : Quad(d) == g_pupRes ? (g_kind == 1 ? "the AI Helldiver" : g_kind == 2 ? "the trooper in her model" : "a Helldiver") : "another resource now", unit, (void*)UnitObject(unit), (double)p[0], (double)p[1], (double)p[2], dist,
         pos ? "" : " (no position)", went, g_follow, hp, life, health ? "" : " (no health record)", g_pupNet, g_hits);
     if (inv) Log("  inventory record: %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X", w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11]);
     else Log("  no inventory record");
+    if (g_kind) Log("  walks %d (the game's own mover says); a friend: %s", Walks(g_pup), FriendRes(g_pupRes) ? "yes" : "NO");
 }
 typedef void (*AnimEventFn)(void*, uint32_t, uint32_t, int, int);
 static AnimEventFn g_anim;
@@ -124,7 +135,10 @@ static void FollowFrame(float dt)
 static void SpawnFrame(void)
 {
     if (!g_want) return;
-    int r = KbLoadFor(AVATAR);
+    uint64_t res = g_kindRes[g_kind];
+    if (!res) { Log("kind %d was refused when the game started: nothing to spawn", g_kind); g_want = 0; return; }
+    int r = KbLoadFor(g_kind == 2 ? SEAF : AVATAR);
+    if (r == HF_PACKAGE_RESIDENT && g_kind) r = KbLoadFor(SEAF);
     if (r != HF_PACKAGE_RESIDENT)
     {
         if (!r) { Log("the Helldiver's package was refused"); g_want = 0; }
@@ -140,7 +154,8 @@ static void SpawnFrame(void)
     Log("asking the game for a Helldiver at %.1f %.1f %.1f (yours: entity %u, network %u); if the log ends here, it crashed in the spawn", (double)at[0], (double)at[1], (double)at[2],
         atomic_load(&g_avatar), g_avatarNet);
     g_callAt = g_now;
-    uint32_t e = KbSpawnEntity(AVATAR, at, "a second Helldiver");
+    uint32_t e = KbSpawnEntity(res, at, g_kind == 1 ? "a Helldiver with the trooper's AI" : g_kind == 2 ? "a trooper in the Helldiver's model" : "a second Helldiver");
+    g_pupRes = res;
     if (!e) return;
     if (e == atomic_load(&g_avatar)) { Log("the game answered with your own Helldiver (entity %u): no second one", e); return; }
     g_pup = e; g_pupSince = g_now; g_nextLine = 0; g_hits = 0; g_lines = 0;
@@ -181,6 +196,7 @@ static int FileAsk(void)   /* 1 spawn, 2 remove, 0 nothing new; follow sets g_fo
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
+    if (!strcmp(word, "spawn")) g_kind = arg >= 0 && arg <= 2 ? arg : 0;
     if (!strcmp(word, "follow")) { g_follow = arg; g_moving = -1; g_pupSince = g_now; Log("follow %d", arg); return 0; }
     return !strcmp(word, "spawn") ? 1 : !strcmp(word, "remove") ? 2 : 0;
 }
@@ -206,7 +222,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (k[1] && !prev[1] && g_pup)
     {
         Line("Ctrl+Shift+L");
-        Log("  taken away: %s", KbRemoveEntity(g_pup, AVATAR) ? "yes" : "refused (the id is no longer a Helldiver)");
+        Log("  taken away: %s", KbRemoveEntity(g_pup, g_pupRes) ? "yes" : "refused (the id is no longer a Helldiver)");
         g_pup = 0;
     }
     memcpy(prev, k, sizeof prev);
@@ -231,6 +247,22 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     self = mod;
     if (!api || api->version < 16 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Companion Probe " VERSION ": can the game hold a Helldiver no player owns?");
+    if (api->add_entity)
+    {
+        static const HfEntityPart ai[] = {{"BehaviorComponentData", SEAF}, {"AiEnemyComponentData", SEAF}, {"SensorEyeComponentData", SEAF}, {0}};
+        HfEntity a = {sizeof a};
+        a.base = AVATAR;
+        a.name = "yui/companion_probe/ai_helldiver";
+        a.parts = ai;
+        g_kindRes[1] = api->add_entity(mod, &a);
+        Log("kind 1 (the Helldiver with the trooper's AI records): %016llx%s", (unsigned long long)g_kindRes[1], g_kindRes[1] ? "" : " REFUSED");
+        HfEntity b = {sizeof b};
+        b.base = SEAF;
+        b.name = "yui/companion_probe/helldiver_body";
+        b.model_from = AVATAR;
+        g_kindRes[2] = api->add_entity(mod, &b);
+        Log("kind 2 (the trooper in the Helldiver's model): %016llx%s", (unsigned long long)g_kindRes[2], g_kindRes[2] ? "" : " REFUSED");
+    }
     char local[MAX_PATH - 64];
     DWORD len = GetEnvironmentVariableA("LOCALAPPDATA", local, sizeof local);
     if (len && len < sizeof local) snprintf(g_file, sizeof g_file, "%s\\HellForgeMods\\companion-probe.txt", local);
