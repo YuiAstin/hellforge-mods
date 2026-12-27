@@ -1,0 +1,65 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/shining/package",
+      "load": "session",
+      "resources": [
+        {
+          "shader": "refract",
+          "name": "yui/shining/barrier",
+          "dxbc": "shaders/barrier.dxbc",
+          "mesh": {
+            "obj": "models/barrier.obj",
+            "yUp": false
+          }
+        }
+      ]
+    },
+    {
+      "archives": [
+        "792b2a2ba11ae85d"
+      ],
+      "resources": [
+        {
+          "type": "animation",
+          "include": [
+            "0x09794C2CE4D09013",
+            "0x1878A11DC7F18818",
+            "0x1CA8C51A48A9C7F8",
+            "0x21CA337B3B591478",
+            "0x227C1143582696A3",
+            "0x2DDD84FD077AB921",
+            "0x306E62D4F1106A69",
+            "0x33A63F79D6C8C6EB",
+            "0x3B4B782EBB4C6424",
+            "0x3E4C734F7CAC24DE",
+            "0x3E713DB9BD8860AE",
+            "0x4797927D1D9FD7B6",
+            "0x65615CE8A5C2EDE5",
+            "0x6EAC03D18FDC1B59",
+            "0x70357F6CB251C8F8",
+            "0x72FD3FD58CB9628E",
+            "0x77EAF199A572D0B4",
+            "0x7E2085E39672EF48",
+            "0x8C875611397F9D7B",
+            "0x9AE0C8EFF8E45603",
+            "0xA2496EC5906702D0",
+            "0xB0EB3862ED8C04F7",
+            "0xB2674D4147CB5004",
+            "0xB396E6AA2C30BE96",
+            "0xBD7A64EF9310F111",
+            "0xC8610631FF64226A",
+            "0xD69EF81C036A25D3",
+            "0xD7C6464F3E05C97C",
+            "0xE7BE25DBFF4DB50A",
+            "0xE9B79BC56B423AC7",
+            "0xF6AEF313CF6C467A",
+            "0xFA09232E100F3F32"
+          ],
+          "source": "steam"
+        }
+      ]
+    }
+  ]
+}

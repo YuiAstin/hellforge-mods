@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-27: Shining 0.33.0 (first release, for HellForge 0.5)
+
+### Shining 0.33.0 (first release)
+
+- First release: Shining from Arknights as a companion, not a kit. She is a squad member the game runs: she drops in beside you in her own hellpod at mission start, follows the squad, fights, and heals with her stim pistol.
+- Healing: a dart heals a hurt Helldiver, and she heals herself. With her kit a dart gives 42 health by default.
+- Skills, used by themselves: Creed (+67% healing for 20 s), Auto Protect (a barrier bubble on the Helldiver she heals) and Creed Field (+40% healing and +600 armour rating for allies near her, shown as a barrier with rising stars).
+- Companion options (F6): pick the four stratagems she calls, with the game's own icons and a search box. Offensive ones go on the thickest group of enemies she can see, defensive ones beside her when enemies close in, supply ones beside you. She can also call Resupply, and Reinforce for a Helldiver nobody has called back. Her picks are fixed for the mission.
+- Upgrades (second page of F6): her promotion, her three skill masteries and her stratagems are bought with the game's own currencies, at the game's prices and her Arknights costs. Her trust grows with her kills, full at 1,000. `upgrades = 0` in shining.ini gives her everything from the start.
+- The roster at the right of F6: Shining, No kit (a plain companion with the regular stim and her health) or Off.
+- She has a row in the game's squad list (her tag, her health) and her tag on the map.
+- When she is down, your Reinforce brings her back and takes one reinforcement.
+- She presses the second button of a two-button bunker door: stand at one button and hold it.
+- The mission counts her as one more Helldiver for enemy numbers and reinforcements.
+- She wears the SEAF medic's body: no character model is included.
+- Co-op is built in and not yet tested with other players.
+
 ## 2026-12-26: Macchiato 0.1.27 (first release, for HellForge 0.5), Lemuen 0.1.23 and Alva 0.2.17
 
 ### Macchiato 0.1.27 (first release)

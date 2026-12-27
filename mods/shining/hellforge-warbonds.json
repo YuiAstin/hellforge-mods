@@ -1,0 +1,126 @@
+{
+  "format": 1,
+  "warbonds": [
+    {
+      "key": "ledger",
+      "name": "Shining's Ledger",
+      "currency": "medals",
+      "pages": [
+        {
+          "items": [
+            {
+              "mixId": 2725546491,
+              "cost": 1,
+              "currency": "common-samples",
+              "repeatable": true,
+              "key": "common-1",
+              "position": [
+                0,
+                0
+              ]
+            },
+            {
+              "mixId": 2725546491,
+              "cost": 5,
+              "currency": "common-samples",
+              "repeatable": true,
+              "key": "common-5",
+              "position": [
+                1,
+                0
+              ]
+            },
+            {
+              "mixId": 2725546491,
+              "cost": 1,
+              "currency": "rare-samples",
+              "repeatable": true,
+              "key": "rare-1",
+              "position": [
+                2,
+                0
+              ]
+            },
+            {
+              "mixId": 2725546491,
+              "cost": 5,
+              "currency": "rare-samples",
+              "repeatable": true,
+              "key": "rare-5",
+              "position": [
+                3,
+                0
+              ]
+            },
+            {
+              "mixId": 2725546491,
+              "cost": 10,
+              "currency": "rare-samples",
+              "repeatable": true,
+              "key": "rare-10",
+              "position": [
+                4,
+                0
+              ]
+            },
+            {
+              "mixId": 2725546491,
+              "cost": 1,
+              "currency": "super-samples",
+              "repeatable": true,
+              "key": "super-1",
+              "position": [
+                0,
+                1
+              ]
+            },
+            {
+              "mixId": 2725546491,
+              "cost": 5,
+              "currency": "super-samples",
+              "repeatable": true,
+              "key": "super-5",
+              "position": [
+                1,
+                1
+              ]
+            },
+            {
+              "mixId": 2725546491,
+              "cost": 1,
+              "currency": "medals",
+              "repeatable": true,
+              "key": "medal-1",
+              "position": [
+                2,
+                1
+              ]
+            },
+            {
+              "mixId": 2725546491,
+              "cost": 10,
+              "currency": "medals",
+              "repeatable": true,
+              "key": "medal-10",
+              "position": [
+                3,
+                1
+              ]
+            },
+            {
+              "mixId": 2725546491,
+              "cost": 50,
+              "currency": "medals",
+              "repeatable": true,
+              "key": "medal-50",
+              "position": [
+                4,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
