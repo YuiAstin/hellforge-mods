@@ -2,8 +2,8 @@
  * icon is missing elements; see how the stratagem menu is displayed in the game picker"). The picker does not use the
  * vector dictionary icons.h draws from (4 of its templates are empty, 5 stratagems have none, and some hold stroked
  * lines): each stratagem's settings row names a texture (HfStratagemSettings +0xB0), a 256 x 256 BC1 picture in the
- * UI archive 6a3eecfddce28fe8 whose red channel is the icon's white part and whose green channel is the part in its
- * section's colour. Nothing of the game's is shipped: the texture is read from the player's own game data, as the
+ * UI archive 6a3eecfddce28fe8 whose red channel is the part in its section's colour and whose green channel is the icon's white part
+ * (0.29.1; 0.29.0 had the two the wrong way round, Yui: "the white ones should be coloured instead"). Nothing of the game's is shipped: the texture is read from the player's own game data, as the
  * game stores it (data/bundles.nxa: a DSAR file of LZ4 blocks holding the index of every archive: for each, the runs
  * of it kept in the bundles.NN.nxa files, DSAR themselves), and its 64 x 64 mip (2,048 bytes at +40,960 of its GPU
  * part) is decoded here. */
@@ -169,8 +169,8 @@ static int TxRead(const char* name, uint64_t start, uint32_t length, uint8_t* ou
     }
     return done == length;
 }
-/* One stratagem icon by its texture's name into px (ICON x ICON RGBA8, straight alpha): white where the texture is
- * red, the section's colour where it is green. 0: not there. */
+/* One stratagem icon by its texture's name into px (ICON x ICON RGBA8, straight alpha): the section's colour where the texture
+ * is red, white where it is green. 0: not there. */
 static int TxIcon(uint64_t name, const uint8_t colour[3], uint8_t* px)
 {
     uint8_t mip[2048];
@@ -208,9 +208,9 @@ static int TxIcon(uint64_t name, const uint8_t colour[3], uint8_t* px)
                 uint8_t* p = px + (((by * 4 + k / 4) * ICON) + bx * 4 + k % 4) * 4;
                 if (a > 0.004f)
                 {
-                    p[0] = (uint8_t)((R * 237 + G * colour[0]) / (R + G) + 0.5f);
-                    p[1] = (uint8_t)((R * 237 + G * colour[1]) / (R + G) + 0.5f);
-                    p[2] = (uint8_t)((R * 237 + G * colour[2]) / (R + G) + 0.5f);
+                    p[0] = (uint8_t)((G * 237 + R * colour[0]) / (R + G) + 0.5f);
+                    p[1] = (uint8_t)((G * 237 + R * colour[1]) / (R + G) + 0.5f);
+                    p[2] = (uint8_t)((G * 237 + R * colour[2]) / (R + G) + 0.5f);
                 }
                 else p[0] = p[1] = p[2] = 0;
                 p[3] = (uint8_t)(a * 255 + 0.5f);
