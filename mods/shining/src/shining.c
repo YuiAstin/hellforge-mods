@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.26.1"
+#define VERSION "0.27.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -80,7 +80,7 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_bunkerPose = 1.0f, s_bunkerStand = 0.9f, s_bunkerHands = 0, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
+static float s_bunkerPose = 1.0f, s_bunkerStand = 0.9f, s_bunkerHands = 2, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 enum { MODE_SHINING, MODE_PLAIN, MODE_OFF, MODE_N };
@@ -200,7 +200,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 1}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 2}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -454,7 +454,15 @@ static uint32_t g_herButton;
 static float Flat2(const float a[3], const float b[3]) { return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]); }
 static int BunkIndex(uint32_t e) { for (int k = 0; k < atomic_load(&g_bunkN) && k < 32; k++) if (g_bunk[k].e == e && g_bunk[k].res != BUNKER) return k; return -1; }
 static int g_bunkPhase, g_bunkDone[32];
+static HfFn_UnitCrossfadeAnimation g_crossfade;
 static int g_bunkAnimSent, g_bunkJab;
+/* 0.27.0: the live build's SEAF soldier presses bunker buttons, with animations this build's does not have. Two of them
+ * are played on her with the engine's crossfade (hellforge-data.json brings them from the player's Steam copy): the
+ * reach to the button, then the held press, looped. The "idle" event gives her back to her state machine. */
+#define CLIP_BUTTON_REACH 0xE7BE25DBFF4DB50Aull
+#define CLIP_BUTTON_HOLD 0x306E62D4F1106A69ull
+#define ANIM_IDLE 0xFF6F5373u
+static int g_bunkClip;
 static double g_bunkAt;
 static float g_bunkSpot[3], g_bunkOut[3];
 /* 0.25.0 (Yui: "maybe we can look into the live copy to backport the pose"). Nothing needs bringing over: the SEAF
@@ -605,6 +613,8 @@ static void BunkLetGo(uint32_t she, int done)
         if (im && g_herButton && hf->code_matches(game + 0x978610, "41 56 41 57 48 83 EC 28 3B 15"))
             ((void (*)(uintptr_t, uint32_t, uint32_t, uint8_t))(game + 0x978610))(im, g_herButton, 0, 1);
     }
+    if (g_bunkClip && she) { Log("the bunker: her hand comes off the button (the \"idle\" animation event: %s)", SendAnim(she, ANIM_IDLE) ? "sent" : "NOT sent"); }
+    g_bunkClip = 0;
     if (done && k >= 0) g_bunkDone[k] = 1;
     g_herButton = 0;
     g_bunkPhase = 0;
@@ -663,8 +673,13 @@ static void BunkerFrame(void)
     if (g_bunkPhase == 1)
     {
         if (!held) { Log("the bunker: the other button was let go before her press: she steps back (entity %u)", g_herButton); BunkArms(she); BunkLetGo(she, 0); next = g_now + 1; return; }
+        if (s_bunkerHands > 1.5f && g_crossfade && UnitOf(she))
+        {
+            if (g_bunkClip == 0) { g_bunkClip = 1; g_crossfade(UnitOf(she), CLIP_BUTTON_REACH, 0, 0.15f, 0, 0); Log("the bunker: she reaches for the button (the live build's SEAF animation)"); }
+            else if (g_bunkClip == 1 && g_now - g_bunkAt >= 0.6) { g_bunkClip = 2; g_crossfade(UnitOf(she), CLIP_BUTTON_HOLD, 0, 0.15f, 1, 0); }
+        }
         if (!g_bunkJab && s_bunkerHands < 0.5f && s_bunkerJab > 0.5f && g_now - g_bunkAt >= s_bunkerPose - s_bunkerJabLead) { g_bunkJab = 1; Log("the bunker: her jab at the panel (the \"stim_melee\" animation event: %s)", SendAnim(she, ANIM_STIM_JAB) ? "sent" : "NOT sent"); }
-        if (!g_bunkAnimSent && s_bunkerHands > 0.5f && g_now - g_bunkAt >= s_bunkerPose * 0.25f) { g_bunkAnimSent = 1; Log("the bunker: her hands are freed (the \"interact\" animation event: %s)", SendAnim(she, ANIM_INTERACT) ? "sent" : "NOT sent"); }
+        if (!g_bunkAnimSent && s_bunkerHands > 0.5f && s_bunkerHands < 1.5f && g_now - g_bunkAt >= s_bunkerPose * 0.25f) { g_bunkAnimSent = 1; Log("the bunker: her hands are freed (the \"interact\" animation event: %s)", SendAnim(she, ANIM_INTERACT) ? "sent" : "NOT sent"); }
         if (g_now - g_bunkAt < s_bunkerPose) return;
         uint32_t button = g_herButton;
         int ok = BunkPress(she, button);
@@ -1150,7 +1165,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : !strcmp(word, "clip") ? 26 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -1470,6 +1485,14 @@ static void Tick(HfMod* mod, float dt, void* user)
         g_seaterLeave((void*)Pointer(game + 0x3326D78), who);
         Log("stand: entity %u asked to leave its seat; now in %u", who, SeatOf(who));
     }
+    if (ask == 26 && she && g_crossfade)   /* research: "clip <n + 100*loop + 1000*layer>": one of the live build's 32 SEAF animations played on her */
+    {
+        static const uint64_t k[] = { 0x09794C2CE4D09013ull, 0x1878A11DC7F18818ull, 0x1CA8C51A48A9C7F8ull, 0x21CA337B3B591478ull, 0x227C1143582696A3ull, 0x2DDD84FD077AB921ull, 0x306E62D4F1106A69ull, 0x33A63F79D6C8C6EBull, 0x3B4B782EBB4C6424ull, 0x3E4C734F7CAC24DEull, 0x3E713DB9BD8860AEull, 0x4797927D1D9FD7B6ull, 0x65615CE8A5C2EDE5ull, 0x6EAC03D18FDC1B59ull, 0x70357F6CB251C8F8ull, 0x72FD3FD58CB9628Eull, 0x77EAF199A572D0B4ull, 0x7E2085E39672EF48ull, 0x8C875611397F9D7Bull, 0x9AE0C8EFF8E45603ull, 0xA2496EC5906702D0ull, 0xB0EB3862ED8C04F7ull, 0xB2674D4147CB5004ull, 0xB396E6AA2C30BE96ull, 0xBD7A64EF9310F111ull, 0xC8610631FF64226Aull, 0xD69EF81C036A25D3ull, 0xD7C6464F3E05C97Cull, 0xE7BE25DBFF4DB50Aull, 0xE9B79BC56B423AC7ull, 0xF6AEF313CF6C467Aull, 0xFA09232E100F3F32ull };
+        int n = g_fileArg % 100; if (n < 0 || n >= (int)(sizeof k / sizeof k[0])) n = 0;
+        int loop = (g_fileArg / 100) % 10, layer = (g_fileArg / 1000) % 10;
+        int32_t id = g_crossfade(UnitOf(she), k[n], layer, 0.15f, (uint32_t)loop, 0);
+        Log("clip %d: animation %016llx on her (layer %d, loop %d): id %d", n, (unsigned long long)k[n], layer, loop, id);
+    }
     if (ask == 25 && she)   /* research: "anim <n>": one of her state machine's events sent to her */
     {
         static const struct { const char* name; uint32_t hash; } k[] = {
@@ -1493,7 +1516,28 @@ static void Tick(HfMod* mod, float dt, void* user)
     {"d55a4144", 0xD55A4144u},
     {"15bcea4e", 0x15BCEA4Eu},
     {"4ed5082e", 0x4ED5082Eu},
-    {"d429c3f4", 0xD429C3F4u}};
+    {"d429c3f4", 0xD429C3F4u},
+    {"live 1dcc375e", 0x1DCC375Eu},
+    {"live 24146408", 0x24146408u},
+    {"live 2f33d563", 0x2F33D563u},
+    {"live 34c169dd", 0x34C169DDu},
+    {"live 39a0d63d", 0x39A0D63Du},
+    {"live 3c976868", 0x3C976868u},
+    {"live 3ece8fe2", 0x3ECE8FE2u},
+    {"live 53b8b092", 0x53B8B092u},
+    {"live 5ad99be3", 0x5AD99BE3u},
+    {"live 5cbef71e", 0x5CBEF71Eu},
+    {"live 6bc9952a", 0x6BC9952Au},
+    {"live 7aa90e3e", 0x7AA90E3Eu},
+    {"live 7af20ea7", 0x7AF20EA7u},
+    {"live 7b96366e", 0x7B96366Eu},
+    {"live 7bd2c8b0", 0x7BD2C8B0u},
+    {"live a94c5e7f", 0xA94C5E7Fu},
+    {"live c122281b", 0xC122281Bu},
+    {"live d73d680f", 0xD73D680Fu},
+    {"live de772a15", 0xDE772A15u},
+    {"live fe19f9a6", 0xFE19F9A6u},
+    {"live feba7e9a", 0xFEBA7E9Au}};
         int n = (int)(sizeof k / sizeof k[0]);
         if (g_fileArg >= 0 && g_fileArg < n) Log("anim %d: \"%s\" (%08x) to her: %s", g_fileArg, k[g_fileArg].name, k[g_fileArg].hash, SendAnim(she, k[g_fileArg].hash) ? "sent" : "NOT sent");
         else Log("anim: 0 to %d", n - 1);
@@ -1702,6 +1746,9 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (hf->code_matches(game + 0x1839310, "41 56 41 57 48 81 EC 88 00 00 00 F7 81 70 28 00 00 00 00 00 08") && hf->code_matches(game + 0x1451100, "40 56 48 81 EC 90 00 00 00 0F 28 E9 0F 28 DA") && !hf->hook(self, game + 0x1839310, (void*)HudEntry, (void**)&o_hudEntry)) Log("the HUD's stratagem entry is hooked: Reinforce is lit while she is down");
     else Log("the HUD's stratagem entry is not the reviewed code: Reinforce stays as the game shows it");
     SeatPins();
+    g_crossfade = hf_fn_UnitCrossfadeAnimation(self);
+    if (!g_crossfade && hf->code_matches(exe + 0x200D80, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 81 EC 90 00 00")) g_crossfade = (HfFn_UnitCrossfadeAnimation)(exe + 0x200D80);
+    if (!g_crossfade) Log("the engine's crossfade is not here: no live animations on her");
     if (hf->code_matches(game + 0x60B8E0, "44 8B 81 84 00 00 00 33 D2 45 85 C0 74 17 48 8D 81 E0 02 00 00 83 38 01") && !hf->hook(self, game + 0x60B8E0, (void*)AnyDead, (void**)&o_anyDead)) Log("the dead-Helldiver question is hooked: a Reinforce can be used while she is down");
     else Log("the dead-Helldiver question is NOT hooked: a solo player's Reinforce will be refused");
     if (hf->code_matches(game + 0x8F3A20, "48 89 6C 24 18 57 48 83 EC 20 48 8B 05") && !hf->hook(self, game + 0x8F3A20, (void*)PerDiver, (void**)&o_perDiver)) Log("the reinforcement budget is hooked: she brings her share");
@@ -1733,6 +1780,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     she.base = MEDIC;
     she.name = "yui/shining/shining";
     she.own_components = own;
+    /* 0.27.0 (Yui: "the live version has the animation on SEAF and it's a feature too"). It has: the live build's SEAF
+     * soldier has 32 more animations than this build's, on the same skeleton. hellforge-data.json brings them over
+     * from the player's own Steam copy, and they are played on her with the engine's crossfade. Her unit stays the
+     * base's own: a copy of the SEAF unit under another name crashed the engine when she spawned (helldivers2.exe
+     * +0x7FE9C5, a table keyed by the unit's name that a copy is not in). */
     g_res = api->add_entity(mod, &she);
     if (!g_res) { Log("her entity was refused: nothing to call"); return 1; }
     if (api->on(mod, HF_EVENT_ENTITIES_READY, HerNumbers, NULL)) Log("her health can't be set (no ENTITIES_READY)");
