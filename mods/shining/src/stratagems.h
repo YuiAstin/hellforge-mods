@@ -923,6 +923,15 @@ static void NumbersAt(int promo, float trust, float* health, float* dart, float*
     *dart = i_stim * (kAtk[promo] + 80.0f * trust) / kAtk[3];
     *armor = (kDef[promo] + 20.0f * trust) * i_armor / 100;
 }
+#include "skill_icons.h"
+static HfImage* g_skillImg[3];
+/* one of her three skill icons (0 Creed, 1 Auto Protect, 2 Creed Field), dimmed while the skill is shut */
+static void SkillIcon(const HfDraw* d, int k, float x, float y, float size, int shut)
+{
+    HfRect box = {x, y, x + size, y + size};
+    if (!g_skillImg[k]) g_skillImg[k] = d->image_create(SKILL_ICON, SKILL_ICON, kSkillIcon[k]);
+    if (g_skillImg[k]) d->image(g_skillImg[k], &box, NULL, shut ? HF_RGBA(255, 255, 255, 90) : HF_RGBA(255, 255, 255, 255));
+}
 static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0, float x1, float y0, float y1)
 {
     char line[200];
@@ -947,12 +956,13 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
     snprintf(vals[3], 64, "+%.0f%% healing", (double)(i_creed * kCreedM[lv[UP_CREED]] * 100));
     if (lv[UP_PROMO] >= 2) snprintf(vals[4], 64, "a %.0f damage barrier", (double)(i_pool * kPoolM[lv[UP_PROTECT]])); else snprintf(vals[4], 64, "opens at Elite 1");
     if (lv[UP_PROMO] >= 3) snprintf(vals[5], 64, "+%.0f%% healing, +%.0f armour", (double)(i_fieldBonus * kFieldBonusM[lv[UP_FIELD]] * 100), (double)(i_fieldArmor * kFieldArmorM[lv[UP_FIELD]])); else snprintf(vals[5], 64, "opens at Elite 2");
-    snprintf(vals[6], 64, "%d of %d", owned, all);
+    snprintf(vals[6], 64, "%d of %d", UpOn() ? owned : all, all);
     for (int r = 0; r < 7; r++)
     {
         float ry = cy + 86 + r * 46;
         int shut = (r == 4 && lv[UP_PROMO] < 2) || (r == 5 && lv[UP_PROMO] < 3);
-        d->text(cx0 + 22, ry, names[r], 18, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        if (r >= 3 && r <= 5) SkillIcon(d, r - 3, cx0 + 22, ry - 16, 30, shut);
+        d->text(cx0 + 22 + (r >= 3 && r <= 5 ? 40 : 0), ry, names[r], 18, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
         d->text(cx1 - 22, ry, vals[r], 18, HF_FACE_TITLE, HF_ALIGN_RIGHT, shut ? C_DIM : C_TEXT);
         d->rect(cx0 + 22, ry + 22, cx1 - 22, ry + 23, HF_RGBA(60, 64, 84, 255), 0, 0);
     }
@@ -968,7 +978,8 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
         LeftOf(k, cost);
         for (int c = 0; c < CUR_N; c++) free &= !cost[c];
         d->rect(rx0, ry, rx1, ry + rh, C_ROW, HF_RGBA(80, 84, 104, 255), 1);
-        d->text(rx0 + 22, ry + 30, kUpName[k], 22, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
+        if (k >= UP_CREED) SkillIcon(d, k - UP_CREED, rx0 + 18, ry + 10, 40, (k == UP_PROTECT && lv[UP_PROMO] < 2) || (k == UP_FIELD && lv[UP_PROMO] < 3));
+        d->text(rx0 + 22 + (k >= UP_CREED ? 48 : 0), ry + 30, kUpName[k], 22, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
         if (k == UP_TRUST)
         {
             /* earned, not bought: a bar of her kills */
@@ -976,7 +987,8 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
             float bx = rx0 + 300, bw = 420;
             d->rect(bx, ry + 22, bx + bw, ry + 38, HF_RGBA(26, 28, 40, 255), C_GOLD, 1);
             if (trust > 0) d->rect(bx, ry + 22, bx + bw * trust, ry + 38, C_GOLD, 0, 0);
-            snprintf(line, sizeof line, "%s / 1,000 KILLS", Thousands(kills > TRUST_KILLS ? TRUST_KILLS : kills, n1));
+            if (!UpOn()) snprintf(line, sizeof line, "FULL");
+            else snprintf(line, sizeof line, "%s / 1,000 KILLS", Thousands(kills > TRUST_KILLS ? TRUST_KILLS : kills, n1));
             d->text(rx1 - 22, ry + 30, line, 17, HF_FACE_TITLE, HF_ALIGN_RIGHT, C_GOLD);
         }
         else for (int pip = 0; pip < kUpMax[k]; pip++) d->rect(rx0 + 300 + pip * 30, ry + 20, rx0 + 322 + pip * 30, ry + 40, pip < lv[k] ? C_GOLD : HF_RGBA(26, 28, 40, 255), C_GOLD, 1);
@@ -1003,7 +1015,7 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
         /* its price and its button */
         float bx0 = rx1 - 330, by0 = ry + rh / 2 - 26;
         hot = !barred && In(in, bx0, by0, rx1 - 22, by0 + 52);
-        if (k == UP_TRUST) continue;
+        if (k == UP_TRUST || !UpOn()) continue;   /* nothing to buy with upgrades = 0 */
         if (barred) { d->text(rx1 - 22, ry + 30, barred, 17, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM); if (In(in, bx0, by0, rx1 - 22, by0 + 52) && click) Sfx(SFX_REFUSE); continue; }
         if (hot) HotMark(k);
         float held = Hold(in, k, hot);
@@ -1038,7 +1050,7 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         uint32_t vk = in->keys[k];
         size_t n = strlen(g_menuFind);
         char c = (vk >= 'A' && vk <= 'Z') ? (char)(vk + 32) : (vk >= '0' && vk <= '9') ? (char)vk : vk == VK_SPACE ? ' ' : vk == VK_OEM_MINUS ? '-' : vk == VK_OEM_2 ? '/' : 0;
-        if (vk == VK_TAB && UpOn()) { g_menuTab = !g_menuTab; g_menuArm = -1; }
+        if (vk == VK_TAB) { g_menuTab = !g_menuTab; g_menuArm = -1; }
         else if (vk == VK_BACK && n) g_menuFind[n - 1] = 0;
         else if (vk == VK_DELETE) g_menuFind[0] = 0;
         else if (c && n + 1 < sizeof g_menuFind && !(c == ' ' && !n)) { g_menuFind[n] = c; g_menuFind[n + 1] = 0; g_menuScroll = 0; }
@@ -1095,9 +1107,9 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         }
     }
     /* the two pages */
-    for (int t = 0; t < 2 && UpOn(); t++)
+    for (int t = 0; t < 2; t++)   /* 0.30.0: the second page also with upgrades = 0 (everything at its highest): her sheet and her skills with their icons */
     {
-        static const char* const tabs[2] = {"STRATAGEMS", "UPGRADES"};
+        const char* const tabs[2] = {"STRATAGEMS", UpOn() ? "UPGRADES" : "HER SHEET"};
         float tx0 = x0 + 470 + t * 176, ty0 = y0 + 24;
         int hot = In(in, tx0, ty0, tx0 + 164, ty0 + 40);
         if (hot) HotMark(900 + t);
@@ -1105,7 +1117,7 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         d->rect(tx0, ty0, tx0 + 164, ty0 + 40, g_menuTab == t ? C_GOLD : hot ? C_HOT : C_ROW, C_GOLD, 1);
         d->text(tx0 + 82, ty0 + 20, tabs[t], 18, HF_FACE_TITLE, HF_ALIGN_CENTRE, g_menuTab == t ? HF_RGBA(20, 20, 24, 255) : C_TEXT);
     }
-    if (g_menuTab == 1 && UpOn()) { UpgradesPage(d, in, click, x0, x1, y0, y1); goto foot; }
+    if (g_menuTab == 1) { UpgradesPage(d, in, click, x0, x1, y0, y1); goto foot; }
     /* her four slots */
     float sw = (x1 - x0 - 72 - 3 * 16) / 4;
     for (int s = 0; s < SLOTS; s++)
