@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.17.0"
+#define VERSION "0.18.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -858,6 +858,24 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (g_inMission) BallsWatch();
     UpTick();
     SfxFrame();
+    /* 0.18.0 (Yui: "the reinforcement now shows its input when she's dead but doesn't register the player input at
+     * all"). From Yui's private dump (offsets only): the stratagem input matcher, game.dll+0x66D8C0, passes over
+     * Reinforce when the session has exactly one player (two places: "cmp dword [session+0x84], 1" after "cmp type,
+     * 0x7C", at +0x66DAFA and +0x66E046). While she is down that 1 reads 0, which a player count never is, so the
+     * solo player's Reinforce is matched like anyone's; it is put back when she stands. */
+    {
+        static int state = -1;
+        int want = g_herDownAt && !atomic_load(&g_she) ? 1 : 0;
+        if (state < 0) state = hf->code_matches(game + 0x66DAFA, "83 B8 84 00 00 00 01 0F 84") && hf->code_matches(game + 0x66E046, "83 B8 84 00 00 00 01 0F 84") ? 0 : 2;
+        if (state == 2) { static int said; if (!said++) Log("the stratagem input is not the reviewed code: a solo player's Reinforce stays unread"); }
+        else if (state != want)
+        {
+            uint8_t v = want ? 0 : 1;
+            int bad = hf->write(game + 0x66DAFA + 6, &v, 1) | hf->write(game + 0x66E046 + 6, &v, 1);
+            Log("the stratagem input: a solo player's Reinforce is %s (%s)", want ? "read while she is down" : "as the game has it again", bad ? "the write was REFUSED" : "written");
+            state = want;
+        }
+    }
     UpShare();
     static double iconsAt;
     if (atomic_load(&g_stKnown) && !atomic_load(&g_iconsDone) && g_now >= iconsAt) { iconsAt = g_now + 2; if (IconsLoad()) atomic_store(&g_iconsDone, 1); }

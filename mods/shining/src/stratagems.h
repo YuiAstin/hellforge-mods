@@ -822,21 +822,31 @@ static void NameAt(const HfDraw* d, const char* name, float cx, float y, float w
 static int g_menuTab, g_menuArm = -1;
 /* The game's own menu manners (0.17.0; Yui: "use the HD2 conventions for the menu, like sfx for the menu, hold to buy"):
  * a thing is bought by holding the mouse on it while its bar fills, and the screen ticks, clicks and refuses with the
- * game's interface sounds, posted as the loadout screen posts its own (PlayLoadoutSound, on the game thread). The
- * three keys are read from where the game's menus use them (Yui's private dump, the numbers only); which sound each
- * is was not heard, only inferred from those places. */
-#define SFX_TICK 0x65E34AD8u     /* a menu's selection moving */
-#define SFX_CLICK 0x468C8E58u    /* a menu's choice */
-#define SFX_REFUSE 0xE13D26B0u   /* the same place, when the choice is not to be had */
+ * game's interface sounds, posted as the loadout screen posts its own (PlayLoadoutSound, on the game thread).
+ * 0.18.0: the keys. Six are the ones another mod's interface plays through the same call, under these names
+ * (PSSprogression's ship_support.lua on Yui's PC: only the numbers and what it calls them were taken). The two of the
+ * hold are read from the warbond page in Yui's private dump (the numbers only): the page plays 3AE7354B as it sets
+ * its held mark and 3881BD65 as it clears it. Yui: "the hold sounds to buy like in the warbond is missing". Not heard
+ * here. */
+#define SFX_TICK 0x39425A55u     /* navigate: the selection moving */
+#define SFX_CLICK 0xA0909CEEu    /* select */
+#define SFX_TAB 0x8F848B56u      /* forward */
+#define SFX_OPEN 0x783C31F7u
+#define SFX_CLOSE 0xE2D2C6ABu
+#define SFX_BOUGHT 0xDD274583u   /* equip */
+#define SFX_HOLD 0x3AE7354Bu     /* the warbond page's hold beginning */
+#define SFX_HELD 0x3881BD65u     /* ... and ending */
+#define SFX_REFUSE 0xE13D26B0u   /* a menu's choice that is not to be had (0.17.0's reading, unheard) */
 static atomic_uint g_sfxAsk;
 static void Sfx(uint32_t key) { atomic_store(&g_sfxAsk, key); }
 static void SfxFrame(void)   /* game thread */
 {
     uint32_t key = atomic_exchange(&g_sfxAsk, 0);
+    if (g_boughtNow) { g_boughtNow = 0; key = SFX_BOUGHT; }
     HfFn_PlayLoadoutSound play = key && s_menuSounds > 0.5f ? hf_fn_PlayLoadoutSound(self) : NULL;
     if (play) play(NULL, key);
 }
-static int g_hotLast = -1;
+static int g_hotLast = -1, g_menuOpen;
 static unsigned g_hotFrame, g_menuFrame;
 static void HotMark(int id) { if (id != g_hotLast) { g_hotLast = id; Sfx(SFX_TICK); } g_hotFrame = g_menuFrame; }
 static int g_holdItem = -1, g_holdDone;
@@ -851,13 +861,14 @@ static float Hold(const HfInput* in, int item, int hot)
         g_holdItem = item;
         g_holdSince = GetTickCount64();
         g_holdDone = 0;
+        Sfx(SFX_HOLD);
     }
     if (g_holdDone) return 1;
     float p = (float)(GetTickCount64() - g_holdSince) / 800.0f;
     if (p < 1) return p;
     g_holdDone = 1;
     atomic_store(&g_buyAsk, item + 1);
-    Sfx(SFX_CLICK);
+    Sfx(SFX_HELD);
     return 1;
 }
 /* 13000 -> "13,000" */
@@ -996,7 +1007,8 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
 {
     static const char* const heads[3] = {"OFFENSIVE", "DEFENSIVE", "SUPPLY"};
     static const char* const notes[3] = {"at the thickest group of enemies she can see, clear of the squad", "put down beside her when enemies close in", "dropped beside you when she arrives and after a reinforcement"};
-    if (in->closing) { atomic_store(&g_loadoutDirty, 1); return 0; }
+    if (in->closing) { atomic_store(&g_loadoutDirty, 1); if (g_menuOpen) Sfx(SFX_CLOSE); g_menuOpen = 0; return 0; }
+    if (!g_menuOpen) { g_menuOpen = 1; Sfx(SFX_OPEN); }
     g_menuFrame++;
     if (g_hotFrame + 1 != g_menuFrame) g_hotLast = -1;   /* nothing was under the mouse last frame */
     int click = (in->pressed & HF_MOUSE_LEFT) != 0, rclick = (in->pressed & HF_MOUSE_RIGHT) != 0, known = atomic_load(&g_stKnown);
@@ -1039,7 +1051,7 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         float tx0 = x0 + 470 + t * 176, ty0 = y0 + 24;
         int hot = In(in, tx0, ty0, tx0 + 164, ty0 + 40);
         if (hot) HotMark(900 + t);
-        if (hot && click) { g_menuTab = t; g_menuArm = -1; click = 0; Sfx(SFX_CLICK); }
+        if (hot && click) { g_menuTab = t; g_menuArm = -1; click = 0; Sfx(SFX_TAB); }
         d->rect(tx0, ty0, tx0 + 164, ty0 + 40, g_menuTab == t ? C_GOLD : hot ? C_HOT : C_ROW, C_GOLD, 1);
         d->text(tx0 + 82, ty0 + 20, tabs[t], 18, HF_FACE_TITLE, HF_ALIGN_CENTRE, g_menuTab == t ? HF_RGBA(20, 20, 24, 255) : C_TEXT);
     }

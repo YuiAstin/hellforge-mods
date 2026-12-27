@@ -68,6 +68,7 @@ static SRWLOCK g_upLock = SRWLOCK_INIT;
 static char g_upSay[140];
 static atomic_int g_upSaid, g_buyAsk, g_buying, g_shopOpen, g_grantAsk;
 static atomic_llong g_have[CUR_N];
+static int g_boughtNow;   /* a purchase went through: the screen's sound */
 static int g_part, g_partAmount, g_partVia;   /* the part on its way: its currency, how much, and by the wallet (0) or the ledger (1) */
 /* the .ini's numbers: her full ones */
 static float i_stim, i_creed, i_pool, i_fieldArmor, i_fieldBonus, i_armor;
@@ -294,6 +295,7 @@ static void BuyNext(int item)
     {
         Grant(item);
         atomic_store(&g_buying, 0);
+        g_boughtNow = 1;
         if (item >= ITEM_STRAT) UpSay("Bought: %s is hers to call.", ItemName(item));
         else if (item == UP_PROMO) UpSay("Bought: she is %s now.", kPromoName[g_up[UP_PROMO]]);
         else UpSay("Bought: %s %d.", ItemName(item), g_up[item]);
