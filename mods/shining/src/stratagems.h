@@ -1026,6 +1026,9 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
     float total = d->width - 80 > 1840 ? 1840 : d->width - 80;
     float x0 = (d->width - total) / 2, x1 = x0 + total - colW - colGap, y0 = 70, y1 = 1010;
     char line[160];
+    /* 0.21.0 (Yui: "player shouldn't be able to switch the stratagems she uses mid mission"): in a mission her four
+     * slots and her Resupply and Reinforce switches are shown, not changed */
+    const int fixed = g_inMission;
     /* the search box takes what is typed, wherever the mouse is */
     for (uint32_t k = 0; k < in->key_count && k < 16; k++)
     {
@@ -1106,9 +1109,9 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
     {
         float sx = x0 + 36 + s * (sw + 16), sy = y0 + 88;
         int type = atomic_load(&g_pick[s]), wait = atomic_load(&g_slotWait[s]), hot = In(in, sx, sy, sx + sw, sy + 92);
-        if (hot && click) g_menuSel = s;
-        if (hot && rclick) atomic_store(&g_pick[s], 0);
-        d->rect(sx, sy, sx + sw, sy + 92, hot ? C_HOT : C_ROW, s == g_menuSel ? C_GOLD : HF_RGBA(80, 84, 104, 255), s == g_menuSel ? 3 : 1);
+        if (hot && click && !fixed) g_menuSel = s;
+        if (hot && rclick && !fixed) atomic_store(&g_pick[s], 0);
+        d->rect(sx, sy, sx + sw, sy + 92, hot ? C_HOT : C_ROW, s == g_menuSel && !fixed ? C_GOLD : HF_RGBA(80, 84, 104, 255), s == g_menuSel && !fixed ? 3 : 1);
         if (type) IconAt(d, StratIndex(type), sx + 10, sy + 10, 72, HF_RGBA(255, 255, 255, 255));
         else { d->rect(sx + 10, sy + 10, sx + 82, sy + 82, HF_RGBA(26, 28, 40, 255), HF_RGBA(80, 84, 104, 255), 1); snprintf(line, sizeof line, "%d", s + 1); d->text(sx + 46, sy + 46, line, 30, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_DIM); }
         d->clip_push(sx + 8, sy, sx + sw - 8, sy + 92);
@@ -1145,7 +1148,8 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
             int at = SlotOf(kStrats[i].type), hot = In(in, tx, y, tx + tw, y + th - 8) && In(in, gx0, gy0, gx1, gy1), locked = !Owned(i);
             if (hot) HotMark(ITEM_STRAT + i);
             float held = locked ? Hold(in, ITEM_STRAT + i, hot) : 0;
-            if (hot && click && !locked)
+            if (hot && click && !locked && fixed) Sfx(SFX_REFUSE);
+            else if (hot && click && !locked)
             {
                 Sfx(SFX_CLICK);
                 if (at >= 0 && at != g_menuSel) atomic_store(&g_pick[at], atomic_load(&g_pick[g_menuSel]));   /* picked already: the two slots swap */
@@ -1198,7 +1202,8 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         atomic_int* v = o ? &g_optReinforce : &g_optResupply;
         float ox = x0 + 36 + o * ((x1 - x0 - 72) / 2), oy = y1 - 78;
         int on = atomic_load(v), hot = In(in, ox, oy, ox + (x1 - x0 - 72) / 2 - 16, oy + 40), wait = atomic_load(&g_slotWait[SLOTS + o]);
-        if (hot && click) atomic_store(v, !on);
+        if (hot && click && fixed) Sfx(SFX_REFUSE);
+        else if (hot && click) atomic_store(v, !on);
         d->rect(ox, oy + 6, ox + 28, oy + 34, on ? C_GOLD : C_ROW, C_GOLD, 2);
         d->text(ox + 42, oy + 20, opts[o], 19, HF_FACE_BODY, HF_ALIGN_LEFT, hot ? C_GOLD : C_TEXT);
         if (on && wait > 0) { snprintf(line, sizeof line, "%d s", wait); d->text(ox + (x1 - x0 - 72) / 2 - 30, oy + 20, line, 16, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM); }
@@ -1209,6 +1214,7 @@ foot:
         static char say[140];
         if (atomic_exchange(&g_upSaid, 0)) { AcquireSRWLockShared(&g_upLock); memcpy(say, g_upSay, sizeof say); ReleaseSRWLockShared(&g_upLock); sayFor = 7; }
         if (sayFor > 0) { sayFor -= dt; d->text(x0 + 36, y1 - 18, say, 17, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD); }
+        else if (fixed && g_menuTab == 0) d->text(x0 + 36, y1 - 18, "Her stratagems are fixed for this mission: change them on your ship.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_GOLD);
         else d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click empties a slot. Tab changes page, Esc closes and saves. In co-op the host's picks are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
         if (UpOn())
         {
