@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.24.2"
+#define VERSION "0.24.3"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -80,7 +80,7 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_bunkerPose = 1.5f;
+static float s_bunkerPose = 0;   /* 0.24.3: no pose by default (nothing is seen of it: the seat does not pose a SEAF body) */
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 enum { MODE_SHINING, MODE_PLAIN, MODE_OFF, MODE_N };
@@ -461,6 +461,12 @@ static int BunkPress(uint32_t she, uint32_t button)
 {
     uintptr_t im = Pointer(game + 0x3326D68);
     uint8_t out[32] = {0};
+    /* 0.24.3 (Yui, with 0.24.2: "the door didn't open, prompt is gone still"). The runs side by side: the door
+     * answered in 0.23.0 (press, seat, mark taken, from a button nobody had been seated at) and in 0.24.0 (after her
+     * pose: let go, seat marked free, then the same), and not in 0.24.1 and 0.24.2, which pressed after her pose
+     * without marking the seat free first. A seat she has been put in at once and left stays held on the button's
+     * side, and the press then does nothing. So the seat is marked free before every press. */
+    SeatMark(button, 0, 0);
     if (im && hf->code_matches(game + 0x979570, "48 89 4C 24 08 53 56 57 41 54 41 55 41 56 48 83 EC 58"))
         ((void* (*)(uintptr_t, void*, uint32_t, uint32_t, uint32_t))(game + 0x979570))(im, out, button, she, 0);
     else Log("the bunker: the interaction request is not the reviewed code: she is seated without a press");
@@ -482,6 +488,13 @@ static void BunkLetGo(uint32_t she, int done)
      * is not seen to: it is opened here (game.dll+0x978610: the interactables, the button, its interaction 0, open) */
     {
         uintptr_t im = Pointer(game + 0x3326D68);
+        uintptr_t masks = im ? Pointer(im + 0x14078) : 0;
+        uint32_t idx = 0;
+        uint8_t held = 0, zero = 0;
+        /* 0.24.3: the call leaves an interactable alone while its "held" byte is set (the mask's +0xC), which her
+         * press sets and nothing of hers clears: cleared first when the door did not answer */
+        if (!done && masks && Lookup(im + 0x14050, g_herButton, 1048576, &idx) && idx < 2048 && ReadAt(masks + 0x10ull * idx + 0xC, &held, 1) && held)
+            Log("the bunker: button %u was left held by her press: its hold is cleared (%s)", g_herButton, hf->write(masks + 0x10ull * idx + 0xC, &zero, 1) ? "the write was REFUSED" : "written");
         if (im && g_herButton && hf->code_matches(game + 0x978610, "41 56 41 57 48 83 EC 28 3B 15"))
             ((void (*)(uintptr_t, uint32_t, uint32_t, uint8_t))(game + 0x978610))(im, g_herButton, 0, 1);
     }
@@ -543,6 +556,15 @@ static void BunkerFrame(void)
         if (d2 < best && !taken) { best = d2; other = g_bunk[k].e; }
     }
     if (!other) return;
+    if (s_bunkerPose < 0.05f)
+    {
+        int ok = BunkPress(she, other);
+        g_herButton = other;
+        g_bunkPhase = 2;
+        g_bunkAt = g_now;
+        Log("the bunker: Helldiver %u holds button %u: she presses the other one (entity %u, %.1f m from it): %s", by, held, other, (double)sqrtf(best), ok ? "pressed and seated" : "NOT seated");
+        return;
+    }
     if (SeatIn(she, other, 0)) { g_herButton = other; g_bunkPhase = 1; g_bunkAt = g_now; Log("the bunker: Helldiver %u holds button %u: she goes to the other one (entity %u, %.1f m from it) and puts her hand on it", by, held, other, (double)sqrtf(best)); }
     else { Log("the bunker: she could not be seated at button %u", other); next = g_now + 3; }
 }
