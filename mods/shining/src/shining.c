@@ -407,6 +407,7 @@ static void SeatPins(void)
         if (!hf->code_matches(game + k[i].at, k[i].bytes)) { Log("the seats: game.dll+0x%llX is not the reviewed code: she does not help with bunker doors", (unsigned long long)k[i].at); g_setEntering = NULL; return; }
         else *k[i].slot = (void*)(game + k[i].at);
     Log("the seats are ready (the game's seat code): she can take a bunker's second button");
+
 }
 /* seat a seater at once in a collection's seat; 0: not done */
 static int SeatIn(uint32_t who, uint32_t coll, uint32_t seat)
@@ -455,30 +456,7 @@ static int g_testSafe;
 static uint32_t g_herButton;
 static float Flat2(const float a[3], const float b[3]) { return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]); }
 static int BunkIndex(uint32_t e) { for (int k = 0; k < atomic_load(&g_bunkN) && k < 32; k++) if (g_bunk[k].e == e && g_bunk[k].res != BUNKER) return k; return -1; }
-/* 0.27.6 (Yui: "the 5 s limit is really narrow, extend that to 20 s if you can"). A bunker button is busy for a time
- * after it is pressed, and then lets its Helldiver go: a component of the button (its manager at game.dll+0x3326D40:
- * a map of entities at +0x20, 0x2C-byte instances at [+0x48]) holds the time left at +0x24, set from the button's own
- * settings when a stage of it starts (game.dll+0x99E1F0(manager, ?, entity, stage)). That call is watched: for a
- * bunker's button a time of 3 to 8 s is made bunker_hold s. What it was is logged, to see what the game sets. */
-typedef void (*ButtonStageFn)(uintptr_t mgr, uint64_t rdx, uint32_t entity, uint64_t stage);
-static ButtonStageFn s_buttonStage;
-static int g_bunkHoldLong;   /* the last hold was made longer */
-static void ButtonStageDetour(uintptr_t mgr, uint64_t rdx, uint32_t entity, uint64_t stage)
-{
-    uint32_t idx = 0;
-    uintptr_t inst;
-    float t = 0;
-    static int said;
-    s_buttonStage(mgr, rdx, entity, stage);
-    if (BunkIndex(entity) < 0 || !mgr || !Lookup(mgr + 0x20, entity, 1048576, &idx) || idx >= 65536 || !(inst = Pointer(mgr + 0x48)) || !ReadAt(inst + 0x2Cull * idx + 0x24, &t, 4)) return;
-    if (t >= 3.0f && t <= 8.0f && s_bunkerHold > t)
-    {
-        int refused = hf->write(inst + 0x2Cull * idx + 0x24, &s_bunkerHold, 4);
-        g_bunkHoldLong = !refused;
-        if (said < 12) { said++; Log("the bunker: button %u, stage %u: its %.1f s made %.0f s (%s)", entity, (unsigned)stage, (double)t, (double)s_bunkerHold, refused ? "the write was REFUSED" : "written"); }
-    }
-    else if (said < 12) { said++; Log("the bunker: button %u, stage %u: its time is %.2f s (left as it is)", entity, (unsigned)stage, (double)t); }
-}
+static int g_bunkHoldLong;   /* the hold in progress was made longer (BunkerFrame) */
 static int g_bunkPhase, g_bunkDone[32];
 static HfFn_UnitCrossfadeAnimation g_crossfade;
 static int g_bunkAnimSent, g_bunkJab;
@@ -526,6 +504,7 @@ static struct { atomic_uint ev, hers; _Atomic unsigned long long ms; } g_evRing[
 static atomic_uint g_evN, g_evUnit, g_evHerUnit;   /* 0.27.1: hers too, to see what the game sends her at the press */
 static uint64_t TriggerDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
 {
+
     uint32_t unit = atomic_load(&g_evUnit);
     uint32_t her = atomic_load(&g_evHerUnit);
     if ((unit && (uint32_t)a == unit) || (her && (uint32_t)a == her)) { unsigned n = atomic_fetch_add(&g_evN, 1) % 48; atomic_store(&g_evRing[n].ev, (uint32_t)b); atomic_store(&g_evRing[n].hers, her && (uint32_t)a == her); atomic_store(&g_evRing[n].ms, GetTickCount64()); }
@@ -544,6 +523,7 @@ static void EventWatch(uint32_t me, int holding)
         if (t && t >= x && t < x + xs) { hooked = hf->hook(self, t, (void*)TriggerDetour, (void**)&s_trigger) ? -1 : 1; Log("the Helldiver's animation events %s", hooked > 0 ? "are watched (for the bunker press)" : "could not be watched"); }
     }
     atomic_store(&g_evUnit, me ? UnitOf(me) : 0);
+
     if (holding && g_now > until) { told = atomic_load(&g_evN) > 48 ? atomic_load(&g_evN) - 48 : 0; Log("a Helldiver holds a bunker button: its body's animation events, the last ones and those to come:"); }
     if (holding) until = g_now + 4;
     if (g_now > until) return;
@@ -714,25 +694,29 @@ static void BunkerFrame(void)
     }
     atomic_store(&g_evHerUnit, she ? UnitOf(she) : 0);
     { uint32_t me = atomic_load(&g_avatar); EventWatch(me, me && SeatOf(me) && BunkIndex(SeatOf(me)) >= 0); }
-    /* 0.27.7: 0.27.6's watch of the call that sets a button's time never saw a bunker button (no line in Yui's log), so
-     * the time is read where it is kept instead, while a Helldiver holds a button: logged as it changes, and a time of
-     * 3 to 8 s is made bunker_hold s once a hold. */
+    /* 0.27.8 (Yui: "the 5 s doesn't [work]"). What lets a Helldiver go after 5 s is the button's own behaviour (149):
+     * its record (the BehaviourManager's, 0x1F8 bytes) is in stage 4 while the button is held, with the time the stage
+     * began at +0x180 (the game's clock, game.dll+0x3326348's +0x18, in millionths of a second), and 5 s on it sends
+     * every seater of the button "rpc_panic_exit" (found by watching the seat code: the Helldiver leaves by that
+     * message's handler 5.0 s after the press, whatever the E key does; behaviours send it through game.dll+0x4C6680).
+     * The stage's start is moved bunker_hold - 5 s later, once a press, so the 5 s end bunker_hold s after it. */
     {
-        static uint32_t was; static float last = -99; static int raised;
+        static uint32_t was; static int raised;
         uint32_t me = atomic_load(&g_avatar), b = me ? SeatOf(me) : 0, idx = 0;
-        uintptr_t mgr = Pointer(game + 0x3326D40), inst = mgr ? Pointer(mgr + 0x48) : 0;
-        float t = 0;
+        uintptr_t bm = Pointer(game + 0x3326740), recs = bm ? Pointer(bm + 0x60) : 0, clk = Pointer(game + 0x3326348);
+        uint32_t w[3] = {0};
+        uint64_t began = 0, now = 0;
         if (!b || BunkIndex(b) < 0) { was = 0; g_bunkHoldLong = 0; }
-        else if (inst && Lookup(mgr + 0x20, b, 1048576, &idx) && idx < 65536 && ReadAt(inst + 0x2Cull * idx + 0x24, &t, 4))
+        else
         {
-            if (was != b) { was = b; last = -99; raised = 0; }
-            if (t > last + 0.01f || t < last - 0.9f) { Log("the bunker: the held button %u: its time reads %.2f s", b, (double)t); last = t; }
-            if (!raised && s_bunkerHold > 5.5f && t >= 3.0f && t <= 8.0f)
+            if (was != b) { was = b; raised = 0; }
+            if (!raised && s_bunkerHold > 5.5f && recs && clk && Lookup(bm + 0x40, b, 1048576, &idx) && ReadAt(recs + 0x1F8ull * idx, w, sizeof w) && w[0] == 149 && w[2] == 4
+                && ReadAt(recs + 0x1F8ull * idx + 0x180, &began, 8) && ReadAt(clk + 0x18, &now, 8) && began && now >= began && now - began < 3000000ull)
             {
+                uint64_t later = began + (uint64_t)((double)(s_bunkerHold - 5.0f) * 1e6);
                 raised = 1;
-                g_bunkHoldLong = !hf->write(inst + 0x2Cull * idx + 0x24, &s_bunkerHold, 4);
-                Log("the bunker: the held button %u: its %.1f s made %.0f s (%s)", b, (double)t, (double)s_bunkerHold, g_bunkHoldLong ? "written" : "the write was REFUSED");
-                last = s_bunkerHold;
+                g_bunkHoldLong = !hf->write(recs + 0x1F8ull * idx + 0x180, &later, 8);
+                Log("the bunker: the held button %u: its hold began %.2f s ago; its 5 s now end %.0f s after the press (%s)", b, (double)(now - began) / 1e6, (double)s_bunkerHold, g_bunkHoldLong ? "written" : "the write was REFUSED");
             }
         }
     }
@@ -1871,11 +1855,6 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     else Log("the HUD's stratagem entry is not the reviewed code: Reinforce stays as the game shows it");
     SeatPins();
     WbHideInstall();
-    if (s_bunkerHold > 5.5f)
-    {
-        int bad = !hf->code_matches(game + 0x99E1F0, "40 53 56 41 54 48 83 EC 30 44 3B 05") || hf->hook(self, game + 0x99E1F0, (void*)ButtonStageDetour, (void**)&s_buttonStage);
-        Log("the bunker: a button's hold %s", bad ? "is NOT made longer (its code is not the reviewed one, or the hook was refused)" : "is watched to be made longer (bunker_hold)");
-    }
     g_crossfade = hf_fn_UnitCrossfadeAnimation(self);
     if (!g_crossfade && hf->code_matches(exe + 0x200D80, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 81 EC 90 00 00")) g_crossfade = (HfFn_UnitCrossfadeAnimation)(exe + 0x200D80);
     if (!g_crossfade) Log("the engine's crossfade is not here: no live animations on her");
