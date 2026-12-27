@@ -35,13 +35,14 @@ static const char kHudXaml[] =
     "<TextBlock x:Name=\"Stims\" Text=\"STIMS FULL\" Style=\"{StaticResource Body_Medium}\" FontSize=\"13\" Foreground=\"#B0EDEDED\" Margin=\"14,0,0,0\" VerticalAlignment=\"Center\"/>"
     "</StackPanel></Border>"
     "</Grid></Viewbox></Grid>";
+static int g_sqOn;
 static int g_hudScreen = -1, g_hudBar = -1, g_hudDown = -1;
 
 /* Game thread, each frame: her panel while she is in the mission */
 static void HudFrame(int inMission)
 {
     uint32_t she = atomic_load(&g_she);
-    int on = i_hud && inMission && she && g_sheMax > 0 && hf->ui_open && hf->ui_set && hf->ui_close;
+    int on = i_hud && !g_sqOn && inMission && she && g_sheMax > 0 && hf->ui_open && hf->ui_set && hf->ui_close;   /* 0.32.0: only when the game's own squad list cannot show her (squad.h) */
     if (!on)
     {
         if (g_hudScreen >= 0) { hf->ui_close(self, g_hudScreen); g_hudScreen = -1; }
