@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.24.0"
+#define VERSION "0.24.1"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -464,15 +464,15 @@ static int BunkPress(uint32_t she, uint32_t button)
     if (im && hf->code_matches(game + 0x979570, "48 89 4C 24 08 53 56 57 41 54 41 55 41 56 48 83 EC 58"))
         ((void* (*)(uintptr_t, void*, uint32_t, uint32_t, uint32_t))(game + 0x979570))(im, out, button, she, 0);
     else Log("the bunker: the interaction request is not the reviewed code: she is seated without a press");
-    if (!SeatIn(she, button, 0)) return 0;
-    SeatMark(button, 0, 1);
-    return 1;
+    /* 0.24.1: her seat is no longer marked taken or free by the mod (0.22.0's idea, never shown to be needed): 0.24.0
+     * marked it free up to three times for one taken, against the game's own count, and the game then crashed with a
+     * damaged heap on the way back to the ship (Yui: "crashed when going back to the ship"). Unproven as the cause. */
+    return SeatIn(she, button, 0);
 }
 static void BunkLetGo(uint32_t she, int done)
 {
     int k = BunkIndex(g_herButton);
     if (she && SeatOf(she) == g_herButton && g_seaterLeave) g_seaterLeave((void*)Pointer(game + 0x3326D78), she);
-    SeatMark(g_herButton, 0, 0);
     if (done && k >= 0) g_bunkDone[k] = 1;
     g_herButton = 0;
     g_bunkPhase = 0;
@@ -502,7 +502,6 @@ static void BunkerFrame(void)
         if (g_now - g_bunkAt < s_bunkerPose) return;
         uint32_t button = g_herButton;
         if (g_seaterLeave) g_seaterLeave((void*)Pointer(game + 0x3326D78), she);
-        SeatMark(button, 0, 0);
         int ok = BunkPress(she, button);
         g_bunkPhase = 2;
         g_bunkAt = g_now;
