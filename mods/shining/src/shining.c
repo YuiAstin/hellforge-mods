@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.25.1"
+#define VERSION "0.26.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -80,7 +80,7 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_bunkerPose = 1.8f, s_bunkerStand = 0.9f;
+static float s_bunkerPose = 1.0f, s_bunkerStand = 0.9f, s_bunkerHands = 1;
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 enum { MODE_SHINING, MODE_PLAIN, MODE_OFF, MODE_N };
@@ -200,7 +200,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 1}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -454,6 +454,9 @@ static uint32_t g_herButton;
 static float Flat2(const float a[3], const float b[3]) { return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]); }
 static int BunkIndex(uint32_t e) { for (int k = 0; k < atomic_load(&g_bunkN) && k < 32; k++) if (g_bunk[k].e == e && g_bunk[k].res != BUNKER) return k; return -1; }
 static int g_bunkPhase, g_bunkDone[32];
+static int g_bunkAnimSent;
+static double g_bunkAt;
+static float g_bunkSpot[3], g_bunkOut[3];
 /* 0.25.0 (Yui: "maybe we can look into the live copy to backport the pose"). Nothing needs bringing over: the SEAF
  * soldier's own state machine in this build already has the Helldiver's three interaction events (read from the
  * game's archives on Yui's PC, this build's and the live one's alike: interact, interact_loop, interact_exit among
@@ -469,6 +472,40 @@ static int g_bunkPhase, g_bunkDone[32];
  * E86F3C8C), which her state machine has too, and "equip_weapon" is in it for the weapon coming back. */
 #define ANIM_BUTTON 0xE86F3C8Cu
 #define ANIM_EQUIP 0x7B7F267Cu
+/* 0.26.0: what a Helldiver's own body is sent while it presses a bunker button, so her press can be the same events
+ * and not a guess (0.25.1's guess was a climb: Yui: "she did a weird climbing animation"). The engine's animation
+ * event call (its unit table's +0x370, as Blaze hooks it) is watched for the local Helldiver's unit: the last 48
+ * events are kept and written to the log when a button is held, and for 4 s after. */
+typedef uint64_t (*Fn4)(uint64_t a, uint64_t b, uint64_t c, uint64_t d);
+static Fn4 s_trigger;
+static struct { atomic_uint ev; _Atomic unsigned long long ms; } g_evRing[48];
+static atomic_uint g_evN, g_evUnit;
+static uint64_t TriggerDetour(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
+{
+    uint32_t unit = atomic_load(&g_evUnit);
+    if (unit && (uint32_t)a == unit) { unsigned n = atomic_fetch_add(&g_evN, 1) % 48; atomic_store(&g_evRing[n].ev, (uint32_t)b); atomic_store(&g_evRing[n].ms, GetTickCount64()); }
+    return s_trigger(a, b, c, d);
+}
+static void EventWatch(uint32_t me, int holding)
+{
+    static int hooked;
+    static double next, until;
+    static unsigned told;
+    if (!hooked && g_now >= next)
+    {
+        size_t xs = 0;
+        uintptr_t x = hf->module_base("helldivers2.exe", &xs), g = Pointer(game + 0x3326308), unitApi = g ? Pointer(g + 0x18) : 0, t = unitApi ? Pointer(unitApi + 0x370) : 0;
+        next = g_now + 2;
+        if (t && t >= x && t < x + xs) { hooked = hf->hook(self, t, (void*)TriggerDetour, (void**)&s_trigger) ? -1 : 1; Log("the Helldiver's animation events %s", hooked > 0 ? "are watched (for the bunker press)" : "could not be watched"); }
+    }
+    atomic_store(&g_evUnit, me ? UnitOf(me) : 0);
+    if (holding && g_now > until) { told = atomic_load(&g_evN) > 48 ? atomic_load(&g_evN) - 48 : 0; Log("a Helldiver holds a bunker button: its body's animation events, the last ones and those to come:"); }
+    if (holding) until = g_now + 4;
+    if (g_now > until) return;
+    unsigned long long now = GetTickCount64();
+    for (unsigned n = atomic_load(&g_evN); told < n; told++)
+        Log("  Helldiver animation event %08x, %.1f s ago", atomic_load(&g_evRing[told % 48].ev), (double)(now - atomic_load(&g_evRing[told % 48].ms)) / 1000);
+}
 static struct { double at; uint32_t e, event; const char* what; } g_animLater[4];
 static void AnimLater(uint32_t e, uint32_t event, double at, const char* what)
 {
@@ -483,6 +520,18 @@ static int SendAnim(uint32_t entity, uint32_t event)
     if (!anim || !mgr || !entity) return 0;
     anim(mgr, entity, event, 0, 1);
     return 1;
+}
+/* her weapon back in her hands after the press. 0.25.1's "equip_weapon" alone, 0.7 s after "interact_exit", did not
+ * bring it (Yui: "she didn't draw her gun afterward"), so the other two of her state machine's events that could are
+ * sent after it, a second apart: the log's times against what is seen say which one does it. */
+static void BunkArms(uint32_t she)
+{
+    if (!g_bunkAnimSent) return;
+    SendAnim(she, ANIM_INTERACT_EXIT);
+    AnimLater(she, ANIM_EQUIP, g_now + 0.8, "her weapon back: equip_weapon");
+    AnimLater(she, 0xF163D17Bu, g_now + 1.8, "her weapon back: stim_pistol");
+    AnimLater(she, 0x29504328u, g_now + 2.8, "her weapon back: emote_equip");
+    g_bunkAnimSent = 0;
 }
 /* where she stands for a button: bunker_stand m out from it, on the door's side (the way from the bunker's middle to
  * the point between its two buttons), at the bunker's own height */
@@ -501,11 +550,10 @@ static int BunkSpot(uint32_t button, uint32_t other, float spot[3], float face[3
     float fx = (b[0] + o[0]) / 2 - c[0], fy = (b[1] + o[1]) / 2 - c[1], n = sqrtf(fx * fx + fy * fy);
     if (n < 0.3f) return 0;
     spot[0] = b[0] + fx / n * s_bunkerStand; spot[1] = b[1] + fy / n * s_bunkerStand; spot[2] = c[2] + 0.3f;
-    face[0] = b[0] + fx / n * 0.35f; face[1] = b[1] + fy / n * 0.35f; face[2] = c[2] + 0.3f;
+    face[0] = b[0] + fx / n * (s_bunkerStand + 1.3f); face[1] = b[1] + fy / n * (s_bunkerStand + 1.3f); face[2] = c[2] + 0.3f;   /* the point further out she comes in from */
     return 1;
 }
-static double g_bunkAt;
-static int g_bunkAnimSent;
+
 /* her press as a Helldiver's is asked for (0.23.0: the button's own flow event goes to its unit with who did it), then
  * she is seated and her seat marked taken */
 static int BunkPress(uint32_t she, uint32_t button)
@@ -578,10 +626,35 @@ static void BunkerFrame(void)
         uint32_t e = atomic_load(&g_divers[i].e), c = e ? SeatOf(e) : 0;
         if (c && c != g_herButton && BunkIndex(c) >= 0) { held = c; by = e; }
     }
+    { uint32_t me = atomic_load(&g_avatar); EventWatch(me, me && SeatOf(me) && BunkIndex(SeatOf(me)) >= 0); }
+    /* 0.26.0 (Yui: "should send her to a point right in front of the button on the navmesh and have her stay there;
+     * the AI trying to walk somewhere else probably overrides the animation"): she walks there by the game's own
+     * walk order, first to a point bunker_stand + 1.3 m out and then in, so she arrives going toward the panel, and
+     * the order is repeated while she is at it so nothing else walks her off. Put there only if she is late. */
+    if (g_bunkPhase == 3 || g_bunkPhase == 4)
+    {
+        float d2 = Flat2(g_shePos, g_bunkPhase == 3 ? g_bunkOut : g_bunkSpot);
+        double took = g_now - g_bunkAt;
+        if (!held) { Log("the bunker: the other button was let go while she walked to hers"); BunkLetGo(she, 0); next = g_now + 1; return; }
+        if (g_setDest) g_setDest(NULL, she, g_bunkPhase == 3 ? g_bunkOut : g_bunkSpot);
+        if (g_bunkPhase == 3 && (d2 < 1.0f * 1.0f || took > 1.4)) { g_bunkPhase = 4; g_bunkAt = g_now; return; }
+        if (g_bunkPhase == 4 && (d2 < 0.45f * 0.45f || took > 1.1))
+        {
+            float zero[3] = {0, 0, 0};
+            int late = d2 > 1.0f * 1.0f;
+            if (late && g_setPosition) { g_setPosition(NULL, she, g_bunkSpot); if (g_setVelocity) g_setVelocity(NULL, she, zero); }
+            Log("the bunker: she is at her button (%.1f m from her place%s)", (double)sqrtf(d2), late ? ": late, so put there" : "");
+            g_bunkPhase = 1;
+            g_bunkAt = g_now;
+            g_bunkAnimSent = 0;
+        }
+        return;
+    }
+    if (g_bunkPhase == 1 && g_setDest) g_setDest(NULL, she, g_bunkSpot);
     if (g_bunkPhase == 1)
     {
-        if (!held) { Log("the bunker: the other button was let go before her press: she steps back (entity %u)", g_herButton); SendAnim(she, ANIM_INTERACT_EXIT); AnimLater(she, ANIM_EQUIP, g_now + 0.7, "her weapon comes back"); BunkLetGo(she, 0); next = g_now + 1; return; }
-        if (!g_bunkAnimSent && g_now - g_bunkAt >= s_bunkerPose * 0.25f) { g_bunkAnimSent = 1; Log("the bunker: her hands are freed (the \"interact\" animation event: %s)", SendAnim(she, ANIM_INTERACT) ? "sent" : "NOT sent"); AnimLater(she, ANIM_BUTTON, g_now + s_bunkerPose * 0.35f, "her hand goes to the panel"); }
+        if (!held) { Log("the bunker: the other button was let go before her press: she steps back (entity %u)", g_herButton); BunkArms(she); BunkLetGo(she, 0); next = g_now + 1; return; }
+        if (!g_bunkAnimSent && s_bunkerHands > 0.5f && g_now - g_bunkAt >= s_bunkerPose * 0.25f) { g_bunkAnimSent = 1; Log("the bunker: her hands are freed (the \"interact\" animation event: %s)", SendAnim(she, ANIM_INTERACT) ? "sent" : "NOT sent"); }
         if (g_now - g_bunkAt < s_bunkerPose) return;
         uint32_t button = g_herButton;
         int ok = BunkPress(she, button);
@@ -595,8 +668,7 @@ static void BunkerFrame(void)
         if (g_now - g_bunkAt < 1.2 && SeatOf(she) == g_herButton) return;
         int answered = SeatOf(she) != g_herButton;
         Log("the bunker: her press is done (%.1f s): %s", g_now - g_bunkAt, answered ? "the game let her go, so the door answered: this bunker is left alone now" : "she is still at her button, so the door did not answer: she lets go and may try again");
-        SendAnim(she, ANIM_INTERACT_EXIT);
-        AnimLater(she, ANIM_EQUIP, g_now + 0.7, "her weapon comes back");
+        BunkArms(she);
         BunkLetGo(she, answered);
         next = g_now + 2;
         return;
@@ -625,19 +697,13 @@ static void BunkerFrame(void)
         return;
     }
     {
-        float spot[3], face[3], zero[3] = {0, 0, 0};
-        int placed = BunkSpot(other, held, spot, face) && g_setPosition;
-        if (placed)
-        {
-            g_setPosition(NULL, she, spot);
-            if (g_setVelocity) g_setVelocity(NULL, she, zero);
-            if (g_setDest) g_setDest(NULL, she, face);   /* a step toward the panel turns her to it */
-        }
+        int known = BunkSpot(other, held, g_bunkSpot, g_bunkOut);
         g_herButton = other;
-        g_bunkPhase = 1;
+        g_bunkPhase = known && g_setDest ? 3 : 1;
         g_bunkAt = g_now;
         g_bunkAnimSent = 0;
-        Log("the bunker: Helldiver %u holds button %u: she goes to the other one (entity %u, %.1f m from it): %s", by, held, other, (double)sqrtf(best), placed ? "stood in front of it" : "NOT placed (the bunker's place is unknown): she presses from where she is");
+        if (!known) memcpy(g_bunkSpot, g_shePos, 12);
+        Log("the bunker: Helldiver %u holds button %u: she goes to the other one (entity %u, %.1f m from it): %s", by, held, other, (double)sqrtf(best), known ? "walking to her place in front of it" : "its place is unknown: she presses from where she is");
     }
 }
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
