@@ -205,6 +205,12 @@ KB_FN int ParseKey(const char* text, Key* out)
     Key k = {0, 0, ""};
     char buf[64];
     snprintf(buf, sizeof buf, "%s", text);
+    /* "none": no key at all (a key a kit leaves unbound until the player gives it one) */
+    {
+        const char* a = buf;
+        while (*a == ' ' || *a == '\t') a++;
+        if (!_strnicmp(a, "none", 4) && (a[4] == 0 || a[4] == ' ' || a[4] == '\t' || a[4] == '\r' || a[4] == '\n')) { snprintf(k.label, sizeof k.label, "None"); *out = k; return 1; }
+    }
     for (char* tok = strtok(buf, "+ \t\r\n"); tok; tok = strtok(NULL, "+ \t\r\n"))
     {
         char t[24];
