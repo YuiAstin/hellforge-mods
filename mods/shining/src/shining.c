@@ -81,7 +81,7 @@ static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBo
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
 static float s_ledgerHidden = 1;   /* wbpay.h */
-static float s_bunkerPose = 2.5f, s_bunkerAiPause = 1, s_bunkerWalk = 15, s_bunkerRelease = 0.15f, s_bunkerStand = 0.9f, s_bunkerHands = 2, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
+static float s_bunkerPose = 2.5f, s_bunkerAiPause = 1, s_bunkerWalk = 15, s_bunkerRelease = 0.3f, s_bunkerStand = 0.9f, s_bunkerHands = 2, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 enum { MODE_SHINING, MODE_PLAIN, MODE_OFF, MODE_N };
@@ -464,6 +464,8 @@ static int g_bunkAnimSent, g_bunkJab;
 #define CLIP_BUTTON_HOLD 0x306E62D4F1106A69ull
 #define ANIM_IDLE 0xFF6F5373u
 static int g_bunkClip;
+static double g_bunkHoldAt;
+static float g_bunkPoseFor = 1.6f;
 static double g_bunkAt;
 static float g_bunkSpot[3], g_bunkOut[3];
 /* 0.25.0 (Yui: "maybe we can look into the live copy to backport the pose"). Nothing needs bringing over: the SEAF
@@ -691,6 +693,13 @@ static void BunkerFrame(void)
             if (late && g_setPosition) { g_setPosition(NULL, she, g_bunkSpot); if (g_setVelocity) g_setVelocity(NULL, she, zero); }
             Log("the bunker: she is at her button (%.1f m from her place%s)", (double)sqrtf(d2), late ? ": late, so put there" : "");
             g_bunkPhase = 1;
+            /* 0.27.5: the game lets a Helldiver hold a bunker button for about 5 s and then lets go (the log: 4.1 to
+             * 5.1 s from "cache_button_hold" to "cache_button_release"), so her press must come inside that. 0.27.4's
+             * fixed 2.5 s after a 3 s walk came too late (Yui: "the button press works inconsistently"). Her time at
+             * the button is now what is left of 4.4 s from the hold's start, at most bunker_pose and at least 1 s. */
+            g_bunkPoseFor = (float)(g_bunkHoldAt + 4.4 - g_now);
+            if (g_bunkPoseFor > s_bunkerPose) g_bunkPoseFor = s_bunkerPose;
+            if (g_bunkPoseFor < 1.0f) g_bunkPoseFor = s_bunkerPose < 1.0f ? s_bunkerPose : 1.0f;
             g_bunkAt = g_now;
             g_bunkAnimSent = 0;
             g_bunkJab = 0;
@@ -712,16 +721,16 @@ static void BunkerFrame(void)
              * clip. Now she is given back bunker_release s before the press. */
             /* 0.27.4 (Yui: "the button engages too soon, so it lets go before the hand can fully extend"): 0.27.1 to 0.27.3 took her hand
              * off 1.3 s after the reach began and pressed at 1.6 s. Now 2.35 s and 2.5 s. */
-            else if (g_bunkClip == 2 && g_now - g_bunkAt >= s_bunkerPose - s_bunkerRelease) { g_bunkClip = 3; Log("the bunker: her hand comes off the button before the press (the \"idle\" animation event: %s)", SendAnim(she, ANIM_IDLE) ? "sent" : "NOT sent"); }
+            else if (g_bunkClip == 2 && g_now - g_bunkAt >= g_bunkPoseFor - s_bunkerRelease) { g_bunkClip = 3; Log("the bunker: her hand comes off the button before the press (the \"idle\" animation event: %s)", SendAnim(she, ANIM_IDLE) ? "sent" : "NOT sent"); }
         }
-        if (!g_bunkJab && s_bunkerHands < 0.5f && s_bunkerJab > 0.5f && g_now - g_bunkAt >= s_bunkerPose - s_bunkerJabLead) { g_bunkJab = 1; Log("the bunker: her jab at the panel (the \"stim_melee\" animation event: %s)", SendAnim(she, ANIM_STIM_JAB) ? "sent" : "NOT sent"); }
-        if (!g_bunkAnimSent && s_bunkerHands > 0.5f && s_bunkerHands < 1.5f && g_now - g_bunkAt >= s_bunkerPose * 0.25f) { g_bunkAnimSent = 1; Log("the bunker: her hands are freed (the \"interact\" animation event: %s)", SendAnim(she, ANIM_INTERACT) ? "sent" : "NOT sent"); }
-        if (g_now - g_bunkAt < s_bunkerPose) return;
+        if (!g_bunkJab && s_bunkerHands < 0.5f && s_bunkerJab > 0.5f && g_now - g_bunkAt >= g_bunkPoseFor - s_bunkerJabLead) { g_bunkJab = 1; Log("the bunker: her jab at the panel (the \"stim_melee\" animation event: %s)", SendAnim(she, ANIM_STIM_JAB) ? "sent" : "NOT sent"); }
+        if (!g_bunkAnimSent && s_bunkerHands > 0.5f && s_bunkerHands < 1.5f && g_now - g_bunkAt >= g_bunkPoseFor * 0.25f) { g_bunkAnimSent = 1; Log("the bunker: her hands are freed (the \"interact\" animation event: %s)", SendAnim(she, ANIM_INTERACT) ? "sent" : "NOT sent"); }
+        if (g_now - g_bunkAt < g_bunkPoseFor) return;
         uint32_t button = g_herButton;
         int ok = BunkPress(she, button);
         g_bunkPhase = 2;
         g_bunkAt = g_now;
-        Log("the bunker: she presses her button (entity %u) after %.1f s at it: %s", button, (double)s_bunkerPose, ok ? "pressed and seated" : "NOT seated");
+        Log("the bunker: she presses her button (entity %u) after %.1f s at it: %s", button, (double)g_bunkPoseFor, ok ? "pressed and seated" : "NOT seated");
         return;
     }
     if (g_bunkPhase == 2)
@@ -765,6 +774,8 @@ static void BunkerFrame(void)
         g_bunkAnimSent = 0;
         g_bunkJab = 0;
         if (!known) memcpy(g_bunkSpot, g_shePos, 12);
+        g_bunkHoldAt = g_now;
+        g_bunkPoseFor = s_bunkerPose < 2.0f ? s_bunkerPose : 2.0f;   /* when she does not walk: phase 1 at once */
         Log("the bunker: Helldiver %u holds button %u: she goes to the other one (entity %u, %.1f m from it): %s", by, held, other, (double)sqrtf(best), known ? "walking to her place in front of it" : "its place is unknown: she presses from where she is");
     }
 }
