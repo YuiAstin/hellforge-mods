@@ -81,6 +81,7 @@ static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBo
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
 static float s_ledgerHidden = 1;   /* wbpay.h */
+static float s_bunkerHold = 20;
 static float s_bunkerPose = 2.5f, s_bunkerAiPause = 1, s_bunkerWalk = 15, s_bunkerRelease = 0.3f, s_bunkerStand = 0.9f, s_bunkerHands = 2, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
@@ -201,7 +202,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_release", &s_bunkerRelease, 0, 0, 2}, {"bunker_ai_pause", &s_bunkerAiPause, 0, 0, 1}, {"bunker_walk", &s_bunkerWalk, 0, 1, 60}, {"ledger_hidden", &s_ledgerHidden, 0, 0, 1}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 2}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_release", &s_bunkerRelease, 0, 0, 2}, {"bunker_ai_pause", &s_bunkerAiPause, 0, 0, 1}, {"bunker_walk", &s_bunkerWalk, 0, 1, 60}, {"bunker_hold", &s_bunkerHold, 0, 0, 120}, {"ledger_hidden", &s_ledgerHidden, 0, 0, 1}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 2}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -454,6 +455,30 @@ static int g_testSafe;
 static uint32_t g_herButton;
 static float Flat2(const float a[3], const float b[3]) { return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]); }
 static int BunkIndex(uint32_t e) { for (int k = 0; k < atomic_load(&g_bunkN) && k < 32; k++) if (g_bunk[k].e == e && g_bunk[k].res != BUNKER) return k; return -1; }
+/* 0.27.6 (Yui: "the 5 s limit is really narrow, extend that to 20 s if you can"). A bunker button is busy for a time
+ * after it is pressed, and then lets its Helldiver go: a component of the button (its manager at game.dll+0x3326D40:
+ * a map of entities at +0x20, 0x2C-byte instances at [+0x48]) holds the time left at +0x24, set from the button's own
+ * settings when a stage of it starts (game.dll+0x99E1F0(manager, ?, entity, stage)). That call is watched: for a
+ * bunker's button a time of 3 to 8 s is made bunker_hold s. What it was is logged, to see what the game sets. */
+typedef void (*ButtonStageFn)(uintptr_t mgr, uint64_t rdx, uint32_t entity, uint64_t stage);
+static ButtonStageFn s_buttonStage;
+static int g_bunkHoldLong;   /* the last hold was made longer */
+static void ButtonStageDetour(uintptr_t mgr, uint64_t rdx, uint32_t entity, uint64_t stage)
+{
+    uint32_t idx = 0;
+    uintptr_t inst;
+    float t = 0;
+    static int said;
+    s_buttonStage(mgr, rdx, entity, stage);
+    if (BunkIndex(entity) < 0 || !mgr || !Lookup(mgr + 0x20, entity, 1048576, &idx) || idx >= 65536 || !(inst = Pointer(mgr + 0x48)) || !ReadAt(inst + 0x2Cull * idx + 0x24, &t, 4)) return;
+    if (t >= 3.0f && t <= 8.0f && s_bunkerHold > t)
+    {
+        int refused = hf->write(inst + 0x2Cull * idx + 0x24, &s_bunkerHold, 4);
+        g_bunkHoldLong = !refused;
+        if (said < 12) { said++; Log("the bunker: button %u, stage %u: its %.1f s made %.0f s (%s)", entity, (unsigned)stage, (double)t, (double)s_bunkerHold, refused ? "the write was REFUSED" : "written"); }
+    }
+    else if (said < 12) { said++; Log("the bunker: button %u, stage %u: its time is %.2f s (left as it is)", entity, (unsigned)stage, (double)t); }
+}
 static int g_bunkPhase, g_bunkDone[32];
 static HfFn_UnitCrossfadeAnimation g_crossfade;
 static int g_bunkAnimSent, g_bunkJab;
@@ -697,7 +722,7 @@ static void BunkerFrame(void)
              * 5.1 s from "cache_button_hold" to "cache_button_release"), so her press must come inside that. 0.27.4's
              * fixed 2.5 s after a 3 s walk came too late (Yui: "the button press works inconsistently"). Her time at
              * the button is now what is left of 4.4 s from the hold's start, at most bunker_pose and at least 1 s. */
-            g_bunkPoseFor = (float)(g_bunkHoldAt + 4.4 - g_now);
+            g_bunkPoseFor = (float)(g_bunkHoldAt + (g_bunkHoldLong ? (double)s_bunkerHold - 0.6 : 4.4) - g_now);   /* 0.27.6: the longer hold when the button took it */
             if (g_bunkPoseFor > s_bunkerPose) g_bunkPoseFor = s_bunkerPose;
             if (g_bunkPoseFor < 1.0f) g_bunkPoseFor = s_bunkerPose < 1.0f ? s_bunkerPose : 1.0f;
             g_bunkAt = g_now;
@@ -1810,6 +1835,11 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     else Log("the HUD's stratagem entry is not the reviewed code: Reinforce stays as the game shows it");
     SeatPins();
     WbHideInstall();
+    if (s_bunkerHold > 5.5f)
+    {
+        int bad = !hf->code_matches(game + 0x99E1F0, "40 53 56 41 54 48 83 EC 30 44 3B 05") || hf->hook(self, game + 0x99E1F0, (void*)ButtonStageDetour, (void**)&s_buttonStage);
+        Log("the bunker: a button's hold %s", bad ? "is NOT made longer (its code is not the reviewed one, or the hook was refused)" : "is watched to be made longer (bunker_hold)");
+    }
     g_crossfade = hf_fn_UnitCrossfadeAnimation(self);
     if (!g_crossfade && hf->code_matches(exe + 0x200D80, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 41 56 41 57 48 81 EC 90 00 00")) g_crossfade = (HfFn_UnitCrossfadeAnimation)(exe + 0x200D80);
     if (!g_crossfade) Log("the engine's crossfade is not here: no live animations on her");
