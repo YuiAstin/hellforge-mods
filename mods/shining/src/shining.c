@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.22.0"
+#define VERSION "0.23.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -489,6 +489,18 @@ static void BunkerFrame(void)
         if (d2 < best && !taken) { best = d2; other = g_bunk[k].e; }
     }
     if (!other) return;
+    /* 0.23.0: the press itself. From Yui's private dump (offsets only): an interaction that goes through
+     * (game.dll+0x97C2D0) sends the interactable's own flow event to its unit with who did it, which is what a
+     * button's light and the door answer to; seating alone (0.22.0) sent none. So her press is asked for as a
+     * Helldiver's is (game.dll+0x979570: the interactables, a 24-byte answer, the button, who, its interaction 0),
+     * and then she is seated, since her own body never walks the press through. */
+    {
+        uintptr_t im = Pointer(game + 0x3326D68);
+        uint8_t out[32] = {0};
+        if (im && hf->code_matches(game + 0x979570, "48 89 4C 24 08 53 56 57 41 54 41 55 41 56 48 83 EC 58"))
+            ((void* (*)(uintptr_t, void*, uint32_t, uint32_t, uint32_t))(game + 0x979570))(im, out, other, she, 0);
+        else Log("the bunker: the interaction request is not the reviewed code: she is seated without a press");
+    }
     if (SeatIn(she, other, 0)) { g_herButton = other; SeatMark(other, 0, 1); Log("the bunker: Helldiver %u holds button %u: she takes the other one (entity %u, %.1f m from it)", by, held, other, (double)sqrtf(best)); }
     else { Log("the bunker: she could not be seated at button %u", other); next = g_now + 3; }
 }
