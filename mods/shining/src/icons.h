@@ -298,6 +298,7 @@ static int CurrencyIcons(int last)
     if (have == 5 || last) Log("icons: %d of the 5 currency icons drawn from the game's own dictionaries%s", have, have == 5 ? "" : ": the others show as words");
     return have == 5;
 }
+#include "icontex.h"
 /* Game thread, once the game's UI resources are in: 1 done (with or without icons), 0 ask again. */
 static int IconsLoad(void)
 {
@@ -310,9 +311,30 @@ static int IconsLoad(void)
     char lacking[600];
     size_t nl = 0;
     lacking[0] = 0;
+    int textured = 0;
+    unsigned long long t0 = GetTickCount64();
+    /* 0.29.0: the picker's own texture first, for every stratagem her screen lists; the vector drawing only where it
+     * is not there (a mod's stratagem, another game build) */
+    for (int i = 0; i < NSTRAT; i++)
+    {
+        static const uint8_t kSection[5][3] = {{0xCC, 0x58, 0x48}, {0xCC, 0xBD, 0x66}, {0x45, 0xAC, 0xC8}, {0x66, 0x94, 0x50}, {0xCC, 0xBD, 0x66}};   /* offensive, mission, supply, defensive, special */
+        uint32_t type = (uint32_t)kStrats[i].type, hud = 0;
+        uintptr_t row = type && type < 1200 ? Pointer(game + ROWS + (uintptr_t)type * 8) : 0;
+        uint64_t icon = 0;
+        uint8_t* px;
+        if (g_stGroup[i] == G_NONE || !row || !ReadAt(row + 0xB0, &icon, 8) || !icon || !ReadAt(row + 0xB8, &hud, 4)) continue;
+        if (!(px = (uint8_t*)malloc(ICON * ICON * 4))) break;
+        if (!TxIcon(icon, kSection[hud < 5 ? hud : 4], px)) { free(px); continue; }
+        g_iconPx[i] = px;
+        atomic_store(&g_iconReady[i], 1);
+        textured++;
+    }
+    Log("icons: the game's data %s; %d textures read in %llu ms", tx_index ? "reads" : "does NOT read (bundles.nxa)", textured, GetTickCount64() - t0);
+    TxClose();
     for (int i = 0; i < NSTRAT; i++)
     {
         char trig[112], key[64];
+        if (atomic_load(&g_iconReady[i])) continue;
         if (!kStrats[i].id[0] || g_stGroup[i] == G_NONE) continue;
         snprintf(trig, sizeof trig, "Value=\"%s\">", kStrats[i].id);
         const char* t = IcFind(x, end, trig);
@@ -336,6 +358,6 @@ static int IconsLoad(void)
     }
     free(x);
     free(g_icEdges); g_icEdges = NULL; g_icN = g_icCap = 0;
-    Log("icons: %d drawn from the game's own icon dictionary (%u bytes), %d without one%s%s", made, len, missing, missing ? ": " : "", lacking);
+    Log("icons: %d from the textures the game's own picker shows, %d drawn from its icon dictionary, %d without one%s%s", textured, made, missing, missing ? ": " : "", lacking);
     return 1;
 }

@@ -78,13 +78,16 @@ static void StratLearn(void)
         g_stGroup[i] = G_NONE;
         if (!row || !ReadAt(row + 0x3C, &delivery, 4) || !ReadAt(row + 0xB8, &hud, 4)) continue;
         rows++;
+        /* 0.29.0 (Yui: "ignore the stratagems that aren't selectable on the player menu, like Carpet Bomb"): one the
+         * game's own catalogue sells nowhere is not hers either */
+        if (!GamePriceOf(kStrats[i].type) && kStrats[i].type != (int)HF_STRATAGEM_ORBITAL_PRECISION_STRIKE) { n[G_NONE]++; continue; }
         if ((delivery == 1 || delivery == 5 || (delivery == 0 && g_ballOk)) && hud == 0) g_stGroup[i] = G_OFF;
         else if (delivery == 2 && hud == 3) g_stGroup[i] = G_DEF;
         else if (delivery == 2 && hud == 2) g_stGroup[i] = G_SUP;
         n[g_stGroup[i]]++;
     }
     if (!rows) return;
-    Log("her stratagems: of the game's %d, %d offensive, %d defensive and %d supply ones are hers to call (%d are not: vehicles, mission ones)", rows, n[G_OFF], n[G_DEF], n[G_SUP], n[G_NONE]);
+    Log("her stratagems: of the game's %d, %d offensive, %d defensive and %d supply ones are hers to call (%d are not: vehicles, mission ones, ones the player's own menu does not have)", rows, n[G_OFF], n[G_DEF], n[G_SUP], n[G_NONE]);
     for (int s = 0; s < SLOTS; s++)
     {
         int at = StratIndex(atomic_load(&g_pick[s]));
