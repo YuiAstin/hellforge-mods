@@ -824,18 +824,22 @@ static int g_menuTab, g_menuArm = -1;
  * a thing is bought by holding the mouse on it while its bar fills, and the screen ticks, clicks and refuses with the
  * game's interface sounds, posted as the loadout screen posts its own (PlayLoadoutSound, on the game thread).
  * 0.18.0: the keys. Six are the ones another mod's interface plays through the same call, under these names
- * (PSSprogression's ship_support.lua on Yui's PC: only the numbers and what it calls them were taken). The two of the
- * hold are read from the warbond page in Yui's private dump (the numbers only): the page plays 3AE7354B as it sets
- * its held mark and 3881BD65 as it clears it. Yui: "the hold sounds to buy like in the warbond is missing". Not heard
- * here. */
+ * (PSSprogression's ship_support.lua on Yui's PC: only the numbers and what it calls them were taken).
+ * 0.19.0 (Yui: "the hold to buy has the initiation sound but not the sound while being held"): 0.18.0's two hold keys
+ * were another page's. The warbond's hold button is its own widget (Yui's private dump, numbers only; set up at
+ * game.dll+0x1948D20, played at +0x19498D0): it fills over 1.0 s and has four sounds, one as the fill begins (the
+ * sound that runs with the fill), one as it drains on an early release, one as it completes, one for the mouse
+ * coming onto it. The hold here is 1.0 s now, to run with that sound. Not heard here. */
 #define SFX_TICK 0x39425A55u     /* navigate: the selection moving */
 #define SFX_CLICK 0xA0909CEEu    /* select */
 #define SFX_TAB 0x8F848B56u      /* forward */
 #define SFX_OPEN 0x783C31F7u
 #define SFX_CLOSE 0xE2D2C6ABu
 #define SFX_BOUGHT 0xDD274583u   /* equip */
-#define SFX_HOLD 0x3AE7354Bu     /* the warbond page's hold beginning */
-#define SFX_HELD 0x3881BD65u     /* ... and ending */
+#define SFX_HOLD 0x194634A1u     /* the hold button filling */
+#define SFX_HOLD_OFF 0x4005AD84u /* ... let go early: draining */
+#define SFX_HELD 0xA1AF099Eu     /* ... full */
+#define SFX_HOLD_HOT 0x7FF78C70u /* the mouse coming onto a hold button */
 #define SFX_REFUSE 0xE13D26B0u   /* a menu's choice that is not to be had (0.17.0's reading, unheard) */
 static atomic_uint g_sfxAsk;
 static void Sfx(uint32_t key) { atomic_store(&g_sfxAsk, key); }
@@ -854,7 +858,7 @@ static uint64_t g_holdSince;
 /* Held on a thing to buy: 0..1 of the hold, asking for the purchase when it is full */
 static float Hold(const HfInput* in, int item, int hot)
 {
-    if (!hot || !(in->down & HF_MOUSE_LEFT)) { if (g_holdItem == item) { g_holdItem = -1; g_holdDone = 0; } return 0; }
+    if (!hot || !(in->down & HF_MOUSE_LEFT)) { if (g_holdItem == item) { if (!g_holdDone) Sfx(SFX_HOLD_OFF); g_holdItem = -1; g_holdDone = 0; } return 0; }
     if (g_holdItem != item)
     {
         if (!(in->pressed & HF_MOUSE_LEFT)) return 0;
@@ -864,7 +868,7 @@ static float Hold(const HfInput* in, int item, int hot)
         Sfx(SFX_HOLD);
     }
     if (g_holdDone) return 1;
-    float p = (float)(GetTickCount64() - g_holdSince) / 800.0f;
+    float p = (float)(GetTickCount64() - g_holdSince) / 1000.0f;
     if (p < 1) return p;
     g_holdDone = 1;
     atomic_store(&g_buyAsk, item + 1);

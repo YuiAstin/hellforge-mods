@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.18.0"
+#define VERSION "0.19.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -866,12 +866,17 @@ static void Tick(HfMod* mod, float dt, void* user)
     {
         static int state = -1;
         int want = g_herDownAt && !atomic_load(&g_she) ? 1 : 0;
-        if (state < 0) state = hf->code_matches(game + 0x66DAFA, "83 B8 84 00 00 00 01 0F 84") && hf->code_matches(game + 0x66E046, "83 B8 84 00 00 00 01 0F 84") ? 0 : 2;
+        /* 0.19.0: and the ball's landing (game.dll+0x6AAB30) counts the dead Helldivers a Reinforce could bring and
+         * fails the ball at none ("je" at +0x6AAD8C after "test r15d, r15d": Yui's "stratagem failed"; 0.19.0's own
+         * run: a Reinforce ball thrown with her down and nobody dead never became a beacon). While she is down that
+         * jump is two no-ops, so the ball becomes its beacon and the mod brings her with it. */
+        if (state < 0) state = hf->code_matches(game + 0x66DAFA, "83 B8 84 00 00 00 01 0F 84") && hf->code_matches(game + 0x66E046, "83 B8 84 00 00 00 01 0F 84") && hf->code_matches(game + 0x6AAD89, "45 85 FF 74 A3 41 83 FF 01 75 21") ? 0 : 2;
         if (state == 2) { static int said; if (!said++) Log("the stratagem input is not the reviewed code: a solo player's Reinforce stays unread"); }
         else if (state != want)
         {
             uint8_t v = want ? 0 : 1;
-            int bad = hf->write(game + 0x66DAFA + 6, &v, 1) | hf->write(game + 0x66E046 + 6, &v, 1);
+            static const uint8_t jump[2] = { 0x74, 0xA3 }, none[2] = { 0x90, 0x90 };
+            int bad = hf->write(game + 0x66DAFA + 6, &v, 1) | hf->write(game + 0x66E046 + 6, &v, 1) | hf->write(game + 0x6AAD8C, want ? none : jump, 2);
             Log("the stratagem input: a solo player's Reinforce is %s (%s)", want ? "read while she is down" : "as the game has it again", bad ? "the write was REFUSED" : "written");
             state = want;
         }
@@ -1127,6 +1132,17 @@ static uint32_t PerDiver(void* manager)
  * +0x24A8. While she is down the entry is shown as the game shows it for a dead Helldiver. Nothing in the code that
  * takes the stratagem's input was found to ask for a dead player, so this may be all that kept it from use; if the
  * game still refuses the code, return_after is the net. On the machine that walks her. */
+/* 0.19.0 (Yui, with 0.18.0's input fix in: "the reinforcement says stratagem failed probably it because of the same
+ * reason"). From Yui's private dump (offsets only): whether a Reinforce in hand can be used is asked at
+ * game.dll+0x66CDB0, which for type 124 wants a dead Helldiver in the session: game.dll+0x60B8E0(session), a loop
+ * over the players' states for a 1. Nothing else calls it. While she is down it answers yes. */
+typedef uint64_t (*AnyDeadFn)(void* session);
+static AnyDeadFn o_anyDead;
+static uint64_t AnyDead(void* session)
+{
+    if (g_herDownAt && !atomic_load(&g_she)) { static int said; if (!said++) Log("the game asked for a dead Helldiver to reinforce: she is one"); return 1; }
+    return o_anyDead(session);
+}
 typedef void (*HudEntryFn)(void* entry);
 typedef uint64_t (*WidgetFadeFn)(void* widget, float a, float to, char flag, float seconds, float b, void* zero);
 static HudEntryFn o_hudEntry;
@@ -1157,6 +1173,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     else Log("the director's set-up is not the reviewed code: she does not count as a player");
     if (hf->code_matches(game + 0x1839310, "41 56 41 57 48 81 EC 88 00 00 00 F7 81 70 28 00 00 00 00 00 08") && hf->code_matches(game + 0x1451100, "40 56 48 81 EC 90 00 00 00 0F 28 E9 0F 28 DA") && !hf->hook(self, game + 0x1839310, (void*)HudEntry, (void**)&o_hudEntry)) Log("the HUD's stratagem entry is hooked: Reinforce is lit while she is down");
     else Log("the HUD's stratagem entry is not the reviewed code: Reinforce stays as the game shows it");
+    if (hf->code_matches(game + 0x60B8E0, "44 8B 81 84 00 00 00 33 D2 45 85 C0 74 17 48 8D 81 E0 02 00 00 83 38 01") && !hf->hook(self, game + 0x60B8E0, (void*)AnyDead, (void**)&o_anyDead)) Log("the dead-Helldiver question is hooked: a Reinforce can be used while she is down");
+    else Log("the dead-Helldiver question is NOT hooked: a solo player's Reinforce will be refused");
     if (hf->code_matches(game + 0x8F3A20, "48 89 6C 24 18 57 48 83 EC 20 48 8B 05") && !hf->hook(self, game + 0x8F3A20, (void*)PerDiver, (void**)&o_perDiver)) Log("the reinforcement budget is hooked: she brings her share");
     else Log("the reinforcement budget is not the reviewed code: it stays as it is");
     KbSpawnInstall();
