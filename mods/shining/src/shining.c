@@ -80,7 +80,7 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_bunkerPose = 1.6f, s_bunkerRelease = 0.3f, s_bunkerStand = 0.9f, s_bunkerHands = 2, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
+static float s_bunkerPose = 1.6f, s_bunkerAiPause = 1, s_bunkerWalk = 15, s_bunkerRelease = 0.3f, s_bunkerStand = 0.9f, s_bunkerHands = 2, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 enum { MODE_SHINING, MODE_PLAIN, MODE_OFF, MODE_N };
@@ -200,7 +200,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_release", &s_bunkerRelease, 0, 0, 2}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 2}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_release", &s_bunkerRelease, 0, 0, 2}, {"bunker_ai_pause", &s_bunkerAiPause, 0, 0, 1}, {"bunker_walk", &s_bunkerWalk, 0, 1, 60}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 2}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -596,8 +596,33 @@ static int BunkPress(uint32_t she, uint32_t button)
     SeatMark(button, 0, 1);
     return 1;
 }
+/* 0.27.2 (Yui: "she turns when pressing the button, might be the AI trying to take control, can we turn that off
+ * temporarily?"). Her behaviour (617, the SEAF trooper's) is paused by its stage: the behaviour record's +8 (the
+ * BehaviourManager's records, 0x1F8 bytes each) is the stage its update switches on, and stage 0 is "not entered", which
+ * runs nothing. The stage she was in is kept and written back, so she carries on where she was: SetBehaviour to
+ * another behaviour and back was tried and starts her behaviour over from stage 1, where she stood still.
+ * Returns 1 when it did something. */
+static uint32_t g_aiStage, g_aiWho;
+static int AiPause(uint32_t she, int pause)
+{
+    uintptr_t bm = Pointer(game + 0x3326740), recs = bm ? Pointer(bm + 0x60) : 0;
+    uint32_t idx = 0, w[3] = {0}, zero = 0;
+    if (!she || !recs || !Lookup(bm + 0x40, she, 1048576, &idx) || !ReadAt(recs + 0x1F8ull * idx, w, sizeof w)) return 0;
+    if (pause)
+    {
+        if (g_aiWho == she || w[2] == 0 || w[0] == 0 || w[0] > 693) return 0;
+        if (hf->write(recs + 0x1F8ull * idx + 8, &zero, 4)) return 0;
+        g_aiWho = she; g_aiStage = w[2];
+        return 1;
+    }
+    if (g_aiWho != she) return 0;
+    g_aiWho = 0;
+    if (w[2] != 0) return 0;   /* something else moved her stage: left as it is */
+    return !hf->write(recs + 0x1F8ull * idx + 8, &g_aiStage, 4);
+}
 static void BunkLetGo(uint32_t she, int done)
 {
+    if (g_aiWho) Log("the bunker: her AI is given back (stage %u: %s)", g_aiStage, AiPause(g_aiWho, 0) ? "written" : "left as it was");
     int k = BunkIndex(g_herButton);
     if (she && SeatOf(she) == g_herButton && g_seaterLeave) g_seaterLeave((void*)Pointer(game + 0x3326D78), she);
     /* her press shut the button's interaction as a Helldiver's does; a Helldiver's own letting go opens it again, hers
@@ -657,8 +682,8 @@ static void BunkerFrame(void)
         double took = g_now - g_bunkAt;
         if (!held) { Log("the bunker: the other button was let go while she walked to hers"); BunkLetGo(she, 0); next = g_now + 1; return; }
         if (g_setDest) g_setDest(NULL, she, g_bunkPhase == 3 ? g_bunkOut : g_bunkSpot);
-        if (g_bunkPhase == 3 && (d2 < 1.0f * 1.0f || took > 1.4)) { g_bunkPhase = 4; g_bunkAt = g_now; return; }
-        if (g_bunkPhase == 4 && (d2 < 0.45f * 0.45f || took > 1.1))
+        if (g_bunkPhase == 3 && (d2 < 1.0f * 1.0f || took > s_bunkerWalk))   /* 0.27.2 (Yui: "give her like 15 seconds to walk"): was 1.4 s */ { g_bunkPhase = 4; g_bunkAt = g_now; return; }
+        if (g_bunkPhase == 4 && (d2 < 0.45f * 0.45f || took > 2.5))
         {
             float zero[3] = {0, 0, 0};
             int late = d2 > 1.0f * 1.0f;
@@ -677,6 +702,7 @@ static void BunkerFrame(void)
         if (!held) { Log("the bunker: the other button was let go before her press: she steps back (entity %u)", g_herButton); BunkArms(she); BunkLetGo(she, 0); next = g_now + 1; return; }
         if (s_bunkerHands > 1.5f && g_crossfade && UnitOf(she))
         {
+            if (g_bunkClip == 0 && s_bunkerAiPause > 0.5f) Log("the bunker: her AI is paused for the press: %s", AiPause(she, 1) ? "paused" : "NOT paused");
             if (g_bunkClip == 0) { g_bunkClip = 1; g_crossfade(UnitOf(she), CLIP_BUTTON_REACH, 0, 0.15f, 0, 0); Log("the bunker: she reaches for the button (the live build's SEAF animation)"); }
             else if (g_bunkClip == 1 && g_now - g_bunkAt >= 0.6) { g_bunkClip = 2; g_crossfade(UnitOf(she), CLIP_BUTTON_HOLD, 0, 0.15f, 1, 0); }
             /* 0.27.1 (Yui: "weapon not in her hand still but the animation did play, probably due to the tight
@@ -1172,7 +1198,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : !strcmp(word, "clip") ? 26 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : !strcmp(word, "clip") ? 26 : !strcmp(word, "ai") ? 27 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -1491,6 +1517,22 @@ static void Tick(HfMod* mod, float dt, void* user)
         uint32_t who = g_fileArg ? she : me;
         g_seaterLeave((void*)Pointer(game + 0x3326D78), who);
         Log("stand: entity %u asked to leave its seat; now in %u", who, SeatOf(who));
+    }
+    if (ask == 27 && she)   /* research: "ai 0": her behaviour record's first words; "ai <n>": SetBehaviour(she, n - 1) */
+    {
+        uintptr_t bm = Pointer(game + 0x3326740), recs = bm ? Pointer(bm + 0x60) : 0;
+        uint32_t idx = 0, w[24] = {0};
+        HfFn_SetBehaviour set = hf_fn_SetBehaviour(self);
+        int found = bm && Lookup(bm + 0x40, she, 1048576, &idx);
+        if (found && recs && ReadAt(recs + 0x1F8ull * idx, w, sizeof w))
+            Log("ai: her behaviour record %u: %u %u %u %u | %u %u %u %u | %u %u %u %u | %u %u %u %u | %u %u %u %u", idx, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], w[13], w[14], w[15], w[16], w[17], w[18], w[19]);
+        else Log("ai: her behaviour record does not read (found %d)", found);
+        if (g_fileArg >= 1000 && g_fileArg < 1100 && found && recs) { uint32_t st = (uint32_t)(g_fileArg - 1000); Log("ai: her stage written %u (%s)", st, hf->write(recs + 0x1F8ull * idx + 8, &st, 4) ? "REFUSED" : "written"); }
+        else if (g_fileArg == 1100) Log("ai: paused: %d", AiPause(she, 1));
+        else if (g_fileArg == 1101) Log("ai: resumed: %d", AiPause(she, 0));
+        else if (g_fileArg >= 2000 && set) { set((void*)bm, she, (uint32_t)(g_fileArg - 2000)); set((void*)bm, she, w[0]); Log("ai: SetBehaviour(she, %d) and back to %u", g_fileArg - 2000, w[0]); }
+        else if (g_fileArg > 0 && set) { set((void*)bm, she, (uint32_t)(g_fileArg - 1)); Log("ai: SetBehaviour(she, %d) called", g_fileArg - 1); }
+        else if (g_fileArg > 0) Log("ai: SetBehaviour is not here");
     }
     if (ask == 26 && she && g_crossfade)   /* research: "clip <n + 100*loop + 1000*layer>": one of the live build's 32 SEAF animations played on her */
     {
