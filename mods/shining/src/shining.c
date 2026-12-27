@@ -457,6 +457,7 @@ static uint32_t g_herButton;
 static float Flat2(const float a[3], const float b[3]) { return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]); }
 static int BunkIndex(uint32_t e) { for (int k = 0; k < atomic_load(&g_bunkN) && k < 32; k++) if (g_bunk[k].e == e && g_bunk[k].res != BUNKER) return k; return -1; }
 static int g_bunkHoldLong;   /* the hold in progress was made longer (BunkerFrame) */
+static uint32_t g_bunkToldFor;
 static int g_bunkPhase, g_bunkDone[32];
 static HfFn_UnitCrossfadeAnimation g_crossfade;
 static int g_bunkAnimSent, g_bunkJab;
@@ -709,9 +710,14 @@ static void BunkerFrame(void)
         if (!b || BunkIndex(b) < 0) { was = 0; g_bunkHoldLong = 0; }
         else
         {
-            if (was != b) { was = b; raised = 0; }
-            if (!raised && s_bunkerHold > 5.5f && recs && clk && Lookup(bm + 0x40, b, 1048576, &idx) && ReadAt(recs + 0x1F8ull * idx, w, sizeof w) && w[0] == 149 && w[2] == 4
-                && ReadAt(recs + 0x1F8ull * idx + 0x180, &began, 8) && ReadAt(clk + 0x18, &now, 8) && began && now >= began && now - began < 3000000ull)
+            if (was != b) { was = b; raised = 0; g_bunkToldFor = 0; }
+            /* 0.27.9: 0.27.8 asked for behaviour 149 in stage 4, which is what the right-hand button showed in my run;
+             * Yui's hold of the other button was not made longer (no line in his log), so its behaviour or stage is
+             * another. Now any behaviour of a bunker's button whose stage began in the last 3 s, and what it is is
+             * logged either way. */
+            int reads = recs && clk && Lookup(bm + 0x40, b, 1048576, &idx) && ReadAt(recs + 0x1F8ull * idx, w, sizeof w) && ReadAt(recs + 0x1F8ull * idx + 0x180, &began, 8) && ReadAt(clk + 0x18, &now, 8);
+            if (!raised && !g_bunkToldFor) { g_bunkToldFor = 1; Log("the bunker: the held button %u: %s, behaviour %u, stage %u, its stage began %.2f s ago", b, reads ? "its record reads" : "its record does NOT read", w[0], w[2], reads ? ((double)now - (double)began) / 1e6 : 0.0); }
+            if (!raised && s_bunkerHold > 5.5f && reads && w[0] >= 1 && w[0] <= 693 && w[2] != 0 && began && now >= began && now - began < 3000000ull)
             {
                 uint64_t later = began + (uint64_t)((double)(s_bunkerHold - 5.0f) * 1e6);
                 raised = 1;
