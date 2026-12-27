@@ -648,6 +648,19 @@ static int AiPause(uint32_t she, int pause)
     if (w[2] != 0) return 0;   /* something else moved her stage: left as it is */
     return !hf->write(recs + 0x1F8ull * idx + 8, &g_aiStage, 4);
 }
+/* 0.27.7 (Yui: "her gun is still stowed away"). The seat's own code stows it: a bunker button's seat puts its
+ * seater's weapon away when the hold starts (game.dll+0x11A7800, from the seat graph's first node) and a Helldiver's
+ * comes back by the player's own weapon switch, which a SEAF soldier has nothing like. The game's "weapon back in
+ * hand" for an entity (game.dll+0x11A7900: its last weapon slot switched to and its equipment state set 0) is called
+ * for her once she is off the button. */
+static void BunkWeaponBack(uint32_t she)
+{
+    HfFn_EntityDescriptor desc = hf_fn_EntityDescriptor(self);
+    uint8_t* d = she && desc ? desc(she) : NULL;
+    if (!d || !hf->code_matches(game + 0x11A7900, "40 53 48 83 EC 20 8B 51 08 48 8B D9 E8")) { Log("the bunker: her weapon is NOT taken back out (%s)", d ? "the game's code is not the reviewed one" : "her descriptor does not read"); return; }
+    ((void (*)(uint8_t*))(game + 0x11A7900))(d);
+    Log("the bunker: her weapon is taken back out");
+}
 static void BunkLetGo(uint32_t she, int done)
 {
     if (g_aiWho) Log("the bunker: her AI is given back (stage %u: %s)", g_aiStage, AiPause(g_aiWho, 0) ? "written" : "left as it was");
@@ -667,6 +680,7 @@ static void BunkLetGo(uint32_t she, int done)
         if (im && g_herButton && hf->code_matches(game + 0x978610, "41 56 41 57 48 83 EC 28 3B 15"))
             ((void (*)(uintptr_t, uint32_t, uint32_t, uint8_t))(game + 0x978610))(im, g_herButton, 0, 1);
     }
+    if (she) BunkWeaponBack(she);
     if (g_bunkClip && g_bunkClip < 3 && she) { Log("the bunker: her hand comes off the button (the \"idle\" animation event: %s)", SendAnim(she, ANIM_IDLE) ? "sent" : "NOT sent"); }
     g_bunkClip = 0;
     if (done && k >= 0) g_bunkDone[k] = 1;
@@ -700,6 +714,28 @@ static void BunkerFrame(void)
     }
     atomic_store(&g_evHerUnit, she ? UnitOf(she) : 0);
     { uint32_t me = atomic_load(&g_avatar); EventWatch(me, me && SeatOf(me) && BunkIndex(SeatOf(me)) >= 0); }
+    /* 0.27.7: 0.27.6's watch of the call that sets a button's time never saw a bunker button (no line in Yui's log), so
+     * the time is read where it is kept instead, while a Helldiver holds a button: logged as it changes, and a time of
+     * 3 to 8 s is made bunker_hold s once a hold. */
+    {
+        static uint32_t was; static float last = -99; static int raised;
+        uint32_t me = atomic_load(&g_avatar), b = me ? SeatOf(me) : 0, idx = 0;
+        uintptr_t mgr = Pointer(game + 0x3326D40), inst = mgr ? Pointer(mgr + 0x48) : 0;
+        float t = 0;
+        if (!b || BunkIndex(b) < 0) { was = 0; g_bunkHoldLong = 0; }
+        else if (inst && Lookup(mgr + 0x20, b, 1048576, &idx) && idx < 65536 && ReadAt(inst + 0x2Cull * idx + 0x24, &t, 4))
+        {
+            if (was != b) { was = b; last = -99; raised = 0; }
+            if (t > last + 0.01f || t < last - 0.9f) { Log("the bunker: the held button %u: its time reads %.2f s", b, (double)t); last = t; }
+            if (!raised && s_bunkerHold > 5.5f && t >= 3.0f && t <= 8.0f)
+            {
+                raised = 1;
+                g_bunkHoldLong = !hf->write(inst + 0x2Cull * idx + 0x24, &s_bunkerHold, 4);
+                Log("the bunker: the held button %u: its %.1f s made %.0f s (%s)", b, (double)t, (double)s_bunkerHold, g_bunkHoldLong ? "written" : "the write was REFUSED");
+                last = s_bunkerHold;
+            }
+        }
+    }
     /* 0.26.0 (Yui: "should send her to a point right in front of the button on the navmesh and have her stay there;
      * the AI trying to walk somewhere else probably overrides the animation"): she walks there by the game's own
      * walk order, first to a point bunker_stand + 1.3 m out and then in, so she arrives going toward the panel, and
