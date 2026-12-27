@@ -32,6 +32,10 @@ static volatile uint8_t g_stBlocked[NSTRAT];   /* found this session: HellForge 
 static atomic_int g_stKnown;
 static atomic_int g_pick[SLOTS];
 static atomic_int g_optResupply = 1, g_optReinforce = 1, g_loadoutDirty;
+/* 0.20.0 (Yui: "make a roster selection on the right side of the F6 just like F9 but currently it's only Shining and
+ * the 2 off switches: 1 turns off the companion, the other turns off any kit so the companion is essentially just a
+ * Helldiver"). The pick, saved with her loadout; g_mode is the one this mission runs on (taken at mission start). */
+/* (the three are declared in shining.c, ahead of Has) */
 static atomic_int g_slotWait[SLOTS + 2];   /* seconds until ready, for the screen: -1 no such slot, -2 loading, -3 used up, -4 cannot be loaded */
 static char g_loadoutFile[MAX_PATH];
 
@@ -95,9 +99,10 @@ static void LoadoutRead(void)
     for (int i = 0; i < SLOTS; i++) atomic_store(&g_pick[i], first[i]);
     FILE* f = g_loadoutFile[0] ? fopen(g_loadoutFile, "r") : NULL;
     if (!f) return;
-    int p[SLOTS], rs = 1, rf = 1;
-    if (fscanf(f, " slots %d %d %d %d resupply %d reinforce %d", &p[0], &p[1], &p[2], &p[3], &rs, &rf) >= 4)
+    int p[SLOTS], rs = 1, rf = 1, mode = 0;
+    if (fscanf(f, " slots %d %d %d %d resupply %d reinforce %d companion %d", &p[0], &p[1], &p[2], &p[3], &rs, &rf, &mode) >= 4)
     {
+        atomic_store(&g_optMode, mode > 0 && mode < MODE_N ? mode : 0);
         for (int i = 0; i < SLOTS; i++) atomic_store(&g_pick[i], p[i] > 0 && StratIndex(p[i]) >= 0 ? p[i] : 0);
         atomic_store(&g_optResupply, rs != 0);
         atomic_store(&g_optReinforce, rf != 0);
@@ -108,8 +113,8 @@ static void LoadoutWrite(void)
 {
     FILE* f = g_loadoutFile[0] ? fopen(g_loadoutFile, "w") : NULL;
     if (!f) { Log("her loadout could not be saved"); return; }
-    fprintf(f, "slots %d %d %d %d\nresupply %d\nreinforce %d\n", atomic_load(&g_pick[0]), atomic_load(&g_pick[1]), atomic_load(&g_pick[2]), atomic_load(&g_pick[3]), atomic_load(&g_optResupply),
-            atomic_load(&g_optReinforce));
+    fprintf(f, "slots %d %d %d %d\nresupply %d\nreinforce %d\ncompanion %d\n", atomic_load(&g_pick[0]), atomic_load(&g_pick[1]), atomic_load(&g_pick[2]), atomic_load(&g_pick[3]), atomic_load(&g_optResupply),
+            atomic_load(&g_optReinforce), atomic_load(&g_optMode));
     fclose(f);
     Log("her loadout: %s, %s, %s, %s; Resupply %s, Reinforce %s (saved)", StratName(atomic_load(&g_pick[0])), StratName(atomic_load(&g_pick[1])), StratName(atomic_load(&g_pick[2])),
         StratName(atomic_load(&g_pick[3])), atomic_load(&g_optResupply) ? "on" : "off", atomic_load(&g_optReinforce) ? "on" : "off");
@@ -1016,7 +1021,10 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
     g_menuFrame++;
     if (g_hotFrame + 1 != g_menuFrame) g_hotLast = -1;   /* nothing was under the mouse last frame */
     int click = (in->pressed & HF_MOUSE_LEFT) != 0, rclick = (in->pressed & HF_MOUSE_RIGHT) != 0, known = atomic_load(&g_stKnown);
-    float x0 = d->width / 2 - 820, x1 = d->width / 2 + 820, y0 = 70, y1 = 1010;
+    /* the frame as the kits' F9: her pages at the left, the companions in a column at the right */
+    const float colW = 300, colGap = 14;
+    float total = d->width - 80 > 1840 ? 1840 : d->width - 80;
+    float x0 = (d->width - total) / 2, x1 = x0 + total - colW - colGap, y0 = 70, y1 = 1010;
     char line[160];
     /* the search box takes what is typed, wherever the mouse is */
     for (uint32_t k = 0; k < in->key_count && k < 16; k++)
@@ -1031,7 +1039,39 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
     }
     d->backdrop(0.55f, 0.4f, 10);
     d->rect(x0, y0, x1, y1, C_PANEL, C_GOLD, 2);
-    d->text(x0 + 36, y0 + 44, "SHINING'S STRATAGEMS", 34, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
+    d->text(x0 + 36, y0 + 44, "COMPANION OPTIONS", 34, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
+    {
+        static const char* const names[MODE_N] = {"Shining", "No kit", "Off"};
+        static const char* const subs[MODE_N] = {"ACTIVE", "A PLAIN HELLDIVER", "NO COMPANION"};
+        static const char* const tips[MODE_N] = {"Shining with her kit: darts, Creed, Auto Protect, Creed Field.", "She comes as a plain Helldiver: her stratagems, no skills.", "Nobody drops in with you."};
+        const HfColour red = HF_RGBA(220, 70, 60, 255), ink = HF_RGBA(20, 20, 24, 255);
+        float cx0 = x1 + colGap, cx1 = cx0 + colW, top = y0 + 74, th = 78;
+        int picked = atomic_load(&g_optMode), over = -1;
+        d->rect(cx0, y0, cx1, y1, C_PANEL, C_GOLD, 2);
+        d->rect(cx0, y0, cx1, y0 + 64, C_GOLD, 0, 0);
+        d->text(cx0 + 22, y0 + 32, "COMPANION", 28, HF_FACE_TITLE, HF_ALIGN_LEFT, ink);
+        for (int i = 0; i < MODE_N; i++)
+        {
+            float ty = top + th * i, isz = th - 12, ix = cx0 + 14, iy = ty + 6, nx = ix + isz + 14, mid = ty + th / 2;
+            int off = i != MODE_SHINING, on = i == picked, hot = In(in, cx0 + 2, ty, cx1 - 2, ty + th);
+            if (hot) { over = i; HotMark(950 + i); }
+            if (on) d->rect(cx0 + 6, ty + 2, cx1 - 6, ty + th - 2, off ? HF_RGBA(200, 60, 50, 70) : HF_RGBA(255, 232, 0, 48), off ? red : C_GOLD, 2);
+            else if (hot) d->rect(cx0 + 6, ty + 2, cx1 - 6, ty + th - 2, HF_RGBA(255, 255, 255, 26), 0, 0);
+            d->rect(ix, iy, ix + isz, iy + isz, HF_RGBA(30, 33, 36, 255), on ? (off ? red : C_GOLD) : HF_RGBA(90, 94, 98, 255), 2);
+            if (i == MODE_OFF)
+            {
+                HfPoint bar[2] = {{ix + isz * 0.29f, iy + isz * 0.71f}, {ix + isz * 0.71f, iy + isz * 0.29f}};
+                d->circle(ix + isz / 2, iy + isz / 2, isz * 0.3f, 0, on ? red : C_DIM, 4);
+                d->lines(bar, 2, on ? red : C_DIM, 4, 0);
+            }
+            else d->text(ix + isz / 2, iy + isz / 2, i == MODE_SHINING ? "S" : "H", isz * 0.5f, HF_FACE_TITLE, HF_ALIGN_CENTRE, on ? (off ? red : C_GOLD) : C_DIM);
+            d->text(nx, on ? mid - 10 : mid, names[i], 23, HF_FACE_TITLE, HF_ALIGN_LEFT, on ? (off ? C_TEXT : C_GOLD) : C_TEXT);
+            if (on) d->text(nx, mid + 14, i == g_mode ? subs[i] : "FROM THE NEXT MISSION", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+            if (hot && click) { if (i != picked) { atomic_store(&g_optMode, i); Sfx(SFX_CLICK); } click = 0; }
+        }
+        if (over >= 0) d->text((cx0 + cx1) / 2, y1 - 48, tips[over], 14, HF_FACE_BODY, HF_ALIGN_CENTRE, C_TEXT);
+        d->text((cx0 + cx1) / 2, y1 - 22, "A pick starts at the next mission", 16, HF_FACE_BODY, HF_ALIGN_CENTRE, C_DIM);
+    }
     {
         float bx0 = x1 - 36 - 460, bx1 = x1 - 36, by0 = y0 + 22, by1 = y0 + 66;
         int hot = In(in, bx1 - 44, by0, bx1, by1);
@@ -1169,7 +1209,7 @@ foot:
         static char say[140];
         if (atomic_exchange(&g_upSaid, 0)) { AcquireSRWLockShared(&g_upLock); memcpy(say, g_upSay, sizeof say); ReleaseSRWLockShared(&g_upLock); sayFor = 7; }
         if (sayFor > 0) { sayFor -= dt; d->text(x0 + 36, y1 - 18, say, 17, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD); }
-        else d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click a slot to empty it. Tab changes page, Esc closes and saves. Vehicles are not offered. In co-op the host's picks and upgrades are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        else d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click empties a slot. Tab changes page, Esc closes and saves. In co-op the host's picks are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
         if (UpOn())
         {
             if (atomic_load(&g_shopOpen))
@@ -1189,7 +1229,7 @@ foot:
 static void MenuStart(void)
 {
     if (hf->size < offsetof(HfApi, add_screen) + sizeof hf->add_screen || !hf->add_screen) { Log("her stratagem screen: this HellForge has no screens over the game; her loadout is the file's"); return; }
-    HfScreen screen = {sizeof screen, "Shining's stratagems", (uint32_t)s_menuKey, HF_SCREEN_MODAL, NULL, MenuDraw, NULL, NULL};
+    HfScreen screen = {sizeof screen, "Companion options", (uint32_t)s_menuKey, HF_SCREEN_MODAL, NULL, MenuDraw, NULL, NULL};
     g_screen = hf->add_screen(self, &screen);
     if (g_screen) Log("her stratagem screen: key %u (F%d)", (unsigned)s_menuKey, (int)s_menuKey - VK_F1 + 1);
     else Log("her stratagem screen was refused (the key may be another screen's): her loadout is the file's");

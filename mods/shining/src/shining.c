@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.19.0"
+#define VERSION "0.20.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -82,7 +82,10 @@ static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 
 static int s_health = 900, s_skill = 4;
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
-static int g_up[5], g_upShared, g_hostPromo = 3, g_missionFresh = 1, g_rejoin;
+enum { MODE_SHINING, MODE_PLAIN, MODE_OFF, MODE_N };
+static atomic_int g_optMode;
+static int g_mode;
+static int g_up[5], g_upShared, g_hostPromo = 3, g_missionFresh = 1, g_rejoin, g_modeSaid, g_takeOne;
 static double g_returnAt, g_podUntil, g_herDownAt;
 static unsigned g_selfDarts;
 static uint32_t g_podCargoE;
@@ -149,6 +152,7 @@ static int UnitPos(uint32_t e, float p[3]) { uint32_t u = UnitOf(e); return u &&
 static int Has(int skill)
 {
     int promo = s_upgrades > 0.5f ? g_up[0] : 3;
+    if (g_mode == MODE_PLAIN) return 0;   /* "No kit": a plain Helldiver */
     return (s_skill == skill || s_skill == 4) && (skill == 1 || (skill == 2 && promo >= 2) || (skill == 3 && promo >= 3));
 }
 static float HealBonus(uint32_t flags) { return 1 + (flags & F_CREED ? s_creedBonus : 0) + (flags & F_FIELD ? s_fieldBonus : 0); }
@@ -337,6 +341,7 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
         g_herDownAt = 0;
         g_returnAt = 0;
         g_rejoin = 0;
+        g_takeOne = 1;
         HostCall(at, "the Reinforce's");
     }
     /* her own type is her hellpod now, called by the mod only: nothing to do when it activates */
@@ -858,6 +863,22 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (g_inMission) BallsWatch();
     UpTick();
     SfxFrame();
+    /* 0.20.0 (Yui: "we should take off a reinforcement when she gets reinforced"). From Yui's private dump (offsets
+     * only): the game takes one with game.dll+0x8F3530() (the budget's fraction down by one Helldiver's part, sent to
+     * the others; the host's to do), and the number left is game.dll+0x8F3B10(the budget). A Reinforce thrown with
+     * nobody dead takes none by itself (0.20.0's run), so hers is taken here. */
+    if (g_takeOne)
+    {
+        g_takeOne = 0;
+        uintptr_t budget = Pointer(game + 0x33266A0);
+        if (budget && hf->code_matches(game + 0x8F3530, "40 56 48 83 EC 20 48 8B 35") && hf->code_matches(game + 0x8F3B10, "40 53 48 83 EC 20 8B 41 08"))
+        {
+            uint32_t before = (uint32_t)((uint64_t (*)(uintptr_t))(game + 0x8F3B10))(budget);
+            ((void (*)(void))(game + 0x8F3530))();
+            Log("her Reinforce took one reinforcement: %u left, %u before", (uint32_t)((uint64_t (*)(uintptr_t))(game + 0x8F3B10))(budget), before);
+        }
+        else Log("her Reinforce took no reinforcement: the budget's code is not the reviewed one");
+    }
     /* 0.18.0 (Yui: "the reinforcement now shows its input when she's dead but doesn't register the player input at
      * all"). From Yui's private dump (offsets only): the stratagem input matcher, game.dll+0x66D8C0, passes over
      * Reinforce when the session has exactly one player (two places: "cmp dword [session+0x84], 1" after "cmp type,
@@ -907,9 +928,17 @@ static void Tick(HfMod* mod, float dt, void* user)
         static uint32_t lastMe;
         float p[3], aim[3];
         if (me != lastMe) { lastMe = me; stillSince = 0; }
+        if (g_missionFresh)
+        {
+            static const char* const modes[MODE_N] = {"Shining with her kit", "a plain Helldiver (no kit)", "nobody (the companion is off)"};
+            int m = atomic_load(&g_optMode);
+            if (m != g_mode || !g_modeSaid) Log("the companion this mission: %s", modes[m]);
+            g_mode = m;
+            g_modeSaid = 1;
+        }
         if (g_missionFresh) { g_missionFresh = 0; dropped = 0; stillSince = 0; g_rejoin = 0; g_returnAt = 0; g_podUntil = 0; g_herDownAt = 0; }
         if (g_returnAt && g_now >= g_returnAt) { g_returnAt = 0; if (!atomic_load(&g_she)) { g_rejoin = 1; g_herDownAt = 0; Log("no Reinforce came for her in %.0f s: she drops in again", (double)s_returnAfter); } }
-        if (((s_autoDrop > 0.5f && !dropped) || g_rejoin) && me && Role() != HF_SESSION_JOINER && g_ready && g_res && !atomic_load(&g_she) && !g_call && !g_podUntil && PlayerPose(p, aim))
+        if (g_mode != MODE_OFF && ((s_autoDrop > 0.5f && !dropped) || g_rejoin) && me && Role() != HF_SESSION_JOINER && g_ready && g_res && !atomic_load(&g_she) && !g_call && !g_podUntil && PlayerPose(p, aim))
         {
             if (!stillSince || fabsf(p[2] - lastZ) > 0.6f) { stillSince = g_now; lastZ = p[2]; }
             else if (g_now - stillSince > 2)
@@ -1101,7 +1130,7 @@ static float DirectorSetup(void* hivemind, void* settings, float encounter, floa
 {
     static uint32_t said;
     uint32_t told = players;
-    if (s_countAsPlayer > 0.5f && s_autoDrop > 0.5f && Role() != HF_SESSION_JOINER && players < 4) told = (players ? players : 1) + 1;
+    if (atomic_load(&g_optMode) != MODE_OFF && s_countAsPlayer > 0.5f && s_autoDrop > 0.5f && Role() != HF_SESSION_JOINER && players < 4) told = (players ? players : 1) + 1;
     if (told != players && said != players + 1) { said = players + 1; Log("the director: %u Helldiver%s, told %u (she counts as one)", players, players == 1 ? "" : "s", told); }
     return o_directorSetup(hivemind, settings, encounter, guard, tech, told, g, kind);
 }
@@ -1119,7 +1148,7 @@ static uint32_t PerDiver(void* manager)
     static uint32_t said;
     uint32_t each = o_perDiver(manager), players = 0;
     uintptr_t session = Pointer(game + 0x3326468);
-    if (s_countAsPlayer < 0.5f || s_autoDrop < 0.5f || !each || !session || !ReadAt(session + 0x84, &players, 4) || !players || players > 8) return each;
+    if (atomic_load(&g_optMode) == MODE_OFF || s_countAsPlayer < 0.5f || s_autoDrop < 0.5f || !each || !session || !ReadAt(session + 0x84, &players, 4) || !players || players > 8) return each;
     uint32_t more = (each * (players + 1) + players - 1) / players;
     if (said != each * 16 + players) { said = each * 16 + players; Log("reinforcements: %u for each of %u Helldiver%s (%u), answered %u each (%u): she counts as one", each, players, players == 1 ? "" : "s", each * players, more, more * players); }
     return more;
