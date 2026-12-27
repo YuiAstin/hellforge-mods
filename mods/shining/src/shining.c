@@ -82,7 +82,7 @@ static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 
 static int s_health = 900, s_skill = 4;
 static float s_ledgerHidden = 1;   /* wbpay.h */
 static float s_bunkerHold = 20;
-static float s_bunkerPose = 2.5f, s_bunkerAiPause = 1, s_bunkerWalk = 15, s_bunkerRelease = 0.3f, s_bunkerStand = 0.9f, s_bunkerHands = 2, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
+static float s_bunkerPose = 2.5f, s_bunkerFace = 53, s_bunkerAiPause = 1, s_bunkerWalk = 15, s_bunkerRelease = 0.3f, s_bunkerStand = 0.9f, s_bunkerHands = 2, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 enum { MODE_SHINING, MODE_PLAIN, MODE_OFF, MODE_N };
@@ -204,7 +204,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_release", &s_bunkerRelease, 0, 0, 2}, {"bunker_ai_pause", &s_bunkerAiPause, 0, 0, 1}, {"bunker_walk", &s_bunkerWalk, 0, 1, 60}, {"bunker_hold", &s_bunkerHold, 0, 0, 120}, {"ledger_hidden", &s_ledgerHidden, 0, 0, 1}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 2}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_release", &s_bunkerRelease, 0, 0, 2}, {"bunker_ai_pause", &s_bunkerAiPause, 0, 0, 1}, {"bunker_walk", &s_bunkerWalk, 0, 1, 60}, {"bunker_face", &s_bunkerFace, 0, -180, 180}, {"bunker_hold", &s_bunkerHold, 0, 0, 120}, {"ledger_hidden", &s_ledgerHidden, 0, 0, 1}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 2}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -644,6 +644,44 @@ static void BunkWeaponBack(uint32_t she)
     ((void (*)(uint8_t*))(game + 0x11A7900))(d);
     Log("the bunker: her weapon is taken back out");
 }
+/* her body turned to face a way (radians, seen from above, the way her y axis is to point), by the game's own Rotation
+ * component: its manager (game.dll+0x33264A0: a map of entities at +0x38, records of 0x298 bytes at [+0x58]) keeps her
+ * turn as a quaternion at the record's +0 (about the upright, by the angle of her x axis) and the way she faces twice
+ * as (cos, sin, 0) at +0x10 and +0x1C; the engine's own rotation write on her unit does nothing (the game writes it
+ * back from here). Found in game: 0.28.1. */
+static int FaceWrite(uint32_t she, float a)
+{
+    uintptr_t rm = Pointer(game + 0x33264A0), big = rm ? Pointer(rm + 0x58) : 0;
+    uint32_t idx = 0;
+    float h = (a - 1.5707963f) / 2, rec[10] = {0, 0, sinf(h), cosf(h), cosf(a), sinf(a), 0, cosf(a), sinf(a), 0};
+    if (!big || !Lookup(rm + 0x38, she, 1048576, &idx) || idx >= 65536) return 0;
+    return !hf->write(big + 0x298ull * idx, rec, sizeof rec);
+}
+/* how her reach lies against the button, logged as she lets go: the way her body's root faces (its y axis, from the
+ * engine's world pose: the Unit table's +0x90), the way to her farthest node at arm's height (the reaching hand), and
+ * the way to the button, as angles seen from above (minus: to the right). */
+static void BunkReachLog(uint32_t she)
+{
+    uint32_t u = UnitOf(she);
+    uintptr_t api = Pointer(game + 0x3326308), unitApi = api ? Pointer(api + 0x18) : 0, wp = unitApi ? Pointer(unitApi + 0x90) : 0;
+    float root[3], b[3], best[3] = {0, 0, 0}, reach2 = 0;
+    int node = -1;
+    const float* m;
+    if (!u || !wp || !UnitNode(u, 0, root) || !UnitPos(g_herButton, b) || !(m = ((const float* (*)(uint32_t, int32_t))wp)(u, 0))) return;
+    for (int i = 1; i < 120; i++)
+    {
+        float p[3];
+        if (!UnitNode(u, (uint32_t)i, p)) continue;
+        float d = (p[0] - root[0]) * (p[0] - root[0]) + (p[1] - root[1]) * (p[1] - root[1]), up = p[2] - root[2];
+        if (d > reach2 && d < 0.95f * 0.95f && up > 0.6f && up < 1.7f) { reach2 = d; memcpy(best, p, 12); node = i; }
+    }
+    if (node < 0) return;
+    float hx = best[0] - root[0], hy = best[1] - root[1], bx = b[0] - root[0], by = b[1] - root[1], fx = m[4], fy = m[5];
+    float hand = atan2f(bx * hy - by * hx, bx * hx + by * hy) * 57.29578f, body = atan2f(bx * fy - by * fx, bx * fx + by * fy) * 57.29578f;
+    float clip = atan2f(fx * hy - fy * hx, fx * hx + fy * hy) * 57.29578f;
+    Log("the bunker: her reach: her body faces %.0f degrees from the button, her hand (node %d, %.2f m out, %.2f m up) is %.0f degrees from the button and %.0f from where her body faces (minus: to the right); the button is %.2f m away; bunker_face %.0f",
+        (double)body, node, (double)sqrtf(reach2), (double)(best[2] - root[2]), (double)hand, (double)clip, (double)sqrtf(bx * bx + by * by), (double)s_bunkerFace);
+}
 static void BunkLetGo(uint32_t she, int done)
 {
     if (g_aiWho) Log("the bunker: her AI is given back (stage %u: %s)", g_aiStage, AiPause(g_aiWho, 0) ? "written" : "left as it was");
@@ -734,12 +772,17 @@ static void BunkerFrame(void)
      * the order is repeated while she is at it so nothing else walks her off. Put there only if she is late. */
     if (g_bunkPhase == 3 || g_bunkPhase == 4)
     {
+        /* 0.28.1: she stops 0.2 to 0.6 m short of where she is sent (1.49 m from the button in one run; her reach is
+         * 0.94 m), so the walk in is sent 0.4 m past her place along her line, and she is at it when 0.2 m from it or
+         * 0.45 m from that point. She is no longer set on it (0.28.1's first try: it turned her right round). */
+        float in[3] = {g_bunkSpot[0], g_bunkSpot[1], g_bunkSpot[2]}, hx = g_bunkSpot[0] - g_bunkOut[0], hy = g_bunkSpot[1] - g_bunkOut[1], hn = sqrtf(hx * hx + hy * hy);
+        if (hn > 0.1f) { in[0] += hx / hn * 0.4f; in[1] += hy / hn * 0.4f; }
         float d2 = Flat2(g_shePos, g_bunkPhase == 3 ? g_bunkOut : g_bunkSpot);
         double took = g_now - g_bunkAt;
         if (!held) { Log("the bunker: the other button was let go while she walked to hers"); BunkLetGo(she, 0); next = g_now + 1; return; }
-        if (g_setDest) g_setDest(NULL, she, g_bunkPhase == 3 ? g_bunkOut : g_bunkSpot);
+        if (g_setDest) g_setDest(NULL, she, g_bunkPhase == 3 ? g_bunkOut : in);
         if (g_bunkPhase == 3 && (d2 < 1.0f * 1.0f || took > s_bunkerWalk))   /* 0.27.2 (Yui: "give her like 15 seconds to walk"): was 1.4 s */ { g_bunkPhase = 4; g_bunkAt = g_now; return; }
-        if (g_bunkPhase == 4 && (d2 < 0.45f * 0.45f || took > 2.5))
+        if (g_bunkPhase == 4 && (d2 < 0.2f * 0.2f || Flat2(g_shePos, in) < 0.45f * 0.45f || took > (g_bunkHoldLong ? 4.0 : 2.5)))
         {
             float zero[3] = {0, 0, 0};
             int late = d2 > 1.0f * 1.0f;
@@ -759,12 +802,29 @@ static void BunkerFrame(void)
         }
         return;
     }
-    if (g_bunkPhase == 1 && g_setDest) g_setDest(NULL, she, g_bunkSpot);
+    if (g_bunkPhase == 1 && g_setDest && !g_aiWho) g_setDest(NULL, she, g_bunkSpot);   /* 0.28.1: not while her AI is paused: nothing walks her off then, and the order could turn her */
     if (g_bunkPhase == 1)
     {
         if (!held) { Log("the bunker: the other button was let go before her press: she steps back (entity %u)", g_herButton); BunkArms(she); BunkLetGo(she, 0); next = g_now + 1; return; }
         if (s_bunkerHands > 1.5f && g_crossfade && UnitOf(she))
         {
+            /* 0.28.1 (Yui: "the button pushing still turns the SEAF to the right; we could lead her there facing left and
+             * it turns into the button"). Measured in game: the live reach puts her hand 0.94 m out and 53 degrees to
+             * the right of where her body faces, and she stopped up to 0.6 m short of her place. Walking her in on a
+             * turned line did not hold (she came in late or turned round), so she walks straight in as before, is set
+             * on her place, and is held facing bunker_face degrees to the left of the button through the game's
+             * Rotation component (FaceWrite). Checked in game: her body 53 degrees left, her hand 0 degrees from the
+             * button, the button 0.90 m from her. */
+            if (s_bunkerFace != 0)
+            {
+                float bp[3], sp[3] = {g_bunkSpot[0], g_bunkSpot[1], g_bunkSpot[2]};
+                if (UnitPos(g_herButton, bp))
+                {
+                    /* she is set on her place once, then held facing bunker_face degrees to the left of the button */
+                    if (g_bunkClip == 0 && g_setPosition && Flat2(g_shePos, sp) > 0.08f * 0.08f) { float zero[3] = {0, 0, 0}; g_setPosition(NULL, she, sp); if (g_setVelocity) g_setVelocity(NULL, she, zero); }
+                    FaceWrite(she, atan2f(bp[1] - sp[1], bp[0] - sp[0]) + s_bunkerFace * 0.017453293f);
+                }
+            }
             if (g_bunkClip == 0 && s_bunkerAiPause > 0.5f) Log("the bunker: her AI is paused for the press: %s", AiPause(she, 1) ? "paused" : "NOT paused");
             if (g_bunkClip == 0) { g_bunkClip = 1; g_crossfade(UnitOf(she), CLIP_BUTTON_REACH, 0, 0.15f, 0, 0); Log("the bunker: she reaches for the button (the live build's SEAF animation)"); }
             else if (g_bunkClip == 1 && g_now - g_bunkAt >= 0.6) { g_bunkClip = 2; g_crossfade(UnitOf(she), CLIP_BUTTON_HOLD, 0, 0.15f, 1, 0); }
@@ -774,7 +834,7 @@ static void BunkerFrame(void)
              * clip. Now she is given back bunker_release s before the press. */
             /* 0.27.4 (Yui: "the button engages too soon, so it lets go before the hand can fully extend"): 0.27.1 to 0.27.3 took her hand
              * off 1.3 s after the reach began and pressed at 1.6 s. Now 2.35 s and 2.5 s. */
-            else if (g_bunkClip == 2 && g_now - g_bunkAt >= g_bunkPoseFor - s_bunkerRelease) { g_bunkClip = 3; Log("the bunker: her hand comes off the button before the press (the \"idle\" animation event: %s)", SendAnim(she, ANIM_IDLE) ? "sent" : "NOT sent"); }
+            else if (g_bunkClip == 2 && g_now - g_bunkAt >= g_bunkPoseFor - s_bunkerRelease) { g_bunkClip = 3; BunkReachLog(she); Log("the bunker: her hand comes off the button before the press (the \"idle\" animation event: %s)", SendAnim(she, ANIM_IDLE) ? "sent" : "NOT sent"); }
         }
         if (!g_bunkJab && s_bunkerHands < 0.5f && s_bunkerJab > 0.5f && g_now - g_bunkAt >= g_bunkPoseFor - s_bunkerJabLead) { g_bunkJab = 1; Log("the bunker: her jab at the panel (the \"stim_melee\" animation event: %s)", SendAnim(she, ANIM_STIM_JAB) ? "sent" : "NOT sent"); }
         if (!g_bunkAnimSent && s_bunkerHands > 0.5f && s_bunkerHands < 1.5f && g_now - g_bunkAt >= g_bunkPoseFor * 0.25f) { g_bunkAnimSent = 1; Log("the bunker: her hands are freed (the \"interact\" animation event: %s)", SendAnim(she, ANIM_INTERACT) ? "sent" : "NOT sent"); }
@@ -1285,7 +1345,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : !strcmp(word, "clip") ? 26 : !strcmp(word, "ai") ? 27 : !strcmp(word, "field") ? 28 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : !strcmp(word, "clip") ? 26 : !strcmp(word, "ai") ? 27 : !strcmp(word, "field") ? 28 : !strcmp(word, "face") ? 29 : !strcmp(word, "yaw") ? 30 : !strcmp(word, "rot") ? 31 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -1606,6 +1666,52 @@ static void Tick(HfMod* mod, float dt, void* user)
         g_seaterLeave((void*)Pointer(game + 0x3326D78), who);
         Log("stand: entity %u asked to leave its seat; now in %u", who, SeatOf(who));
     }
+    {   /* test: "yaw <degrees>": her root turned by the engine's rotation write; where her y axis points is logged then and 1 s on */
+        static double logAt[3]; static int yawWas;
+        uintptr_t api = Pointer(game + 0x3326308), unitApi = api ? Pointer(api + 0x18) : 0, wp = unitApi ? Pointer(unitApi + 0x90) : 0;
+        if (ask == 30 && she && exe)
+        {
+            float yaw = (float)g_fileArg * 0.017453293f, q[4] = {0, 0, sinf(yaw / 2), cosf(yaw / 2)};
+            ((void (*)(uint32_t, int32_t, const float*))(exe + 0x1FD570))(UnitOf(she), 0, q);
+            yawWas = g_fileArg; logAt[0] = g_now + 0.05; logAt[1] = g_now + 0.5; logAt[2] = g_now + 1.5;
+        }
+        for (int i = 0; i < 3; i++) if (logAt[i] && g_now >= logAt[i] && she && wp)
+        {
+            const float* m = ((const float* (*)(uint32_t, int32_t))wp)(UnitOf(she), 0);
+            logAt[i] = 0;
+            if (m) Log("test: yaw %d written: her y axis points %.0f degrees, her x axis %.0f (%.2f s on)", yawWas, (double)(atan2f(m[5], m[4]) * 57.29578f), (double)(atan2f(m[1], m[0]) * 57.29578f), i == 0 ? 0.05 : i == 1 ? 0.5 : 1.5);
+        }
+    }
+    if (ask == 31 && she)   /* test: "rot 0": her Rotation component's records; "rot <degrees>": that way written into its 12-byte record */
+    {
+        uintptr_t rm = Pointer(game + 0x33264A0), big = rm ? Pointer(rm + 0x58) : 0, dirs = rm ? Pointer(rm + 0x60) : 0, eights = rm ? Pointer(rm + 0x68) : 0;
+        uint32_t idx = 0;
+        float d[3] = {0}, e8[2] = {0}, bigf[48] = {0};
+        if (!rm || !Lookup(rm + 0x38, she, 1048576, &idx)) Log("rot: she has no Rotation record");
+        else
+        {
+            char line[900]; int at = 0;
+            ReadAt(dirs + 0xCull * idx, d, 12); ReadAt(eights + 8ull * idx, e8, 8); ReadAt(big + 0x298ull * idx, bigf, sizeof bigf);
+            for (int k = 0; k < 48 && at < 850; k++) at += snprintf(line + at, sizeof line - (size_t)at, "%.2f ", (double)(fabsf(bigf[k]) < 100000 ? bigf[k] : -999));
+            Log("rot: record %u: the 12-byte one %.3f %.3f %.3f, the 8-byte one %.3f %.3f; the big one: %s", idx, (double)d[0], (double)d[1], (double)d[2], (double)e8[0], (double)e8[1], line);
+            if (g_fileArg != 0)
+            {
+                if (g_fileArg >= 3000) Log("rot: %d degrees by FaceWrite: %d", g_fileArg - 3000, FaceWrite(she, (float)(g_fileArg - 3000) * 0.017453293f));
+                else if (g_fileArg >= 2000)
+                {   /* "rot 2000 + degrees": that way written as the big record's two direction pairs (+0x10 and +0x1C) */
+                    float a2 = (float)(g_fileArg - 2000) * 0.017453293f, v[2] = {cosf(a2), sinf(a2)};
+                    int r1 = hf->write(big + 0x298ull * idx + 0x10, v, 8), r2 = hf->write(big + 0x298ull * idx + 0x1C, v, 8);
+                    Log("rot: %d degrees written as the big record's directions (%d %d)", g_fileArg - 2000, r1, r2);
+                }
+                else
+                {
+                float a = (float)(g_fileArg % 1000) * 0.017453293f;
+                Log("rot: %d degrees written as the record's %s float (%s)", g_fileArg % 1000, g_fileArg >= 1000 ? "second" : "first", hf->write(dirs + 0xCull * idx + (g_fileArg >= 1000 ? 4 : 0), &a, 4) ? "REFUSED" : "written");
+                }
+            }
+        }
+    }
+    if (ask == 29) { s_bunkerFace = (float)g_fileArg; Log("test: bunker_face %d", g_fileArg); }   /* test: "face <degrees>" */
     if (ask == 28)   /* test: "field": Creed Field on now, for field_time s (whatever her promotion) */
     {
         g_fieldUntil = g_now + s_fieldTime; g_fieldReady = g_fieldUntil + s_fieldCd;
