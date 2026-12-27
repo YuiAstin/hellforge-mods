@@ -35,7 +35,7 @@ static const char kHudXaml[] =
     "<TextBlock x:Name=\"Stims\" Text=\"STIMS FULL\" Style=\"{StaticResource Body_Medium}\" FontSize=\"13\" Foreground=\"#B0EDEDED\" Margin=\"14,0,0,0\" VerticalAlignment=\"Center\"/>"
     "</StackPanel></Border>"
     "</Grid></Viewbox></Grid>";
-static int g_sqOn;
+static int g_sqOn, g_mapTagOn;
 static int g_hudScreen = -1, g_hudBar = -1, g_hudDown = -1;
 
 /* Game thread, each frame: her panel while she is in the mission */
@@ -83,7 +83,7 @@ static void SomDrawDetour(uintptr_t map)
     HfFn_EntityDescriptor desc = hf_fn_EntityDescriptor(self);
     uint32_t she = atomic_load(&g_she), cap, n;
     uintptr_t mgr = Pointer(game + SOM_MANAGER), ents, places, states;
-    uint8_t* d = i_mapIcon && she && desc && g_sheHp > 0 ? desc(she) : NULL;
+    uint8_t* d = i_mapIcon && !g_mapTagOn && she && desc && g_sheHp > 0 ? desc(she) : NULL;   /* 0.33.0: only when her tag cannot be drawn (squad.h) */
     float p[3];
     uint8_t keep[8 + 0x14 + 0x18];
     if (!d || !mgr || !UnitPos(she, p)) { o_somDraw(map); return; }

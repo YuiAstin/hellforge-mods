@@ -1997,6 +1997,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     KbWorldInstall();
     HudInstall();
     SquadInstall();
+    MapTagInstall();
     if (hf->code_matches(game + 0x94C9C0, "40 53 55 56 57 41 55 41 56 41 57 48 81 EC 00 01 00 00") && !hf->hook(self, game + 0x94C9C0, (void*)DirectorSetup, (void**)&o_directorSetup)) Log("the director's set-up is hooked: she counts as a player");
     else Log("the director's set-up is not the reviewed code: she does not count as a player");
     if (hf->code_matches(game + 0x1839310, "41 56 41 57 48 81 EC 88 00 00 00 F7 81 70 28 00 00 00 00 00 08") && hf->code_matches(game + 0x1451100, "40 56 48 81 EC 90 00 00 00 0F 28 E9 0F 28 DA") && !hf->hook(self, game + 0x1839310, (void*)HudEntry, (void**)&o_hudEntry)) Log("the HUD's stratagem entry is hooked: Reinforce is lit while she is down");
