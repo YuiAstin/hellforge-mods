@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.24.1"
+#define VERSION "0.24.2"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -467,12 +467,24 @@ static int BunkPress(uint32_t she, uint32_t button)
     /* 0.24.1: her seat is no longer marked taken or free by the mod (0.22.0's idea, never shown to be needed): 0.24.0
      * marked it free up to three times for one taken, against the game's own count, and the game then crashed with a
      * damaged heap on the way back to the ship (Yui: "crashed when going back to the ship"). Unproven as the cause. */
-    return SeatIn(she, button, 0);
+    /* 0.24.2 (Yui, with 0.24.1: "button didn't engage ... and the button she interacts with loses the interact
+     * prompt"): the mark is needed after all, so it is back, once: taken here, and never freed by the mod (the game
+     * frees a seat itself as a seater leaves it, which is what made 0.24.0's count run over). */
+    if (!SeatIn(she, button, 0)) return 0;
+    SeatMark(button, 0, 1);
+    return 1;
 }
 static void BunkLetGo(uint32_t she, int done)
 {
     int k = BunkIndex(g_herButton);
     if (she && SeatOf(she) == g_herButton && g_seaterLeave) g_seaterLeave((void*)Pointer(game + 0x3326D78), she);
+    /* her press shut the button's interaction as a Helldiver's does; a Helldiver's own letting go opens it again, hers
+     * is not seen to: it is opened here (game.dll+0x978610: the interactables, the button, its interaction 0, open) */
+    {
+        uintptr_t im = Pointer(game + 0x3326D68);
+        if (im && g_herButton && hf->code_matches(game + 0x978610, "41 56 41 57 48 83 EC 28 3B 15"))
+            ((void (*)(uintptr_t, uint32_t, uint32_t, uint8_t))(game + 0x978610))(im, g_herButton, 0, 1);
+    }
     if (done && k >= 0) g_bunkDone[k] = 1;
     g_herButton = 0;
     g_bunkPhase = 0;
@@ -511,8 +523,10 @@ static void BunkerFrame(void)
     if (g_bunkPhase == 2)
     {
         if (g_now - g_bunkAt < 1.2 && SeatOf(she) == g_herButton) return;
-        Log("the bunker: her press is done (%.1f s; she is %s her button): this bunker is left alone now", g_now - g_bunkAt, SeatOf(she) == g_herButton ? "still at" : "off");
-        BunkLetGo(she, 1);
+        int answered = SeatOf(she) != g_herButton;
+        Log("the bunker: her press is done (%.1f s): %s", g_now - g_bunkAt, answered ? "the game let her go, so the door answered: this bunker is left alone now" : "she is still at her button, so the door did not answer: she lets go and may try again");
+        BunkLetGo(she, answered);
+        next = g_now + 2;
         return;
     }
     if (!held || SeatOf(she)) return;
