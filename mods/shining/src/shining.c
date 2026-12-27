@@ -131,8 +131,10 @@ typedef struct Diver
     double barrierUntil, pool;
     uint32_t bubble;         /* the barrier's ball: a unit of the mod's own shader (shaders/barrier.hlsl) */
     int bubbleShown;
+    double fieldSince;       /* Creed Field reached this one then (0: not in it) */
 } Diver;
 static Diver g_divers[8];
+static Diver g_sheBall;      /* her own ball in Creed Field (0.28.0) */
 static int32_t g_maxHp;
 
 static uint32_t Role(void)
@@ -998,23 +1000,37 @@ static void* EngineFn(const char* name, uintptr_t rva, const char* code)
 }
 static void BubbleFrame(Diver* d, uint32_t e)
 {
-    int on = d->barrierUntil > g_now && d->pool > 0 && e && d->hp > 0;
+    /* 0.28.0 (Yui: "player needs to know when S3 is in effect, so maybe reuse the barrier but add some stars that float
+     * upward like her reference image"): the ball is also shown on every Helldiver Creed Field reaches (and on her),
+     * with the shader's rising stars. The flags are the shared ones, so a joined machine draws it too. */
+    int barrier = d->barrierUntil > g_now && d->pool > 0 && e && d->hp > 0;
+    int field = (atomic_load(&g_flags) & F_FIELD) && d->inRange && e && d->hp > 0;
     HfFn_UnitSetUnitVisibility show = g_show;
     HfFn_UnitSetLocalPose pose = g_pose;
-    if (!on)
+    if (!barrier && d->barrierUntil)
+    {
+        Log("barrier on Helldiver %u: over (%s)", e, d->pool <= 0 ? "broken" : "its time ran out");
+        d->barrierUntil = 0;
+    }
+    if (field && !d->fieldSince) d->fieldSince = g_now;
+    if (!field) d->fieldSince = 0;
+    if (!barrier && !field)
     {
         if (d->bubbleShown) { if (show && d->bubble) show(d->bubble, 0, 1); d->bubbleShown = 0; }
-        if (d->barrierUntil) Log("barrier on Helldiver %u: over (%s)", e, d->pool <= 0 ? "broken" : "its time ran out");
-        d->barrierUntil = 0;
         return;
     }
     if (!d->bubble && g_bubbleRes) d->bubble = KbSpawnUnit(g_bubbleRes, d->pos);
     if (!d->bubble || !show || !pose) return;
     /* Yui: "bubble size should be similar to that of a personal shield pack". The ball is the mod's own, radius 1, drawn
-     * by its own shader (Yui: "redraw it with math like macchiato"), which reads how much of the barrier is left from
-     * the ball's turn about its upright: 45 degrees whole, 225 gone. It grows in over a fifth of a second. */
-    float left = s_protectPool > 0 ? (float)(d->pool / s_protectPool) : 1, in = (float)((g_now - (d->barrierUntil - s_protectTime)) / 0.2);
-    float turn = 0.7853982f + 3.1415927f * (1 - fminf(fmaxf(left, 0), 1)), c = cosf(turn), sn = sinf(turn);
+     * by its own shader (Yui: "redraw it with math like macchiato"), which reads what to draw from the ball's turn about
+     * its upright: 20 degrees a whole barrier to 170 a spent one; 185 Creed Field alone; 200 to 350 the barrier, whole
+     * to spent, inside Creed Field. It grows in over a fifth of a second. */
+    float left = s_protectPool > 0 ? (float)(d->pool / s_protectPool) : 1;
+    double since = barrier ? d->barrierUntil - s_protectTime : d->fieldSince;
+    if (barrier && field && d->fieldSince < since) since = d->fieldSince;
+    float in = (float)((g_now - since) / 0.2);
+    float deg = !barrier ? 185.0f : (field ? 200.0f : 20.0f) + 150.0f * (1 - fminf(fmaxf(left, 0), 1));
+    float turn = deg * 0.017453293f, c = cosf(turn), sn = sinf(turn);
     float r = s_bubbleRadius * (in < 1 ? 0.4f + 0.6f * fmaxf(in, 0) : 1);
     float l[16] = {c, sn, 0, -sn, c, 0, 0, 0, 1, d->pos[0], d->pos[1], d->pos[2] + 1.0f, r, r, r, 0};
     pose(d->bubble, 0, l);
@@ -1071,6 +1087,12 @@ static int DiversFrame(void)
         }
         if (d->treating && (g_now - d->treatAt > 12 || g_now - d->tickAt > 1.0)) EndTreatment(d, e, g_now - d->treatAt > 12 ? "12 s passed" : "the stim ran out");
         BubbleFrame(d, e);
+    }
+    {   /* her own ball: Creed Field's armour is on her too */
+        uint32_t she = atomic_load(&g_she);
+        memcpy(g_sheBall.pos, g_shePos, sizeof g_sheBall.pos);
+        g_sheBall.hp = she ? 1 : 0; g_sheBall.inRange = she != 0;
+        BubbleFrame(&g_sheBall, she);
     }
     return hurt >= 0 ? hurt : best;
 }
@@ -1263,7 +1285,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : !strcmp(word, "clip") ? 26 : !strcmp(word, "ai") ? 27 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : !strcmp(word, "clip") ? 26 : !strcmp(word, "ai") ? 27 : !strcmp(word, "field") ? 28 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -1385,6 +1407,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         if (atomic_load(&g_she)) Gone("left with the mission");
         g_missionFresh = 1;
         for (int i = 0; i < 8; i++) { atomic_store(&g_divers[i].e, 0); g_divers[i].bubble = 0; g_divers[i].bubbleShown = 0; g_divers[i].barrierUntil = 0; g_divers[i].treating = 0; }
+        g_sheBall.bubble = 0; g_sheBall.bubbleShown = 0; g_sheBall.fieldSince = 0;
         g_call = 0;
         return;
     }
@@ -1582,6 +1605,11 @@ static void Tick(HfMod* mod, float dt, void* user)
         uint32_t who = g_fileArg ? she : me;
         g_seaterLeave((void*)Pointer(game + 0x3326D78), who);
         Log("stand: entity %u asked to leave its seat; now in %u", who, SeatOf(who));
+    }
+    if (ask == 28)   /* test: "field": Creed Field on now, for field_time s (whatever her promotion) */
+    {
+        g_fieldUntil = g_now + s_fieldTime; g_fieldReady = g_fieldUntil + s_fieldCd;
+        Log("test: Creed Field on for %.0f s", (double)s_fieldTime);
     }
     if (ask == 27 && she)   /* research: "ai 0": her behaviour record's first words; "ai <n>": SetBehaviour(she, n - 1) */
     {
