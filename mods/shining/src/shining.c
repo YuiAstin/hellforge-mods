@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.25.0"
+#define VERSION "0.25.1"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -80,7 +80,7 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static float s_bunkerPose = 1.2f, s_bunkerStand = 0.9f;
+static float s_bunkerPose = 1.8f, s_bunkerStand = 0.9f;
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 enum { MODE_SHINING, MODE_PLAIN, MODE_OFF, MODE_N };
@@ -463,6 +463,17 @@ static int g_bunkPhase, g_bunkDone[32];
 #define ANIM_INTERACT 0xE4A4586Du
 #define ANIM_INTERACT_LOOP 0x8AFC16AAu
 #define ANIM_INTERACT_EXIT 0xAF3401F8u
+/* 0.25.1 (Yui, with 0.25.0: "the pose kind of broke and only stowed the weapon away, not pressing the button;
+ * afterward the weapon stayed stowed but her hand still grips, gripping air"). "interact" is only the hands being
+ * freed. The press itself is the Helldiver's seat action for a button (game.dll+0x1187FB0's case 4: the event
+ * E86F3C8C), which her state machine has too, and "equip_weapon" is in it for the weapon coming back. */
+#define ANIM_BUTTON 0xE86F3C8Cu
+#define ANIM_EQUIP 0x7B7F267Cu
+static struct { double at; uint32_t e, event; const char* what; } g_animLater[4];
+static void AnimLater(uint32_t e, uint32_t event, double at, const char* what)
+{
+    for (int i = 0; i < 4; i++) if (!g_animLater[i].at) { g_animLater[i].at = at; g_animLater[i].e = e; g_animLater[i].event = event; g_animLater[i].what = what; return; }
+}
 typedef void (*AnimEventFn)(void* mgr, uint32_t entity, uint32_t event, uint8_t flag, uint32_t one);
 static int SendAnim(uint32_t entity, uint32_t event)
 {
@@ -552,6 +563,12 @@ static void BunkerFrame(void)
 {
     static double next;
     uint32_t she = atomic_load(&g_she);
+    for (int i = 0; i < 4; i++)
+        if (g_animLater[i].at && g_now >= g_animLater[i].at)
+        {
+            if (g_animLater[i].e == she) Log("the bunker: %s (animation event %08x: %s)", g_animLater[i].what, g_animLater[i].event, SendAnim(she, g_animLater[i].event) ? "sent" : "NOT sent");
+            g_animLater[i].at = 0;
+        }
     if (g_now < next || !g_setEntering || g_testSafe > 1) return;
     next = g_now + 0.1;
     if (!she || !g_mine) { if (g_herButton) BunkLetGo(0, 0); return; }
@@ -563,8 +580,8 @@ static void BunkerFrame(void)
     }
     if (g_bunkPhase == 1)
     {
-        if (!held) { Log("the bunker: the other button was let go before her press: she steps back (entity %u)", g_herButton); SendAnim(she, ANIM_INTERACT_EXIT); BunkLetGo(she, 0); next = g_now + 1; return; }
-        if (!g_bunkAnimSent && g_now - g_bunkAt >= s_bunkerPose * 0.4f) { g_bunkAnimSent = 1; Log("the bunker: her hand goes to the panel (the \"interact\" animation event: %s)", SendAnim(she, ANIM_INTERACT) ? "sent" : "NOT sent"); }
+        if (!held) { Log("the bunker: the other button was let go before her press: she steps back (entity %u)", g_herButton); SendAnim(she, ANIM_INTERACT_EXIT); AnimLater(she, ANIM_EQUIP, g_now + 0.7, "her weapon comes back"); BunkLetGo(she, 0); next = g_now + 1; return; }
+        if (!g_bunkAnimSent && g_now - g_bunkAt >= s_bunkerPose * 0.25f) { g_bunkAnimSent = 1; Log("the bunker: her hands are freed (the \"interact\" animation event: %s)", SendAnim(she, ANIM_INTERACT) ? "sent" : "NOT sent"); AnimLater(she, ANIM_BUTTON, g_now + s_bunkerPose * 0.35f, "her hand goes to the panel"); }
         if (g_now - g_bunkAt < s_bunkerPose) return;
         uint32_t button = g_herButton;
         int ok = BunkPress(she, button);
@@ -579,6 +596,7 @@ static void BunkerFrame(void)
         int answered = SeatOf(she) != g_herButton;
         Log("the bunker: her press is done (%.1f s): %s", g_now - g_bunkAt, answered ? "the game let her go, so the door answered: this bunker is left alone now" : "she is still at her button, so the door did not answer: she lets go and may try again");
         SendAnim(she, ANIM_INTERACT_EXIT);
+        AnimLater(she, ANIM_EQUIP, g_now + 0.7, "her weapon comes back");
         BunkLetGo(she, answered);
         next = g_now + 2;
         return;
@@ -1055,7 +1073,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -1374,6 +1392,34 @@ static void Tick(HfMod* mod, float dt, void* user)
         uint32_t who = g_fileArg ? she : me;
         g_seaterLeave((void*)Pointer(game + 0x3326D78), who);
         Log("stand: entity %u asked to leave its seat; now in %u", who, SeatOf(who));
+    }
+    if (ask == 25 && she)   /* research: "anim <n>": one of her state machine's events sent to her */
+    {
+        static const struct { const char* name; uint32_t hash; } k[] = {
+    {"interact", 0xE4A4586Du},
+    {"interact_loop", 0x8AFC16AAu},
+    {"interact_exit", 0xAF3401F8u},
+    {"equip_weapon", 0x7B7F267Cu},
+    {"emote_equip", 0x29504328u},
+    {"emote_exit", 0x8871D658u},
+    {"exit_emote", 0xD9FED16Bu},
+    {"emote_unequip", 0x437CB552u},
+    {"emote_draw", 0x11DB7E96u},
+    {"draw_done", 0x2A113A48u},
+    {"stim_pistol", 0xF163D17Bu},
+    {"idle", 0xFF6F5373u},
+    {"stim_pistol_idle", 0x6497FF52u},
+    {"stim_pistol_unequip", 0x2767D42Au},
+    {"start_end", 0x51AFEA7Cu},
+    {"helldiver seat action 4", 0xE86F3C8Cu},
+    {"helldiver seat exit 6", 0xDEC1BC5Du},
+    {"d55a4144", 0xD55A4144u},
+    {"15bcea4e", 0x15BCEA4Eu},
+    {"4ed5082e", 0x4ED5082Eu},
+    {"d429c3f4", 0xD429C3F4u}};
+        int n = (int)(sizeof k / sizeof k[0]);
+        if (g_fileArg >= 0 && g_fileArg < n) Log("anim %d: \"%s\" (%08x) to her: %s", g_fileArg, k[g_fileArg].name, k[g_fileArg].hash, SendAnim(she, k[g_fileArg].hash) ? "sent" : "NOT sent");
+        else Log("anim: 0 to %d", n - 1);
     }
     if (ask == 24 && g_fileArg == 2) g_testSafe = 2;   /* safe 2: and her bunker help off, for tests by hand */
     else if (ask == 24) { g_testSafe = !g_testSafe; Log("safe: %s", g_testSafe ? "the player and she take no damage (test)" : "off"); }
