@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.23.0"
+#define VERSION "0.24.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -80,6 +80,7 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
+static float s_bunkerPose = 1.5f;
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 enum { MODE_SHINING, MODE_PLAIN, MODE_OFF, MODE_N };
@@ -199,7 +200,7 @@ static void LoadSettings(void)
         {"protect_time", &s_protectTime, 0, 1, 120}, {"field_bonus", &s_fieldBonus, 0, 0, 10}, {"field_armor", &s_fieldArmor, 0, 0, 5000}, {"field_time", &s_fieldTime, 0, 1, 600},
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
-        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
+        {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
         {"health", 0, &s_health, 50, 20000}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
@@ -452,56 +453,84 @@ static int g_testSafe;
 static uint32_t g_herButton;
 static float Flat2(const float a[3], const float b[3]) { return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]); }
 static int BunkIndex(uint32_t e) { for (int k = 0; k < atomic_load(&g_bunkN) && k < 32; k++) if (g_bunk[k].e == e && g_bunk[k].res != BUNKER) return k; return -1; }
+static int g_bunkPhase, g_bunkDone[32];
+static double g_bunkAt;
+/* her press as a Helldiver's is asked for (0.23.0: the button's own flow event goes to its unit with who did it), then
+ * she is seated and her seat marked taken */
+static int BunkPress(uint32_t she, uint32_t button)
+{
+    uintptr_t im = Pointer(game + 0x3326D68);
+    uint8_t out[32] = {0};
+    if (im && hf->code_matches(game + 0x979570, "48 89 4C 24 08 53 56 57 41 54 41 55 41 56 48 83 EC 58"))
+        ((void* (*)(uintptr_t, void*, uint32_t, uint32_t, uint32_t))(game + 0x979570))(im, out, button, she, 0);
+    else Log("the bunker: the interaction request is not the reviewed code: she is seated without a press");
+    if (!SeatIn(she, button, 0)) return 0;
+    SeatMark(button, 0, 1);
+    return 1;
+}
+static void BunkLetGo(uint32_t she, int done)
+{
+    int k = BunkIndex(g_herButton);
+    if (she && SeatOf(she) == g_herButton && g_seaterLeave) g_seaterLeave((void*)Pointer(game + 0x3326D78), she);
+    SeatMark(g_herButton, 0, 0);
+    if (done && k >= 0) g_bunkDone[k] = 1;
+    g_herButton = 0;
+    g_bunkPhase = 0;
+}
+/* 0.24.0 (Yui, with 0.23.0: "it's open but she wasn't on the button, just staying a few metres away and walking in
+ * place, the animation didn't play"; its log: she was off her button a quarter of a second after each press, three
+ * times over). The door answering the two presses lets her seat go at once, so there was nothing to see, and the mod
+ * kept pressing while the button was held. Now in two steps: she is first seated at her button without a press, where
+ * the game stands her with her hand on the panel (0.22.0's run), and after bunker_pose seconds she presses; a bunker
+ * she has pressed is left alone after that. */
 static void BunkerFrame(void)
 {
     static double next;
     uint32_t she = atomic_load(&g_she);
     if (g_now < next || !g_setEntering || g_testSafe > 1) return;
-    next = g_now + 0.25;
-    if (!she || !g_mine) { g_herButton = 0; return; }
+    next = g_now + 0.1;
+    if (!she || !g_mine) { if (g_herButton) BunkLetGo(0, 0); return; }
     uint32_t held = 0, by = 0;
     for (int i = 0; i < 8 && !held; i++)
     {
         uint32_t e = atomic_load(&g_divers[i].e), c = e ? SeatOf(e) : 0;
         if (c && c != g_herButton && BunkIndex(c) >= 0) { held = c; by = e; }
     }
-    if (g_herButton)
+    if (g_bunkPhase == 1)
     {
-        if (held && SeatOf(she) == g_herButton) return;
-        if (SeatOf(she) == g_herButton && g_seaterLeave) g_seaterLeave((void*)Pointer(game + 0x3326D78), she);
-        SeatMark(g_herButton, 0, 0);
-        Log("the bunker: %s: she lets go of her button (entity %u)", held ? "she was moved off it" : "nobody holds the other button any more", g_herButton);
-        g_herButton = 0;
-        next = g_now + 1.5;
+        if (!held || SeatOf(she) != g_herButton) { Log("the bunker: %s before her press: she lets go (entity %u)", held ? "she was moved off her button" : "the other button was let go", g_herButton); BunkLetGo(she, 0); next = g_now + 1; return; }
+        if (g_now - g_bunkAt < s_bunkerPose) return;
+        uint32_t button = g_herButton;
+        if (g_seaterLeave) g_seaterLeave((void*)Pointer(game + 0x3326D78), she);
+        SeatMark(button, 0, 0);
+        int ok = BunkPress(she, button);
+        g_bunkPhase = 2;
+        g_bunkAt = g_now;
+        Log("the bunker: she presses her button (entity %u) after %.1f s at it: %s", button, (double)s_bunkerPose, ok ? "pressed and seated" : "NOT seated");
+        return;
+    }
+    if (g_bunkPhase == 2)
+    {
+        if (g_now - g_bunkAt < 1.2 && SeatOf(she) == g_herButton) return;
+        Log("the bunker: her press is done (%.1f s; she is %s her button): this bunker is left alone now", g_now - g_bunkAt, SeatOf(she) == g_herButton ? "still at" : "off");
+        BunkLetGo(she, 1);
         return;
     }
     if (!held || SeatOf(she)) return;
-    /* the other button of that bunker: the nearest button of the other hand within 12 m, with nobody in it */
+    /* the other button of that bunker: the nearest button within 12 m, with nobody in it */
     float at[3], p[3], best = 12 * 12;
     uint32_t other = 0;
     if (!UnitPos(held, at) || Flat2(at, g_shePos) > 60 * 60) return;
     for (int k = 0; k < atomic_load(&g_bunkN) && k < 32; k++)
     {
-        if (g_bunk[k].res == BUNKER || g_bunk[k].e == held || !UnitPos(g_bunk[k].e, p)) continue;
+        if (g_bunk[k].res == BUNKER || g_bunk[k].e == held || g_bunkDone[k] || !UnitPos(g_bunk[k].e, p)) continue;
         float d2 = Flat2(at, p);
         int taken = 0;
         for (int i = 0; i < 8; i++) { uint32_t e = atomic_load(&g_divers[i].e); if (e && SeatOf(e) == g_bunk[k].e) taken = 1; }
         if (d2 < best && !taken) { best = d2; other = g_bunk[k].e; }
     }
     if (!other) return;
-    /* 0.23.0: the press itself. From Yui's private dump (offsets only): an interaction that goes through
-     * (game.dll+0x97C2D0) sends the interactable's own flow event to its unit with who did it, which is what a
-     * button's light and the door answer to; seating alone (0.22.0) sent none. So her press is asked for as a
-     * Helldiver's is (game.dll+0x979570: the interactables, a 24-byte answer, the button, who, its interaction 0),
-     * and then she is seated, since her own body never walks the press through. */
-    {
-        uintptr_t im = Pointer(game + 0x3326D68);
-        uint8_t out[32] = {0};
-        if (im && hf->code_matches(game + 0x979570, "48 89 4C 24 08 53 56 57 41 54 41 55 41 56 48 83 EC 58"))
-            ((void* (*)(uintptr_t, void*, uint32_t, uint32_t, uint32_t))(game + 0x979570))(im, out, other, she, 0);
-        else Log("the bunker: the interaction request is not the reviewed code: she is seated without a press");
-    }
-    if (SeatIn(she, other, 0)) { g_herButton = other; SeatMark(other, 0, 1); Log("the bunker: Helldiver %u holds button %u: she takes the other one (entity %u, %.1f m from it)", by, held, other, (double)sqrtf(best)); }
+    if (SeatIn(she, other, 0)) { g_herButton = other; g_bunkPhase = 1; g_bunkAt = g_now; Log("the bunker: Helldiver %u holds button %u: she goes to the other one (entity %u, %.1f m from it) and puts her hand on it", by, held, other, (double)sqrtf(best)); }
     else { Log("the bunker: she could not be seated at button %u", other); next = g_now + 3; }
 }
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
@@ -1050,7 +1079,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     static double iconsAt;
     if (atomic_load(&g_stKnown) && !atomic_load(&g_iconsDone) && g_now >= iconsAt) { iconsAt = g_now + 2; if (IconsLoad()) atomic_store(&g_iconsDone, 1); }
     { static double curAt; static int curDone, curTries; if (!curDone && g_now >= curAt) { curAt = g_now + 2; curTries++; curDone = CurrencyIcons(curTries >= 90) || curTries >= 90; } }
-    { static int wasIn; if (wasIn && !g_inMission) { atomic_store(&g_bunkN, 0); g_herButton = 0; } wasIn = g_inMission; }   /* a mission's bunkers are seen as it loads, so they are forgotten as one ends */
+    { static int wasIn; if (wasIn && !g_inMission) { atomic_store(&g_bunkN, 0); g_herButton = 0; g_bunkPhase = 0; memset(g_bunkDone, 0, sizeof g_bunkDone); } wasIn = g_inMission; }   /* a mission's bunkers are seen as it loads, so they are forgotten as one ends */
     if (!g_inMission)
     {
         memset(g_foe, 0, sizeof g_foe);
