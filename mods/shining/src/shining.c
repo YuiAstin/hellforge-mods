@@ -81,7 +81,7 @@ static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBo
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
 static float s_ledgerHidden = 1;   /* wbpay.h */
-static float s_bunkerPose = 1.6f, s_bunkerAiPause = 1, s_bunkerWalk = 15, s_bunkerRelease = 0.3f, s_bunkerStand = 0.9f, s_bunkerHands = 2, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
+static float s_bunkerPose = 2.5f, s_bunkerAiPause = 1, s_bunkerWalk = 15, s_bunkerRelease = 0.15f, s_bunkerStand = 0.9f, s_bunkerHands = 2, s_bunkerJab = 1, s_bunkerJabLead = 0.5f;
 static float s_resupplyEvery = 300, s_reinforceAfter = 12, s_menuKey = VK_F6, s_beaconLight = 0, s_upgrades = 1, s_thrownBall = 1, s_ballGravity = 13.0f, s_lmdRate = 1, s_autoDrop = 1, s_returnAfter = 180, s_countAsPlayer = 1, s_selfHealAt = 0.5f, s_selfHealEvery = 8, s_menuSounds = 1;
 /* her upgrades' levels (upgrades.h): promotion 0..3, trust 0..1, the three skills' masteries 0..3 */
 enum { MODE_SHINING, MODE_PLAIN, MODE_OFF, MODE_N };
@@ -710,6 +710,8 @@ static void BunkerFrame(void)
              * timing"): 0.27.0 gave her back to her state machine only after the game had seated and unseated her,
              * 0.1 s apart, so whatever the game sends her then to take her weapon up met a body still held in the
              * clip. Now she is given back bunker_release s before the press. */
+            /* 0.27.4 (Yui: "the button engages too soon, so it lets go before the hand can fully extend"): 0.27.1 to 0.27.3 took her hand
+             * off 1.3 s after the reach began and pressed at 1.6 s. Now 2.35 s and 2.5 s. */
             else if (g_bunkClip == 2 && g_now - g_bunkAt >= s_bunkerPose - s_bunkerRelease) { g_bunkClip = 3; Log("the bunker: her hand comes off the button before the press (the \"idle\" animation event: %s)", SendAnim(she, ANIM_IDLE) ? "sent" : "NOT sent"); }
         }
         if (!g_bunkJab && s_bunkerHands < 0.5f && s_bunkerJab > 0.5f && g_now - g_bunkAt >= s_bunkerPose - s_bunkerJabLead) { g_bunkJab = 1; Log("the bunker: her jab at the panel (the \"stim_melee\" animation event: %s)", SendAnim(she, ANIM_STIM_JAB) ? "sent" : "NOT sent"); }
