@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "Portals HUD",
+  "resource": "mods/yui/portals_hud",
+  "guid": "42b41328-fda7-4918-a03a-1c303bd10601",
+  "requires": {
+    "bingus": {
+      "min_release": 15,
+      "api": 1
+    },
+    "hd2runtime": {
+      "min_version": "0.30.0",
+      "api": 1,
+      "module": "mods/skyeshade/hd2runtime"
+    }
+  }
+}

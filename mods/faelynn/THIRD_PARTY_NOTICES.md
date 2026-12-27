@@ -25,3 +25,6 @@ Last Bark reads her health from the game's health records (game.dll+0x3326F88, t
 **HD2Runtime by SkyeShade**'s research). Corrosion's armour pierce raises a hit's armour penetration (hit +0x9C..+0xA4,
 found with a research probe) inside the hooked hit calculation from **Helldiver Survival Rework 0.3.2** (MIT, see above).
 The Hellbomb on exhaustion reads her stamina at the same place Knife-Eared Hunt writes it.
+
+The skill demos on the options screen's SKILLS view (demos/*.gif, recorded by Yui) are decoded by **gifdec** by Marcel
+Rodrigues (https://github.com/lecram/gifdec, public domain), adapted to read from memory (kitbase/kb_gif.h).

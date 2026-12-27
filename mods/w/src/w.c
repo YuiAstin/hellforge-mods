@@ -16,6 +16,18 @@
  * enemy's animation state machine switched off (the HUD mod's Lua: hud-src/w_hud.lua reads w_state() and logs through
  * w_log()), and the enemy kept where it stood. Here it is per enemy, each with its own end.
  *
+ * 0.9.1: D12's marks blow with the Orbital Precision Strike's shell (d12_fallback) when the TED-63 Dynamite's blast is
+ * refused or its package hasn't come 1.5 s after the key (Yui: the dynamite is a warbond's; for players without it), and
+ * once it was needed, for the rest of the session. A structure's blast is at half its height (its skeleton's top, as the
+ * stunned sign reads it), no longer 0.5 m over its root (Yui: too low on an Illuminate spawner). Its blasts' demolition
+ * force is d12_demolition (60; Yui). The fallback waits 3 s for the dynamite's package, as Voymastina's blasts do.
+ * Its blast reaches d12_radius m (8; 0: the dynamite's own): a copy of the explosion d12_explosion under a type of W's
+ * own (HellForge's add_explosion, SDK 17: its effect and sound stay the dynamite's). Yui: an Illuminate spawner breaks
+ * only to a hit of demolition 50 or more on its door or hull, and the dynamite's blast at its middle reached neither
+ * (its health stayed 4250 through four blasts of demolition 60). The force that breaks things is the explosion's own damage row's
+ * (DamageInfo +0x1C; a hook raising each hit's result to 60 left the spawner standing): the copy deals a damage type of W's own, a copy of the dynamite's (add_damage) with its demolition
+ * d12_demolition, set once the game's damage list is in (HF_EVENT_PROJECTILES_READY). A Blast Type changed in the game
+ * now takes effect (the copy is used only while d12_explosion is the explosion it copied).
  * 0.9.0: first release: 0.8.0 as played, renumbered, with the mine research switched off (mine_probe 0: no hook on the
  * engine's unit spawn or the stratagem's package list, no readouts, no census lines).
  * 0.8.0: the stunned sign sits over the held enemy's highest part, read from its skeleton as it is caught (w_state's
@@ -133,7 +145,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.9.0"
+#define VERSION "0.9.4"
 #define BUILD "25480438"
 
 #define MARKS_MAX 12
@@ -141,6 +153,7 @@
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_settings.h"
 #include "kitbase/kb_options.h"
@@ -159,7 +172,11 @@ static int s_splash = 1, s_splashExplosion = HF_EXPLOSION_G6_FRAG_DETONATION, s_
 static int s_jibCharges = 5, s_jibMax = 30, s_jibExplosion = HF_EXPLOSION_MD6_ANTIPERSONNEL_MINEFIELD_MINE, s_jibMarker = 0;
 static float s_jibEvery = 8, s_jibWidth = 15, s_jibLength = 40, s_jibTrigger = 3, s_jibDelay = 1.5f, s_jibLife = 120, s_jibDamage = 2.8f, s_jibFreeze = 2.2f,
              s_jibFreezeRadius = 5;
-static int s_d12Marks = 4, s_d12Explosion = HF_EXPLOSION_TED63_DYNAMITE_DETONATION, s_d12Things = 1;
+static int s_d12Marks = 4, s_d12Explosion = HF_EXPLOSION_TED63_DYNAMITE_DETONATION, s_d12Fallback = HF_EXPLOSION_ORBITAL_PRECISION_STRIKE_SHELL_IMPACT, s_d12Things = 1;
+static int g_d12UseFallback;
+static float s_d12Demolition = 60, s_d12Radius = 8;
+static uint32_t g_d12Big, g_d12BigBase, g_d12Damage;   /* the dynamite with d12_radius (add_explosion), the explosion it copies, its damage (add_damage); 0: none */
+   /* the dynamite failed once: the fallback from then on */
 static float s_d12Range = 80, s_d12Aim = 2.5f, s_d12Life = 90, s_d12Cooldown = 20, s_d12Damage = 3.1f, s_d12Freeze = 5, s_d12FreezeRadius = 6;
 static int s_optionsKey = 0x78;        /* options_key: the virtual key that opens the options screen (120: F9; 0: none) */
 static const KbSetting kSettings[] = {
@@ -172,7 +189,7 @@ static const KbSetting kSettings[] = {
     KB_F("jib_length", s_jibLength, 2, 150), KB_F("jib_trigger", s_jibTrigger, 0.5, 15), KB_F("jib_delay", s_jibDelay, 0, 10), KB_F("jib_seconds", s_jibLife, 5, 600),
     KB_F("jib_damage", s_jibDamage, 0.1, 50), KB_F("jib_freeze", s_jibFreeze, 0, 30), KB_F("jib_freeze_radius", s_jibFreezeRadius, 0.5, 30),
     KB_I("jib_explosion", s_jibExplosion, 0, 2000), KB_I("jib_marker", s_jibMarker, 0, 3),
-    KB_I("d12_marks", s_d12Marks, 1, MARKS_MAX), KB_I("d12_explosion", s_d12Explosion, 0, 2000), KB_I("d12_things", s_d12Things, 0, 1), KB_F("d12_range", s_d12Range, 5, 300),
+    KB_I("d12_marks", s_d12Marks, 1, MARKS_MAX), KB_I("d12_explosion", s_d12Explosion, 0, 2000), KB_I("d12_fallback", s_d12Fallback, 0, 2000), KB_F("d12_demolition", s_d12Demolition, 0, 1000), KB_F("d12_radius", s_d12Radius, 0, 50), KB_I("d12_things", s_d12Things, 0, 1), KB_F("d12_range", s_d12Range, 5, 300),
     KB_F("d12_aim", s_d12Aim, 0.5, 10), KB_F("d12_seconds", s_d12Life, 5, 600), KB_F("d12_cooldown", s_d12Cooldown, 0, 600), KB_F("d12_damage", s_d12Damage, 0.1, 50),
     KB_F("d12_freeze", s_d12Freeze, 0, 30), KB_F("d12_freeze_radius", s_d12FreezeRadius, 0.5, 30),
     KB_I("mine_probe", s_mineProbe, 0, 1), KB_I("jib_model", s_jibModel, 0, 1), KB_I("options_key", s_optionsKey, 0, 255),
@@ -186,7 +203,7 @@ static const KbOption kOptions[] = {
     {"jib_length", &s_jibLength, NULL}, {"jib_trigger", &s_jibTrigger, NULL}, {"jib_delay", &s_jibDelay, NULL}, {"jib_seconds", &s_jibLife, NULL},
     {"jib_damage", &s_jibDamage, NULL}, {"jib_freeze", &s_jibFreeze, NULL}, {"jib_freeze_radius", &s_jibFreezeRadius, NULL},
     {"jib_explosion", NULL, &s_jibExplosion}, {"jib_marker", NULL, &s_jibMarker}, {"jib_model", NULL, &s_jibModel},
-    {"d12_marks", NULL, &s_d12Marks}, {"d12_explosion", NULL, &s_d12Explosion}, {"d12_things", NULL, &s_d12Things}, {"d12_range", &s_d12Range, NULL},
+    {"d12_marks", NULL, &s_d12Marks}, {"d12_explosion", NULL, &s_d12Explosion}, {"d12_fallback", NULL, &s_d12Fallback}, {"d12_demolition", &s_d12Demolition, NULL}, {"d12_radius", &s_d12Radius, NULL}, {"d12_things", NULL, &s_d12Things}, {"d12_range", &s_d12Range, NULL},
     {"d12_aim", &s_d12Aim, NULL}, {"d12_seconds", &s_d12Life, NULL}, {"d12_cooldown", &s_d12Cooldown, NULL}, {"d12_damage", &s_d12Damage, NULL},
     {"d12_freeze", &s_d12Freeze, NULL}, {"d12_freeze_radius", &s_d12FreezeRadius, NULL},
     {"ambush", NULL, &s_ambush}, {"ambush_after", &s_ambushAfter, NULL}, {"ambush_miss", &s_ambushMiss, NULL}, {"ambush_range", &s_ambushRange, NULL},
@@ -364,7 +381,7 @@ static void FreezeFrame(void)
         }
         if (g_now >= f->until || !Descriptor(f->entity, d) || Word(d + 12) != f->unit || !Alive(f->entity) || !UnitNode(f->unit, 0, p)) { f->entity = 0; changed = 1; continue; }
         any = 1;
-        if (stun && hf->apply_status) hf->apply_status(self, f->entity, HF_STATUS_STUN_LARGE, 100.0f);
+        if (stun && hf->apply_status) KbStatus(f->entity, HF_STATUS_STUN_LARGE, 100.0f);
         /* held where it stood: only this machine's, and only one with a navigation record (the warp setter crashed on
          * a rider and on a dead enemy) */
         if (!idle || !(Word(d + 20) & 1)) continue;
@@ -839,8 +856,17 @@ static void D12Mark(void)
         Log("D12: mark %u on %s %u (%016llx) %.0f m from her; %d marked", g_marksMade, pick.foe ? "enemy" : "thing", pick.entity, (unsigned long long)pick.res,
             (double)sqrtf(Dist2(pick.pos, me)), MarksOn());
 }
+static void D12DemolitionNow(void)
+{
+    static float applied = -1;
+    HfDamageInfo* row = g_d12Damage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_d12Damage) : NULL;
+    if (!row || applied == s_d12Demolition) return;
+    applied = s_d12Demolition;
+    if (s_d12Demolition > 0 && (uint32_t)s_d12Demolition > row->demolition) row->demolition = (uint32_t)s_d12Demolition;
+}
 static void D12Detonate(void)
 {
+    D12DemolitionNow();
     int n = 0;
     for (int i = 0; i < MARKS; i++)
     {
@@ -852,8 +878,27 @@ static void D12Detonate(void)
     Log("D12: %d marks set off; the cooldown %.0f s from now", n, (double)s_d12Cooldown);
 }
 static void MineBlast(const float at[3], uint32_t kind);
+/* 0.9.1: what a mark's blast did to what it was on: its health just before, and 1.5 s after (the spawner question) */
+static struct { uint32_t entity; int32_t before; double at; } g_d12After[8];
+static int HealthNow(uint32_t e)
+{
+    uintptr_t r = HealthRec(e);
+    uint8_t b[416];
+    return r && ReadAt(r, b, sizeof b) ? (int32_t)Word(b + 20) : -1;
+}
+static void D12AfterFrame(void)
+{
+    for (int i = 0; i < 8; i++)
+    {
+        if (!g_d12After[i].entity || g_now < g_d12After[i].at) continue;
+        Log("D12: 1.5 s after its blast, entity %u's health %d (was %d)%s", g_d12After[i].entity, HealthNow(g_d12After[i].entity), g_d12After[i].before,
+            HealthNow(g_d12After[i].entity) < 0 ? ": gone or no health record" : "");
+        g_d12After[i].entity = 0;
+    }
+}
 static void MarkFrame(void)
 {
+    D12AfterFrame();
     for (int i = 0; i < MARKS; i++)
     {
         MarkT* m = &g_mark[i];
@@ -862,12 +907,39 @@ static void MarkFrame(void)
         if (!m->boomAt) { if (g_now - m->born > s_d12Life) m->on = 0; continue; }
         if (g_now < m->boomAt) continue;
         float at[3] = {m->pos[0], m->pos[1], m->pos[2] + (m->foe ? 0.8f : 0.5f)};
-        int r = hf->spawn_explosion ? hf->spawn_explosion(self, (uint32_t)s_d12Explosion, at) : -1;
-        if (r == HF_ACT_WAITING && g_now < m->boomAt + 5) continue;
+        {   /* anything tall at half its height: a spawner stands tall over its root (and the kit counts one with health an
+             * enemy: 0.9.1's first build put those at 0.8 m) */
+            uint8_t d[24];
+            float top = Descriptor(m->entity, d) && Quad(d) == m->res ? UnitTop(Word(d + 12), m->pos) : 0;
+            if (top * 0.5f > at[2] - m->pos[2]) at[2] = m->pos[2] + top * 0.5f;
+            if (g_marksBlown < 30 && top > 0) Log("D12: its height %.1f m: the blast %.1f m over its root", (double)top, (double)(at[2] - m->pos[2]));
+        }
+        int primary = g_d12Big && s_d12Explosion == (int)g_d12BigBase ? (int)g_d12Big : s_d12Explosion;
+        int ok = 0, kind = g_d12UseFallback ? s_d12Fallback : primary, r = -1;
+        if (!g_d12UseFallback && hf->spawn_explosion)
+        {
+            r = KbBlast((uint32_t)primary, at);
+            ok = r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
+            if (r == HF_ACT_WAITING && g_now < m->boomAt + 3) continue;
+            if (!ok)
+            {
+                g_d12UseFallback = 1;
+                kind = s_d12Fallback;
+                Log("D12: the blast %d was %s: the fallback %d (the Orbital Precision Strike's) from now on", primary, r == HF_ACT_WAITING ? "not ready 3 s after the key" : "refused", s_d12Fallback);
+            }
+        }
+        if (!ok && hf->spawn_explosion)
+        {
+            r = KbBlast((uint32_t)s_d12Fallback, at);
+            if (r == HF_ACT_WAITING && g_now < m->boomAt + 5) continue;
+        }
+        if (g_marksBlown < 30)
+            for (int i = 0; i < 8; i++)
+                if (!g_d12After[i].entity) { g_d12After[i].entity = m->entity; g_d12After[i].before = HealthNow(m->entity); g_d12After[i].at = g_now + 1.5; break; }
         MineBlast(at, 2);
         g_marksBlown++;
         if (g_marksBlown <= 30) Log("D12: a mark blew at %.1f %.1f %.1f on %s %u (explosion %d: %s)", (double)at[0], (double)at[1], (double)at[2], m->foe ? "enemy" : "thing", m->entity,
-            s_d12Explosion, r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED ? "asked" : r == HF_ACT_WAITING ? "its package never came" : "refused");
+            kind, r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED ? "asked" : r == HF_ACT_WAITING ? "its package never came" : "refused");
         m->on = 0;
     }
 }
@@ -1240,7 +1312,7 @@ static void MineFrame(void)
         }
         if (g_now < m->boomAt) continue;
         float at[3] = {m->pos[0], m->pos[1], m->pos[2] + 0.3f};
-        int r = hf->spawn_explosion ? hf->spawn_explosion(self, (uint32_t)s_jibExplosion, at) : -1;
+        int r = hf->spawn_explosion ? KbBlast((uint32_t)s_jibExplosion, at) : -1;
         if (r == HF_ACT_WAITING && g_now < m->boomAt + 5) continue;
         MineBlast(at, 1);
         if (g_minesBlown <= 30) Log("Jack in the Box: a mine went off at %.1f %.1f %.1f (explosion %d: %s)", (double)at[0], (double)at[1], (double)at[2], s_jibExplosion,
@@ -1386,7 +1458,7 @@ static void PassiveFrame(void)
     for (int i = 0; i < n && hf->spawn_explosion && PlayerPose(mp, NULL); i++)
     {
         if (Dist2(g_splashAt[i], mp) < s_splashSafe * s_splashSafe) continue;
-        int r = hf->spawn_explosion(self, (uint32_t)s_splashExplosion, g_splashAt[i]);
+        int r = KbBlast((uint32_t)s_splashExplosion, g_splashAt[i]);
         g_splashes++;
         if (g_splashes <= 6) Log("Artilleryman: a burst (explosion %d) where her shot landed, %.0f m from her: %s", s_splashExplosion, (double)sqrtf(Dist2(g_splashAt[i], mp)),
             r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED ? "asked" : r == HF_ACT_WAITING ? "waiting for its package" : "refused");
@@ -1717,6 +1789,15 @@ static void Pin(void** slot, uintptr_t at, const char* pattern, const char* what
     if (hf->code_matches(at, pattern)) *slot = (void*)at;
     else Log("%s is not the reviewed code: King of Hearts is off", what);
 }
+/* D12's damage: its demolition force set in its own row once the damage list is in */
+static void D12DamageReady(HfMod* mod, HfEvent event, void* user)
+{
+    HfDamageInfo* row = g_d12Damage && hf->damage_row ? (HfDamageInfo*)hf->damage_row(g_d12Damage) : NULL;
+    if (!row) { Log("D12's damage %u: its row is not there: the dynamite's demolition force", g_d12Damage); return; }
+    uint32_t before = row->demolition;
+    if (s_d12Demolition > 0 && (uint32_t)s_d12Demolition > before) row->demolition = (uint32_t)s_d12Demolition;
+    Log("D12's damage %u: demolition force %u -> %u (standard %d, durable %d)", g_d12Damage, before, row->demolition, row->standard_damage, row->durable_damage);
+}
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
     size_t gameSize = 0, exeSize = 0;
@@ -1740,6 +1821,21 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
         (double)s_damage, (double)s_cooldown, (double)s_freezeSeconds, (double)s_freezeRadius, g_setPosition ? "ready" : "off (frozen enemies may slide)");
 }
 
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "KING OF HEARTS", "A grenade launcher with {koh_rounds} rounds in her hands. Each blast does {koh_damage} times its "
+        "damage and freezes enemies within {koh_freeze_radius} m for {koh_freeze_seconds} s. Her own weapon "
+        "comes back refilled. Cooldown {koh_cooldown} s.", NULL},
+    {1, "JACK IN THE BOX", "Up to {jib_charges} charges, one back every {jib_charge_every} s. Each lays a mine under the enemy "
+        "nearest her aim. An enemy sets it off: {jib_damage} times the damage, freezing for {jib_freeze} s.", NULL},
+    {2, "D12", "Marks up to {d12_marks} enemies, bug holes or structures on her aim line, out to {d12_range} m.", NULL},
+    {3, "D12: DETONATE", "Blows the marks: {d12_damage} times the damage, freezing enemies within {d12_freeze_radius} m for "
+        "{d12_freeze} s. She can mark again {d12_cooldown} s after.", NULL},
+    {-1, "ARTILLERYMAN", "Her shots burst where they land on an enemy.", NULL},
+    {-1, "INSULT TO INJURY", "Enemies her skills hold take {insult_mult} times her damage.", NULL},
+    {-1, "AMBUSH", "After {ambush_after} s without firing, {ambush_miss%} of the hits on her miss and enemies see her "
+        "{ambush_visual_cut}% less far.", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
@@ -1755,10 +1851,39 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     KB_SETTINGS(kSettings);
     KB_OPTIONS(kOptions);
     RosterJoin("w", "W");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     LoadSettings();
+    /* D12's blast with its own reach: a copy of the dynamite's (settings are read now: d12_radius and d12_explosion take
+     * effect at start-up) */
+    if (s_d12Radius > 0 && s_d12Explosion >= 1 && s_d12Explosion <= 422 && api->size >= offsetof(HfApi, explosion_row) + sizeof api->explosion_row && api->add_explosion)
+    {
+        HfExplosion blast = {sizeof blast};
+        if (s_d12Explosion == HF_EXPLOSION_TED63_DYNAMITE_DETONATION && api->add_damage)
+        {
+            HfDamage dmg = {sizeof dmg};
+            dmg.base = HF_DAMAGE_TED63_DYNAMITE_DETONATION;
+            dmg.name = "yui/w/d12_damage";
+            g_d12Damage = api->add_damage(mod, &dmg);
+            blast.damage = g_d12Damage;
+        }
+        blast.base = (uint32_t)s_d12Explosion;
+        blast.name = "yui/w/d12_blast";
+        blast.outer_radius = s_d12Radius;
+        blast.shockwave_radius = s_d12Radius;
+        g_d12Big = api->add_explosion(mod, &blast);
+        g_d12BigBase = (uint32_t)s_d12Explosion;
+        if (g_d12Big) api->log(mod, "D12's blast: explosion %u, a copy of %d reaching %.1f m, its damage %u", g_d12Big, s_d12Explosion, (double)s_d12Radius, g_d12Damage);
+        else api->log(mod, "D12's blast: the copy of %d was refused: the plain one", s_d12Explosion);
+    }
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Arknights. A mercenary with a grenade launcher, mines and remote bombs whose blasts freeze enemies.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "w", "W", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, s_optionsKey);
     api->log(mod, "W %s (King of Hearts on %s, Jack in the Box on %s, D12 on %s, its detonation on %s)", VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_keys[3].label);
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL)) return 1;
+    if (g_d12Damage && api->on(mod, HF_EVENT_PROJECTILES_READY, D12DamageReady, NULL)) api->log(mod, "D12's damage row can't be set: the dynamite's demolition force");
     int ok = api->subscribe(mod, HF_ON_SPAWN, OnSpawn, NULL, 0) && api->subscribe(mod, HF_ON_KILL, OnKill, NULL, 0) &&
              api->subscribe(mod, HF_ON_PLAYER_SPAWN, OnPlayer, NULL, 0) && api->subscribe(mod, HF_ON_PLAYER_DOWN, OnPlayer, NULL, 0) &&
              api->subscribe(mod, HF_ON_WEAPON, OnWeapon, NULL, 0) && api->subscribe(mod, HF_ON_EXPLOSION, OnExplosion, NULL, 0) &&

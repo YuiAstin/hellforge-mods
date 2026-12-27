@@ -17,6 +17,7 @@
 #define KB_ROSTER_H
 
 #include "kb_core.h"
+#include <psapi.h>
 
 #define KB_ROSTER_MAX 16
 #define KB_ROSTER_MAGIC 0x52425953u   /* "SYBR" */
@@ -27,6 +28,28 @@ typedef struct KbRoster
     char name[KB_ROSTER_MAX][32];
     char active[32];                  /* the picked kit's id ("": none picked: the first) */
 } KbRoster;
+/* The roster above holds 16 and cannot grow: every kit released before 2026-12-25 is built with that layout. So the kits
+ * are also kept in a second, big list (Local\\yui.kitbase.list.<pid>), which the options screen shows. The small roster
+ * still says who is picked, for old kits and new ones alike: a kit picked while it is full takes the place of one that is
+ * not picked (RosterRoom), and that one, no longer in it, stands by as it would anyway. The list's header gives its own
+ * sizes, so a later kit base may make it bigger or its entries longer: always go through ListAt. */
+#define KB_LIST_MAX 1024
+#define KB_LIST_MAGIC 0x54534C59u     /* "YLST" */
+typedef struct KbListKit
+{
+    char id[32], name[32];
+    const void* icon;                 /* for the options screen (kb_options.h); NULL and NULL: a kit without its rows there */
+    void* body;
+    uint64_t spare[2];
+} KbListKit;
+typedef struct KbList
+{
+    uint32_t magic, header, entry, capacity;   /* bytes before the first kit, bytes a kit, how many fit */
+    uint32_t count;
+    uint32_t shown;                   /* the kit that owns the options screen reads this list */
+    uint32_t spare[10];
+} KbList;
+KB_VAR KbList* kb_list;
 KB_VAR KbRoster* kb_roster;
 KB_VAR HANDLE kb_roster_lock;
 KB_VAR const char* kb_my_id;
@@ -48,12 +71,95 @@ KB_FN KbRoster* Roster(void)
 KB_FN int RosterLock(void) { return kb_roster_lock && WaitForSingleObject(kb_roster_lock, 2000) == WAIT_OBJECT_0; }
 KB_FN void RosterUnlock(void) { if (kb_roster_lock) ReleaseMutex(kb_roster_lock); }
 
+/* the big list (every call but this one under the roster's lock); NULL: not available, only the small roster counts */
+KB_FN KbList* List(void)
+{
+    if (kb_list) return kb_list;
+    wchar_t name[64];
+    _snwprintf(name, 64, L"Local\\yui.kitbase.list.%lu", (unsigned long)GetCurrentProcessId());
+    HANDLE m = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)(sizeof(KbList) + KB_LIST_MAX * sizeof(KbListKit)), name);
+    KbList* l = m ? (KbList*)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, 0) : NULL;
+    if (!l || !RosterLock()) return NULL;
+    if (!l->magic) { l->header = sizeof(KbList); l->entry = sizeof(KbListKit); l->capacity = KB_LIST_MAX; l->magic = KB_LIST_MAGIC; }
+    if (l->magic == KB_LIST_MAGIC && l->header >= sizeof(KbList) && l->entry >= sizeof(KbListKit)) kb_list = l;
+    RosterUnlock();
+    return kb_list;
+}
+KB_FN KbListKit* ListAt(uint32_t i) { return (KbListKit*)((uint8_t*)kb_list + kb_list->header + (size_t)i * kb_list->entry); }
+KB_FN KbListKit* ListFind(const char* id)
+{
+    for (uint32_t i = 0; kb_list && i < kb_list->count; i++) if (!strncmp(ListAt(i)->id, id, 31)) return ListAt(i);
+    return NULL;
+}
+KB_FN KbListKit* ListAdd(const char* id, const char* name)
+{
+    KbListKit* k = ListFind(id);
+    if (k || !kb_list || kb_list->count >= kb_list->capacity) return k;
+    k = ListAt(kb_list->count);
+    snprintf(k->id, sizeof k->id, "%s", id);
+    snprintf(k->name, sizeof k->name, "%s", name);
+    kb_list->count++;
+    return k;
+}
+KB_FN int RosterAt(const KbRoster* r, const char* id)
+{
+    for (uint32_t i = 0; i < r->count && i < KB_ROSTER_MAX; i++) if (!strncmp(r->id[i], id, 31)) return (int)i;
+    return -1;
+}
+/* the kits built before the big list, by their exports (<id>.dll with <id>_roster and <id>_pick): for the screen's owner */
+KB_FN void ListOldKits(void)
+{
+    static HMODULE m[2048];
+    DWORD bytes = 0;
+    if (!List() || !kb_roster || !K32EnumProcessModules(GetCurrentProcess(), m, sizeof m, &bytes)) return;
+    int n = (int)(bytes / sizeof m[0]);
+    if (n > 2048) n = 2048;
+    for (int i = 0; i < n; i++)
+    {
+        char id[64], want[80], name[32];
+        DWORD len = K32GetModuleBaseNameA(GetCurrentProcess(), m[i], id, sizeof id);
+        if (len < 5 || len > 35 || _stricmp(id + len - 4, ".dll")) continue;
+        id[len - 4] = 0;
+        snprintf(want, sizeof want, "%s_roster", id);
+        if (!GetProcAddress(m[i], want)) continue;
+        snprintf(want, sizeof want, "%s_pick", id);
+        if (!GetProcAddress(m[i], want) || !RosterLock()) continue;
+        if (!ListFind(id))
+        {
+            int at = RosterAt(kb_roster, id);
+            snprintf(name, sizeof name, "%.31s", at >= 0 ? kb_roster->name[at] : id);
+            if (*name >= 'a' && *name <= 'z') *name = (char)(*name - 32);
+            ListAdd(id, name);
+        }
+        RosterUnlock();
+    }
+}
+/* under the lock: a kit about to be picked that the full small roster left out gets a place in it */
+KB_FN void RosterRoom(KbRoster* r, const char* id)
+{
+    const KbListKit* k = ListFind(id);
+    if (!k || r->count < KB_ROSTER_MAX || RosterAt(r, id) >= 0) return;
+    int out = -1, at = 0;
+    /* one that is not picked, and that is on the big list (so it can come back; the Off never is) */
+    for (int i = 0; i < KB_ROSTER_MAX; i++) if (ListFind(r->id[i]) && strncmp(r->id[i], r->active, 31)) out = i;
+    if (out < 0) return;
+    size_t after = (size_t)(KB_ROSTER_MAX - 1 - out);
+    memmove(r->id[out], (const char*)r->id + 32 * (out + 1), 32 * after);
+    memmove(r->name[out], (const char*)r->name + 32 * (out + 1), 32 * after);
+    while (at < KB_ROSTER_MAX - 1 && strncmp(r->id[at], id, 31) < 0) at++;
+    after = (size_t)(KB_ROSTER_MAX - 1 - at);
+    memmove((char*)r->id + 32 * (at + 1), r->id[at], 32 * after);
+    memmove((char*)r->name + 32 * (at + 1), r->name[at], 32 * after);
+    memcpy(r->id[at], k->id, 32);
+    memcpy(r->name[at], k->name, 32);
+}
 /* this kit joins the roster (from hellforge_mod_init) */
 KB_FN void RosterJoin(const char* id, const char* name)
 {
     kb_my_id = id;
     if (!hf) return;
     KbRoster* r = Roster();
+    List();
     if (!r || !RosterLock()) { Log("roster: the shared roster is unavailable: this kit acts on its own"); return; }
     if (r->magic != KB_ROSTER_MAGIC) { memset(r, 0, sizeof *r); r->magic = KB_ROSTER_MAGIC; r->version = 1; }
     int at = (int)r->count, known = 0;
@@ -70,7 +176,9 @@ KB_FN void RosterJoin(const char* id, const char* name)
         snprintf(r->name[at], 32, "%s", name);
         r->count++;
     }
+    ListAdd(id, name);
     uint32_t n = r->count;
+    if (kb_list && kb_list->count > n) n = kb_list->count;
     RosterUnlock();
     Log("roster: %s joined (%u character kit%s installed)", name, n, n == 1 ? "" : "s");
 }
@@ -116,8 +224,8 @@ KB_FN int RosterPick(const char* id)
 {
     KbRoster* r = Roster();
     if (!id || !r || r->magic != KB_ROSTER_MAGIC || !RosterLock()) return 0;
-    int ok = 0;
-    for (uint32_t i = 0; i < r->count; i++) if (!strncmp(r->id[i], id, 31)) ok = 1;
+    RosterRoom(r, id);
+    int ok = RosterAt(r, id) >= 0;
     if (ok && strncmp(r->active, id, 31)) { snprintf(r->active, 32, "%s", id); r->picks++; }
     RosterUnlock();
     if (ok) { static char told[32]; if (strncmp(told, id, 31)) { snprintf(told, 32, "%s", id); Log("roster: %s picked (from the next mission start)", id); } }

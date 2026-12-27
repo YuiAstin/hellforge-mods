@@ -64,7 +64,11 @@ KB_FN void Exhaustion(void)
     float pos[3];
     if (!PlayerPose(pos, NULL)) return;
     pos[2] += 0.3f;
-    int r = hf->spawn_explosion(self, (uint32_t)s_hellbombRow, pos);   /* not one of her own blasts: it is meant to reach her */
+#ifdef KB_ACT_H
+    int r = KbBlast((uint32_t)s_hellbombRow, pos);   /* not one of her own blasts: it is meant to reach her */
+#else
+    int r = hf->spawn_explosion(self, (uint32_t)s_hellbombRow, pos);
+#endif
     if (r == HF_ACT_WAITING) return;                                     /* its packages: again next frame */
     g_boomPending = 0;
     if (kb_hellbomb_fired) kb_hellbomb_fired(pos);

@@ -1,5 +1,242 @@
 # Changelog
 
+## 2026-12-27: Shining 0.33.0 (first release, for HellForge 0.5)
+
+### Shining 0.33.0 (first release)
+
+- First release: Shining from Arknights as a companion, not a kit. She is a squad member the game runs: she drops in beside you in her own hellpod at mission start, follows the squad, fights, and heals with her stim pistol.
+- Healing: a dart heals a hurt Helldiver, and she heals herself. With her kit a dart gives 42 health by default.
+- Skills, used by themselves: Creed (+67% healing for 20 s), Auto Protect (a barrier bubble on the Helldiver she heals) and Creed Field (+40% healing and +600 armour rating for allies near her, shown as a barrier with rising stars).
+- Companion options (F6): pick the four stratagems she calls, with the game's own icons and a search box. Offensive ones go on the thickest group of enemies she can see, defensive ones beside her when enemies close in, supply ones beside you. She can also call Resupply, and Reinforce for a Helldiver nobody has called back. Her picks are fixed for the mission.
+- Upgrades (second page of F6): her promotion, her three skill masteries and her stratagems are bought with the game's own currencies, at the game's prices and her Arknights costs. Her trust grows with her kills, full at 1,000. `upgrades = 0` in shining.ini gives her everything from the start.
+- The roster at the right of F6: Shining, No kit (a plain companion with the regular stim and her health) or Off.
+- She has a row in the game's squad list (her tag, her health) and her tag on the map.
+- When she is down, your Reinforce brings her back and takes one reinforcement.
+- She presses the second button of a two-button bunker door: stand at one button and hold it.
+- The mission counts her as one more Helldiver for enemy numbers and reinforcements.
+- She wears the SEAF medic's body: no character model is included.
+- Co-op is built in and not yet tested with other players.
+
+## 2026-12-26: Macchiato 0.1.27 (first release, for HellForge 0.5), Lemuen 0.1.23 and Alva 0.2.17
+
+### Macchiato 0.1.27 (first release)
+
+- First release: Macchiato's kit from Girls' Frontline 2 (Makiatto, WA 2000), a sniper who freezes her target solid and breaks it with one shot.
+- Cold Precision Shot (Z): her next 3 rifle shots hit harder and chill what they hit. Enough cold makes an enemy Frozen: slowed, then held in place.
+- Professional Tactics (X): a staggering shot, and protection from the next explosions.
+- Absolute Mental Defense (C): a frost barrier around her. While it stands she shoots and chills any enemy that picks her as its target, and whoever breaks it is frozen solid.
+- A Frigid enemy only takes damage from an explosion or from her shot on a weak spot, for 8 times the damage. It shatters, and the damage shows as a number.
+- Battlefield Insight (passive): her rifle's shots on a Frozen or Frigid enemy pierce 3 levels more armour.
+- More cold on an enemy that is already frozen keeps it frozen.
+- Her WA 2000 is in the armory as a primary: heavy armour penetration, its own model and magazine. Her skills also work with any sniper, marksman or anti-materiel rifle.
+- Optional: a key that puts her WA 2000 in your support slot, so you can keep another primary. It has no key until you give it one on the options screen (F9).
+- T-Doll body: 1.5 times a Helldiver's health and twice the stamina. Running her stamina dry sets off a Hellbomb on her (a switch in the settings).
+- An enemy and its parts count as one enemy for her cold.
+- Co-op is built in and not yet tested with other players.
+- WA 2000 model by DaLivelyGhost (CC BY 4.0), fitted to the game's rifle.
+
+### Lemuen 0.1.23
+
+- New: pings mark. An enemy you ping with the game's own ping key is marked at once, and a squadmate's ping marks it for her too. Pinging it again while the ping still shows takes the mark away. Switches in lemuen.ini (`ping_mark`, `ping_friends`, `ping_again`); `mark_auto = 0` leaves pings as the only way to mark.
+- Fixed: an enemy and its parts get one mark, not two. A part belongs to the enemy it is attached to, so two enemies of a kind standing side by side no longer swap or share marks.
+- Fixed: Honesta Missio (X) holds enemies it used to miss: a tank's hull, and the enemy nearest her crosshair when the shot line passes through a gap (`hull_health`, `s2_assist`).
+- With 16 or more kits installed, she shows in the character picker.
+
+### Alva 0.2.17
+
+- Fixed: enemies no longer thaw while they stand in her cold. More cold on a frozen enemy keeps it frozen.
+- Changed: a frozen enemy is held in place, as Macchiato's are (Frozen Hold on the options screen, F9; `hold_share` in alva.ini).
+- With 16 or more kits installed, she shows in the character picker.
+
+## 2026-12-24: No Resource Caps 0.2.0 (first release, for HellForge 0.5)
+
+- First release: hold up to 9,999,999 requisition, common, rare and super samples, and medals each. The game's own limits are 50,000, 500, 250, 100 and 250.
+- The limits are in no-resource-caps.ini, one a resource, up to 2,147,483,647 (the most the game can count).
+- The balances at the top of the menus make room for the bigger numbers, and samples show past 999. `wide_numbers = 0` turns that off.
+- Before you turn the mod off, spend down to the game's own limits: without it, whatever is over is lost the next time you earn or spend.
+- For your own profile only, so it works in co-op whether or not others have it (not yet tested with other players).
+
+## 2026-12-22: Thunderstorm Weather 0.2.1 (first release, for HellForge 0.5)
+
+- First release: thunderstorms as part of the game's own weather. One mission in four gets one, on any planet. It comes in like a sandstorm or a blizzard: the sky darkens, rain sets in, "Thunderstorm In Progress" shows under the compass, and after a few minutes it clears, to return later.
+- While it lasts, lightning strikes around the Helldivers in bursts and chains to what stands near. It hits Helldivers and enemies alike. A bolt about to land near you shows first as a thin bolt, so you can dodge it.
+- In a mission that gets the thunderstorm, it takes the place of the planet's own storm. In the others the planet's weather is unchanged.
+- Settings in thunderstorm-weather.ini: how often, how long, rain or a dry storm, the bolts, their damage and warning, and the thunder's volume.
+- Co-op is built in and not yet tested with other players. The host's settings count, and every player needs the mod.
+
+## 2026-12-22: Hoshino 0.5.79
+
+- New: two guns in Assault. With her pistol in hand and the Iron Horus stowed, her primary goes in her left hand and fires too: its own rounds, fire rate, sound and muzzle flash, from its own magazine. While she aims or fires, her left arm holds it out beside her pistol.
+- New: TURNS or BOTH on the weapon menu, with her pistol in hand. TURNS: the guns fire in turn, a click each, her pistol first. BOTH: both fire on every click.
+- Reloading her pistol, or Tactical Suppression (Z), fills both guns. Z's high explosive rounds cover both.
+- New: an "Assault: Two Guns" section on her options screen (F9): turn the second gun off, keep it from firing, or adjust how it sits in her hand.
+- Changed: Handgun Rapid Fire's blast goes off where her last hit landed and pierces heavier armour (penetration 6, was 4), so it hurts War Striders and Factory Striders. If her last target is dead, it goes to a living enemy near where she last hit.
+- Changed: she holds her pistol with a proper pistol grip.
+- Fixed: Concentrated Breakthrough (C) with a support weapon in hand now stows the Iron Horus.
+- Co-op is not yet tested with other players. The left gun in her hand, its sound and its flash show only on your own screen for now.
+
+## 2026-12-20: every character kit but Lappland (Alva 0.2.14, Ascalon 0.7.11, Destroyer 0.2.19, Executor 0.3.10, Exusiai 0.3.11, Faelynn 0.4.11, Hina 0.1.7, Hoshino 0.5.37, Koleda 0.5.24, Lemuen 0.1.20, Lenna 0.3.10, Leva 0.6.9, Loreley 0.1.22, Mostima 0.3.15, Vector 0.2.12, Voymastina 0.4.12, W 0.9.4)
+
+- Co-op: a joining player's kit now gets its explosions, projectiles and stuns (the host makes them for that player), and every player sees a kit's explosions. Not yet tested with other players: please report what you see. Kills made this way count for the host.
+- What an enemy wears or holds (a jump pack, a backpack) and enemy turrets count as enemies for her skills. SAM sites and CCTV cameras are left alone.
+- With many kits installed together, every kit's hit effects (damage bonuses, guards, her hits counted) switch on. Past 16 kits some did not.
+- Alva, Destroyer, Executor, Hina, Lemuen, Lenna, Leva, Vector, Voymastina and W: a SKILLS button on her page of the options screen (F9): her portrait and a short line on each skill and passive, with your own numbers and keys.
+
+## 2026-12-20: Exusiai 0.3.9
+
+- New: Fire On Key (options screen, F9 > Exusiai > Advanced > Charging Mode). A full charge waits for her Charging Mode key (Z) instead of going off with your next burst. Off by default. Thanks to ElectroDasher for the idea.
+- Fixed: Shooting Mode's two guns copy your primary again for guns whose round comes from their ammunition, and for laser (beam) primaries such as the LAS-22 Shear, where they used to fire slow counter-sniper rounds. A beam's guns deal its damage per shot, with its armour penetration.
+- Changed: when your primary's round cannot be fired by the guns, they fire a round carrying its stats that lands with a small Orbital Gatling shell blast (for looks only, no damage), instead of Liberator rounds.
+- New: a SKILLS button on her page of the options screen (F9): a short line on each skill and passive with your own numbers.
+
+## 2026-12-20: Lappland 0.8.2 (first release, for HellForge 0.5)
+
+- First release: Lappland's kit from Arknights for your Helldiver, a Lord whose swings reach out and whose hits silence. No character model included. It needs HellForge 0.5. Co-op handling is built in and not yet tested with other players.
+- Her swords (Z): her two swords in her hands, in your sidearm's place; Z again puts them away. Her trait, talent and skills also work with any other melee weapon.
+- Lord (passive): each melee swing also sends a black crescent along your aim: 554 damage, medium armour penetration, to every enemy it sweeps within 15 m.
+- Spiritual Destruction (passive): an enemy her swing, slash or dash hits is silenced for 5 s: no call for reinforcements, summon, leap, charge or spit, only its plain attacks. A mark shows over it.
+- Sundial: charged by 30 of her hits, then on until she dies: +70% melee and slash damage, and 40% of the hits on her cancelled.
+- Wolf Spirit (X): charged by 17 of her hits: 20 s of +120% damage, 2 crescents a swing, and her hits through any armour.
+- Wolf's Path (C): a step of 10 m the way you look, through enemies. Everything within 10 m of her way is cut for 600 through any armour and silenced, and no hit lands on her meanwhile. Cooldown 12 s.
+- Wolf's Shroud: with a melee weapon in hand, right-click just before a hit lands to parry it: the hit does nothing, the attacker is stunned, and for 6 s she leaves smoke where she goes. In her smoke enemies see her 85% less far and lose her.
+- HUD: her skills beside the stratagem list, and the silence mark over enemies. Her numbers and keys are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
+## 2026-12-19: Faelynn 0.4.9
+
+- Fixed: her gas immunity no longer reaches you when another character kit is picked (or when Gas Immunity is off). It used to put Advanced Filtration in the helmet's passive slot at every mission start; now gas statuses (gassed, confused) are refused and gas damage is cancelled on her alone, only while she is the picked kit. Turning Gas Immunity off in F9 takes effect at once. Thanks to ElectroDasher for the report.
+- Co-op: a Faelynn player is spared gas on every machine of the lobby, whichever kit the other players picked (every machine needs the mod, as HellForge's mod sync ensures).
+- New: a SKILLS button on her page of the options screen (F9): a short line on each skill and passive with your own numbers, and a demo clip under each.
+
+## 2026-12-15: Loreley 0.1.20
+
+- The T-Doll body's Hellbomb and low-stamina warning now work: running her stamina dry sets it off, and her HUD warns first. In 0.1.19 neither happened.
+- Her own Hellbomb gets through: Joint Immortality and Flawless Blaze no longer save her from it. Helldivers near her keep theirs.
+
+## 2026-12-15: Loreley 0.1.19
+
+- T-Doll body: 1.5x health and 2x stamina. Running her stamina dry sets off a Hellbomb on her (a switch on the options screen, F9); her HUD warns first, as her stamina runs low.
+- Her fire no longer sets Helldivers alight: no burning on you or your squad from her rounds, her burning ground or the Ranger.
+- Her rifle comes out and goes away almost at once.
+
+## 2026-12-15: Loreley 0.1.18 (first release, for HellForge 0.5)
+
+- First release: Loreley's kit from Girls' Frontline 2 for your Helldiver, a rifle support who sets the field alight. Solo or host; no character model included. It needs HellForge 0.5.
+- Searing Brand (Z): her own bolt-action anti-materiel rifle in hand: 2000 damage a hit, 3 rounds a magazine and 15 in all, refilled by ammo boxes. Its hits set enemies on fire, and each shot racks the bolt with its own sound. Z again or another weapon puts it away; cooldown 30 s.
+- Red-Bound Declaration (X): a burst of incendiary rounds from her, aimed at the enemies in sight within 30 m and sprayed around her. Cooldown 15 s.
+- Dolorous Grace (C): a fire blast and burning ground where she aims, and Ranger Mk.II left there for 40 s, pulsing fire on the enemies near it; C again moves it. She and the nearest Helldiver each survive one killing hit. Cooldown 60 s.
+- Searing Flame fills as her fire burns. Full, it gives Glowing Embers for 10 s: stronger skills, and burning ground (Incineration) where Red-Bound Declaration hits. Enemies on burning ground take Overburn damage that spreads and burn harder.
+- Queen's Largesse (passive): rifles hit 10% harder in her hands, and Flawless Blaze cancels up to 3 hits every 10 s on her and the Helldivers within 20 m. Helldivers near the Ranger take no fire damage.
+- HUD: her skills beside the stratagem list, her Searing Flame and buffs at the bottom. Her numbers and keys are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
+
+## 2026-12-09: Ascalon 0.7.9
+
+- War Striders now lose track of her while she is hidden, like other enemies.
+- While hidden with the shimmer on, her weapons and gear shimmer with her instead of vanishing, so you can still see your gun in first person.
+- When she is not hidden (a backpack on or a support weapon in hand), she is drawn as normal, with no shimmer.
+- Her melee swings now look faster while she is hidden and during Descent, matching their faster timing.
+- Options screen (F9): the character list scrolls with the mouse wheel. "Hidden: Gear Not Drawn" is now "Hidden: Gear Too", and the SKILLS page says Descent widens the radius her strikes reach, not her swing.
+- Thanks to ElectroDasher for the report.
+
+## 2026-12-07: Koleda 0.5.22
+
+- The FRV Sinveiler is now a car of its own: a new body and wheels over the M-103 FRV, which drives, seats and fights as before. The wheels turn and steer with it, the lamps glow and the tail lights are red. Koleda sits a little smaller while she drives it, so she fits under the roof.
+- New: a SKILLS button on her page of the options screen (F9). It shows her portrait and a short line on each skill and passive, with your own numbers filled in, and her keys as you set them.
+- Credits: the car is "Cyberpunk car" by 4d_Bob (CC BY 4.0).
+
+## 2026-12-07: Orbital Thunderstorm 0.2.0 (first release, for HellForge 0.5)
+
+- First release: a new stratagem, Orbital Thunderstorm (Left, Right, Left, Right, Down, Up, Down, Up), one use per mission. A lightning storm over 40 m around the beacon for 30 seconds.
+- 10 main bolts (3000 damage) and 30 smaller ones (1000) strike at random spots in bursts, each where it meets the ground, a rock, a roof or an enemy. Armour penetration is the Orbital Railcannon Strike's. Each blast chains lightning to what stands near it (400 and 200 damage).
+- Each bolt is drawn from the sky, thick for the main ones, with its own thunder. The sky goes dark while the storm lasts, and each main bolt lights it for a moment.
+- It hurts Helldivers too, as every strike does. No voice lines and no smoke shell on the call-in.
+- Every number, the darkness and the thunder volume are in thunderstorm.ini. Solo or host; other players see the bolts only if they run the mod too.
+
+## 2026-12-06: Hoshino 0.5.35 (first release, for HellForge 0.5)
+
+- First release: Takanashi Hoshino's kit from Blue Archive for your Helldiver, the Abydos Foreclosure Task Force's president. Solo or host; no character model included. It needs HellForge 0.5.
+- The Iron Horus: a folding shield on her back that comes up whenever she holds a one-handed weapon, and she holds every weapon in one hand. It folds onto her back when stowed.
+- Tactical Suppression (Z): her magazine refilled and every round high explosive until she reloads (150 damage, armour penetration 5), with a 300 shield for up to 30 s. Not on sidearms. Cooldown 30 s.
+- Strengthened Defensive Stance (X): the Iron Horus up, then her barrier: no damage, stagger or flinch until it has taken 25 hits or 15 s pass. Cooldown 40 s.
+- Concentrated Breakthrough (C): her pistol in her support slot, then three grenades stuck to the enemy she aims at, each going off when she shoots it or the enemy dies (300 damage, armour penetration 6). B gives her support weapon back. Cooldown 40 s.
+- Guard passives with the shield up (Plate Replacement, Close-Ranged Combat System, Effective Tactics, whose mark shows as an enemy ping); Assault passives without it (Handgun Rapid Fire, Expanded Tactical Vision, Suppression Attacks).
+- HUD: her skills beside the stratagem list, her mode and barrier at the bottom, a marker on each grenade; in Chinese when the game is. Her numbers, keys, pistol attachments and a SKILLS view are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
+## 2026-12-06: Low Gravity 1.0.0 (first release, for HellForge 0.5)
+
+- First release. Moon-biome worlds now have low gravity (2 m/s² by default, about a fifth of normal). It comes on by itself 4 s into the mission. Everything that walks, jumps or falls floats, enemies included.
+- Aim-glide: aim down sights while in the air and you fall slowly (1 m/s by default).
+- Dives under low gravity stop rising at the height a normal dive would peak, so you don't sail off into the sky.
+- F7 opens the settings. You can change the gravity, set it to come on for Moon biomes, every planet or never, choose what it affects, turn the glide on or off with its fall speed, and set the dive peak. Changes are saved as you make them.
+- Affects: WHAT WALKS (Helldivers and enemies) or EVERYTHING. EVERYTHING adds bullets and shells, which fly flatter. With low gravity on every planet it also adds ragdolls, debris and thrown grenades, from the next mission on.
+- Ctrl+[ turns low gravity on and off in a mission, and Ctrl+] turns the glide on and off.
+- Solo or host. Every player's game must run it.
+
+## 2026-12-05: Portals 0.1.21
+
+- Every portal now shows on the minimap: the Portal Anchor's icon and the portal's number, on its spot at every zoom. A portal beyond the minimap's edge waits on its rim, dimmed. The icons hide with the minimap (big map, menus, death) and fit any resolution and HUD scale.
+- The Portal Anchor is silent when called: no more "deploying smoke screen" from your Helldiver or the announcer.
+
+## 2026-12-05: Mostima 0.3.13 (first release, for HellForge 0.5)
+
+- First release: Mostima's kit from Arknights for your Helldiver, the Fallen messenger who bends time. Solo or host; no character model included. It needs HellForge 0.5.
+- Fallen Messenger's Wand (Z): her wand in her hands, Z again to put it away and her sidearm comes back. A plasma bolt every 1.5 s that bursts for 834 damage, piercing any armour, and it never runs dry. Each time it comes out, ATK Up: her hits deal 100% more for 30 s (cooldown 60 s). The wand is not in the armory or the loadout.
+- Lock of Shattered Time (X): a 25 m square in front of her, opened and closed on X. Enemies in it are slowed to 2% speed (movement, animation and abilities) and take 500 damage a second. Every shot and grenade in it, hers, other Helldivers' and the enemies', is held in the air and flies on when it closes. It runs on a battery: 7 s of charge, draining while open and recharging while closed.
+- Key of Chronology (C): for 27 s, a wave of blasts ripples out from her every 1.5 s in a half circle in front of her, 30 m out, slowing each enemy it reaches by 70%. Her blasts never hurt or knock down Helldivers. Cooldown 120 s.
+- Subjective Time Dilation (passive): enemies within 15 m of her slowed by 15%. Skill Aura (passive): her cooldowns run 50% faster.
+- HUD: her skills beside the stratagem list with icons, keys and cooldowns. Her numbers, her keys, a SKILLS view and the character picker are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
+
+## 2026-12-02: Veterancy System 0.22.3
+
+- New: the **smoke doctrine**. Smoke armaments are white phosphorus in disguise. Its level comes from your loadout, not from kills: each smoke armament you bring counts one (Eagle Smoke Strike, Orbital Smoke Strike, a G-3 or G-89 smoke grenade, and MD-S8 Smoke Mines from the Smoke Mines mod). Three of them: Veteran. All four: Elite.
+- Veteran: whatever stands in a smoke cloud catches fire, Helldivers included. It is the game's own burning, so you can leave the cloud and dive to put it out.
+- Elite: each smoke blast throws white phosphorus fragments up and out in arcs, landing up to 2.5x the cloud's radius away, and a light rain of them falls inside the cloud. Each lands as a small incendiary blast, and whatever is near it keeps burning until it dies.
+- Something already burning is not set on fire again until its fire should have burnt out, so fires are not restarted.
+- Cloud sizes and lengths, fragment counts and the burn time are in field-promotions.ini (wp_ settings).
+
+## 2026-12-02: Smoke Mines 0.3.1 (first release, for HellForge 0.5)
+
+- First release: a new stratagem, MD-S8 Smoke Mines (Down, Down, Up, Down, Up). The MD-8 Gas Mines' minefield, but each mine an enemy sets off pops a smoke screen (the G-3 Smoke grenade's) instead of gas. No damage, and one mine going off does not set off the rest.
+- Brought with Gas Mines, each field keeps its own: gas fields stay gas.
+- Its own stratagem icon. Solo or host; every player's game must run it.
+
+## 2026-12-01: Portals 0.1.8 (first release)
+
+- First release: a new stratagem, the Portal Anchor (Left, Down, Right, Up; 2 minutes' cooldown, unlimited uses). A portal opens where the beacon lands, facing you.
+- Walk into a portal to come out of the next one placed after it; the last one leads back to the first. Place as many as you like.
+- Each portal is numbered with where it leads (its HUD draws them: Bingus Shared Loader and HD2Runtime).
+- Co-op: everyone needs the mod; every player sees the same portals in the same order, late joiners included. Not tested in co-op yet.
+
+## 2026-11-28: Commando Plus 0.7.1 (works on HellForge 0.5)
+
+- Fixed: on HellForge 0.5 no base ever counted as cleared, so no ammo boxes were banked for the Outpost Caches and the Super Destroyer's window never grew. 0.5 keeps the game's entities in a larger table of its own, so the mod could not find where the enemy spawners were; it now finds them through the game's own lookup there. Still works on HellForge 0.4.
+
+## 2026-11-28: Hina 0.1.4 (first release, for HellForge 0.5)
+
+- First release: Sorasaki Hina's kit from Blue Archive for your Helldiver, the Gehenna Prefect who puts as many rounds down range as possible. Solo or host; no character model included. It needs HellForge 0.5.
+- The End: Destroyer (Z): her own machine gun in her hands, an MG-43 copy (a copy of the M-1000 Maxigun instead, as an option, if you own it). 1200 rounds at 1200 rounds a minute, armour penetration 5, 53 damage to durable parts. A 250-round box by default, or a 50-round drum that handles better (+30 ergonomics) and reloads on the move. Scope: 1.5x red dot, 4x or 10x. The weapon menu's rates are the MG-43's own 630 and 900 around hers. A 3000 shield while she holds it, refilled every 5 minutes, draining once the gun is gone. It goes when she switches to her primary or secondary, drops it or presses Z again (a stratagem or a grenade doesn't count); her old support weapon is left where her gun fell, and a weapon she picked up stays in her hands. Cooldown 30 s.
+- Reload and Destroy (X): the gun in her hands refilled in full, whatever it is; her own gun also gets +80 ergonomics and no recoil. Cooldown 20 s.
+- Ishbosheth (C): her next shot starts a 10 s barrage that fires while she fires: volleys of tracers across a fan in front of her (her gun's damage), and every half second the 12 nearest enemies in it each take a tracer dealing 636% of her gun's round. The fan is 30 degrees each side, 10 while she aims down her sights. Cooldown 30 s.
+- Lock & Load (passive): an emptied magazine reloads at once (magazine guns, shotguns loaded by shells, her own gun's belt), once a minute for each gun, and her shots deal 21% more for 16 s.
+- Prefect Team Member Judgment (passive): her gun fires 14% faster. Out-and-Out (passive): 2.7% more damage while crouched or prone.
+- HUD: her skills beside the stratagem list with icons, keys and cooldowns. Her numbers, her keys and the character picker are on the character kits' options screen (F9). The HUD needs Bingus Shared Loader and HD2Runtime.
+
+## 2026-11-27: Veterancy System 0.20.0 (for HellForge 0.5)
+
+- Needs HellForge 0.5 (it does not load on 0.4).
+- The MD-6 Anti-Personnel Minefield ranks up (Veteran 30 kills, Elite 150). From Veteran, a minefield you call in is run by the mod as it lands: the same mines in the same spots, with the same look and blast.
+- Veteran: a mine that goes off grows back on its spot 10 s later (armed 2 s after it shows), for 3 minutes after the field lands.
+- Elite: launcher mines. An enemy within 10 m makes a mine launch a shot straight up that turns onto it and lands the mine's own blast. A field fires one mine every 0.5 s (all fields together one every 0.2 s), so a field that lands in a horde works through it instead of emptying at once.
+- The mines leave mission objects (things with no faction, such as a black box), dead bodies, SEAF and other allies alone.
+- Fixed: the Rocket Sentry's Last Stand found no enemies on HellForge 0.5, which moves the game's entity records; it now finds them through the game's own lookup.
+
+## 2026-11-27: W 0.9.1
+
+- D12 now destroys Illuminate spawners. A mark's blast reaches 8 m, carries a demolition force of 60 (a spawner needs 50), and on a tall target goes off at half its height instead of at its base.
+- D12 falls back to the Orbital Precision Strike's blast if the TED-63 Dynamite's (a warbond's) is refused or doesn't load.
+- New D12 settings on her options page (F9): Fallback Blast, Demolition Force, and Blast Reach (takes effect when the game starts).
+
+## 2026-11-26: Primed Sure Footed 0.1.1 (works on HellForge 0.5)
+
+- Fixed: on HellForge 0.5 your Helldiver was knocked down and ragdolled as if the mod were off. 0.5 keeps the game's entities in a larger table of its own, so the mod could no longer tell that a hit was landing on you; it now finds your Helldiver through the game's own lookup there. Still works on HellForge 0.4.
+
 ## 2026-11-26: W 0.9.0 (first release, for HellForge 0.5)
 
 - First release: W's kit from Arknights for your Helldiver, a mercenary with a grenade launcher, mines and remote bombs whose blasts freeze enemies in their pose. Solo or host; no character model included. It needs HellForge 0.5.

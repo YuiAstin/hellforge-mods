@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "Macchiato HUD",
+  "resource": "mods/yui/macchiato_hud",
+  "guid": "9982a498-dccf-5cf9-8491-bdbc6bcd051d",
+  "requires": {
+    "bingus": {
+      "min_release": 15,
+      "api": 1
+    },
+    "hd2runtime": {
+      "min_version": "0.30.0",
+      "api": 1,
+      "module": "mods/skyeshade/hd2runtime"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "Hoshino HUD",
+  "resource": "mods/yui/hoshino_hud",
+  "guid": "0a87c874-205c-5153-9218-23d59d9174f7",
+  "requires": {
+    "bingus": {
+      "min_release": 15,
+      "api": 1
+    },
+    "hd2runtime": {
+      "min_version": "0.30.0",
+      "api": 1,
+      "module": "mods/skyeshade/hd2runtime"
+    }
+  }
+}

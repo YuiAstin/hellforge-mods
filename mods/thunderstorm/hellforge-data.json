@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "archives": [
+        "007e093ca718ca1a"
+      ],
+      "resources": [
+        {
+          "icon": "images/thunderstorm.png",
+          "name": "yui/thunderstorm/icons/thunderstorm"
+        }
+      ]
+    }
+  ]
+}

@@ -14,11 +14,17 @@ Code mods for HellForge (offline Helldivers 2). Each folder under `mods/` is one
 | Exusiai | `mods/exusiai` | Exusiai's kit from Arknights: Charging Mode (every 4th burst sets off free bursts), Shooting Mode (two guns at her shoulders that fire with her), Overloading Mode (four more guns, each hunting its own target), Fast Cartridge and Angel's Blessings; skills and the guns' models on the HUD. |
 | Koleda | `mods/koleda` | Koleda's kit from Girls' Frontline 2 (AK-12): the Sinveiler (her M-103 Supply FRV, or a Patriot) that takes her hits, fights by its gear and builds her Upshift; Snow Wolf's Eye, Tactical Routebook and Spectre on foot; Full Speed, Drift and The Winner at its wheel; skill panel with icons on the HUD. |
 | Alva | `mods/alva` | Alva's support kit from Girls' Frontline 2 (AN-94): a shield for her and every ally around her, freezing fields and bursts, shatter damage on frozen enemies; Confectance. T-Doll body. |
+| Macchiato | `mods/macchiato` | Macchiato's sniper kit from Girls' Frontline 2 (Makiatto, WA 2000): shots that freeze an enemy solid, a weak-spot shot that shatters it, a frost barrier that shoots back; her WA 2000 in the armory; Confectance. T-Doll body. |
 | Vector | `mods/vector` | Vector's fire kit from Girls' Frontline 2: fire does nothing to her; Dead End Meltdown's igniting shots and fire bursts, Portent of Doom's napalm blast and Smolder, Searing Finale's napalm shells; fire that scales with the enemy's health and her own burn on machines the game's fire cannot hurt; Confectance Index. T-Doll body. Her own options screen where HellForge has screens over the game. |
 | Ascalon | `mods/ascalon` | Ascalon's kit from Arknights: hidden until she makes noise (a shimmer cloak), every hit strikes everyone within 15 m, Mortal Interrogation's bleed marks, Pursuit, Endowment and Descent, a parry and a dash; skill panel and damage numbers on the HUD. |
+| Lappland | `mods/lappland` | Lappland's kit from Arknights: Z gives her two swords; each melee swing also sends a slash along your aim (a plasma shot for now), her hits silence enemies' special abilities for 5 s, Sundial and Wolf Spirit charge by hits. Any melee weapon. Her charges show at the bottom of the screen; no HUD addon yet. |
+| Hina | `mods/hina` | Sorasaki Hina's kit from Blue Archive: The End: Destroyer puts her own 6000-round machine gun in her hands with a 3000 shield while she holds it, Reload and Destroy refills the gun in her hands (her own gun with better handling), Ishbosheth turns her next shot into a fan of fire; instant reloads, a faster gun and a low-stance bonus as passives. Not played yet (branch `hina-kit`). |
 | Lost Contact | `mods/lost-contact` | Enemies that lose sight of you stop tracking you and search where they last saw you; patrols walk between their outposts instead of straight at you. On / observe / off, in lost-contact.ini, on keys or on the MODS tab; a kit can limit them (Lemuen: patrols only). |
 | Veterancy System | `mods/field-promotions` | Per-mission gear progression: your gear levels up as you use it, for that mission only. |
 | Fire Mission | `mods/fire-mission` | A stratagem that calls mortar sentries onto a spot. |
+| Orbital Thunderstorm | `mods/thunderstorm` | A stratagem that calls a 30-second lightning storm over 40 m: main and secondary bolts at random spots, each blast chaining lightning, with thunder and a dark sky. |
+| Thunderstorm Weather | `mods/thunderstorm-weather` | Thunderstorms among the game's own weather: in some missions one rolls in with rain, a dark sky and lightning to dodge, and clears after a few minutes. |
+| No Resource Caps | `mods/no-resource-caps` | Hold more requisition, samples and medals than the game allows, with limits you set. The menus make room for the bigger numbers. |
 | Primed Sure Footed | `mods/primed-sure-footed` | No knockdown or ragdoll on your Helldiver; flinch and push stay. |
 | Stat Tuner | `mods/stat-tuner` | Per-item stat sliders on the in-game MODS tab, with presets. |
 | Commando Plus | `mods/commando-plus` | Commando missions a little more forgiving: no mission timer, extra Super Destroyer call-ins, cleared outposts bank ammo boxes called in by the Outpost Cache, and a Super Destroyer window that grows with every base cleared (each an ini setting). |
@@ -30,7 +36,8 @@ The character kits and Veterancy System have HUDs drawn with HD2Runtime (Bingus 
 ```
 python tools/deploy.py leva          # copy into ../HellForge/mods (game closed); your own leva.ini is kept
 python tools/inigen.py leva          # regenerate mods/leva/leva.ini (the defaults) after changing settings in the source
-python tools/package.py leva         # ../Releases/leva-<version>.zip, ready for HellForge's ADD MODS
+python tools/precheck.py leva        # before a release: manifest, icons, options page, HUD, skill icons, .ini, build
+python tools/package.py leva         # ../Releases/leva-<version>.zip, ready for HellForge's ADD MODS (runs precheck first)
 python tools/release_art.py Vector portrait.png s1.png s2.png s3.png   # page images for a release (docs/release-format.md)
 ```
 

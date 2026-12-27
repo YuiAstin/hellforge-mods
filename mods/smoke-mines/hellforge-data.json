@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "archives": [
+        "007e093ca718ca1a"
+      ],
+      "resources": [
+        {
+          "icon": "images/smoke_mines.png",
+          "name": "yui/smoke_mines/icons/smoke_mines"
+        }
+      ]
+    }
+  ]
+}

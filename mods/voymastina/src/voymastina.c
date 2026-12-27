@@ -40,7 +40,7 @@
 #include "hellforge_components.h"
 #include "hellforge_content.h"
 
-#define VERSION "0.4.9"
+#define VERSION "0.4.12"
 static int HerRide(uint32_t target);
 /* her two kits (p8): the Sinbreaker's GFL2 kit, the AK-15 kit on foot */
 static void AkHit(HfDamageEvent* d);
@@ -58,6 +58,7 @@ static double HowlImmuneUntil(void);
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
+#include "kitbase/kb_act.h"
 #include "kitbase/kb_body.h"
 #include "kitbase/kb_hits.h"
 #include "kitbase/kb_damage.h"
@@ -521,7 +522,7 @@ static int Blast_(uint32_t row, uint32_t fallback, const float at[3], int tag, i
     if (fallback && Refused(row)) { row = fallback; fallback = 0; }
     if (!row) return 0;
     Own(at, row, tag, emp);
-    int r = hf->spawn_explosion(self, row, at);
+    int r = KbBlast(row, at);
     if (!r && fallback)
     {
         if (g_nrefused < 8) g_refused[g_nrefused++] = row;
@@ -558,7 +559,7 @@ static void RetryFrame(void)
     for (int i = 0; i < g_retryCount; i++)
     {
         Retry q = g_retry[i];
-        int r = hf->spawn_explosion(self, q.row, q.p);
+        int r = KbBlast(q.row, q.p);
         if (r == HF_ACT_WAITING && g_now <= q.until) continue;
         g_retry[i] = g_retry[--g_retryCount];
         i--;
@@ -1256,7 +1257,7 @@ static void FistBlast(const float at[3])
             float back = n > 0.8f ? 0.8f : n * 0.5f;
             float start[3] = {at[0] - dir[0] * back, at[1] - dir[1] * back, at[2] - dir[2] * back};
             Own(at, (uint32_t)s_bareBlast, TAG_FIST, 0);
-            int r = hf->spawn_projectile(self, g_fistBolt, start, dir);
+            int r = KbShot(g_fistBolt, start, dir);
             static unsigned told;
             int fired = r == HF_ACT_DONE || r == HF_ACT_REQUESTED || r == HF_ACT_QUEUED;
             if (told++ < 3) Log("her hand: her bullet %u fired along the punch (%s)", g_fistBolt, fired ? "ok" : r == HF_ACT_WAITING ? "its packages loading: the blast instead" : "refused: the blast instead");
@@ -3355,11 +3356,32 @@ static int HitTaken(const uint8_t* h, void* result, unsigned long long now)
 static void OnDamagePreTimed(HfMod* mod, const HfEventInfo* info, void* user) { PF(PF_HIT, OnDamagePre(mod, info, user)); }
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
+/* her skills, for the options screen's SKILLS view ({setting} is that setting's value) */
+static const KbOpSkill kSkills[] = {
+    {0, "SIRIUS FALL", "In the Sinbreaker: her next shot that hits an enemy within {sf_window} s sets off a blast where it "
+        "lands. Cooldown {sf_cooldown} s.", NULL},
+    {1, "EYE OF THE WHITE MASTIFF", "For {eye_seconds} s, any enemy within {eye_radius} m that moves or hits her takes a Lock On blast, "
+        "and nothing hurts her. On foot: monitoring, until it overloads. Cooldown {eye_cooldown} s.", NULL},
+    {2, "PILE BUNKER", "In the Sinbreaker: the suit lunges into a heavy strike, with blasts ahead. A kill on a heavily "
+        "armoured enemy earns a follow-up on her next shield bash: a {mpb_length} m strike line that drags "
+        "enemies to a Hellbomb at its end. Cooldown {pb_cooldown} s.", NULL},
+    {-1, "MASTIFF'S PLEDGE", "She is never knocked down. Hits on her deal {dr_base%} less, and {dr_stable%} less while her "
+        "Stability holds.", NULL},
+    {-1, "PREDATION PROTOCOL", "Her skills build up to an empowered one: more armour penetration and {pp_mult} times the damage on "
+        "its blasts. While it waits, she has heavy armour.", NULL},
+    {-1, "RAGE (ON FOOT)", "Each hit has a {rage_chance%} chance to make her hits {rage_bonus%} harder for {rage_seconds} s. Her"
+        " guns recoil less and reload faster.", NULL},
+    {-1, "BLOOD-CURDLING HOWL", "When her Sinbreaker falls, or too many enemies are monitored, a railcannon strike on the strongest "
+        "enemy within {howl_range} m.", NULL},
+    {-1, "T-DOLL BODY", "{hp_mult} times a Helldiver's health and {stamina_mult} times the sprint. If her stamina ever runs "
+        "out, a Hellbomb goes off on her (the T-Doll Hellbomb switch in the settings).", NULL},
+};
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;
     self = mod;
     RosterJoin("voymastina", "Voymastina");
+    KbActInit();   /* co-op: a joiner's explosions, projectiles and statuses are asked of the host */
     kb_ini = "voymastina.ini";
     kb_key_names[0] = "key_sirius";
     kb_key_names[1] = "key_eye";
@@ -3376,6 +3398,11 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 13 || api->size < offsetof(HfApi, code_matches) + sizeof api->code_matches) return 1;
     if (!api->build_id() || strcmp(api->build_id(), BUILD)) { api->log(mod, "REFUSED: game build must be " BUILD); return 1; }
     LoadSettings();
+    kb_op_skills = kSkills;
+    kb_op_nskills = (int)(sizeof kSkills / sizeof kSkills[0]);
+    kb_op_role = "Girls' Frontline 2. Her own exosuit, the Sinbreaker, with a second kit on foot as AK-15.";
+    kb_op_portrait = kOpIcon;   /* (her icon until a portrait of her own) */
+    kb_op_portrait_size = KB_OP_ICON;
     KbOptionsStart(api, mod, "voymastina", "Voymastina", VERSION, kOpRows, (int)(sizeof kOpRows / sizeof kOpRows[0]), kOpIcon, KB_OP_ICON, KB_OP_ACCENT, -1);
     g_stab = s_stabMax;
     SinbreakerInit(api, mod);

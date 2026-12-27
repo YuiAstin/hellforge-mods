@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "yui.low-gravity",
+  "name": "Low Gravity",
+  "icon": "icon.png",
+  "version": "1.0.0",
+  "description": "Lower gravity on Moon-biome worlds (or on every planet, or only when you want it), and an aim-glide: aim down sights in the air to fall slowly. Low gravity affects everything that walks, jumps or falls, enemies too; the Everything setting adds bullets and shells (and, with low gravity on every planet, ragdolls, debris and grenades). F7 opens the settings: the gravity, when it comes on, what it affects, the glide and its fall speed. Ctrl+[ turns low gravity on and off in a mission, Ctrl+] the glide. Solo or host; every player's game must run it.",
+  "gameplay": true,
+  "code": {
+    "dll": "low_gravity.dll",
+    "sdk": 17
+  }
+}

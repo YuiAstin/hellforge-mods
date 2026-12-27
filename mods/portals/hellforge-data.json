@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "archives": [
+        "007e093ca718ca1a"
+      ],
+      "resources": [
+        {
+          "icon": "images/portal_anchor.png",
+          "name": "yui/portals/icons/portal_anchor"
+        }
+      ]
+    }
+  ]
+}

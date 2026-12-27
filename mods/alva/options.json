@@ -50,6 +50,12 @@
    "How strong the stun is when an enemy freezes."
   ],
   [
+   "hold_share",
+   "Freeze",
+   "Frozen Hold",
+   "Share of its speed a frozen enemy loses."
+  ],
+  [
    "slow_buildup",
    "Freeze",
    "Chill Slow Strength",

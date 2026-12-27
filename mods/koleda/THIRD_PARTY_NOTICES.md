@@ -25,6 +25,11 @@ The Sinveiler's planned model is **Exosuit Concept Mech - LUT by Killerco** (Kil
 https://www.nexusmods.com/helldivers2/mods/7974), re-exported under its own name, under his blanket permission to edit
 and reupload his mods with credit. This version still uses the vanilla EXO-45 Patriot.
 
+The FRV Sinveiler's car (models/koleda_car_*.glb, built by models/src/koleda_car_build.py) is **"Cyberpunk car" by
+4d_Bob** (https://sketchfab.com/3d-models/cyberpunk-car-b4301ff99d214d16a7a43708a5866bf0), licensed under CC BY 4.0
+(http://creativecommons.org/licenses/by/4.0/). Changed: its wheels split off, the body stretched onto the M-103 FRV's
+wheelbase and scaled 1.2x, its lights recoloured, and its material replaced with a copy of the game's vehicle material.
+
 The marker over the Sinveiler: parts adapted from **Chef Shared Loader by Th3chef**
 (https://github.com/Th3chef/Chef-Shared-Loader): finding the view camera, projecting a world point to the screen and the
 behind-the-camera check, used with Th3chef's permission. None of the loader itself is included.

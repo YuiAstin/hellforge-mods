@@ -1,0 +1,215 @@
+{
+ "_": "The options screen's Advanced section and what it leaves out (tools/optgen.py; docs/kit-base.md). advanced: [setting, group, label, tip, {step}]. hidden: in the .ini only.",
+ "advanced": [
+  [
+   "z_radius",
+   "Tactical Suppression",
+   "Blast Radius",
+   "Metres each round's blast reaches.",
+   {
+    "step": 0.1
+   }
+  ],
+  [
+   "bubble_grace",
+   "Iron Horus: Guard",
+   "Barrier Grace",
+   "Seconds after a hit counts on her barrier before another can; the hits between are taken all the same.",
+   {
+    "step": 0.1
+   }
+  ],
+  [
+   "bubble_radius",
+   "Iron Horus: Guard",
+   "Bubble Size",
+   "Metres from her to the bubble that shows as the barrier rises.",
+   {
+    "step": 0.5
+   }
+  ],
+  [
+   "bubble_show",
+   "Iron Horus: Guard",
+   "Bubble Shown",
+   "Seconds the bubble shows at full size.",
+   {
+    "step": 0.1
+   }
+  ],
+  [
+   "bubble_fade",
+   "Iron Horus: Guard",
+   "Bubble Fade",
+   "Seconds it takes to shrink away.",
+   {
+    "step": 0.1
+   }
+  ],
+  [
+   "c_grace",
+   "Concentrated Breakthrough",
+   "Grenade Gap",
+   "Seconds between two of her grenades going off: one shot or a kill sets them off one after another.",
+   {
+    "step": 0.05
+   }
+  ],
+  [
+   "c_radius",
+   "Concentrated Breakthrough",
+   "Blast Radius",
+   "Metres each grenade's blast reaches.",
+   {
+    "step": 0.5
+   }
+  ],
+  [
+   "c_ap",
+   "Concentrated Breakthrough",
+   "Armour Penetration",
+   "Armour each grenade's blast pierces."
+  ],
+  [
+   "plate_every",
+   "Guard",
+   "Plate Every",
+   "Seconds between plates."
+  ],
+  [
+   "plate_hits",
+   "Guard",
+   "Plate Hits",
+   "Hits a plate takes before it comes off."
+  ],
+  [
+   "tactics_chance",
+   "Guard",
+   "Mark Chance",
+   "Chance a hit of hers marks an enemy.",
+   {
+    "step": 0.05
+   }
+  ],
+  [
+   "tactics_seconds",
+   "Guard",
+   "Mark Time",
+   "Seconds a mark lasts."
+  ],
+  [
+   "tactics_every",
+   "Guard",
+   "Mark Every",
+   "Seconds at least between marks."
+  ],
+  [
+   "vision_range",
+   "Assault",
+   "Vision Range",
+   "Metres beyond which Expanded Tactical Vision adds damage."
+  ],
+  [
+   "suppress_ap",
+   "Assault",
+   "Suppression Armour Penetration",
+   "Armour her hits pierce on top of their own."
+  ],
+  [
+   "fp_sight_up",
+   "Her Pistol",
+   "First Person View Up",
+   "Metres her first-person view moves up from behind the Iron Horus's window, with it up.",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "fp_sight_back",
+   "Her Pistol",
+   "First Person View Back",
+   "Metres her first-person view moves back (negative: forward) from behind the window.",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "two_guns",
+   "Assault: Two Guns",
+   "Primary In Her Left Hand",
+   "In Assault with her pistol in hand, her primary in her left hand."
+  ],
+  [
+   "two_guns_turn_x",
+   "Assault: Two Guns",
+   "Turn X",
+   "Degrees the left gun is turned about its own x axis.",
+   {
+    "step": 1
+   }
+  ],
+  [
+   "two_guns_turn_y",
+   "Assault: Two Guns",
+   "Turn Y",
+   "Degrees the left gun is turned about its own y axis.",
+   {
+    "step": 1
+   }
+  ],
+  [
+   "two_guns_turn_z",
+   "Assault: Two Guns",
+   "Turn Z",
+   "Degrees the left gun is turned about its own z axis.",
+   {
+    "step": 1
+   }
+  ],
+  [
+   "two_guns_x",
+   "Assault: Two Guns",
+   "Move X",
+   "Metres the left gun is moved along its own x axis.",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "two_guns_y",
+   "Assault: Two Guns",
+   "Move Y",
+   "Metres the left gun is moved along its own y axis.",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "two_guns_z",
+   "Assault: Two Guns",
+   "Move Z",
+   "Metres the left gun is moved along its own z axis.",
+   {
+    "step": 0.01
+   }
+  ],
+  [
+   "two_guns_arm",
+   "Assault: Two Guns",
+   "Left Arm Holds It Out",
+   "Her left arm leaves her pistol and holds the left gun out while she aims or fires, parallel to her pistol."
+  ],
+  [
+   "two_guns_fire",
+   "Assault: Two Guns",
+   "Left Gun Fires",
+   "The left gun fires too, from her primary's magazine: in turns with her pistol, or both each click (the weapon menu's TURNS and BOTH)."
+  ]
+ ],
+ "hidden": [
+  "options_key",
+  "swap_key",
+  "one_hand_grip",
+  "two_guns_fire_fn"
+ ]
+}
