@@ -820,6 +820,46 @@ static void NameAt(const HfDraw* d, const char* name, float cx, float y, float w
     if (b[0]) d->text(cx, y + size + 3, b, size, HF_FACE_BODY, HF_ALIGN_CENTRE, colour);
 }
 static int g_menuTab, g_menuArm = -1;
+/* The game's own menu manners (0.17.0; Yui: "use the HD2 conventions for the menu, like sfx for the menu, hold to buy"):
+ * a thing is bought by holding the mouse on it while its bar fills, and the screen ticks, clicks and refuses with the
+ * game's interface sounds, posted as the loadout screen posts its own (PlayLoadoutSound, on the game thread). The
+ * three keys are read from where the game's menus use them (Yui's private dump, the numbers only); which sound each
+ * is was not heard, only inferred from those places. */
+#define SFX_TICK 0x65E34AD8u     /* a menu's selection moving */
+#define SFX_CLICK 0x468C8E58u    /* a menu's choice */
+#define SFX_REFUSE 0xE13D26B0u   /* the same place, when the choice is not to be had */
+static atomic_uint g_sfxAsk;
+static void Sfx(uint32_t key) { atomic_store(&g_sfxAsk, key); }
+static void SfxFrame(void)   /* game thread */
+{
+    uint32_t key = atomic_exchange(&g_sfxAsk, 0);
+    HfFn_PlayLoadoutSound play = key && s_menuSounds > 0.5f ? hf_fn_PlayLoadoutSound(self) : NULL;
+    if (play) play(NULL, key);
+}
+static int g_hotLast = -1;
+static unsigned g_hotFrame, g_menuFrame;
+static void HotMark(int id) { if (id != g_hotLast) { g_hotLast = id; Sfx(SFX_TICK); } g_hotFrame = g_menuFrame; }
+static int g_holdItem = -1, g_holdDone;
+static uint64_t g_holdSince;
+/* Held on a thing to buy: 0..1 of the hold, asking for the purchase when it is full */
+static float Hold(const HfInput* in, int item, int hot)
+{
+    if (!hot || !(in->down & HF_MOUSE_LEFT)) { if (g_holdItem == item) { g_holdItem = -1; g_holdDone = 0; } return 0; }
+    if (g_holdItem != item)
+    {
+        if (!(in->pressed & HF_MOUSE_LEFT)) return 0;
+        g_holdItem = item;
+        g_holdSince = GetTickCount64();
+        g_holdDone = 0;
+    }
+    if (g_holdDone) return 1;
+    float p = (float)(GetTickCount64() - g_holdSince) / 800.0f;
+    if (p < 1) return p;
+    g_holdDone = 1;
+    atomic_store(&g_buyAsk, item + 1);
+    Sfx(SFX_CLICK);
+    return 1;
+}
 /* 13000 -> "13,000" */
 static const char* Thousands(long long v, char out[24])
 {
@@ -941,11 +981,15 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
         float bx0 = rx1 - 330, by0 = ry + rh / 2 - 26;
         hot = !barred && In(in, bx0, by0, rx1 - 22, by0 + 52);
         if (k == UP_TRUST) continue;
-        if (barred) { d->text(rx1 - 22, ry + 30, barred, 17, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM); continue; }
-        if (hot && click) { if (armed) { atomic_store(&g_buyAsk, k + 1); g_menuArm = -1; } else g_menuArm = k; }
-        d->rect(bx0, by0, rx1 - 22, by0 + 52, armed ? C_GOLD : hot ? C_HOT : HF_RGBA(26, 28, 40, 255), C_GOLD, 2);
-        if (armed || free) d->text((bx0 + rx1 - 22) / 2, by0 + 26, armed ? "CLICK AGAIN TO BUY" : "FREE", 16, HF_FACE_TITLE, HF_ALIGN_CENTRE, armed ? HF_RGBA(20, 20, 24, 255) : C_GOLD);
-        else { float w = CostAt(d, 0, 0, cost, 16, C_GOLD, 0); CostAt(d, (bx0 + rx1 - 22) / 2 - w / 2, by0 + 26, cost, 16, C_GOLD, 1); }
+        if (barred) { d->text(rx1 - 22, ry + 30, barred, 17, HF_FACE_BODY, HF_ALIGN_RIGHT, C_DIM); if (In(in, bx0, by0, rx1 - 22, by0 + 52) && click) Sfx(SFX_REFUSE); continue; }
+        if (hot) HotMark(k);
+        float held = Hold(in, k, hot);
+        (void)armed;
+        d->rect(bx0, by0, rx1 - 22, by0 + 52, hot ? C_HOT : HF_RGBA(26, 28, 40, 255), C_GOLD, 2);
+        if (held > 0) d->rect(bx0 + 2, by0 + 2, bx0 + 2 + (rx1 - 22 - bx0 - 4) * held, by0 + 50, HF_RGBA(255, 200, 60, 110), 0, 0);
+        if (free) d->text((bx0 + rx1 - 22) / 2, by0 + 20, "FREE", 16, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_GOLD);
+        else { float w = CostAt(d, 0, 0, cost, 16, C_GOLD, 0); CostAt(d, (bx0 + rx1 - 22) / 2 - w / 2, by0 + 20, cost, 16, C_GOLD, 1); }
+        d->text((bx0 + rx1 - 22) / 2, by0 + 40, "HOLD TO BUY", 11, HF_FACE_TITLE, HF_ALIGN_CENTRE, hot ? C_TEXT : C_DIM);
     }
 }
 static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
@@ -953,6 +997,8 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
     static const char* const heads[3] = {"OFFENSIVE", "DEFENSIVE", "SUPPLY"};
     static const char* const notes[3] = {"at the thickest group of enemies she can see, clear of the squad", "put down beside her when enemies close in", "dropped beside you when she arrives and after a reinforcement"};
     if (in->closing) { atomic_store(&g_loadoutDirty, 1); return 0; }
+    g_menuFrame++;
+    if (g_hotFrame + 1 != g_menuFrame) g_hotLast = -1;   /* nothing was under the mouse last frame */
     int click = (in->pressed & HF_MOUSE_LEFT) != 0, rclick = (in->pressed & HF_MOUSE_RIGHT) != 0, known = atomic_load(&g_stKnown);
     float x0 = d->width / 2 - 820, x1 = d->width / 2 + 820, y0 = 70, y1 = 1010;
     char line[160];
@@ -992,7 +1038,8 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         static const char* const tabs[2] = {"STRATAGEMS", "UPGRADES"};
         float tx0 = x0 + 470 + t * 176, ty0 = y0 + 24;
         int hot = In(in, tx0, ty0, tx0 + 164, ty0 + 40);
-        if (hot && click) { g_menuTab = t; g_menuArm = -1; click = 0; }
+        if (hot) HotMark(900 + t);
+        if (hot && click) { g_menuTab = t; g_menuArm = -1; click = 0; Sfx(SFX_CLICK); }
         d->rect(tx0, ty0, tx0 + 164, ty0 + 40, g_menuTab == t ? C_GOLD : hot ? C_HOT : C_ROW, C_GOLD, 1);
         d->text(tx0 + 82, ty0 + 20, tabs[t], 18, HF_FACE_TITLE, HF_ALIGN_CENTRE, g_menuTab == t ? HF_RGBA(20, 20, 24, 255) : C_TEXT);
     }
@@ -1040,13 +1087,11 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
             if (g_stGroup[i] != g || !Matches(kStrats[i].name, g_menuFind)) continue;
             float tx = gx0 + col * (tw + gap);
             int at = SlotOf(kStrats[i].type), hot = In(in, tx, y, tx + tw, y + th - 8) && In(in, gx0, gy0, gx1, gy1), locked = !Owned(i);
-            if (hot && click && locked)
+            if (hot) HotMark(ITEM_STRAT + i);
+            float held = locked ? Hold(in, ITEM_STRAT + i, hot) : 0;
+            if (hot && click && !locked)
             {
-                if (g_menuArm == ITEM_STRAT + i) { atomic_store(&g_buyAsk, ITEM_STRAT + i + 1); g_menuArm = -1; }
-                else g_menuArm = ITEM_STRAT + i;
-            }
-            else if (hot && click)
-            {
+                Sfx(SFX_CLICK);
                 if (at >= 0 && at != g_menuSel) atomic_store(&g_pick[at], atomic_load(&g_pick[g_menuSel]));   /* picked already: the two slots swap */
                 atomic_store(&g_pick[g_menuSel], kStrats[i].type);
                 g_menuSel = (g_menuSel + 1) % SLOTS;
@@ -1058,12 +1103,14 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
                 NameAt(d, kStrats[i].name, tx + tw / 2, y + 86, tw - 10, 13, g_stBlocked[i] ? HF_RGBA(255, 120, 90, 255) : locked ? C_DIM : C_TEXT);
                 if (locked)
                 {
-                    int cost[CUR_N], armed = g_menuArm == ITEM_STRAT + i;
+                    int cost[CUR_N];
                     LeftOf(ITEM_STRAT + i, cost);
-                    float w = armed ? d->text_width("CLICK AGAIN", 13, HF_FACE_TITLE) : CostAt(d, 0, 0, cost, 13, C_GOLD, 0);
-                    d->rect(tx + 6, y + 6, tx + 12 + w + 6, y + 26, armed ? C_GOLD : HF_RGBA(20, 20, 24, 235), C_GOLD, 1);
-                    if (armed) d->text(tx + 12, y + 16, "CLICK AGAIN", 13, HF_FACE_TITLE, HF_ALIGN_LEFT, HF_RGBA(20, 20, 24, 255));
-                    else CostAt(d, tx + 12, y + 16, cost, 13, C_GOLD, 1);
+                    float w = CostAt(d, 0, 0, cost, 13, C_GOLD, 0);
+                    d->rect(tx + 6, y + 6, tx + 12 + w + 6, y + 26, HF_RGBA(20, 20, 24, 235), C_GOLD, 1);
+                    CostAt(d, tx + 12, y + 16, cost, 13, C_GOLD, 1);
+                    /* held: the bar along the tile's foot; hovered: what to do */
+                    if (held > 0) d->rect(tx + 2, y + th - 16, tx + 2 + (tw - 4) * held, y + th - 10, C_GOLD, 0, 0);
+                    else if (hot) d->text(tx + tw / 2, y + 40, "HOLD TO BUY", 12, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_GOLD);
                 }
                 if (at >= 0) { d->rect(tx + tw - 30, y + 6, tx + tw - 6, y + 30, C_GOLD, 0, 0); snprintf(line, sizeof line, "%d", at + 1); d->text(tx + tw - 18, y + 18, line, 17, HF_FACE_TITLE, HF_ALIGN_CENTRE, HF_RGBA(20, 20, 24, 255)); }
             }

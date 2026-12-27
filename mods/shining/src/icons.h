@@ -307,6 +307,9 @@ static int IconsLoad(void)
     if (!x) { if (wait) return 0; Log("icons: the game's icon dictionary is not in reach or not what was reviewed: her screen shows names only"); return 1; }
     const char* end = x + len;
     int made = 0, missing = 0;
+    char lacking[600];
+    size_t nl = 0;
+    lacking[0] = 0;
     for (int i = 0; i < NSTRAT; i++)
     {
         char trig[112], key[64];
@@ -315,17 +318,24 @@ static int IconsLoad(void)
         const char* t = IcFind(x, end, trig);
         const char* k = t ? IcFind(t, t + 400 < end ? t + 400 : end, "{DynamicResource ") : NULL;
         const char* ke = k ? memchr(k, '}', (size_t)(end - k)) : NULL;
-        if (!k || !ke || (size_t)(ke - k - 17) >= sizeof key) { missing++; continue; }
-        memcpy(key, k + 17, (size_t)(ke - k - 17)); key[ke - k - 17] = 0;
+        /* three the dictionary has a picture for but no trigger of that name (0.17.0; Yui: "some stratagem is missing
+         * its icon"): by its key */
+        const char* own = kStrats[i].type == 25 ? "StratagemWeaponAutocannon" : kStrats[i].type == 26 ? "StratagemVehicleFrv" : kStrats[i].type == 62 ? "StratagemOrbitalBarragewalking" : NULL;
+        if (!k || !ke || (size_t)(ke - k - 17) >= sizeof key)
+        {
+            if (!own) { missing++; if (nl < sizeof lacking) nl += (size_t)snprintf(lacking + nl, sizeof lacking - nl, "%s%s", nl ? ", " : "", kStrats[i].name); continue; }
+            snprintf(key, sizeof key, "%s", own);
+        }
+        else { memcpy(key, k + 17, (size_t)(ke - k - 17)); key[ke - k - 17] = 0; }
         uint8_t* px = (uint8_t*)malloc(ICON * ICON * 4);
         if (!px) break;
-        if (!IcDraw(x, end, key, px)) { free(px); missing++; continue; }
+        if (!IcDraw(x, end, key, px)) { free(px); missing++; if (nl < sizeof lacking) nl += (size_t)snprintf(lacking + nl, sizeof lacking - nl, "%s%s (%s not drawn)", nl ? ", " : "", kStrats[i].name, key); continue; }
         g_iconPx[i] = px;
         atomic_store(&g_iconReady[i], 1);
         made++;
     }
     free(x);
     free(g_icEdges); g_icEdges = NULL; g_icN = g_icCap = 0;
-    Log("icons: %d drawn from the game's own icon dictionary (%u bytes), %d without one", made, len, missing);
+    Log("icons: %d drawn from the game's own icon dictionary (%u bytes), %d without one%s%s", made, len, missing, missing ? ": " : "", lacking);
     return 1;
 }
