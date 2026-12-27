@@ -2,7 +2,7 @@
  * which way: the squad HUD only).
  *
  * The HUD's squad widget (game+0x182D9E0) makes one row for each entry of the session's peer table (a pointer at
- * game+0x347CED8: 4 entries of 0xC0 bytes, +0 the peer id (0: free), +8 and +0x89 the player's name) other than the
+ * game+0x347CED8: 4 entries of 0xC0 bytes, +0 the peer id (0: free), +8 the player's name, +0x89 the tag: a letter and a number) other than the
  * local player's, and the row's own update (game+0x182F560: row, frame time, entry) finds that peer's player in the
  * PlayerManager for its health, stims, grenades and stratagems. She is no player: a slot in the PlayerManager would
  * make her one to every part of the game that reads it (about 1,200 places: mission failure, reinforcements, the
@@ -21,7 +21,6 @@ static void (*o_sqRow)(uintptr_t row, float dt, uint64_t* peer);
 static uint64_t* g_sqEntry;      /* the entry lent to her, only inside the widget's update */
 static int g_sqOk;       /* hooked; the parts the row is filled with are the reviewed code */
 static unsigned g_sqRows;
-static const char s_sqTag[] = "S";
 static void SqRowDetour(uintptr_t row, float dt, uint64_t* peer)
 {
     o_sqRow(row, dt, peer);
@@ -38,15 +37,13 @@ static void SqRowDetour(uintptr_t row, float dt, uint64_t* peer)
         alpha(row + 0xE28, 1.0f);
         alpha(row + 0x7DE0, 1.0f);
         alpha(row + 0x9258, 0.0f);            /* the "joining" line */
-        alpha(row + 0x6F8, 0.0f);             /* her name in full lies over the counters in this state: her tag instead */
         {
-            /* her tag, in her own colour (the game's comes from the player's slot, which she has none of) */
+            /* her tag in her own colour (the game's comes from the player's slot, which she has none of); the voice icons off */
             static const float gold[3] = {0.93f, 0.82f, 0.50f};
             HfFn_SetElementColour colour = hf_fn_SetElementColour(self);
-            ((void (*)(uintptr_t, const char*))(game + 0x143DD60))(row + 0x5A0, s_sqTag);
-            if (colour) colour((void*)(row + 0x5A0), gold);
-            alpha(row + 0x5A0, 1.0f);
-            alpha(row + 0xB78, 0.0f);         /* the voice icons */
+            if (colour) colour((void*)(row + 0x6F8), gold);
+            alpha(row + 0x6F8, 1.0f);
+            alpha(row + 0xB78, 0.0f);
             alpha(row + 0xCD0, 0.0f);
         }
         if (*(float*)(row + 0x1C14) != frac) { *(float*)(row + 0x1C14) = frac; barShow(row + 0xF38); }
@@ -72,7 +69,13 @@ static void SqWidgetDetour(uint32_t* widget, float dt, uintptr_t a3, uintptr_t a
     memset(entry, 0, sizeof keep);
     entry[0] = SQ_FAKE_PEER;
     strcpy((char*)entry + 8, "Shining");
-    strcpy((char*)entry + 0x89, "SHINING");
+    {
+        /* 0.32.1 (Yui: "it just takes the first letter of the player's name and adds an incremental number"): the entry's
+         * second text (+0x89) is that tag, not a name: the row draws it in its tag box. Hers: S and the next number. */
+        int n = 1;
+        for (int i = 0; i < 4; i++) if ((uint64_t*)(peers + 0xC0ull * i) != entry && *(uint64_t*)(peers + 0xC0ull * i)) n++;
+        ((char*)entry)[0x89] = 'S'; ((char*)entry)[0x8A] = (char)('0' + n); ((char*)entry)[0x8B] = 0;
+    }
     g_sqEntry = entry;
     o_sqWidget(widget, dt, a3, a4);
     g_sqEntry = NULL;
@@ -85,8 +88,7 @@ static void SquadInstall(void)
     { Log("her squad row: the squad list's code is not the reviewed one: her own panel is shown instead"); return; }
     g_sqOk = hf->code_matches(game + 0x1448AD0, "40 57 48 83 EC 20 F3 0F 10 41 44 48 8B F9 0F 2E C1") && hf->code_matches(game + 0x1816350, "48 8B C4 48 89 58 18 57 48 81 EC 80 00 00 00 0F 29 70 E8") &&
              hf->code_matches(game + 0x1816150, "48 89 5C 24 20 55 48 8B EC 48 83 EC 30 48 8B D9 38 91 E4 0C") && hf->code_matches(game + 0x1815FA0, "40 53 48 83 EC 20 F3 0F 10 81 DC 0C 00 00 48 8B D9") &&
-             hf->code_matches(game + 0x1832BD0, "40 57 48 83 EC 60 F3 0F 10 81 6C 06 00 00 48 8B F9 0F 2E C1") && hf->code_matches(game + 0x18327D0, "48 89 5C 24 10 57 48 81 EC 80 00 00 00 48 8B D9") &&
-             hf->code_matches(game + 0x143DD60, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 85 D2 48 8D");
+             hf->code_matches(game + 0x1832BD0, "40 57 48 83 EC 60 F3 0F 10 81 6C 06 00 00 48 8B F9 0F 2E C1") && hf->code_matches(game + 0x18327D0, "48 89 5C 24 10 57 48 81 EC 80 00 00 00 48 8B D9");
     if (!g_sqOk) { Log("her squad row: the row's parts are not the reviewed code: her own panel is shown instead"); return; }
     if (hf->hook(self, game + SQ_ROW, (void*)SqRowDetour, (void**)&o_sqRow) || hf->hook(self, game + SQ_WIDGET, (void*)SqWidgetDetour, (void**)&o_sqWidget)) { Log("her squad row: the squad list could not be hooked: her own panel is shown instead"); return; }
     g_sqOn = 1;
