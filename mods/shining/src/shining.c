@@ -59,7 +59,7 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.21.0"
+#define VERSION "0.22.0"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
@@ -368,9 +368,138 @@ static void OnShare(HfMod* mod, const HfEventInfo* info, void* user)
     if (s->bytes == sizeof w) memcpy(w, s->value, sizeof w);
     atomic_store(&g_flags, w[0] == MAGIC_S ? w[1] : 0);
 }
+/* The game's seats (Koleda's "Let's Go For a Spin!", from Seat Probe and Yui's private dump: offsets only): the seater
+ * manager [game+0x3326D78] (hash +0x20, 64-byte entries at [+0x48]: +0 the seat collection, +0x10 the seat), the seat
+ * collections [game+0x3326D88] (100-byte entries at [+0x48]). A bunker's button is a seat collection of one seat, and
+ * a SEAF trooper is a seater like a Helldiver (0.22.0's run: her entity is among the seaters). */
+typedef void (*SetEnteringFn)(void* S, uint32_t index, uint32_t coll, uint32_t entrance, uint8_t instant);
+typedef void (*RpcEnteringFn)(int peers, uint32_t seater, uint32_t coll, uint32_t entrance);
+typedef uint32_t (*SeatNodeFn)(void* C, uint32_t coll, uint32_t seater, uint32_t entrance);
+typedef void (*SetSeatNodeFn)(void* S, uint64_t unused, uint32_t coll, uint32_t seater, uint32_t node);
+typedef void (*RpcSeatNodeFn)(int peers, uint32_t coll, uint32_t seater, uint32_t node);
+typedef void (*SeaterUpdateFn)(void* S, uint32_t index);
+typedef void (*SeaterLeaveFn)(void* S, uint32_t seater);
+typedef void (*SeatMarkFn)(void* C, uint64_t index, uint32_t seat);
+static SetEnteringFn g_setEntering;
+static RpcEnteringFn g_rpcEntering;
+static SeatNodeFn g_seatNode;
+static SetSeatNodeFn g_setSeatNode;
+static RpcSeatNodeFn g_rpcSeatNode;
+static SeaterUpdateFn g_seaterUpdate;
+static SeaterLeaveFn g_seaterLeave;
+static SeatMarkFn g_seatTaken, g_seatFree;   /* the collection's own side: its seat marked taken / free (its bit, sent to the others, and what its kind does about it) */
+static void SeatPins(void)
+{
+    struct { void** slot; uintptr_t at; const char* bytes; } k[] = {
+        {(void**)&g_setEntering, 0x63A7B0, "40 53 55 56 57 41 55 41 56 41 57 48 81 ec c0 00 00 00 48 8b 05 47 18 00 02"},
+        {(void**)&g_seatNode, 0x636A30, "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 48 89 7c 24 20 41 55 41 56 41 57 48 83 ec 20 33 f6"},
+        {(void**)&g_setSeatNode, 0x63E1A0, "45 85 c0 0f 84 91 03 00 00 4c 8b dc 53 57 41 54 48 83 ec 70 48 8b 05 55 de ff 01"},
+        {(void**)&g_seaterUpdate, 0x639B40, "48 89 5c 24 18 55 56 57 41 54 41 55 41 56 41 57 48 81 ec 00 01 00 00 0f 29 b4 24 f0 00 00 00"},
+        {(void**)&g_rpcEntering, 0xBEA400, "48 89 5c 24 10 44 89 4c 24 20 57 48 83 ec 60 48 8b 05 fa 1b a5 01"},
+        {(void**)&g_rpcSeatNode, 0xBE22B0, "48 89 5c 24 10 44 89 4c 24 20 57 48 83 ec 60 48 8b 05 4a 9d a5 01"},
+        {(void**)&g_seatTaken, 0x6344D0, "48 89 5c 24 08 48 89 6c 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57"},
+        {(void**)&g_seatFree, 0x6349B0, "48 89 5c 24 18 55 56 57 41 54 41 55 41 56 41 57 48 83 ec 30 48 8b 41 38"},
+        {(void**)&g_seaterLeave, 0x63ADA0, "48 83 ec 28 3b 15 76 8e e4 02 4c 8b 1d c7 bf ce 02 74 6f 45 8b 53 28"}};
+    for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++)
+        if (!hf->code_matches(game + k[i].at, k[i].bytes)) { Log("the seats: game.dll+0x%llX is not the reviewed code: she does not help with bunker doors", (unsigned long long)k[i].at); g_setEntering = NULL; return; }
+        else *k[i].slot = (void*)(game + k[i].at);
+    Log("the seats are ready (the game's seat code): she can take a bunker's second button");
+}
+/* seat a seater at once in a collection's seat; 0: not done */
+static int SeatIn(uint32_t who, uint32_t coll, uint32_t seat)
+{
+    uintptr_t S = Pointer(game + 0x3326D78), C = Pointer(game + 0x3326D88), entries;
+    uint32_t idx = 0;
+    if (!g_setEntering || !who || !coll || !S || !C || !Lookup(S + 0x20, who, 1048576, &idx) || idx >= 65536 || !(entries = Pointer(S + 0x48))) return 0;
+    g_setEntering((void*)S, idx, coll, seat, 1);
+    g_rpcEntering(-2, who, coll, seat);
+    hf->write(entries + 64ull * idx + 0x10, &seat, 4);
+    uint32_t node = g_seatNode((void*)C, coll, who, seat);
+    g_setSeatNode((void*)S, 0, coll, who, node);
+    g_rpcSeatNode(-2, coll, who, node);
+    g_seaterUpdate((void*)S, idx);
+    return 1;
+}
+/* a collection's seat marked taken (1) or free (0), as the game does when a seat is asked for or left */
+static int SeatMark(uint32_t coll, uint32_t seat, int taken)
+{
+    uintptr_t C = Pointer(game + 0x3326D88);
+    uint32_t idx = 0;
+    if (!g_seatTaken || !C || !coll || !Lookup(C + 0x20, coll, 1048576, &idx) || idx >= 256) return 0;
+    (taken ? g_seatTaken : g_seatFree)((void*)C, idx, seat);
+    return 1;
+}
+/* the seat collection a seater is in (0: none) */
+static uint32_t SeatOf(uint32_t who)
+{
+    uintptr_t S = Pointer(game + 0x3326D78), entries;
+    uint32_t idx = 0, in = 0;
+    if (!who || !S || !Lookup(S + 0x20, who, 1048576, &idx) || idx >= 65536 || !(entries = Pointer(S + 0x48)) || !ReadAt(entries + 64ull * idx, &in, 4)) return 0;
+    return in;
+}
+/* the bunker with two buttons (the editor's names: Bunker Cache, Cache Button, Cache Button Left) */
+#define BUNKER UINT64_C(0x4A1E3050743501DE)
+#define BUNKER_BTN UINT64_C(0x574D028263CB630A)
+#define BUNKER_BTN_L UINT64_C(0x81A827B78F077BEC)
+static struct { uint32_t e; uint64_t res; } g_bunk[32];
+static atomic_int g_bunkN;
+static int g_testSafe;
+/* 0.22.0 (Yui: "see if we can get the companion to help with the bunker door, it's probably a mounting point like the
+ * FRV that Koleda uses and animates the skeleton interacting with it itself"). It is: a Helldiver holding a bunker's
+ * button is seated in it (its seat collection is the button), and the door opens with both buttons' seats taken.
+ * While a Helldiver holds one button she is seated at the other by the game's seat code, which puts her there with
+ * her hand on the panel; when nobody holds the first any more she leaves hers. On the machine that walks her. */
+static uint32_t g_herButton;
+static float Flat2(const float a[3], const float b[3]) { return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]); }
+static int BunkIndex(uint32_t e) { for (int k = 0; k < atomic_load(&g_bunkN) && k < 32; k++) if (g_bunk[k].e == e && g_bunk[k].res != BUNKER) return k; return -1; }
+static void BunkerFrame(void)
+{
+    static double next;
+    uint32_t she = atomic_load(&g_she);
+    if (g_now < next || !g_setEntering || g_testSafe > 1) return;
+    next = g_now + 0.25;
+    if (!she || !g_mine) { g_herButton = 0; return; }
+    uint32_t held = 0, by = 0;
+    for (int i = 0; i < 8 && !held; i++)
+    {
+        uint32_t e = atomic_load(&g_divers[i].e), c = e ? SeatOf(e) : 0;
+        if (c && c != g_herButton && BunkIndex(c) >= 0) { held = c; by = e; }
+    }
+    if (g_herButton)
+    {
+        if (held && SeatOf(she) == g_herButton) return;
+        if (SeatOf(she) == g_herButton && g_seaterLeave) g_seaterLeave((void*)Pointer(game + 0x3326D78), she);
+        SeatMark(g_herButton, 0, 0);
+        Log("the bunker: %s: she lets go of her button (entity %u)", held ? "she was moved off it" : "nobody holds the other button any more", g_herButton);
+        g_herButton = 0;
+        next = g_now + 1.5;
+        return;
+    }
+    if (!held || SeatOf(she)) return;
+    /* the other button of that bunker: the nearest button of the other hand within 12 m, with nobody in it */
+    float at[3], p[3], best = 12 * 12;
+    uint32_t other = 0;
+    if (!UnitPos(held, at) || Flat2(at, g_shePos) > 60 * 60) return;
+    for (int k = 0; k < atomic_load(&g_bunkN) && k < 32; k++)
+    {
+        if (g_bunk[k].res == BUNKER || g_bunk[k].e == held || !UnitPos(g_bunk[k].e, p)) continue;
+        float d2 = Flat2(at, p);
+        int taken = 0;
+        for (int i = 0; i < 8; i++) { uint32_t e = atomic_load(&g_divers[i].e); if (e && SeatOf(e) == g_bunk[k].e) taken = 1; }
+        if (d2 < best && !taken) { best = d2; other = g_bunk[k].e; }
+    }
+    if (!other) return;
+    if (SeatIn(she, other, 0)) { g_herButton = other; SeatMark(other, 0, 1); Log("the bunker: Helldiver %u holds button %u: she takes the other one (entity %u, %.1f m from it)", by, held, other, (double)sqrtf(best)); }
+    else { Log("the bunker: she could not be seated at button %u", other); next = g_now + 3; }
+}
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
+    if (s->resource == BUNKER || s->resource == BUNKER_BTN || s->resource == BUNKER_BTN_L)
+    {
+        int k = atomic_fetch_add(&g_bunkN, 1);
+        if (k < 32) { g_bunk[k].e = s->entity; g_bunk[k].res = s->resource; }
+    }
     if (s->resource == AVATAR)
     {
         int at = -1;
@@ -588,7 +717,9 @@ static int DiversFrame(void)
             d->tickAt = g_now;
             if (d->lastTick < 1) d->lastTick = 8;
             g_darts++;
-            d->fitted = FitDart(d, e);
+            /* 0.22.0 (Yui: "the stim limit should apply to the kit alone and when the kit is off it should have the
+             * regular stim"): with "No kit" her dart is left as the game's own stim */
+            d->fitted = g_mode == MODE_PLAIN ? 0 : FitDart(d, e);
             Log("her dart on Helldiver %u (health %d of %d): %.0f health to give (x%.2f)%s", e, d->hp, max, d->budget, (double)HealBonus(flags), d->fitted ? "" : ": NOT sized");
             if (Has(2) && (flags & F_PROTECT))
             {
@@ -743,6 +874,7 @@ static void OnDamagePre(HfMod* mod, HfDamagePreEvent* e, void* user)
 {
     HfDamageEvent* d = &e->damage;
     uint32_t she = atomic_load(&g_she), flags = atomic_load(&g_flags);
+    if (g_testSafe && d->target && (d->target == she || d->target == atomic_load(&g_avatar))) { e->cancel = 1; return; }   /* the test file's "safe" */
     if (!she || d->amount <= 0 || e->cancel || !d->target) return;
     if (d->target == she)
     {
@@ -793,7 +925,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (n <= g_fileDone) return 0;
     g_fileDone = n;
     Log("file: %lld %s", n, word);
-    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : 0;
+    return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
  * activated with no beacon thrown. From Yui's code dump (private; offsets only): the game does this itself for the
@@ -906,6 +1038,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     static double iconsAt;
     if (atomic_load(&g_stKnown) && !atomic_load(&g_iconsDone) && g_now >= iconsAt) { iconsAt = g_now + 2; if (IconsLoad()) atomic_store(&g_iconsDone, 1); }
     { static double curAt; static int curDone, curTries; if (!curDone && g_now >= curAt) { curAt = g_now + 2; curTries++; curDone = CurrencyIcons(curTries >= 90) || curTries >= 90; } }
+    { static int wasIn; if (wasIn && !g_inMission) { atomic_store(&g_bunkN, 0); g_herButton = 0; } wasIn = g_inMission; }   /* a mission's bunkers are seen as it loads, so they are forgotten as one ends */
     if (!g_inMission)
     {
         memset(g_foe, 0, sizeof g_foe);
@@ -936,7 +1069,7 @@ static void Tick(HfMod* mod, float dt, void* user)
             g_mode = m;
             g_modeSaid = 1;
         }
-        if (g_missionFresh) { g_missionFresh = 0; dropped = 0; stillSince = 0; g_rejoin = 0; g_returnAt = 0; g_podUntil = 0; g_herDownAt = 0; }
+        if (g_missionFresh) { g_missionFresh = 0; g_herButton = 0; dropped = 0; stillSince = 0; g_rejoin = 0; g_returnAt = 0; g_podUntil = 0; g_herDownAt = 0; }
         if (g_returnAt && g_now >= g_returnAt) { g_returnAt = 0; if (!atomic_load(&g_she)) { g_rejoin = 1; g_herDownAt = 0; Log("no Reinforce came for her in %.0f s: she drops in again", (double)s_returnAfter); } }
         if (g_mode != MODE_OFF && ((s_autoDrop > 0.5f && !dropped) || g_rejoin) && me && Role() != HF_SESSION_JOINER && g_ready && g_res && !atomic_load(&g_she) && !g_call && !g_podUntil && PlayerPose(p, aim))
         {
@@ -1041,6 +1174,118 @@ static void Tick(HfMod* mod, float dt, void* user)
         int32_t to = g_fileArg;
         Log("test: her health set to %d: %s", to, rec && !hf->write(rec + 20, &to, 4) ? "yes" : "refused");
     }
+    /* research (0.22.0; Yui: "see if we can get the companion to help with the bunker door"): the game's occupied
+     * interactables (game.dll+0x3326C88: up to 18 entities of 5 places each, a place's occupant a peer id) */
+    if (ask == 19 && me && g_setPosition)   /* goto <place + 10 x side + 100 x metres>: the player beside an occupied interactable */
+    {
+        uintptr_t m = Pointer(game + 0x3326C88), rec = m ? Pointer(m + 0x228 + 8ull * (g_fileArg % 10)) : 0;
+        uint32_t e = 0;
+        if (g_fileArg % 10 < atomic_load(&g_bunkN)) { static uint32_t hold[4]; hold[2] = g_bunk[g_fileArg % 10].e; rec = (uintptr_t)hold; }
+        float p[3] = {0}, zero[3] = {0, 0, 0}, r = (float)(g_fileArg / 100 ? g_fileArg / 100 : 3), a = (float)(g_fileArg / 10 % 10) * 0.7854f;
+        if (rec && ReadAt(rec + 8, &e, 4) && UnitPos(e, p))
+        {
+            p[0] += cosf(a) * r; p[1] += sinf(a) * r; p[2] += 1.0f;
+            g_setPosition(NULL, me, p);
+            if (g_setVelocity) g_setVelocity(NULL, me, zero);
+            Log("goto: the player put at %.1f %.1f %.1f (entity %u's side %d, %.0f m)", (double)p[0], (double)p[1], (double)p[2], e, g_fileArg / 10 % 10, (double)r);
+        }
+        else Log("goto: no such occupied interactable");
+    }
+    /* research: the interactables (game.dll+0x3326D68: map at +0x14050, 0x370-byte instances at [+0x14070], their
+     * interactions 0x68 bytes each with the kind at +0x44, the count at +0x340, the open ones a bit mask at [+0x14078]) */
+    if (ask == 20 || ask == 21)
+    {
+        uintptr_t im = Pointer(game + 0x3326D68), insts = im ? Pointer(im + 0x14070) : 0, masks = im ? Pointer(im + 0x14078) : 0;
+        for (int k = 0; ask == 20 && k < atomic_load(&g_bunkN) && k < 32; k++)
+        {
+            uint32_t idx = 0, count = 0, mask[4] = {0};
+            uint8_t raw[0x68];
+            if (!im || !Lookup(im + 0x14050, g_bunk[k].e, 1048576, &idx) || idx > 2048) { Log("  btn %d: entity %u is no interactable", k, g_bunk[k].e); continue; }
+            uintptr_t in = insts + 0x370ull * idx;
+            ReadAt(in + 0x340, &count, 4);
+            ReadAt(masks + 0x10ull * idx, mask, 16);
+            Log("  btn %d: entity %u, instance %u, %u interactions, open mask %x %x %x %x", k, g_bunk[k].e, idx, count, mask[0], mask[1], mask[2], mask[3]);
+            for (uint32_t i = 0; i < count && i < 8; i++)
+            {
+                char hex[0x68 * 3 + 1];
+                if (!ReadAt(in + 0x68ull * i, raw, 0x68)) continue;
+                for (int b = 0; b < 0x68; b++) snprintf(hex + b * 3, 4, "%02x ", raw[b]);
+                Log("    %u: %s", i, hex);
+            }
+            {
+                uint8_t tail[0x30];
+                char hex[0x30 * 3 + 1];
+                if (ReadAt(in + 0x340, tail, 0x30)) { for (int b = 0; b < 0x30; b++) snprintf(hex + b * 3, 4, "%02x ", tail[b]); Log("    +340: %s", hex); }
+            }
+        }
+        if (ask == 21 && g_fileArg % 10 < atomic_load(&g_bunkN) && im && hf->code_matches(game + 0x979570, "48 89 4C 24 08 53 56 57 41 54 41 55 41 56 48 83 EC 58"))
+        {
+            uint8_t out[32] = {0};
+            uint32_t who = g_fileArg / 10 % 10 ? she : me, btn = g_bunk[g_fileArg % 10].e;
+            ((void* (*)(uint64_t, void*, uint32_t, uint32_t, uint32_t))(game + 0x979570))(im, out, btn, who, (uint32_t)(g_fileArg / 100));
+            Log("press: interaction %d of entity %u asked for entity %u (%s)", g_fileArg / 100, btn, who, g_fileArg / 10 % 10 ? "her" : "the player");
+        }
+    }
+    if (ask == 22 && g_fileArg % 10 < atomic_load(&g_bunkN))
+    {
+        uint32_t who = g_fileArg / 10 % 10 ? she : me, btn = g_bunk[g_fileArg % 10].e;
+        int way = g_fileArg / 100;
+        if (way == 3) Log("sit: entity %u into entity %u: %s, its seat marked taken: %s; now in %u", who, btn, SeatIn(who, btn, 0) ? "done" : "NOT done", SeatMark(btn, 0, 1) ? "yes" : "NO", SeatOf(who));
+        else if (way && hf->code_matches(game + 0x637360, "45 85 c0 0f 84 58 01 00 00 53 56 57 41 57 48 83 ec 38 41 8b d8"))
+        {
+            ((void (*)(uintptr_t, uint64_t, uint32_t, uint32_t, uint32_t, int32_t))(game + 0x637360))(Pointer(game + 0x3326D88), 0, btn, who, 0, way - 1);
+            Log("sit: the game's seat request for entity %u into entity %u (flag %d); now in %u", who, btn, way - 1, SeatOf(who));
+        }
+        else
+        Log("sit: entity %u (%s) into entity %u: %s; now in %u", who, g_fileArg / 10 % 10 ? "her" : "the player", btn, SeatIn(who, btn, 0) ? "done" : "NOT done", SeatOf(who));
+    }
+    if (ask == 23 && g_seaterLeave)
+    {
+        uint32_t who = g_fileArg ? she : me;
+        g_seaterLeave((void*)Pointer(game + 0x3326D78), who);
+        Log("stand: entity %u asked to leave its seat; now in %u", who, SeatOf(who));
+    }
+    if (ask == 24 && g_fileArg == 2) g_testSafe = 2;   /* safe 2: and her bunker help off, for tests by hand */
+    else if (ask == 24) { g_testSafe = !g_testSafe; Log("safe: %s", g_testSafe ? "the player and she take no damage (test)" : "off"); }
+    if (ask == 17 || ask == 18)
+    {
+        uintptr_t m = Pointer(game + 0x3326C88);
+        uint32_t n[4] = {0};
+        float me3[3] = {0}, aim3[3];
+        PlayerPose(me3, aim3);
+        if (m) ReadAt(m, n, 16);
+        Log("zones: manager %p, counts %u %u %u %u; %d bunker things seen", (void*)m, n[0], n[1], n[2], n[3], atomic_load(&g_bunkN));
+        for (int k = 0; k < atomic_load(&g_bunkN) && k < 32; k++)
+        {
+            float p[3] = {0};
+            int ok = UnitPos(g_bunk[k].e, p);
+            Log("  bunker thing %d: entity %u, %s, %s at %.1f %.1f %.1f (%.0f m away)", k, g_bunk[k].e, g_bunk[k].res == BUNKER ? "the bunker" : g_bunk[k].res == BUNKER_BTN ? "button" : "left button", ok ? "placed" : "NO place", (double)p[0], (double)p[1], (double)p[2],
+                (double)sqrtf((p[0] - me3[0]) * (p[0] - me3[0]) + (p[1] - me3[1]) * (p[1] - me3[1])));
+        }
+        int best = -1; float bestD = 1e9f; uint32_t bestE = 0;
+        for (uint32_t i = 0; m && i < 18 && i < (n[1] > n[2] ? n[1] : n[2]); i++)
+        {
+            uintptr_t rec = Pointer(m + 0x228 + 8ull * i);
+            uint32_t e = 0, flags = 0;
+            uint64_t occ[5] = {0};
+            uint8_t fr[5] = {0};
+            float p[3] = {0};
+            if (!rec || !ReadAt(rec + 8, &e, 4)) continue;
+            ReadAt(rec + 0x14, &flags, 4);
+            ReadAt(m + 0x318 + 0x28ull * i, occ, 40);
+            ReadAt(m + 0x2B8 + 5ull * i, fr, 5);
+            UnitPos(e, p);
+            float d = sqrtf((p[0] - me3[0]) * (p[0] - me3[0]) + (p[1] - me3[1]) * (p[1] - me3[1]));
+            if (d < bestD) { bestD = d; best = (int)i; bestE = e; }
+            Log("  zone entity %u: entity %u (resource %016llx, flags %x) %.1f m away at %.1f %.1f %.1f; occupants %llx %llx %llx %llx %llx; marks %u %u %u %u %u", i, e, (unsigned long long)ResOf(e), flags, (double)d, (double)p[0], (double)p[1], (double)p[2],
+                (unsigned long long)occ[0], (unsigned long long)occ[1], (unsigned long long)occ[2], (unsigned long long)occ[3], (unsigned long long)occ[4], fr[0], fr[1], fr[2], fr[3], fr[4]);
+        }
+        if (ask == 18 && best >= 0 && hf->code_matches(game + 0x5EF5E0, "48 89 5C 24 20 41 56 41 57 3B 15"))
+        {
+            ((void (*)(uintptr_t, uint32_t, uint32_t, uint64_t))(game + 0x5EF5E0))(m, bestE, (uint32_t)(g_fileArg & 7), g_fileArg >= 100 ? 0 : 0x5348494E494E47ull);
+            Log("zones: entity %u place %d given an occupant", bestE, g_fileArg & 7);
+        }
+    }
     if (ask == 16 && she && g_mine) { Log("test: she falls: %s", KbRemoveEntity(she, g_res) ? "yes" : "refused"); Gone("is down (the test's)"); she = 0; }
     if (ask == 2 && she && g_mine) { Log("taken away: %s", KbRemoveEntity(she, g_res) ? "yes" : "refused"); Gone("was taken away"); she = 0; }
     CallFrame();
@@ -1078,7 +1323,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     RepairFrame();
     if (g_sheHp <= 0 && g_now - g_sheSince > 2) { Gone("is down"); return; }
     SkillsFrame();
-    FollowFrame(lead);
+    BunkerFrame();
+    if (!g_herButton) FollowFrame(lead);
     if (g_mine) StratFrame(lead);
     static double line;
     if (g_now >= line)
@@ -1202,6 +1448,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     else Log("the director's set-up is not the reviewed code: she does not count as a player");
     if (hf->code_matches(game + 0x1839310, "41 56 41 57 48 81 EC 88 00 00 00 F7 81 70 28 00 00 00 00 00 08") && hf->code_matches(game + 0x1451100, "40 56 48 81 EC 90 00 00 00 0F 28 E9 0F 28 DA") && !hf->hook(self, game + 0x1839310, (void*)HudEntry, (void**)&o_hudEntry)) Log("the HUD's stratagem entry is hooked: Reinforce is lit while she is down");
     else Log("the HUD's stratagem entry is not the reviewed code: Reinforce stays as the game shows it");
+    SeatPins();
     if (hf->code_matches(game + 0x60B8E0, "44 8B 81 84 00 00 00 33 D2 45 85 C0 74 17 48 8D 81 E0 02 00 00 83 38 01") && !hf->hook(self, game + 0x60B8E0, (void*)AnyDead, (void**)&o_anyDead)) Log("the dead-Helldiver question is hooked: a Reinforce can be used while she is down");
     else Log("the dead-Helldiver question is NOT hooked: a solo player's Reinforce will be refused");
     if (hf->code_matches(game + 0x8F3A20, "48 89 6C 24 18 57 48 83 EC 20 48 8B 05") && !hf->hook(self, game + 0x8F3A20, (void*)PerDiver, (void**)&o_perDiver)) Log("the reinforcement budget is hooked: she brings her share");
