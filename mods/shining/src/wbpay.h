@@ -66,4 +66,62 @@ static int WbPayAnswer(void)
     clearAt = 0;
     return -1;
 }
+/* 0.27.3 (Yui: "can we just hide the ledger in the warbond then"). The ledger stays in the session, so its purchases
+ * work, and is taken out of the Acquisition Center's own list: the screen's state holds how many warbonds it shows
+ * (+0x320, with the current one at +0x324: the pair the pager reads) and a pointer to each (8 bytes each, at the
+ * place BuildWarbondList's own code names at its +0x46: the game's +0x488, which HellForge moves to make room;
+ * the warbond's id at the pointed record's +4, as BuildWarbondList reads them). The ledger's entry is closed up when
+ * the screen builds a card (BuildWarbondList, game.dll+0x1963860) or its pager (BuildWarbondPager, +0x19430B0).
+ * shining.ini ledger_hidden = 0 shows it again. */
+#define WB_LEDGER_ID 1112503528u   /* HellForge's id for yui.shining's "ledger": a session's mod-warbonds.json */
+static HfFn_BuildWarbondList s_wbList;
+static uint32_t s_wbListAt;   /* where the pointers are in the state: the game's +0x488, moved by HellForge (0x12AC00 in 0.5.0), so it is read from the code that uses it */
+static HfFn_BuildWarbondPager s_wbPager;
+static int WbHide(uintptr_t state)
+{
+    int32_t pair[2] = {0, 0};
+    uintptr_t list[128];
+    uint32_t id = 0;
+    static int told;
+    /* read each time: HellForge moves the list after the mods have loaded (at load the code still said +0x488) */
+    if (!ReadAt(game + 0x1963860 + 0x46, &s_wbListAt, 4) || s_wbListAt < 0x328 || s_wbListAt > 0x4000000) return 0;
+    if (s_ledgerHidden < 0.5f || !s_wbListAt || !state || !ReadAt(state + 0x320, pair, 8) || pair[0] < 1 || pair[0] > 128 || pair[1] < 0 || pair[1] >= pair[0]) return 0;
+    if (!ReadAt(state + s_wbListAt, list, 8ull * (size_t)pair[0])) return 0;
+    for (int i = 0; i < pair[0]; i++) if (!list[i] || !ReadAt(list[i] + 4, &id, 4) || !id) return 0;   /* not the warbonds' screen */
+    for (int i = 0; i < pair[0]; i++)
+    {
+        if (!ReadAt(list[i] + 4, &id, 4) || id != WB_LEDGER_ID) continue;
+        for (int k = i; k + 1 < pair[0]; k++) list[k] = list[k + 1];
+        list[pair[0] - 1] = 0;
+        if (pair[1] > i || pair[1] >= pair[0] - 1) pair[1] = pair[1] > 0 ? pair[1] - 1 : 0;
+        memcpy((void*)(state + s_wbListAt), list, 8ull * (size_t)pair[0]);
+        pair[0]--;
+        memcpy((void*)(state + 0x320), pair, 8);
+        if (!told) { told = 1; Log("her ledger is hidden from the Acquisition Center: it was warbond %d of %d there", i + 1, pair[0] + 1); }
+        return 1;
+    }
+    return 0;
+}
+static void WbListDetour(int32_t index, uint8_t* state, uint8_t* out)
+{
+    int32_t n = 0;
+    if (WbHide((uintptr_t)state) && ReadAt((uintptr_t)state + 0x320, &n, 4) && index >= n) index = n > 0 ? n - 1 : 0;
+    s_wbList(index, state, out);
+}
+static void WbPagerDetour(uint8_t* screen, uint32_t* pair, void* r8, uint32_t r9)
+{
+    if (pair) WbHide((uintptr_t)pair - 0x320);
+    s_wbPager(screen, pair, r8, r9);
+}
+static void WbHideInstall(void)
+{
+    int list, pager;
+    if (s_ledgerHidden < 0.5f) return;
+    if (!hf->code_matches(game + 0x1963860 + 0x42, "4E 8B AC C2")) { Log("her ledger in the Acquisition Center: NOT hidden: the list is not read where it was"); return; }
+    list = hf_hook_BuildWarbondList(self, WbListDetour, &s_wbList, 0);
+    if (list && hf->code_matches(game + 0x1963860, "48 85 D2 0F 84 35 04 00 00 4C 8B DC 53 48 81 EC 80 00 00 00")) list = hf->hook(self, game + 0x1963860, (void*)WbListDetour, (void**)&s_wbList);
+    pager = hf_hook_BuildWarbondPager(self, WbPagerDetour, &s_wbPager, 0);
+    if (pager && hf->code_matches(game + 0x19430B0, "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55")) pager = hf->hook(self, game + 0x19430B0, (void*)WbPagerDetour, (void**)&s_wbPager);
+    Log("her ledger in the Acquisition Center: %s", !list ? (pager ? "hidden (the list is hooked, the pager is not)" : "hidden") : "NOT hidden: the list could not be hooked");
+}
 #endif
