@@ -29,7 +29,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.8.1"
+#define VERSION "0.9.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -181,6 +181,7 @@ static int KeyOf(const char* name, int* mouse)
     return 0;
 }
 #include "rawin.h"
+#include "lua.h"
 static void KeySendReal(int vk, int mouse, int down);
 static void KeySend(int vk, int mouse, int down)
 {
@@ -212,6 +213,7 @@ static struct { int vk, mouse; double upAt; } g_real[8];
 static void KeysFrame(void)
 {
     BackFrame();
+    LuaFrame();
     for (int i = 0; i < 8; i++) if (g_held[i].vk && g_rawOk) { PretendFor(600); break; }
     for (int i = 0; i < 8; i++) if (g_real[i].vk && g_clock >= g_real[i].upAt) { KeySendReal(g_real[i].vk, g_real[i].mouse, 0); g_real[i].vk = 0; }
     if (g_click.at && g_clock >= g_click.at) { g_click.at = 0; KeySend(VK_LBUTTON, 1, 1); }
@@ -1021,6 +1023,30 @@ static void Do(unsigned long long n, char* line)
         g_real[slot].upAt = g_clock + (ms < 20 ? 20 : ms > 10000 ? 10000 : ms) / 1000.0;
         Answer(n, 1, "%s down for %d ms, through Windows", a1, ms);
     }
+    else if (!strcmp(cmd, "lua"))
+    {
+        const char* code = strstr(line, "lua");
+        code = code ? code + 3 : "";
+        while (*code == ' ' || *code == '\t') code++;
+        size_t size = strlen(code);
+        while (size && (code[size - 1] == '\r' || code[size - 1] == '\n' || code[size - 1] == ' ')) size--;
+        if (!size) { Answer(n, 0, "lua <code>"); return; }
+        LuaAsk(n, code, size);
+    }
+    else if (!strcmp(cmd, "luafile"))
+    {
+        char path[MAX_PATH];
+        static char code[262144];
+        for (const char* c = a1; *c; c++) if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '-')) { Answer(n, 0, "a name of letters, digits, _ and - (the file is bridge\\lua\\<name>.lua)"); return; }
+        if (words < 2) { Answer(n, 0, "luafile <name>"); return; }
+        snprintf(path, sizeof path, "%s\\lua\\%s.lua", g_dir, a1);
+        FILE* f = fopen(path, "rb");
+        if (!f) { Answer(n, 0, "no such file: lua\\%s.lua", a1); return; }
+        size_t size = fread(code, 1, sizeof code, f);
+        fclose(f);
+        if (!size || size == sizeof code) { Answer(n, 0, "%s", size ? "the file is too large (256 KB at most)" : "the file is empty"); return; }
+        LuaAsk(n, code, size);
+    }
     else if (!strcmp(cmd, "focus"))
     {
         HWND win = GameWindow();
@@ -1288,6 +1314,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log("Game Bridge " VERSION ": commands from %s\\cmd.txt (the last one done: %llu)", g_dir, g_done);
     WindowsInstall();
     RawInstall();
+    LuaInstall();
     if (api->on(mod, HF_EVENT_GAME_LOADED, GameLoaded, NULL)) Log("the game's start is not heard: most commands fail");
     hf_on_mission_start(mod, OnMission, (void*)1, 0);
     hf_on_mission_end(mod, OnMission, NULL, 0);
