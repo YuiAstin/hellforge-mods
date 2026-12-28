@@ -5,6 +5,10 @@ the game with a HellForge screen, and how a mod can have the game build its whol
 From two mods: Utility Belt 0.8.1 (its sign in the lower left) and the V.O.I.D. Shooting Range (a mission's HUD aboard
 the ship).
 
+**Status (2026-12-28):** contributed by Electrodasher (pull request 10) and tested by him, as the tags below say. On
+our side it is untested: its 23 code checks were compared with our copy of game build 25480438 and all match, but none
+of our mods uses it yet and the example was not compiled or run by us.
+
 Tags: [played] seen in game; [run] the game's own code run outside the game on a copy of game.dll, engine calls
 stubbed; [code] read from the disassembly; [measured] worked out from screenshots; [guess] not proven. Addresses are
 game.dll offsets.
