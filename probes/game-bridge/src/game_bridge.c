@@ -29,7 +29,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 
-#define VERSION "0.9.0"
+#define VERSION "0.10.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_offhand.h"
@@ -272,6 +272,7 @@ static int Shot(HWND win, const char* file, int width, int* w, int* h, const cha
 }
 
 static struct { volatile LONG busy, done; unsigned long long n; HWND win; int width, ok, w, h; const char* how; char file[MAX_PATH + 200], name[64]; double since; } g_shot;
+static struct { unsigned long long n; int left, taken, failed, width; double gap, next; char name[48]; } g_burst;
 static DWORD WINAPI ShotThread(LPVOID unused)
 {
     g_shot.ok = Shot(g_shot.win, g_shot.file, g_shot.width, &g_shot.w, &g_shot.h, &g_shot.how);
@@ -283,7 +284,8 @@ static void ShotFrame(void)
     if (!g_shot.busy) return;
     if (g_shot.done)
     {
-        if (g_shot.ok) Answer(g_shot.n, 1, "shots\\%llu-%s.jpg %dx%d (%s)", g_shot.n, g_shot.name, g_shot.w, g_shot.h, g_shot.how);
+        if (!g_shot.n) { if (!g_shot.ok) g_burst.failed++; }   /* one of a burst's */
+        else if (g_shot.ok) Answer(g_shot.n, 1, "shots\\%llu-%s.jpg %dx%d (%s)", g_shot.n, g_shot.name, g_shot.w, g_shot.h, g_shot.how);
         else Answer(g_shot.n, 0, "no screenshot: %s", g_shot.how);
         InterlockedExchange(&g_shot.done, 0);
         InterlockedExchange(&g_shot.busy, 0);
@@ -295,6 +297,7 @@ static void ShotFrame(void)
     }
 }
 
+#include "extras.h"
 /* ---- commands --------------------------------------------------------------------------------------------------- */
 /* ---- the trace: calls into the game's mission start, logged (trace.txt) --------------------------------------------
  * Why: the order the game starts a mission in (the mission chosen, the diver in the Hellpod, the launch, the loadout)
@@ -406,10 +409,11 @@ static void TraceDrain(void)
     if (f) fclose(f);
 }
 
+static uint32_t Me(void);
 static uint32_t MyUnit(void)
 {
     uint8_t d[24];
-    uint32_t me = (uint32_t)g_me;
+    uint32_t me = Me();
     /* (the game's own lookup first: HellForge may have moved the records, and the old place can still hold a stale one) */
     return me && (DescriptorAsk(me, d) || Descriptor(me, d)) ? Word(d + 12) : 0;
 }
@@ -1047,6 +1051,50 @@ static void Do(unsigned long long n, char* line)
         if (!size || size == sizeof code) { Answer(n, 0, "%s", size ? "the file is too large (256 KB at most)" : "the file is empty"); return; }
         LuaAsk(n, code, size);
     }
+    else if (!strcmp(cmd, "run")) RunSnippet(n, a1);
+    else if (!strcmp(cmd, "me"))
+    {
+        uint32_t me = Me(), unit = MyUnit(), life = 0;
+        int32_t hp = 0;
+        float p[3] = {0, 0, 0};
+        if (!me || !unit) { Answer(n, 0, "no Helldiver yet"); return; }
+        UnitNode(unit, 0, p);
+        int has = HealthOf(me, &hp, &life);
+        Answer(n, 1, "entity %u; health %d%s; life state %u (0 alive); at %.2f %.2f %.2f; in hand: entity %u resource %016llx; %s; safe %s (%ld hits kept off)",
+               me, has ? (int)hp : -1, has ? "" : " (no record)", life, (double)p[0], (double)p[1], (double)p[2], g_inHand.avatar == me ? g_inHand.entity : 0,
+               (unsigned long long)(g_inHand.avatar == me ? g_inHand.resource : 0), g_inMission ? "in a mission" : "not in a mission", g_safe ? "on" : "off", g_safeHits);
+    }
+    else if (!strcmp(cmd, "safe"))
+    {
+        if (words > 1) InterlockedExchange(&g_safe, !strcmp(a1, "on"));
+        Answer(n, 1, "safe %s: %s (%ld hits kept off so far)", g_safe ? "on" : "off", g_safe ? "every hit on the Helldiver is cancelled" : "the Helldiver is hurt as usual", g_safeHits);
+    }
+    else if (!strcmp(cmd, "frames"))
+    {
+        double secs = words > 1 ? atof(a1) : 5;
+        if (g_frames.n) { Answer(n, 0, "frames are being counted already"); return; }
+        memset(&g_frames, 0, sizeof g_frames);
+        g_frames.n = n;
+        g_frames.until = g_clock + (secs < 1 ? 1 : secs > 120 ? 120 : secs);
+    }
+    else if (!strcmp(cmd, "burst"))
+    {
+        char a3[32] = "", a4[32] = "";
+        int k = 0;
+        sscanf(line, "%*s %*s %31s %31s %31s", a2, a3, a4);
+        if (!g_shotOk) { Answer(n, 0, "Windows' picture calls were not found"); return; }
+        if (g_burst.n || g_shot.busy) { Answer(n, 0, "a screenshot is still being taken"); return; }
+        if (words < 2) { Answer(n, 0, "burst <name> [count] [ms between] [width]"); return; }
+        memset(&g_burst, 0, sizeof g_burst);
+        for (const char* c = a1; *c && k < 40; c++) if ((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '-') g_burst.name[k++] = *c;
+        if (!k) strcpy(g_burst.name, "burst");
+        g_burst.left = a2[0] ? atoi(a2) : 8;
+        g_burst.left = g_burst.left < 1 ? 1 : g_burst.left > 40 ? 40 : g_burst.left;
+        g_burst.gap = (a3[0] ? atoi(a3) : 150) / 1000.0;
+        g_burst.width = a4[0] ? atoi(a4) : 640;
+        g_burst.width = g_burst.width < 320 ? 320 : g_burst.width > 1920 ? 1920 : g_burst.width;
+        g_burst.n = n;
+    }
     else if (!strcmp(cmd, "focus"))
     {
         HWND win = GameWindow();
@@ -1258,6 +1306,8 @@ static void Tick(HfMod* mod, float dt, void* user)
     KeysFrame();
     AimFrame();
     ShotFrame();
+    BurstFrame();
+    FramesFrame();
     FindFrame();
     TraceDrain();
     MapFrame();
@@ -1275,6 +1325,7 @@ static void OnPlayer(HfMod* mod, const HfPlayerEvent* e, void* user)
 /* the weapon event names the Helldiver itself (the spawn event's entity had no record when a mission was started here) */
 static void OnWeapon(HfMod* mod, const HfWeaponEvent* w, void* user)
 {
+    if (w) { g_inHand.entity = w->entity; g_inHand.resource = w->resource; g_inHand.avatar = w->avatar; }
     if (w && w->avatar) InterlockedExchange(&g_me, (LONG)w->avatar);
 }
 
@@ -1321,6 +1372,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     hf_on_player_spawn(mod, OnPlayer, NULL, 0);
     hf_on_weapon(mod, OnWeapon, NULL, 0);
     hf_on_damage(mod, OnDamage, NULL, 0);
+    hf_on_damage_pre(mod, OnDamagePre, NULL, 0);
     hf_on_explosion(mod, OnExplosion, NULL, 0);
     hf_on_kill(mod, OnKill, NULL, 0);
     if (!api->on_game_thread(mod, Tick, NULL)) Log("no game-thread update: the bridge does nothing");

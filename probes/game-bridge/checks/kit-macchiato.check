@@ -1,0 +1,11 @@
+# Macchiato in a mission: the kit is picked, loads, sees its Helldiver and what is in hand, and the session ends clean.
+# (A sample of a kit's check. Her skills' keys are the player's own, so a check that casts them names the keys it expects.)
+kit macchiato
+start mission
+until 40 me => in hand: entity [1-9]
+log macchiato in hand: [0-9a-f]{16}
+cmd safe on
+expect safe on
+cmd frames 5
+expect fps on average
+shot macchiato

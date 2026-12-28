@@ -1,0 +1,31 @@
+# The bridge's own check: every 0.10.0 command, in a mission.
+# Lines: kit <id> | start ship|mission | profile  (before the game starts)
+#        cmd <bridge command> | lua <code>         (their answer is what the next expect / fails looks at)
+#        expect <regex> | fails <regex>            (the answer was ok and matches / was an error and matches)
+#        until <seconds> <command> => <regex>      (asked again until it matches)
+#        log <mod> <regex>                         (in that mod's log since the check began)
+#        sleep <seconds> | shot <name>
+start mission
+until 30 me => health \d+
+cmd where
+expect in a mission
+cmd safe on
+expect safe on
+cmd run hello
+expect ^7: game\.dll at 0x[0-9a-f]+, its first bytes read 0x5a4d
+cmd run fault
+fails fault C0000005 at fault\.dll\+0x[0-9A-F]+, touching 0x10
+cmd ping
+expect .
+lua 1+1
+expect ^2
+cmd frames 5
+expect \d+ frames in .* fps on average
+cmd burst self 4 200 640
+expect ^4 pictures
+cmd wheel -1
+expect .
+log game-bridge fault C0000005
+shot self-end
+cmd safe off
+expect safe off

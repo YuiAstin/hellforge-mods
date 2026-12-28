@@ -11,6 +11,11 @@ back and checked afterwards. Runs where the HellForge folder is mounted (the dev
   bridgectl.py soak tick                       one step of at most ~150 s; call again until it says "done"
   bridgectl.py soak report [label]
   bridgectl.py classify [n]                    how the last n sessions ended (crash signatures)
+  bridgectl.py wait ship|mission               until the game is there
+  bridgectl.py wait "<command>" "<regex>" [--timeout s] [--every s]    until the command's answer matches
+  bridgectl.py log <mod> [--mark | --new] [--grep <regex>] [-n lines]  a mod's log in the newest session
+  bridgectl.py install <mod folder> <tar or folder under the HellForge root's parent> [--ship | --mission]
+  bridgectl.py check begin <file> | tick | report      a file of steps and what is expected (see TOOLS.md)
 
 Every command prints one JSON object. The ideas of the soak run, the crash signatures and the restore-and-verify come
 from the Bingus Development Harness (CowboyBingus); the code is our own, for our bridge.
@@ -387,6 +392,226 @@ def soak_report(label=None):
     return by
 
 
+# ---- waiting, logs, installing ----
+def wait_for(command, pattern, timeout=60, every=1.0):
+    end = time.time() + min(timeout, BUDGET)
+    last = None
+    while True:
+        if command in ('ship', 'mission'):
+            a = alive()
+            hit = a['age'] < 8 and ((command == 'ship' and a['state'] == 3) or (command == 'mission' and a['mission'] == 1))
+            last = {'ok': hit, 'text': 'state %d mission %d' % (a['state'], a['mission'])}
+        else:
+            last = ask(command, 6)
+            hit = last.get('ok') and re.search(pattern, last.get('text', '')) is not None
+        if hit or time.time() >= end:
+            return {'ok': bool(hit), 'waited': round(timeout - (end - time.time()), 1) if timeout <= BUDGET else None, 'last': last}
+        time.sleep(every)
+
+
+def mod_log(session, mod):
+    try:
+        names = sorted(x for x in os.listdir(session) if x.startswith('mod-') and x.endswith('.log') and mod.lower() in x.lower())
+    except OSError:
+        return None
+    exact = [x for x in names if x.lower() in ('mod-%s.log' % mod.lower(), 'mod-yui.%s.log' % mod.lower())]
+    return os.path.join(session, (exact or names)[0]) if names else None
+
+
+def log_lines(mod, since_mark=False, set_mark=False, grep=None, n=20):
+    s = newest()
+    f = mod_log(s, mod) if s else None
+    if not f:
+        return {'ok': False, 'text': 'no log of a mod named like %s in the newest session' % mod}
+    marks = load('logmarks.json', {})
+    size = os.stat(f).st_size
+    start = marks.get(f, 0) if since_mark else 0
+    with open(f, 'rb') as h:
+        h.seek(min(start, size))
+        lines = h.read().decode('utf-8', 'replace').splitlines()
+    if grep:
+        lines = [l for l in lines if re.search(grep, l)]
+    if since_mark or set_mark:
+        marks = {k: v for k, v in marks.items() if os.path.dirname(k) == s}     # older sessions' marks dropped
+        marks[f] = size
+        save('logmarks.json', marks)
+    if set_mark and not since_mark:
+        return {'ok': True, 'file': os.path.basename(f), 'marked_at': size}
+    shown = lines if since_mark else lines[-n:]
+    return {'ok': True, 'file': os.path.basename(f), 'lines': len(lines), 'text': [l[:400] for l in shown[-200:]]}
+
+
+def install(folder, source):
+    """a mod's files put into HellForge\\mods\\<folder>, from a tar or a folder; only with the game closed"""
+    import tarfile
+    if not closed(4):
+        return {'ok': False, 'text': 'the game is running: stop it first'}
+    if not re.fullmatch(r'[A-Za-z0-9._-]+', folder):
+        return {'ok': False, 'text': 'not a mod folder name'}
+    src, dest = os.path.join(ROOT, source), os.path.join(HF, 'mods', folder)
+    written = 0
+    if os.path.isdir(src):
+        for base, _, files in os.walk(src):
+            for x in files:
+                p = os.path.join(base, x)
+                rel = os.path.relpath(p, src)
+                with open(p, 'rb') as f:
+                    write_over(os.path.join(dest, rel), f.read())
+                written += 1
+    elif os.path.isfile(src):
+        with tarfile.open(src) as t:
+            for m in t.getmembers():
+                rel = os.path.normpath(m.name)
+                if not m.isfile() or rel.startswith('..') or os.path.isabs(rel) or rel.split(os.sep)[0] == 'test':
+                    continue
+                write_over(os.path.join(dest, rel), t.extractfile(m).read())
+                written += 1
+    else:
+        return {'ok': False, 'text': 'no such tar or folder: %s' % source}
+    version = re.search(r'"version"\s*:\s*"([^"]+)"', read(os.path.join(dest, 'hellforge-mod.json')))
+    return {'ok': written > 0, 'files': written, 'version': version.group(1) if version else None}
+
+
+# ---- checks: a file of steps and what is expected ----
+def set_kit(kit):
+    p = os.path.join(LOCAL, 'kits.ini')
+    text = open(p, 'rb').read().decode('utf-8', 'replace')
+    new, n = re.subn(r'(?m)^(active\s*=\s*)[^\r\n]*', lambda m: m.group(1) + kit, text)
+    if not n:
+        return False
+    write_over(p, new.encode('utf-8'))
+    return True
+
+
+def check_parse(path):
+    steps = []
+    for i, l in enumerate(read(path).splitlines(), 1):
+        l = l.strip()
+        if not l or l.startswith('#'):
+            continue
+        w = l.split(None, 1)
+        steps.append({'line': i, 'do': w[0], 'arg': w[1] if len(w) > 1 else ''})
+    return steps
+
+
+def check_step(c, st):
+    """one step; answers (passed or None for a step that expects nothing, what was seen)"""
+    do, arg = st['do'], st['arg']
+    if do == 'cmd':
+        c['last'] = ask(arg, 10)
+        return None, c['last'].get('text', '')[:300]
+    if do == 'lua':
+        c['last'] = ask('lua ' + arg, 10)
+        return None, c['last'].get('text', '')[:300]
+    if do == 'expect':
+        last = c.get('last') or {}
+        return bool(last.get('ok') and re.search(arg, last.get('text', ''))), last.get('text', 'no answer')[:300]
+    if do == 'fails':
+        last = c.get('last') or {}
+        return bool(not last.get('ok') and re.search(arg or '', last.get('text', ''))), last.get('text', 'no answer')[:300]
+    if do == 'sleep':
+        time.sleep(min(float(arg or 1), 60))
+        return None, ''
+    if do == 'until':
+        m = re.fullmatch(r'(\d+(?:\.\d+)?)\s+(.*?)\s*=>\s*(.*)', arg)
+        if not m:
+            return False, 'until <seconds> <command> => <regex>'
+        r = wait_for(m.group(2), m.group(3), float(m.group(1)))
+        c['last'] = r['last']
+        return r['ok'], (r['last'] or {}).get('text', '')[:300]
+    if do == 'log':
+        w = arg.split(None, 1)
+        f = mod_log(newest(), w[0])
+        text = ''
+        if f:
+            with open(f, 'rb') as h:        # (the whole log: the session began with the check)
+                text = h.read().decode('utf-8', 'replace')
+        m = re.search(w[1] if len(w) > 1 else '.', text)
+        return bool(m), (m.group(0) if m else 'not in %s' % (os.path.basename(f) if f else 'any log'))[:300]
+    if do == 'shot':
+        c['last'] = ask('shot %s 1280' % (arg or 'check'), 12)
+        return bool(c['last'].get('ok')), c['last'].get('text', '')[:200]
+    return False, 'not a step: %s' % do
+
+
+def check_begin(path):
+    old = load('check.json', {})
+    if old and not old.get('done'):
+        return {'ok': False, 'text': 'a check is running (%s): finish it with tick' % old.get('file')}
+    steps = check_parse(path)
+    if not steps:
+        return {'ok': False, 'text': 'no steps in %s' % path}
+    head = {s['do']: s['arg'] for s in steps if s['do'] in ('kit', 'start', 'profile')}
+    steps = [s for s in steps if s['do'] not in ('kit', 'start', 'profile')]
+    if not closed(10):
+        return {'ok': False, 'text': 'a game is running already: stop it first'}
+    g = guard_save(profile='profile' in head)
+    if not g['ok']:
+        return {'ok': False, 'guard': g}
+    if head.get('kit') and not set_kit(head['kit']):
+        return {'ok': False, 'text': 'kits.ini has no active line', 'guard': guard_restore()}
+    reply = request('play', 100)
+    st = to_ship(60) if reply else 0
+    c = {'file': path, 'steps': steps, 'at': 0, 'results': [], 'done': False, 'start': head.get('start', 'ship'), 'reached': st, 'logs': {}, 'began': time.strftime('%Y-%m-%d %H:%M:%S')}
+    save('check.json', c)
+    return {'ok': st >= 3 or st == 1, 'state': st, 'steps': len(steps), 'kit': head.get('kit'), 'next': 'tick'}
+
+
+def check_tick():
+    c = load('check.json', {})
+    if not c or c.get('done'):
+        return {'ok': True, 'done': True, 'text': 'no check is running'}
+    start = time.time()
+    left = lambda: BUDGET - (time.time() - start)
+    if c['reached'] not in (3, 4):
+        c['reached'] = to_ship(max(5, left() - 5))
+        if c['reached'] not in (3, 4):
+            if c['reached'] in (0, -1):
+                c['done'] = True
+                save('check.json', c)
+                return {'ok': False, 'done': True, 'text': 'the game did not reach the ship', 'ended': classify(newest()), 'guard': guard_restore()}
+            save('check.json', c)
+            return {'ok': True, 'done': False, 'text': 'still starting'}
+    if c['start'] == 'mission' and not c.get('in_mission'):
+        if left() < 90:
+            save('check.json', c)
+            return {'ok': True, 'done': False, 'text': 'at the ship; the mission starts on the next step'}
+        c['in_mission'] = to_mission()
+        if not c['in_mission']:
+            c['results'].append({'line': 0, 'step': 'start mission', 'passed': False, 'saw': 'the mission did not start'})
+    while c['at'] < len(c['steps']):
+        st = c['steps'][c['at']]
+        need = 62 if st['do'] == 'sleep' else (float(st['arg'].split()[0]) + 5 if st['do'] == 'until' and st['arg'][:1].isdigit() else 14)
+        if left() < min(need, BUDGET - 10):
+            save('check.json', c)
+            return {'ok': True, 'done': False, 'at': c['at'], 'of': len(c['steps'])}
+        if not running():
+            c['results'].append({'line': st['line'], 'step': st['do'] + ' ' + st['arg'], 'passed': False, 'saw': 'the game is gone'})
+            break
+        passed, saw = check_step(c, st)
+        if passed is not None:
+            c['results'].append({'line': st['line'], 'step': (st['do'] + ' ' + st['arg'])[:160], 'passed': passed, 'saw': saw})
+        c['at'] += 1
+        save('check.json', c)
+    s = newest()
+    request('stop-now', 5)
+    end = time.time() + max(10, left() - 20)
+    while time.time() < end and s and not result(s):
+        time.sleep(3)
+    c['done'] = True
+    c['ended'] = classify(s) if s else None
+    save('check.json', c)
+    return dict(check_report(), guard=guard_restore())
+
+
+def check_report():
+    c = load('check.json', {})
+    r = c.get('results', [])
+    failed = [x for x in r if not x['passed']]
+    crashed = (c.get('ended') or {}).get('outcome') == 'crash'
+    return {'ok': bool(r) and not failed and not crashed, 'done': bool(c.get('done')), 'file': c.get('file'), 'passed': len(r) - len(failed), 'failed': failed, 'ended': c.get('ended')}
+
+
 def main(a):
     flag = lambda f: f in a and (a.remove(f) or True)
     def opt(f, d):
@@ -453,6 +678,34 @@ def main(a):
         n = int(a[0]) if a else 5
         d = sorted((os.path.join(SESS, x) for x in os.listdir(SESS)), key=lambda x: os.stat(x).st_mtime)[-n:]
         out(sessions=[classify(x) for x in d if os.path.isdir(x)])
+    elif c == 'wait':
+        timeout, every = float(opt('--timeout', 60)), float(opt('--every', 1))
+        if not a:
+            return out(ok=False, text='wait ship | mission | "<command>" "<regex>"')
+        out(**wait_for(a[0], a[1] if len(a) > 1 else '.', timeout, every))
+    elif c == 'log':
+        mark, new, grep, n = flag('--mark'), flag('--new'), opt('--grep', None), int(opt('-n', 20))
+        out(**(log_lines(a[0], new, mark, grep, n) if a else {'ok': False, 'text': 'log <mod>'}))
+    elif c == 'install':
+        ship, mission = flag('--ship'), flag('--mission')
+        if len(a) < 2:
+            return out(ok=False, text='install <mod folder> <tar or folder>')
+        r = install(a[0], a[1])
+        if r['ok'] and (ship or mission):
+            r['guard'] = guard_save()
+            reply = request('play', 100)
+            r['state'] = to_ship(BUDGET - 100 if mission else 60) if reply else 0
+            if mission and r['state'] == 3:
+                r['mission'] = to_mission()
+        out(**r)
+    elif c == 'check':
+        w = a.pop(0) if a else 'report'
+        if w == 'begin':
+            out(**(check_begin(a[0]) if a else {'ok': False, 'text': 'check begin <file>'}))
+        elif w == 'tick':
+            out(**check_tick())
+        else:
+            out(**check_report())
     else:
         print(__doc__)
 
