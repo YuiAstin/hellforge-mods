@@ -14,3 +14,5 @@ Research code with no gameplay purpose, kept for what it found. Build 25480438 o
 | `currency-probe/` | A mod spending the player's requisition and common samples so that it stays spent (2026-12-23, HellForge 0.5.0, game build 25480438): a leftover catalogue item bought through the game's own store request. What works, what does not (medals, rare and super samples), and the items used are in its README; the working code is `kitbase/kb_wallet.h`. HellForge pull request #527 replaces it once released. |
 
 Leva's lockdown damage probe (every hit and kill near her first lockdown of a mission) is still in `mods/leva/src/leva.c`; its findings on arc hits are in [docs/research/game-notes.md](../docs/research/game-notes.md).
+
+The Game Bridge (a test tool that drives a HellForge session from scripts: input in the background, screenshots, Lua and C snippets in the game, checks and soak runs) grew out of the probes and has a repository of its own: [hellforge-game-bridge](https://github.com/YuiAstin/hellforge-game-bridge). The `game-bridge` branch here is its history up to 0.10.0 and is no longer worked on.
