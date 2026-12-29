@@ -150,5 +150,6 @@ Checked in game, 2026-12-29 (bridge, `run/site.c`):
   `20469ef404e2d1ed`; six of them side by side make a wall. Not checked: bullets, enemies' paths round it.
 - The drop point can be anywhere on the map, off the play area too (the lava on place 14).
 - Five of Gehenna's 81 missions scanned (planet 264, `planet_seed` 1). Open dry ground of 144 x 144 m that is flat: none.
-  Place 4, difficulty 4 (type 24, seed 748c2d10) has three towns on level ground; the largest is about 125 x 100 m around (-65, -255),
-  its ground within 0.4 m, with streets, walls and courts of its own.
+  Place 4, difficulty 4 (type 24, seed 748c2d10) has three towns on level ground; about 320 x 255 m around (-32, -255),
+  190 x 190 m around (-97, 289) and 130 x 130 m around (192, 192), with streets and buildings. In the first, 144 x 144 m has its ground
+  within 0.4 m; the other two were only seen on the scan.
