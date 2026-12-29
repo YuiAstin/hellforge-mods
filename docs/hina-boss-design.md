@@ -140,3 +140,6 @@ way in, each door opening when its room is clear; "Defeat Hina" as a primary obj
 players only; players brought back at the last cleared room.
 
 To find out first: whether placed units stop players and bullets, and whether enemies path through the rooms. Then her icon on the mission.
+
+Yui, 2026-12-29: use Blenheim Palace (Woodstock, Oxfordshire) as the reference for the place; the Blue Archive wiki gives it as what
+Gehenna's campus is based on. First plan on it: `gehenna-dungeon-plan-v2.png` (proposed, not decided).
