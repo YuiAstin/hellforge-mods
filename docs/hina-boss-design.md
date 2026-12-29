@@ -163,3 +163,6 @@ Checked in game, 2026-12-29 (bridge, `run/site.c`):
   it names, `content/levels/asset_preview_levels/desert_style_test`, is not in the game's archives.
 - So: leave out the steps that shape and fill the ground, and keep the ones for extraction, terrain, navmesh and minimap. Pieces put
   in before `setup_navmesh_geometry` may then be walked on by enemies (floors, stairs).
+
+Tried the same day and it works: see `probes/blank-map-probe` (branch `blank-map`). The whole map flat and empty, and enemies path round
+placed walls that have a navmesh cut.
