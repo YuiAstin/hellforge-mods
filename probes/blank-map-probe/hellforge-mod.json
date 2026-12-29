@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.blank-map-probe",
+  "name": "Blank Map Probe (research)",
+  "version": "0.1.1",
+  "description": "Research only: leaves steps out of a mission map's making, by name, on one planet. Everyone in a lobby would need it. Turn off when done.",
+  "coop": "shared",
+  "code": {
+    "dll": "blank_map_probe.dll",
+    "sdk": 17
+  }
+}
