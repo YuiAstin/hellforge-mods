@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "yui.gehenna-dungeon",
+  "name": "Gehenna Dungeon (rough version)",
+  "version": "0.1.1",
+  "description": "A test of Hina's own mission: every difficulty 4 mission on Gehenna becomes the dungeon, built out of cabins. Drop in the Great Court, go round to the Great Hall, then get back to the court for the shuttle with bots behind you. Other missions are left alone. Co-op: everyone needs it (not tested yet).",
+  "gameplay": true,
+  "code": {
+    "dll": "gehenna_dungeon.dll",
+    "sdk": 17
+  }
+}

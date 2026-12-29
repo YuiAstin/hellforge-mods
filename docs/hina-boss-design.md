@@ -179,3 +179,9 @@ Yui: "the extraction is just a stratagem with a fix position we could just repla
   stage 8). Next try: spawn HF_ENTITY_PELICAN_GUNSHIP with a start pose in the sky and the landing place at context +0x610, as
   HellForge's spawn_pelican does for the transport Pelican.
 - Not seen: the results screen (a mission started by the bridge always stops in the take-off shot), co-op.
+
+Fixed the same day: spawned from the sky (300 m south, 150 m up) the shuttle lands 0.4 m from the place, about 16 s later.
+
+### Rough version (2026-12-29)
+`probes/gehenna-dungeon`: the whole of floor plan v2 in cabins, the way there and back, the beam, chasers and the shuttle. Its README says what
+was played. For Hina's part: she has to wait in the Great Hall and the way back has to start when she is beaten, not on entering.
