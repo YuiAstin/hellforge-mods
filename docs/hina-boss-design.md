@@ -166,3 +166,16 @@ Checked in game, 2026-12-29 (bridge, `run/site.c`):
 
 Tried the same day and it works: see `probes/blank-map-probe` (branch `blank-map`). The whole map flat and empty, and enemies path round
 placed walls that have a navmesh cut.
+
+### Our own extraction (played by the bridge, 2026-12-29, alone, on the blank map)
+Yui: "the extraction is just a stratagem with a fix position we could just replace it with our own". It works:
+- `generate_extraction_locations` left out as well: the compound in the middle (that was the extraction) is gone, the mission still loads.
+- `ActivateStratagemBeacon` with element -1 and our place (the bridge's `run/extract.c`):
+  - stratagem 7 (Extraction Beacon) puts the beacon there with its blue beam, but no shuttle had come 5 minutes later;
+  - stratagem 148 (Extract) sends the shuttle itself, at once. The second one called landed after about 20 s, 15 m from the place asked
+    for, and waited. Walking up the ramp boards it: "Extraction complete. Pelican 1 beginning ascent."
+- It does not ask whether the objectives are done (ours was at 30%), so our mod decides when it comes: after Hina.
+- **To fix:** the shuttle starts below the ground. The first one stayed there, hovering 500 m down with the right target (behaviour 202,
+  stage 8). Next try: spawn HF_ENTITY_PELICAN_GUNSHIP with a start pose in the sky and the landing place at context +0x610, as
+  HellForge's spawn_pelican does for the transport Pelican.
+- Not seen: the results screen (a mission started by the bridge always stops in the take-off shot), co-op.
