@@ -37,6 +37,10 @@ Damage is new (hers is for players with 130 health); hex and sphere have penetra
 Jumps one to three with their landings, all three skills with their blasts, the hunt's eight spirits, Yuhui's record and numbers. Not checked:
 co-op, Yuhui in the hands, bugs and Illuminate.
 
+0.2.3 (2026-12-30; Yui: the run's hip sway still showed in her jumps): the idle event goes out with the jump, so layer 0 stands under the legs' pose.
+Measured with the bridge's `run sway` in running jumps, all sideways movement in the air: hips 8 cm before, 2 after; a shoulder 17 before, 4 after. She
+runs on after the landing with the same strides as without a jump.
+
 0.2.2 (2026-12-30; Yui: she sometimes walked on the spot after a jump): the legs' event at the landing goes by the keys held, not her speed alone, and
 for a second after it is put right when it does not fit how she moves. Checked: keys let go in the air at 1.7 to 3 m/s, and held through.
 

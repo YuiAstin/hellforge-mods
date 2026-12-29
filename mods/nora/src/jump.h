@@ -226,7 +226,7 @@ static void JumpFrame(float dt)
     }
     if (!g_air.n) return;
     MaskFor(0.5);   /* (past the landing: the layers fade back) */
-    if (!g_air.again && g_now >= g_air.againAt) { g_air.again = 1; SendAnim(me, g_air.event); }
+    if (!g_air.again && g_now >= g_air.againAt) { g_air.again = 1; SendAnim(me, g_air.event); SendAnim(me, EV_IDLE); }   /* idle: the run on layer 0 stops too, or it goes on in her hips (0.2.2). The spine in the mask instead (16) leans her 20 cm forward and back */
     float t = (float)(g_now - g_air.jumpedAt), vz = g_vel[2], under = GroundUnder(unit, p), flat = sqrtf(g_vel[0] * g_vel[0] + g_vel[1] * g_vel[1]);
     if (p[2] - g_air.from[2] > 0.15f) g_air.rose = 1;
     if (g_air.rose && vz < -0.5f) g_air.fell = 1;
