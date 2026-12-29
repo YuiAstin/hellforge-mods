@@ -74,6 +74,19 @@ Her arms are bent by code to hold the gun wherever it points (`src/arms.h`), up 
 - The trooper's own weapon is hidden and its headlamp is off, which lit up her smoke.
 - `test/arms_test.c` checks the reach, the bone lengths and the hands over the whole range.
 
+## Her wings
+
+Her wings swing by themselves (`src/wings.h`, 0.1.6): two joints of her model, `support` and `support_mg`, which no
+animation moves. One wing is skinned to each. A wing trails when she dashes and settles when she stops, and turns no
+further than `wing_cone` from rest. The numbers are in `hina-boss.ini` (`wing_axis`, `wing_length`, `wing_stiff`,
+`wing_damp`, `wing_fall`, `wing_cone`; `wings = 0` turns it off).
+
+- It is the mod's own spring, not the game's jiggle bones: the SEAF trooper she is built on has none, and one added to
+  its animation set did not move (`docs/research/jiggle-bones.md`).
+- Looks only, so every machine swings its own.
+- `test/wings_test.c` checks the spring by itself. In game the two joints were seen to turn while she fought; the
+  wings themselves are not skinned to them yet.
+
 ## Co-op
 
 Built, and tested in a simulated lobby only (`mods/hina-boss/test/lobby_test.c`). No real lobby has played it.

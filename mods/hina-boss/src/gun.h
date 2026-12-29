@@ -4,6 +4,7 @@
 #include "kitbase/kb_offhand.h"
 #include "kitbase/kb_gunfx.h"
 #include "arms.h"
+#include "wings.h"
 
 #define GUN_UNIT "yui/hina-boss/gun"
 #define GUN_SWING 85.0f
@@ -191,6 +192,7 @@ static void HeldFrame(float dt)
     KbGunFxReady(&g_gunFx, HF_ENTITY_MG43_MACHINE_GUN);
     if (!model) model = hf->resource_hash(GUN_UNIT);
     if (!HeldArms(unit, dt, &attach)) { g_hold.on = 0; return; }
+    WingsFrame(unit, dt);
     g_hold.on = 0;
     memcpy(hold, kGunHold, sizeof hold);
     QRows(attach.q, g_hold.joint);
@@ -209,5 +211,6 @@ static void HeldForget(void)
     KbOffForget(&g_held, "her gun");
     memset(&g_hold, 0, sizeof g_hold);
     memset(&g_arms, 0, sizeof g_arms);
+    WingsForget();
     g_gunFx.looping = g_gunFx.shots = g_gunFx.heard = g_gunFx.flashed = 0;
 }

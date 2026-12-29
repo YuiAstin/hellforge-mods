@@ -1,6 +1,8 @@
 /* The fight's numbers, from hina-boss.ini. */
 static int c_passes = 3, c_enemies = 16, c_shots = 5, c_ap = 10, c_damage = 90, c_durable = 53, c_skyShots = 3, c_spray = 250, c_blinkShots = 20, c_testKeys;
 static int c_dodgeHits = 5;
+static int c_wings = 1, c_wingAxis = 1;
+static float c_wingLength = 0.35f, c_wingStiff = 60, c_wingDamp = 7, c_wingFall = 0.5f, c_wingCone = 35;
 static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share = 1, c_at2 = 90, c_at3 = 50, c_win = 25, c_rpm = 1200, c_speed = 200, c_drop = 14, c_arc = 30,
              c_sweepS = 1.2f, c_spread = 2, c_idle = 10, c_far = 8, c_dash = 26, c_rest, c_ishS = 10, c_ishCd = 30, c_ishCone = 30, c_ishRounds = 60, c_ishSwings = 2.5f, c_ishHealth = 20, c_ishDamage = 572,
              c_ishFollow = 3, c_skyRange = 4, c_skyCd = 15, c_skySpeed = 14, c_skyChase = 4, c_skyWind = 0.35f, c_skyReach = 3, c_skyUp = 13, c_skyHealth = 20, c_skyLeast = 25,
@@ -30,6 +32,8 @@ static const struct { const char* name; float* f; int* i; float lo, hi; } kConfi
     {"ll_cooldown", &c_llCd, NULL, 0, 600}, {"ll_buff", &c_llBuff, NULL, 0, 5}, {"ll_seconds", &c_llS, NULL, 0, 120},
     {"reward_requisition", NULL, &c_payReq, 0, 50000}, {"reward_common", NULL, &c_payCommon, 0, 500}, {"reward_rare", NULL, &c_payRare, 0, 250}, {"reward_super", NULL, &c_paySuper, 0, 100}, {"reward_medals", NULL, &c_payMedals, 0, 250}, {"reward_mod", NULL, &c_payMod, 0, 1},
     {"spray_spread", &c_spraySpread, NULL, 0, 45}, {"tired_least", &c_tired0, NULL, 0, 60}, {"tired_most", &c_tired1, NULL, 0, 60},
+    {"wings", NULL, &c_wings, 0, 1}, {"wing_axis", NULL, &c_wingAxis, -3, 3}, {"wing_length", &c_wingLength, NULL, 0.05f, 2}, {"wing_stiff", &c_wingStiff, NULL, 1, 500},
+    {"wing_damp", &c_wingDamp, NULL, 0, 100}, {"wing_fall", &c_wingFall, NULL, -2, 2}, {"wing_cone", &c_wingCone, NULL, 1, 120},
     {"test_keys", NULL, &c_testKeys, 0, 1},
 };
 static void ConfigRead(void)
