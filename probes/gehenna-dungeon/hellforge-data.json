@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/gehenna-dungeon/walls",
+      "load": "session",
+      "resources": [
+        { "texture": "textures/stone_albedo.png", "name": "yui/gehenna-dungeon/stone_albedo", "format": "bc1" },
+        { "texture": "textures/stone_mra.png", "name": "yui/gehenna-dungeon/stone_mra", "format": "bc1" },
+        { "texture": "textures/stone_normal.png", "name": "yui/gehenna-dungeon/stone_normal", "format": "bc5" },
+        { "texture": "textures/trim_albedo.png", "name": "yui/gehenna-dungeon/trim_albedo", "format": "bc1" },
+        { "texture": "textures/trim_mra.png", "name": "yui/gehenna-dungeon/trim_mra", "format": "bc1" },
+        { "texture": "textures/trim_normal.png", "name": "yui/gehenna-dungeon/trim_normal", "format": "bc5" },
+        { "type": "material", "copy": "0x8F88D00CC016E00E", "name": "yui/gehenna-dungeon/m_stone",
+          "textures": { "albedo": "yui/gehenna-dungeon/stone_albedo", "mra": "yui/gehenna-dungeon/stone_mra", "normal": "yui/gehenna-dungeon/stone_normal" } },
+        { "type": "material", "copy": "0x8F88D00CC016E00E", "name": "yui/gehenna-dungeon/m_trim",
+          "textures": { "albedo": "yui/gehenna-dungeon/trim_albedo", "mra": "yui/gehenna-dungeon/trim_mra", "normal": "yui/gehenna-dungeon/trim_normal" } },
+        { "model": "models/wall.glb", "name": "yui/gehenna-dungeon/wall", "lods": [100], "physics": "0xC8BD033CA76A7DC1",
+          "materials": { "Stone": "yui/gehenna-dungeon/m_stone", "Trim": "yui/gehenna-dungeon/m_trim" } },
+        { "model": "models/pillar.glb", "name": "yui/gehenna-dungeon/pillar", "lods": [100], "physics": "0x8E631BD09F2CBC26",
+          "materials": { "Stone": "yui/gehenna-dungeon/m_stone", "Trim": "yui/gehenna-dungeon/m_trim" } }
+      ]
+    }
+  ]
+}

@@ -185,3 +185,6 @@ Fixed the same day: spawned from the sky (300 m south, 150 m up) the shuttle lan
 ### Rough version (2026-12-29)
 `probes/gehenna-dungeon`: the whole of floor plan v2 in cabins, the way there and back, the beam, chasers and the shuttle. Its README says what
 was played. For Hina's part: she has to wait in the Great Hall and the way back has to start when she is beaten, not on entering.
+
+0.2.4: the cabins are gone (Yui's call): our own stone wall and pillar on two of the game's solid boxes, put in while the map loads. See the
+probe's README for how, and the joint the box needs.

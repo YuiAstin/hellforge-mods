@@ -2,7 +2,7 @@
  *
  *   the map      a mission's map is made by a list of named steps; the ones that shape and fill it are left out, so it is
  *                flat and empty (Blank Map Probe), and the drop is always its middle
- *   the walls    cabins, from floor plan v2 (walls.h), each machine its own, with boxes cut out of the enemies' navmesh
+ *   the walls    our own wall and pillar, from floor plan v2 (walls.h), each machine its own, with boxes cut out of the enemies' navmesh
  *   the way      in the Great Hall's middle the way back begins: the extraction's beam stands in the Great Court and bots come
  *                up behind; a Helldiver back in the court brings the shuttle
  * Only on Gehenna (planet 264) at difficulty 4. The one that hosts runs the way and spawns; walls are the same everywhere. */
@@ -19,7 +19,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
-#define VERSION "0.1.1"
+#define VERSION "0.2.4"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -53,6 +53,9 @@ static const char* const kOut[] = {
     "generate_height_from_locations", "generate_subregion_heights", "corner_downhill_stuff", "corner_slope_stuff",
     "generate_mission_stamps", "place_the_objective_missions", "generate_force_locations", "generate_extraction_locations"};
 static int g_blank;        /* the last map made is ours */
+static uint8_t* g_list;    /* its steps, and the one the walls go in ahead of */
+static uint32_t g_wallsAt;
+static struct { int built, cut, cuts, done; } g_walls;
 static int LeftOut(const char* name)
 {
     for (int i = 0; i < COUNT_OF(kOut); i++)
@@ -66,6 +69,8 @@ static void Listed(uint8_t* list)
 {
     uint32_t n = 0, kept = 0;
     g_blank = 0;
+    g_wallsAt = UINT32_MAX;
+    memset(&g_walls, 0, sizeof g_walls);
     if (!Chosen() || !ReadAt((uintptr_t)list + ROWS, &n, 4) || !n || n > 256) return;
     for (uint32_t i = 0; i < n; i++)
     {
@@ -75,12 +80,14 @@ static void Listed(uint8_t* list)
         if (ReadAt((uintptr_t)r + 0x1988, &at, 8)) ReadAt(at, name, 63);
         name[63] = 0;
         if (LeftOut(name)) continue;
+        if (!strcmp(name, "setup_navmesh_geometry")) g_wallsAt = kept;
         if (kept != i) memcpy(list + (uintptr_t)kept * ROW, r, ROW);
         kept++;
     }
     *(uint32_t*)(list + ROWS) = kept;
     g_blank = kept < n;
-    Log("the map: %u of %u steps", kept, n);
+    g_list = list;
+    Log("the map: %u of %u steps, the walls before number %d", kept, n, (int)g_wallsAt);
 }
 typedef void* (*MapFn)(uint8_t* list, void* b, void* c, void* d, void* e, void* f, void* g, void* h);
 static MapFn s_map[2];
@@ -98,20 +105,19 @@ static void Drop(uint64_t who, const float* at)
 }
 
 /* ---- the walls ---- */
-#define CABIN UINT64_C(0x20469EF404E2D1ED)   /* 9.5 x 5.5 m, 3.47 m high */
-#define CABIN_HIGH 3.45f
+#define WALL_SUNK 1.5f            /* a Hellbomb's crater beside one is 0.9 m deep */
+static uint64_t g_pieceUnit[2];   /* our own wall and pillar (hellforge-data.json): solid boxes that nothing breaks */
 #define CUT_MAKE 0x812CC0u   /* helldivers2.exe */
 #define CUT_LOCKS 0x27C6350u
-static struct { int piece, cut, cuts, done; double from, told; } g_walls;
 static int g_cutOk;
 static uint32_t (*g_worldId)(const void*);
 static int Piece1(const Piece* p)
 {
     HfFn_WorldSpawnUnit spawn = hf_fn_WorldSpawnUnit(self);
     HfFn_MainWorld world = hf_fn_MainWorld(self);
-    uint64_t res = CABIN, none = 0;
+    uint64_t res = g_pieceUnit[p->pillar], none = 0;
     float c = p->turned ? 0.0f : 1.0f, s = p->turned ? 1.0f : 0.0f;
-    float pose[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, p->x, p->y, p->up ? CABIN_HIGH : 0, 1};
+    float pose[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, p->x, p->y, -WALL_SUNK, 1};
     void* w = world ? world() : NULL;
     return spawn && w && spawn(w, &res, &none, pose, 0, 0, 1, 0) != NULL;
 }
@@ -139,19 +145,34 @@ static int Cut1(int i)
     __builtin_ia32_ldmxcsr(was);
     return cut != 0;
 }
+/* All of them at once, while the map loads and nothing moves yet: fixed walls put in later, in the middle of a mission, ended the
+ * game (0.2.0: a ray met the collision tree half changed). */
+static void WallsBuild(void)
+{
+    LARGE_INTEGER f, t0, t1;
+    int n = 0;
+    g_walls.built = 1;
+    if (!KbUnitLoaded(g_pieceUnit[0]) || !KbUnitLoaded(g_pieceUnit[1])) { Log("NO WALLS: our wall pieces are not loaded"); return; }
+    QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
+    while (n < COUNT_OF(kPiece) && Piece1(&kPiece[n])) n++;
+    QueryPerformanceCounter(&t1);
+    HfFn_MainWorld world = hf_fn_MainWorld(self);
+    Log("walls: %d of %d pieces in %.1f ms, world %p", n, COUNT_OF(kPiece), (double)(t1.QuadPart - t0.QuadPart) * 1000 / (double)f.QuadPart, world ? world() : NULL);
+}
+/* One step of the list, the one *at names (a step can take several calls); steps whose flags meet `mask` are another thread's */
+typedef uint64_t (*StepFn)(uint8_t* list, void* map, uint32_t* at, uint32_t count, void* stop, uint32_t mask);
+static StepFn s_step;
+static uint64_t Step(uint8_t* list, void* map, uint32_t* at, uint32_t count, void* stop, uint32_t mask)
+{
+    if (g_blank && list == g_list && !g_walls.built && at && *at == g_wallsAt && *at < count && !(mask & *(uint32_t*)(list + (uintptr_t)*at * ROW + 0x1998)) && hf->game_state(self) != HF_STATE_SHIP) WallsBuild();
+    return s_step(list, map, at, count, stop, mask);
+}
 static void WallsFrame(void)
 {
     if (g_walls.done) return;
-    if (!KbUnitLoaded(CABIN))
-    {
-        if (!g_walls.from) g_walls.from = g_now;
-        if (g_now - g_walls.from > 20 && !g_walls.told) { g_walls.told = g_now; Log("NO WALLS: this mission has not loaded the cabin"); }
-        return;
-    }
-    for (int k = 0; k < 6 && g_walls.piece < COUNT_OF(kPiece); k++, g_walls.piece++)
-        if (!Piece1(&kPiece[g_walls.piece])) { Log("wall piece %d was refused", g_walls.piece); g_walls.done = 1; return; }
+    if (!g_walls.cut) { HfFn_MainWorld world = hf_fn_MainWorld(self); Log("in the mission, world %p", world ? world() : NULL); }
     for (int k = 0; k < 2 && g_walls.cut < COUNT_OF(kCut); k++) g_walls.cuts += Cut1(g_walls.cut++);
-    if (g_walls.piece == COUNT_OF(kPiece) && g_walls.cut == COUNT_OF(kCut)) { g_walls.done = 1; Log("the walls stand: %d pieces, %d of %d cuts", g_walls.piece, g_walls.cuts, COUNT_OF(kCut)); }
+    if (g_walls.cut == COUNT_OF(kCut)) { g_walls.done = 1; Log("%d of %d boxes cut out of the enemies' paths", g_walls.cuts, COUNT_OF(kCut)); }
 }
 
 /* ---- the way there and back (the one that hosts) ---- */
@@ -270,7 +291,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     uintptr_t pool = Pointer(game + 0x347CEA8);
     int was = g_inMission;
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
-    if (!g_inMission) { if (was) { memset(&g_walls, 0, sizeof g_walls); memset(&g_way, 0, sizeof g_way); } return; }
+    if (!g_inMission) { if (was) memset(&g_way, 0, sizeof g_way); return; }
     if (!g_blank) return;
     WallsFrame();
     PlayersFrame();
@@ -288,6 +309,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!hf->code_matches(g + 0xC1A310, "4C 89 4C 24 20 4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08") || hf->hook(mod, g + 0xC1A310, (void*)Map0, (void**)&s_map[0])) Log("OFF: the map's making could not be hooked");
     if (!hf->code_matches(g + 0xC272A0, "48 89 5C 24 20 4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08") || hf->hook(mod, g + 0xC272A0, (void*)Map1, (void**)&s_map[1])) Log("the second map list could not be hooked");
     if (!hf->code_matches(g + 0x1350540, "48 89 5c 24 18 48 89 4c 24 08 56 48 83 ec 40") || hf->hook(mod, g + 0x1350540, (void*)Drop, (void**)&s_drop)) Log("the drop could not be hooked: drop in the middle of the map");
+    if (!hf->code_matches(g + 0xC14950, "40 55 53 56 57 41 54 41 56 41 57 48 8d ac 24 c0 ea ff ff b8 40 16 00 00") || hf->hook(mod, g + 0xC14950, (void*)Step, (void**)&s_step)) Log("NO WALLS: the map's steps could not be hooked");
     g_worldId = (void*)(x + 0x79F860);
     g_cutOk = hf->code_matches(x + CUT_MAKE, "48 89 5C 24 18 55 56 57 41 54 41 55") && hf->code_matches(x + 0x79F860, "33 c0 4c 8d 05 c7 b2 01 02 0f 1f 80 00 00 00 00 49 39 0c c0 74 0c ff c0 83 f8 04 75 f3");
     Log("ready: %d wall pieces, enemies' paths %s", COUNT_OF(kPiece), g_cutOk ? "round them" : "NOT round them");
@@ -298,6 +320,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     self = mod;
     if (!api || api->version < 17 || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Gehenna Dungeon " VERSION);
+    g_pieceUnit[0] = api->resource_hash("yui/gehenna-dungeon/wall");
+    g_pieceUnit[1] = api->resource_hash("yui/gehenna-dungeon/pillar");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL) || !api->on_game_thread(mod, Tick, NULL)) Log("events or the game thread are unavailable");
     return 0;
 }
