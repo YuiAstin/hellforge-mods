@@ -28,6 +28,9 @@
 | [research/photomode.md](research/photomode.md) | How War Journalist (DBF_PhotoMode) poses the Helldiver (methods only; its code has no licence). |
 | [research/hd2sdk-animation.md](research/hd2sdk-animation.md) | HD2SDK's animation import and export, and a pipeline from a Blender clip to a Helldiver pose. |
 | [research/animation-system.md](research/animation-system.md) | The animation system: unit, bones, clips and state machine; the SEAF trooper's machine (layers, masks, IK chain, aim constraints, gait speeds); runtime calls; route A for the mobile turrets' own clips. |
+| [research/animations-and-audio.md](research/animations-and-audio.md) | Played in game (2026-12-28): your own sounds in the game's sound engine (the silent output bus, buses and levels, direction and distance, replacing an event); playing any game animation by event; your own clip as a new gesture on Helldivers and SEAF with nothing replaced; masks (which bones a state moves); what crashes. |
+| [research/seaf-and-objectives.md](research/seaf-and-objectives.md) | Giving a SEAF another weapon, stopping the SEAF stumble (tested), and how the game's mission objectives work and how a mod adds one (primary and secondary, tested). |
+| [research/jiggle-bones.md](research/jiggle-bones.md) | The engine's jiggle bones (the Helldiver's data pad, pouch and sling): where an animation set declares them, the six the Helldiver has, none on SEAF, and a first try at adding one that did not move. |
 
 The research notes were written while working, so their file paths point at a scratch folder (`<scratch>`, or `S` / `HF` / `RT` abbreviations defined at the top of each); the findings and addresses are what matter.
 
