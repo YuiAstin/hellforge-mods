@@ -127,3 +127,16 @@ The reward rides on the mission's own report (`kitbase/kb_wallet.h`, amounts in 
 - Forge Credits do not count in the report. She can drop real piles (`reward_piles`, off) and they can be picked up, but the game reports only piles that level generation placed, so they pay nothing.
 - EXP cannot be paid: the backend works it out itself.
 - HellForge pull request #527 would allow paying at once, without a report.
+
+## Her own mission (idea, 2026-12-29; nothing built)
+
+One fixed mission on Gehenna with her icon on it, in place of her arrival after any mission's main objectives.
+
+Yui's design: a fixed drop, a way through a dungeon to her, and extraction at the drop, so the players go there and back. On the way back
+enemies start to spawn and chase the players.
+
+Proposed, not decided: drop on the extraction pad (the game places it, and the drop point can be set); 3 or 4 rooms of fixed enemies on the
+way in, each door opening when its room is clear; "Defeat Hina" as a primary objective, which holds extraction; chasers spawned behind the
+players only; players brought back at the last cleared room.
+
+To find out first: whether placed units stop players and bullets, and whether enemies path through the rooms. Then her icon on the mission.
