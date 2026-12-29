@@ -153,3 +153,13 @@ Checked in game, 2026-12-29 (bridge, `run/site.c`):
   Place 4, difficulty 4 (type 24, seed 748c2d10) has three towns on level ground; about 320 x 255 m around (-32, -255),
   190 x 190 m around (-97, 289) and 130 x 130 m around (192, 192), with streets and buildings. In the first, 144 x 144 m has its ground
   within 0.4 m; the other two were only seen on the scan.
+
+### A blank map instead of a generated one (Yui's idea, 2026-12-29; read from the code, nothing tried)
+
+- A mission's map is made by a list of named steps, run one after another (built by game.dll+0xC1A310, run by the dispatcher around
+  +0xC16D37): routes, objectives, extraction and outposts, heights (`generate_subregion_heights`), cities, stamps
+  (`place_all_subregion_stamps`, `spawn_stamps`), terrain, scatter, then the navmesh (`setup_navmesh_geometry`) and the minimap.
+- No finished flat map was found. The developers' list for a hand-made level is still there (+0xC3AA00, `load_testlevel`), but the level
+  it names, `content/levels/asset_preview_levels/desert_style_test`, is not in the game's archives.
+- So: leave out the steps that shape and fill the ground, and keep the ones for extraction, terrain, navmesh and minimap. Pieces put
+  in before `setup_navmesh_geometry` may then be walked on by enemies (floors, stairs).
