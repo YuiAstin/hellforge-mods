@@ -180,6 +180,14 @@ static void Jump(void)
     if (g_jumps[0] + g_jumps[1] + g_jumps[2] <= 40) Log("Void Step: jump %d, %.1f m/s up, %.1f along", g_air.n, (double)up, (double)sqrtf(v[0] * v[0] + v[1] * v[1]));
     WispPuff(p);
 }
+static struct { int checks, walk; double next; unsigned told; } g_legs;
+static void LegsGo(uint32_t me, float v, int walk)
+{
+    g_legs.walk = walk;
+    SendAnim(me, walk ? EV_WALK : EV_IDLE);
+    if (walk) SendAnim(me, EV_JOG);
+    if (walk && v > 4.6f) SendAnim(me, EV_SPRINT);
+}
 static void JumpFrame(float dt)
 {
     uint32_t me = atomic_load(&g_avatar), unit = UnitOf(me);
@@ -199,12 +207,22 @@ static void JumpFrame(float dt)
     g_wasOk = 1;
     if (g_air.standAt && g_now >= g_air.standAt && !g_air.n)
     {
-        float v = sqrtf(g_vel[0] * g_vel[0] + g_vel[1] * g_vel[1]);
+        /* by the keys, not her speed alone: with none held she only slides to a stop, and the game, which sent its idle while she was in the
+         * air, does not send it again (0.2.1: she walked on the spot) */
+        float v = sqrtf(g_vel[0] * g_vel[0] + g_vel[1] * g_vel[1]), way[2];
         g_air.standAt = 0;
         SendAnim(me, EV_STAND);
-        SendAnim(me, v > 1 ? EV_WALK : EV_IDLE);
-        if (v > 1) SendAnim(me, EV_JOG);
-        if (v > 4.6f) SendAnim(me, EV_SPRINT);
+        LegsGo(me, v, v > 1 && KeysWay(way));
+        g_legs.checks = 8;
+        g_legs.next = g_now + 0.15;
+    }
+    /* for a second after: legs that do not fit how she moves are put right (a key let go as she lands, a gamepad) */
+    if (g_legs.checks && !g_air.n && g_now >= g_legs.next)
+    {
+        float v = sqrtf(g_vel[0] * g_vel[0] + g_vel[1] * g_vel[1]);
+        g_legs.checks--;
+        g_legs.next = g_now + 0.15;
+        if (g_legs.walk ? v < 0.3f : v > 1.5f) { LegsGo(me, v, !g_legs.walk); if (g_legs.told++ < 12) Log("Void Step: her legs put right after landing: %s at %.1f m/s", g_legs.walk ? "walking" : "standing", (double)v); }
     }
     if (!g_air.n) return;
     MaskFor(0.5);   /* (past the landing: the layers fade back) */
