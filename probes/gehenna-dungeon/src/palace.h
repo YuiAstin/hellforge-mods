@@ -1,0 +1,3 @@
+/* Written by tools/gehenna_palace.py: the fronts' names, and where the columns stand (1: a low one, of the arcades). */
+static const char* const kFront[] = {"great_court", "kitchen_court", "cafeteria", "training_hall", "saloon", "great_hall", "arcade", "long_library", "stable_court", "passages", "archways"};
+static const float kColumn[][3] = {{-10.40f, 33.00f, 0}, {-6.40f, 33.00f, 0}, {-2.40f, 33.00f, 0}, {2.40f, 33.00f, 0}, {6.40f, 33.00f, 0}, {10.40f, 33.00f, 0}, {-15.00f, 56.33f, 1}, {-15.00f, 63.00f, 1}, {-15.00f, 69.67f, 1}, {-15.00f, 76.33f, 1}, {-15.00f, 83.00f, 1}, {15.00f, 56.33f, 1}, {15.00f, 63.00f, 1}, {15.00f, 69.67f, 1}, {15.00f, 76.33f, 1}, {15.00f, 83.00f, 1}};

@@ -197,3 +197,9 @@ probe's README for how, and the joint the box needs.
   materials for the set. There are also trims, stairs, floors, a brazier, statues and broken versions of most.
 - The game's materials on our wall model: drawn, but they are sheets of ornaments made for the pieces' own UVs, so they repeat like wallpaper;
   some come out black or red. Not worth it as they are.
+
+### The palace look (2026-12-29; Yui sent a picture of Gehenna's front: "a victorian era feel to it, so probably the arch set would suit best")
+
+Our own pale stone palace: a portico with six leafed columns and a gable on the Great Court, arched windows below and square ones above (some
+lit), a balustrade on every roof edge, round archways in the passages, an arcade of five columns down each side of the Great Hall. The game's own
+arch set was tried in our stone and is too alien. Details: `probes/gehenna-dungeon/README.md`.

@@ -2,7 +2,8 @@
 
 Hina's own mission, to walk through and judge the sizes. Every difficulty 4 mission on Gehenna (planet 264) becomes it.
 Design: `docs/hina-boss-design.md`. `src/walls.h` is written by `tools/gehenna_plan.py` from floor plan v2 (about 3 minutes; it closes the walls
-until nothing of 0.1 m gets out), the models and textures by `tools/gehenna_walls.py`.
+until nothing of 0.1 m gets out), the models, textures and `src/palace.h` by
+`tools/gehenna_palace.py` (run in this folder, with the plan's plan.json).
 
 ## The walls (0.2.x; Yui: cabins are an expensive set piece and easily destructible)
 
@@ -14,11 +15,23 @@ until nothing of 0.1 m gets out), the models and textures by `tools/gehenna_wall
   `setup_navmesh_geometry` (2.3 ms). Boxes are also cut out of the navmesh once in the mission.
 - 1.5 m of them is in the ground: a Hellbomb's crater beside one is 0.9 m deep.
 
+## The palace (0.3.0; Yui: "gehenna actually have a victorian era feel to it")
+
+- The solid boxes are plain blocks now. What is seen are fronts, one mesh a room, 0.2 m out of them: windows, pilasters, cornice, balustrade.
+  A front borrows the wall's box and keeps it 60 m under the ground, so it has no body of its own.
+- The portico (Great Court), the arcades down both sides of the Great Hall and the archways in the passages: only the columns are solid
+  (thin plates turned across each other, 1.4 m wide). **Shots pass through the arches overhead, from about 5 m up.**
+- Under 65,536 vertices a material in one model: the arches have models of their own.
+- The game's own vaulted arch (`eaebd42df6990207`) in our stone was tried and left out: it is an organic, alien shape.
+- `copy` of a unit brings its physics along; naming the physics again makes HellForge refuse the data.
+
 ## Played by the bridge, 2026-12-29, alone
 
 - 0.1.x, cabins: every room walked in order, the beam, chasers through the doorways, the shuttle; difficulty 4 missions of types 24, 8, 6, 41.
 - 0.2.x: a Helldiver stops at a wall; a 380 mm shell, a 500 kg bomb and a Hellbomb at 1 m leave it whole; the whole way there and back, 15 chasers,
   the shuttle down; 98 to 114 fps; types 24 and 8. 0.2.4 scanned at 0.25 m (`run solid`): closed all round.
+- 0.3.0: stops at both kinds of column, walks between them and through a bay of the arcade; the left way there and back, 45 chasers in the end; the
+  shuttle lands clear of the portico; 107 to 112 fps at the drop, 69 in the Great Hall with Hina, chasers and SEAF; scanned: closed all round.
 
 Not checked: rounds fired at a wall, kits that dash or teleport, started from the war table, co-op, boarding in the dungeon and the results.
 Hina Boss, when it is on, comes as soon as the mission's main objectives are done, wherever the players are.

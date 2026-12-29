@@ -19,7 +19,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
-#define VERSION "0.2.4"
+#define VERSION "0.3.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -28,6 +28,7 @@
 #include "kitbase/kb_spawn.h"
 #include "players.h"
 #include "walls.h"
+#include "palace.h"
 
 #define PLANET 264
 #define DIFFICULTY 4
@@ -105,25 +106,40 @@ static void Drop(uint64_t who, const float* at)
 }
 
 /* ---- the walls ---- */
+#define CUTS (COUNT_OF(kCut) + COUNT_OF(kColumn))
 #define WALL_SUNK 1.5f            /* a Hellbomb's crater beside one is 0.9 m deep */
 static uint64_t g_pieceUnit[2];   /* our own wall and pillar (hellforge-data.json): solid boxes that nothing breaks */
 #define CUT_MAKE 0x812CC0u   /* helldivers2.exe */
 #define CUT_LOCKS 0x27C6350u
 static int g_cutOk;
 static uint32_t (*g_worldId)(const void*);
-static int Piece1(const Piece* p)
+static uint64_t g_frontUnit[COUNT_OF(kFront)], g_columnUnit, g_lowUnit, g_plateUnit;
+static int Stand(uint64_t res, float x, float y, float z, float degrees)
 {
     HfFn_WorldSpawnUnit spawn = hf_fn_WorldSpawnUnit(self);
     HfFn_MainWorld world = hf_fn_MainWorld(self);
-    uint64_t res = g_pieceUnit[p->pillar], none = 0;
-    float c = p->turned ? 0.0f : 1.0f, s = p->turned ? 1.0f : 0.0f;
-    float pose[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, p->x, p->y, -WALL_SUNK, 1};
+    uint64_t none = 0;
+    float a = degrees * 0.01745329f, c = cosf(a), s = sinf(a);
+    float pose[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, x, y, z, 1};
     void* w = world ? world() : NULL;
-    return spawn && w && spawn(w, &res, &none, pose, 0, 0, 1, 0) != NULL;
+    if (spawn && w && KbUnitLoaded(res) && spawn(w, &res, &none, pose, 0, 0, 1, 0)) return 1;
+    Log("a piece was refused: %016llx at %.0f %.0f", (unsigned long long)res, (double)x, (double)y);
+    return 0;
+}
+/* A column's body: thin plates 1.4 m wide and 4.7 m high that hang from their unit, turned across each other, in two storeys. */
+#define PLATE_HIGH 4.66f
+static int Column(float x, float y, int low)
+{
+    int n = Stand(low ? g_lowUnit : g_columnUnit, x, y, PLATE_HIGH, 0);
+    for (int i = 1; i < 4; i++) n += Stand(g_plateUnit, x, y, PLATE_HIGH, 45.0f * (float)i);
+    return low ? n : n + Stand(g_plateUnit, x, y, 8.3f, 0) + Stand(g_plateUnit, x, y, 8.3f, 90);
 }
 static int Cut1(int i)
 {
-    static float points[COUNT_OF(kCut)][24];
+    static float points[COUNT_OF(kCut) + COUNT_OF(kColumn)][24];
+    float box[4];
+    if (i < COUNT_OF(kCut)) memcpy(box, kCut[i], sizeof box);
+    else { box[0] = kColumn[i - COUNT_OF(kCut)][0]; box[1] = kColumn[i - COUNT_OF(kCut)][1]; box[2] = box[3] = 1.8f; }
     static uint32_t eight = 8;
     struct { uint32_t type, world, material, enable; const void* transform; uint64_t key; const void *points, *sizes; int32_t pointCount, sizeCount; uint32_t packed; } a;
     uintptr_t world = Pointer(game + 0x346BFA0);
@@ -133,8 +149,8 @@ static int Cut1(int i)
     for (int k = 0; k < 8; k++)
     {
         static const float x[4] = {-0.5f, 0.5f, 0.5f, -0.5f}, y[4] = {-0.5f, -0.5f, 0.5f, 0.5f};
-        points[i][3 * k] = kCut[i][0] + x[k % 4] * kCut[i][2];
-        points[i][3 * k + 1] = kCut[i][1] + y[k % 4] * kCut[i][3];
+        points[i][3 * k] = box[0] + x[k % 4] * box[2];
+        points[i][3 * k + 1] = box[1] + y[k % 4] * box[3];
         points[i][3 * k + 2] = k < 4 ? -5.0f : 5.0f;
     }
     memset(&a, 0, sizeof a);
@@ -154,10 +170,12 @@ static void WallsBuild(void)
     g_walls.built = 1;
     if (!KbUnitLoaded(g_pieceUnit[0]) || !KbUnitLoaded(g_pieceUnit[1])) { Log("NO WALLS: our wall pieces are not loaded"); return; }
     QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
-    while (n < COUNT_OF(kPiece) && Piece1(&kPiece[n])) n++;
+    for (int i = 0; i < COUNT_OF(kPiece); i++) n += Stand(g_pieceUnit[kPiece[i].pillar], kPiece[i].x, kPiece[i].y, -WALL_SUNK, kPiece[i].turned ? 90.0f : 0);
+    for (int i = 0; i < COUNT_OF(kFront); i++) n += Stand(g_frontUnit[i], 0, 0, 0, 0);
+    for (int i = 0; i < COUNT_OF(kColumn); i++) n += Column(kColumn[i][0], kColumn[i][1], kColumn[i][2] > 0);
     QueryPerformanceCounter(&t1);
     HfFn_MainWorld world = hf_fn_MainWorld(self);
-    Log("walls: %d of %d pieces in %.1f ms, world %p", n, COUNT_OF(kPiece), (double)(t1.QuadPart - t0.QuadPart) * 1000 / (double)f.QuadPart, world ? world() : NULL);
+    Log("the palace: %d pieces in %.1f ms, world %p", n, (double)(t1.QuadPart - t0.QuadPart) * 1000 / (double)f.QuadPart, world ? world() : NULL);
 }
 /* One step of the list, the one *at names (a step can take several calls); steps whose flags meet `mask` are another thread's */
 typedef uint64_t (*StepFn)(uint8_t* list, void* map, uint32_t* at, uint32_t count, void* stop, uint32_t mask);
@@ -171,8 +189,8 @@ static void WallsFrame(void)
 {
     if (g_walls.done) return;
     if (!g_walls.cut) { HfFn_MainWorld world = hf_fn_MainWorld(self); Log("in the mission, world %p", world ? world() : NULL); }
-    for (int k = 0; k < 2 && g_walls.cut < COUNT_OF(kCut); k++) g_walls.cuts += Cut1(g_walls.cut++);
-    if (g_walls.cut == COUNT_OF(kCut)) { g_walls.done = 1; Log("%d of %d boxes cut out of the enemies' paths", g_walls.cuts, COUNT_OF(kCut)); }
+    for (int k = 0; k < 2 && g_walls.cut < CUTS; k++) g_walls.cuts += Cut1(g_walls.cut++);
+    if (g_walls.cut == CUTS) { g_walls.done = 1; Log("%d of %d boxes cut out of the enemies' paths", g_walls.cuts, CUTS); }
 }
 
 /* ---- the way there and back (the one that hosts) ---- */
@@ -322,6 +340,10 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     Log("Gehenna Dungeon " VERSION);
     g_pieceUnit[0] = api->resource_hash("yui/gehenna-dungeon/wall");
     g_pieceUnit[1] = api->resource_hash("yui/gehenna-dungeon/pillar");
+    g_columnUnit = api->resource_hash("yui/gehenna-dungeon/column");
+    g_plateUnit = api->resource_hash("yui/gehenna-dungeon/plate");
+    g_lowUnit = api->resource_hash("yui/gehenna-dungeon/column_low");
+    for (int i = 0; i < COUNT_OF(kFront); i++) { char name[80]; snprintf(name, sizeof name, "yui/gehenna-dungeon/%s", kFront[i]); g_frontUnit[i] = api->resource_hash(name); }
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL) || !api->on_game_thread(mod, Tick, NULL)) Log("events or the game thread are unavailable");
     return 0;
 }

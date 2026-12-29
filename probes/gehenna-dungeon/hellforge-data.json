@@ -1,25 +1,330 @@
 {
-  "format": 1,
-  "patches": [
+ "format": 1,
+ "patches": [
+  {
+   "package": "yui/gehenna-dungeon/walls",
+   "load": "session",
+   "resources": [
     {
-      "package": "yui/gehenna-dungeon/walls",
-      "load": "session",
-      "resources": [
-        { "texture": "textures/stone_albedo.png", "name": "yui/gehenna-dungeon/stone_albedo", "format": "bc1" },
-        { "texture": "textures/stone_mra.png", "name": "yui/gehenna-dungeon/stone_mra", "format": "bc1" },
-        { "texture": "textures/stone_normal.png", "name": "yui/gehenna-dungeon/stone_normal", "format": "bc5" },
-        { "texture": "textures/trim_albedo.png", "name": "yui/gehenna-dungeon/trim_albedo", "format": "bc1" },
-        { "texture": "textures/trim_mra.png", "name": "yui/gehenna-dungeon/trim_mra", "format": "bc1" },
-        { "texture": "textures/trim_normal.png", "name": "yui/gehenna-dungeon/trim_normal", "format": "bc5" },
-        { "type": "material", "copy": "0x8F88D00CC016E00E", "name": "yui/gehenna-dungeon/m_stone",
-          "textures": { "albedo": "yui/gehenna-dungeon/stone_albedo", "mra": "yui/gehenna-dungeon/stone_mra", "normal": "yui/gehenna-dungeon/stone_normal" } },
-        { "type": "material", "copy": "0x8F88D00CC016E00E", "name": "yui/gehenna-dungeon/m_trim",
-          "textures": { "albedo": "yui/gehenna-dungeon/trim_albedo", "mra": "yui/gehenna-dungeon/trim_mra", "normal": "yui/gehenna-dungeon/trim_normal" } },
-        { "model": "models/wall.glb", "name": "yui/gehenna-dungeon/wall", "lods": [100], "physics": "0xC8BD033CA76A7DC1",
-          "materials": { "Stone": "yui/gehenna-dungeon/m_stone", "Trim": "yui/gehenna-dungeon/m_trim" } },
-        { "model": "models/pillar.glb", "name": "yui/gehenna-dungeon/pillar", "lods": [100], "physics": "0x8E631BD09F2CBC26",
-          "materials": { "Stone": "yui/gehenna-dungeon/m_stone", "Trim": "yui/gehenna-dungeon/m_trim" } }
+     "texture": "textures/stone_albedo.png",
+     "name": "yui/gehenna-dungeon/stone_albedo",
+     "format": "bc1"
+    },
+    {
+     "texture": "textures/stone_mra.png",
+     "name": "yui/gehenna-dungeon/stone_mra",
+     "format": "bc1"
+    },
+    {
+     "texture": "textures/stone_normal.png",
+     "name": "yui/gehenna-dungeon/stone_normal",
+     "format": "bc5"
+    },
+    {
+     "texture": "textures/trim_albedo.png",
+     "name": "yui/gehenna-dungeon/trim_albedo",
+     "format": "bc1"
+    },
+    {
+     "texture": "textures/trim_mra.png",
+     "name": "yui/gehenna-dungeon/trim_mra",
+     "format": "bc1"
+    },
+    {
+     "texture": "textures/trim_normal.png",
+     "name": "yui/gehenna-dungeon/trim_normal",
+     "format": "bc5"
+    },
+    {
+     "texture": "textures/glass_albedo.png",
+     "name": "yui/gehenna-dungeon/glass_albedo",
+     "format": "bc1"
+    },
+    {
+     "texture": "textures/glass_mra.png",
+     "name": "yui/gehenna-dungeon/glass_mra",
+     "format": "bc1"
+    },
+    {
+     "texture": "textures/door_albedo.png",
+     "name": "yui/gehenna-dungeon/door_albedo",
+     "format": "bc1"
+    },
+    {
+     "texture": "textures/door_mra.png",
+     "name": "yui/gehenna-dungeon/door_mra",
+     "format": "bc1"
+    },
+    {
+     "texture": "textures/flat_normal.png",
+     "name": "yui/gehenna-dungeon/flat_normal",
+     "format": "bc5"
+    },
+    {
+     "type": "material",
+     "copy": "0x8F88D00CC016E00E",
+     "name": "yui/gehenna-dungeon/m_stone",
+     "textures": {
+      "albedo": "yui/gehenna-dungeon/stone_albedo",
+      "mra": "yui/gehenna-dungeon/stone_mra",
+      "normal": "yui/gehenna-dungeon/stone_normal"
+     }
+    },
+    {
+     "type": "material",
+     "copy": "0x8F88D00CC016E00E",
+     "name": "yui/gehenna-dungeon/m_trim",
+     "textures": {
+      "albedo": "yui/gehenna-dungeon/trim_albedo",
+      "mra": "yui/gehenna-dungeon/trim_mra",
+      "normal": "yui/gehenna-dungeon/trim_normal"
+     }
+    },
+    {
+     "type": "material",
+     "copy": "0x8F88D00CC016E00E",
+     "name": "yui/gehenna-dungeon/m_glass",
+     "textures": {
+      "albedo": "yui/gehenna-dungeon/glass_albedo",
+      "mra": "yui/gehenna-dungeon/glass_mra",
+      "normal": "yui/gehenna-dungeon/flat_normal"
+     }
+    },
+    {
+     "type": "material",
+     "copy": "0x8F88D00CC016E00E",
+     "name": "yui/gehenna-dungeon/m_door",
+     "textures": {
+      "albedo": "yui/gehenna-dungeon/door_albedo",
+      "mra": "yui/gehenna-dungeon/door_mra",
+      "normal": "yui/gehenna-dungeon/flat_normal"
+     }
+    },
+    {
+     "type": "material",
+     "copy": "0x95337C7DF646C33C",
+     "name": "yui/gehenna-dungeon/m_lit",
+     "colours": {
+      "0xC985395A": [
+       1.0,
+       0.42,
+       0.12
+      ],
+      "0xA26623EB": [
+       1.0,
+       0.42,
+       0.12
       ]
+     }
+    },
+    {
+     "model": "models/great_court.glb",
+     "name": "yui/gehenna-dungeon/great_court",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Lit": "yui/gehenna-dungeon/m_lit",
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Glass": "yui/gehenna-dungeon/m_glass",
+      "Door": "yui/gehenna-dungeon/m_door"
+     }
+    },
+    {
+     "model": "models/kitchen_court.glb",
+     "name": "yui/gehenna-dungeon/kitchen_court",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Glass": "yui/gehenna-dungeon/m_glass",
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Lit": "yui/gehenna-dungeon/m_lit"
+     }
+    },
+    {
+     "model": "models/cafeteria.glb",
+     "name": "yui/gehenna-dungeon/cafeteria",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Glass": "yui/gehenna-dungeon/m_glass",
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Lit": "yui/gehenna-dungeon/m_lit"
+     }
+    },
+    {
+     "model": "models/training_hall.glb",
+     "name": "yui/gehenna-dungeon/training_hall",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Lit": "yui/gehenna-dungeon/m_lit",
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Glass": "yui/gehenna-dungeon/m_glass"
+     }
+    },
+    {
+     "model": "models/saloon.glb",
+     "name": "yui/gehenna-dungeon/saloon",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Lit": "yui/gehenna-dungeon/m_lit",
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Glass": "yui/gehenna-dungeon/m_glass"
+     }
+    },
+    {
+     "model": "models/great_hall.glb",
+     "name": "yui/gehenna-dungeon/great_hall",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Lit": "yui/gehenna-dungeon/m_lit",
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Glass": "yui/gehenna-dungeon/m_glass",
+      "Door": "yui/gehenna-dungeon/m_door"
+     }
+    },
+    {
+     "model": "models/long_library.glb",
+     "name": "yui/gehenna-dungeon/long_library",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Glass": "yui/gehenna-dungeon/m_glass",
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Lit": "yui/gehenna-dungeon/m_lit"
+     }
+    },
+    {
+     "model": "models/stable_court.glb",
+     "name": "yui/gehenna-dungeon/stable_court",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Lit": "yui/gehenna-dungeon/m_lit",
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Glass": "yui/gehenna-dungeon/m_glass"
+     }
+    },
+    {
+     "model": "models/passages.glb",
+     "name": "yui/gehenna-dungeon/passages",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Glass": "yui/gehenna-dungeon/m_glass",
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Lit": "yui/gehenna-dungeon/m_lit"
+     }
+    },
+    {
+     "model": "models/archways.glb",
+     "name": "yui/gehenna-dungeon/archways",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Trim": "yui/gehenna-dungeon/m_trim"
+     }
+    },
+    {
+     "model": "models/arcade.glb",
+     "name": "yui/gehenna-dungeon/arcade",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Trim": "yui/gehenna-dungeon/m_trim"
+     }
+    },
+    {
+     "model": "models/wall.glb",
+     "name": "yui/gehenna-dungeon/wall",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Stone": "yui/gehenna-dungeon/m_stone"
+     }
+    },
+    {
+     "model": "models/pillar.glb",
+     "name": "yui/gehenna-dungeon/pillar",
+     "lods": [
+      100
+     ],
+     "physics": "0x8E631BD09F2CBC26",
+     "materials": {
+      "Stone": "yui/gehenna-dungeon/m_stone"
+     }
+    },
+    {
+     "model": "models/column.glb",
+     "name": "yui/gehenna-dungeon/column",
+     "lods": [
+      100
+     ],
+     "physics": "0x04D4E9FB45B6D20D",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim"
+     }
+    },
+    {
+     "model": "models/plate.glb",
+     "name": "yui/gehenna-dungeon/plate",
+     "lods": [
+      100
+     ],
+     "physics": "0x04D4E9FB45B6D20D",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim"
+     }
+    },
+    {
+     "model": "models/column_low.glb",
+     "name": "yui/gehenna-dungeon/column_low",
+     "lods": [
+      100
+     ],
+     "physics": "0x04D4E9FB45B6D20D",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim"
+     }
     }
-  ]
+   ]
+  }
+ ]
 }
