@@ -493,3 +493,13 @@ own: [file]
 - Lappland's deflect plays in state 20 with mask 41 written over the state's none (0.5.4, not yet seen in play).
 - Lappland's Wolf's Path plays her dash clip in state 10 and her recovery in state 17. A clip in state 10 showed on
   all of her body in play (0.5.0).
+
+## Jump events
+
+- `jump_generic` and `jump_loco` reach two layers. [file] Layer 1 goes to S49 / S50, S51 (crouching: S11 / S12, S13): one clip, no mask, ends itself with
+  `jump_done` 0.2 s before the clip's end. Layer 8 goes from any state to S307 (mask 76: chest, right arm, head).
+- S307 has no end of its own. It leaves on `aim_high`, `aim_hip`, `fall`, `hover`, `land_light`, `land_medium`, `land_heavy`, `land_roll` and on
+  `0x1E84C4C3`, which every layer-8 state answers by going to the default. The plain `land` event is not among them. [file]
+- Mask words in the file: S307 0x221F74; S49 to S51 0x342D4, 0x3478C, 0x34C44; S11 to S13 0x285F4, 0x28A64, 0x28ED4. Mask 68 is the two legs, mask 51 no
+  bone. [file] Changed while in the air they give a jump of the legs alone. [played, Nora 0.2.1]
+

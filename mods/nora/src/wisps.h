@@ -10,7 +10,8 @@ enum { W_NONE, W_SPIRIT, W_BOLT, W_HUNTER, W_FIRE };
 #define MSG_WISP 0x31574E4Fu    /* "ONW1" */
 #define MSG_BURST 0x31424E4Fu   /* "ONB1" */
 typedef struct { uint32_t kind, id, target; float from[3], to[3], speed, seconds; } MsgWisp;   /* kind | 0x100: gone */
-typedef struct { uint32_t what; float at[3], radius, from[3]; } MsgBurst;   /* what: 0 a blast, 1 a burning sphere (from[0]: its seconds), 3 a tick of one: spares only, no picture */
+typedef struct { uint32_t what; float at[3], radius, from[3]; } MsgBurst;   static void MaskFor(double seconds);   /* jump.h */
+/* what: 0 a blast, 1 a burning sphere (from[0]: its seconds), 3 a tick of one: spares only, no picture; 4 she jumped */
 typedef struct Wisp
 {
     int kind, mine, shown;
@@ -223,6 +224,7 @@ static void BurstMessage(uint64_t peer, uint32_t caster, const void* payload, ui
     if (m.what == 0) { OwnBlastAt(m.at, m.radius); RingDraw(m.at, m.radius, 0, 0.5f); }
     else if (m.what == 1) RingDraw(m.at, m.radius, 1, fminf(fmaxf(m.from[0], 0.1f), 60));
     else if (m.what == 3) OwnBlastAt(m.at, m.radius);
+    else if (m.what == 4) { MaskFor(2); RingDraw(m.at, 1.1f, 0, 0.35f); }
 }
 /* toward a place at no more than `speed`; 1 when there */
 static int WispGo(Wisp* w, const float to[3], float speed, float dt)

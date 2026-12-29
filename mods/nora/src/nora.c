@@ -33,7 +33,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 #define BUILD "25480438"
 
 #define KB_KEYS 4         /* her three skills, and the jump */
@@ -307,6 +307,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     int focused = Focused(), presses = atomic_exchange(&g_bindPress, 0);
     int mods = focused ? ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? KM_SHIFT : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? KM_CTRL : 0) |
                          ((GetAsyncKeyState(VK_MENU) & 0x8000) ? KM_ALT : 0) : 0;
+    MaskFrame();
     if (g_alive) JumpFrame(dt);
     for (int i = 0; i < 4; i++)
     {

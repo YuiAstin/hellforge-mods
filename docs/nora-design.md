@@ -37,6 +37,10 @@ Damage is new (hers is for players with 130 health); hex and sphere have penetra
 Jumps one to three with their landings, all three skills with their blasts, the hunt's eight spirits, Yuhui's record and numbers. Not checked:
 co-op, Yuhui in the hands, bugs and Illuminate.
 
+0.2.1 (2026-12-30; Yui: her head was locked looking down after a jump, "only the leg pose is enough"): the jump events also put layer 8 (chest,
+right arm, head) into a state that only the game's own landings leave. While she is in the air layer 1's jump states have mask 68 (the legs) and
+that state mask 51 (nothing); `0x1E84C4C3` and `jump_done` end both when she lands. Checked alone: standing, double and running jumps.
+
 0.2.0 (2026-12-29, alone, in the Gehenna dungeon): bounces off walls and columns at the right angles, passes SEAF, spits, throws the fireball from
 where it is, the sphere's 12 ticks. Not checked: hills, sound, co-op.
 

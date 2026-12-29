@@ -8,6 +8,8 @@
 #define EV_JUMP_STAND 0xA8FBD3CDu   /* jump_generic */
 #define EV_JUMP_RUN 0xAF687FD6u     /* jump_loco */
 #define EV_LAND 0x4206CCA6u
+#define EV_JUMP_DONE 0xAD3636B0u   /* layer 1: the jump's clip lets go */
+#define EV_DONE 0x1E84C4C3u        /* layer 8: back to its default */
 #define EV_STAND 0xF2F926ABu
 #define EV_IDLE 0xFF6F5373u
 #define EV_WALK 0xF8B62730u
@@ -35,6 +37,57 @@ static void JumpInstall(void)
     Log("Void Step: %s (animation events %s, airborne flag %s, velocity %s)", g_anim && g_airborne && g_setVelocity ? "ready" : "OFF",
         g_anim ? "found" : "not the reviewed code", g_airborne ? "found" : "not the reviewed code (another mod hooks it?)", g_setVelocity ? "found" : "not found");
 }
+/* Only her legs jump. The jump events reach two layers of the Helldiver's machine: layer 1 plays the jump's clip on every bone, layer 8 holds
+ * the chest, the right arm and the head in a pose of its own, which only the game's own landings let go of (0.2.0: she looked down until
+ * she next aimed). While someone of this kit is in the air layer 1's six jump states have the legs' mask (68), and layer 8's one that
+ * moves no bone (51); the game's go back after. Every Helldiver of this machine shares it: one who jumps then does it the same way. */
+#define SM_TYPE UINT64_C(0xA486D4045106165C)
+#define SM_NAME UINT64_C(0x4D1C334D294DFA97)
+#define MASK_LEGS 68
+#define MASK_NOTHING 51
+static const struct { uint32_t at; int32_t game, ours; } kJumpMask[] = {   /* the mask words' places in its file */
+    {0x342D4, -1, MASK_LEGS}, {0x3478C, -1, MASK_LEGS}, {0x34C44, -1, MASK_LEGS}, {0x285F4, -1, MASK_LEGS}, {0x28A64, -1, MASK_LEGS}, {0x28ED4, -1, MASK_LEGS},
+    {0x221F74, 76, MASK_NOTHING}};
+typedef void* (*SmGetFn)(void* manager, const uint64_t* type, const uint64_t* name, uint64_t* resolved);
+static uintptr_t g_sm;
+static int g_smState, g_maskOn;   /* g_smState: 0 not looked for, 1 found, -1 not to be had */
+static double g_maskUntil;
+static int MaskFind(void)
+{
+    if (g_smState) return g_smState > 0;
+    uintptr_t core = Pointer(exe + 0x1A10208), manager = core ? Pointer(core + 0x3F8) : 0;
+    if (!s_canGet || !manager || !(s_canGet(SM_TYPE, SM_NAME) & 1)) return 0;   /* not loaded yet: asked again */
+    g_smState = -1;
+    if (!hf->code_matches(exe + 0x5F2290, "4C 89 44 24 18 48 89 54 24 10 53 55 56 57 41 55 41 56 41 57 48 83 EC 30 44 8B 99 C0 02 00 00 33 F6"))
+    { Log("Void Step: her whole body jumps, not only her legs (the engine's lookup is not the reviewed code)"); return 0; }
+    uint64_t type = SM_TYPE, name = SM_NAME, resolved = 0;
+    uintptr_t sm = (uintptr_t)((SmGetFn)(exe + 0x5F2290))((void*)manager, &type, &name, &resolved);
+    for (int i = 0; sm && i < (int)(sizeof kJumpMask / sizeof kJumpMask[0]); i++)
+    {
+        int32_t v = 0;
+        if (!ReadAt(sm + kJumpMask[i].at, &v, 4) || (v != kJumpMask[i].game && v != kJumpMask[i].ours)) sm = 0;
+    }
+    if (!sm) { Log("Void Step: her whole body jumps, not only her legs (the Helldiver's state machine is not as the game ships it: another mod's?)"); return 0; }
+    g_sm = sm;
+    g_smState = 1;
+    Log("Void Step: the Helldiver's state machine found: only her legs jump");
+    return 1;
+}
+static void MaskSet(int on)
+{
+    if (on == g_maskOn || (on && !MaskFind()) || !g_sm) return;
+    int bad = 0;
+    for (int i = 0; i < (int)(sizeof kJumpMask / sizeof kJumpMask[0]); i++)
+    {
+        int32_t v = on ? kJumpMask[i].ours : kJumpMask[i].game, got = 0;
+        if (hf->write(g_sm + kJumpMask[i].at, &v, 4) || !ReadAt(g_sm + kJumpMask[i].at, &got, 4) || got != v) bad++;
+    }
+    g_maskOn = on;
+    if (bad) Log("Void Step: %d of the jump's masks could not be %s", bad, on ? "set" : "put back");
+}
+/* she, or another Nora, is in the air: for so long from now */
+static void MaskFor(double seconds) { if (g_now + seconds > g_maskUntil) g_maskUntil = g_now + seconds; MaskSet(1); }
+static void MaskFrame(void) { if (g_maskOn && g_now >= g_maskUntil) MaskSet(0); }
 /* how far under her feet the ground is (30: farther, or the ray is off) */
 static float GroundUnder(uint32_t unit, const float root[3])
 {
@@ -65,7 +118,7 @@ static int KeysWay(float out[2])
 static void AirEnd(const char* how, float v)
 {
     uint32_t me = atomic_load(&g_avatar);
-    if (g_air.me == me && UnitOf(me)) { g_airborne(NULL, me, 0); SendAnim(me, EV_LAND); g_air.standAt = g_now + 0.05; }
+    if (g_air.me == me && UnitOf(me)) { g_airborne(NULL, me, 0); SendAnim(me, EV_LAND); SendAnim(me, EV_DONE); SendAnim(me, EV_JUMP_DONE); g_air.standAt = g_now + 0.05; }
     if (g_lands++ < 30) Log("Void Step: %s after %.2f s and %d jump%s, going %.1f m/s", how, g_now - g_air.at, g_air.n, g_air.n == 1 ? "" : "s", (double)v);
     g_air.n = 0;
     g_air.spareUntil = g_now + 0.6;
@@ -110,6 +163,8 @@ static void Jump(void)
     if (h > 9) { v[0] *= 9 / h; v[1] *= 9 / h; }
     if (g_air.n == 2) g_charge = 0;
     g_air.event = run || !first ? EV_JUMP_RUN : EV_JUMP_STAND;
+    MaskFor(1);
+    if (KbInCoop()) { MsgBurst m = {4, {p[0], p[1], p[2]}, 1, {0, 0, 0}}; KbSend(HF_TO_ALL, MSG_BURST, &m, sizeof m); }
     SendAnim(me, g_air.event);
     g_setVelocity(NULL, me, v);
     g_airborne(NULL, me, 1);
@@ -152,6 +207,7 @@ static void JumpFrame(float dt)
         if (v > 4.6f) SendAnim(me, EV_SPRINT);
     }
     if (!g_air.n) return;
+    MaskFor(0.5);   /* (past the landing: the layers fade back) */
     if (!g_air.again && g_now >= g_air.againAt) { g_air.again = 1; SendAnim(me, g_air.event); }
     float t = (float)(g_now - g_air.jumpedAt), vz = g_vel[2], under = GroundUnder(unit, p), flat = sqrtf(g_vel[0] * g_vel[0] + g_vel[1] * g_vel[1]);
     if (p[2] - g_air.from[2] > 0.15f) g_air.rose = 1;
@@ -164,4 +220,4 @@ static void JumpFrame(float dt)
 }
 /* a hit on her that is her own landing: her jumps do not hurt her */
 static int JumpSpares(const HfDamageEvent* d) { return (g_air.n || g_now < g_air.spareUntil) && GuardLanding(d); }
-static void JumpForget(void) { memset(&g_air, 0, sizeof g_air); g_wasOk = 0; memset(g_vel, 0, sizeof g_vel); g_charge = 1; }
+static void JumpForget(void) { MaskSet(0); g_maskUntil = 0; memset(&g_air, 0, sizeof g_air); g_wasOk = 0; memset(g_vel, 0, sizeof g_vel); g_charge = 1; }
