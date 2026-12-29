@@ -25,6 +25,15 @@ Damage is new (hers is for players with 130 health): spirit 150, hex 100 then 60
 - **Friends** are spared by place: a blast hit on a Helldiver or friend near one of her blasts within a second is cancelled, on every
   machine with the mod, whatever kit is picked there.
 
+- **Yuhui** needs a unit of its own name: `add_weapon` refuses a weapon without one, so hellforge-data.json copies the Defender's.
+- **The shaders** see the scene before haze and smoke are drawn, where a storm's sky glares: `Show` (nora_math.hlsli) leaves out pixels the
+  effect hardly touches and holds the sky down in the rest.
+
+## Checked in game (2026-12-29, alone, Automatons)
+
+Jumps one to three with their landings, all three skills with their blasts, the hunt's eight spirits, Yuhui's record and numbers. Not checked:
+co-op, Yuhui in the hands, bugs and Illuminate.
+
 ## Not done
 
 - Flying the spirit by hand; the spirit cannot be shot down (it has 50 health in her game).

@@ -42,6 +42,7 @@ static void GunAdd(const HfApi* api, HfMod* mod)
     g_gunRound = g_gunDamage ? api->add_projectile(mod, &round) : 0;
     HfWeapon w = {sizeof w};
     w.base = HF_ITEM_SMG37_DEFENDER;
+    w.unit = "yui/nora/yuhui";   /* the Defender's unit under its own name (hellforge-data.json) */
     w.designation = "Yuhui";
     w.name = "Rain at Dusk";
     w.description = "Nora's submachine gun: light, one-handed, and quicker than the Defender it is built on.";

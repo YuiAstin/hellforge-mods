@@ -22,11 +22,14 @@ Out main(In i)
         float w2 = (max(z.x, z.y) - size * 0.8) / 0.012;
         seal += exp(-w2 * w2);
     }
-    float motes = step(0.93, Hash(floor(float2((a + turn * 0.3) * 9.0, (rad + k * 1.6) * 14.0)))) * smoothstep(0.1, 0.3, rad);
+    // motes on their way in: a round one in some cells of a ring-shaped grid
+    float2 g2 = float2((a + turn * 0.3 + 3.1415927) * 7.0, (rad + k * 1.6) * 11.0), cell = floor(g2), at2 = frac(g2) - 0.5;
+    float2 off = (float2(Hash(cell), Hash(cell + 5.3)) - 0.5) * 0.5, m2 = (at2 - off) * float2(rad * 11.0 / 7.0, 1.0);
+    float motes = step(0.86, Hash(cell + 2.7)) * exp(-dot(m2, m2) * 90.0) * smoothstep(0.1, 0.3, rad);
     float heart = exp(-rad * rad * 60.0) * (0.3 + 2.2 * k * k);
     float3 scene = hf_scene(hf_bend(i, hf_screen(i), float2(-p.x, p.y) * 0.05 * k * exp(-rad * 4.0)));
-    float light = clamp(Luma(scene), 0.15, 4.0), power = (2.5 + light * 1.8) * (0.55 + 0.9 * k);
+    float light = clamp(Luma(scene), 0.15, 2.0), power = (2.5 + light * 1.8) * (0.55 + 0.9 * k);
     float3 c = lerp(scene, scene * 0.45, (1.0 - smoothstep(0.0, size, rad)) * k * 0.8);
-    c += (VIOLET * (c1 * 0.7 + seal * 1.1 + motes * 0.8) + PALE * (heart + seal * 0.35)) * power * edge;
-    return hf_refract(i, c);
+    c += (VIOLET * (c1 * 0.7 + seal * 1.1 + motes * 1.6) + PALE * (heart + seal * 0.35)) * power * edge;
+    return Show(i, scene, c);
 }

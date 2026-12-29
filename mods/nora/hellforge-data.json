@@ -42,6 +42,19 @@
           }
         }
       ]
+    },
+    {
+      "archives": [
+        "ea1b5bcaaf3eef23",
+        "f230d2d2adcc034a"
+      ],
+      "resources": [
+        {
+          "type": "unit",
+          "copy": "0x4E4A613EB9BF5C24",
+          "name": "yui/nora/yuhui"
+        }
+      ]
     }
   ]
 }

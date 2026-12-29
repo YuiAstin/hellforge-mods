@@ -9,6 +9,17 @@ static const char* const kBlastName[BLASTS] = {"yui/nora/spirit", "yui/nora/hex_
 typedef struct { uint32_t e; int32_t hp; float p[3]; } Near;
 static Near g_near[NEARS];
 static int g_nnear;
+/* an enemy that acts, not what one wore or carried (a dead Devastator's shield is hunted by nobody) */
+static int Acts(uint64_t res)
+{
+    static struct { uint64_t res; int acts; } c[64];
+    static unsigned next;
+    uint32_t stride;
+    for (int i = 0; i < 64; i++) if (res && c[i].res == res) return c[i].acts;
+    int a = hf->component_record("BehaviorComponentData", res, &stride) != 0;
+    c[next % 64].res = res; c[next++ % 64].acts = a;
+    return a;
+}
 static double g_nearAt = -1;
 static float g_spots[8][3];   /* every spirit's place, hers and the squad's */
 static int g_nspots;
@@ -33,7 +44,7 @@ static void NearFrame(void)
         uint32_t w = WholeOf(e, g_foeRes[k]);
         int seen = 0;
         for (int i = 0; i < g_nnear; i++) seen |= g_near[i].e == w;
-        if (seen || !Alive(w) || !TargetPos(w, 0, q)) continue;
+        if (seen || !Acts(ResOf(w)) || !Alive(w) || !TargetPos(w, 0, q)) continue;
         HealthOf(w, &hp, NULL);
         g_near[g_nnear].e = w;
         g_near[g_nnear].hp = hp;
@@ -313,6 +324,7 @@ static void BlastRows(HfMod* mod, HfEvent event, void* user)
         for (int k = 0; k < 4; k++) d->armor_penetration[k] = (uint32_t)ap[i];
         d->stagger = d->push_force = (uint32_t)push[i];
         d->demolition = i == B_HEX2 ? 30 : 10;
+        Log("%s: %d damage, armour penetration %d", kBlastName[i], dmg[i], ap[i]);
     }
 }
 static void BlastsAdd(const HfApi* api, HfMod* mod)

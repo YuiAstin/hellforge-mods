@@ -27,10 +27,10 @@ Out main(In i)
     float2 s = abs(Turn(p, t * 4.0));
     float star = saturate(0.030 / (s.x * s.y * 14.0 + 0.012) - 0.15) * (1.0 - smoothstep(0.1, 0.85, rad));
     float3 scene = hf_scene(hf_bend(i, hf_screen(i), p * 0.02 * glow * edge));
-    float light = clamp(Luma(scene), 0.15, 4.0), power = 3.0 + light * 2.0;
+    float light = clamp(Luma(scene), 0.15, 2.0), power = 3.0 + light * 2.0;
     float3 c = lerp(scene, float3(0.015, 0.0, 0.04) * light, heart * 0.92 * (1.0 - sharp) * edge);
     c += hue * power * (rim * 1.7 + glow * glow * 0.55) * (1.0 - sharp * 0.6) * edge;
     c += lerp(PALE, float3(1.0, 0.8, 0.9), angry) * power * 2.4 * eye * (1.0 - sharp) * edge;
     c += (hue * star * 1.6 + float3(1.0, 1.0, 1.0) * exp(-rad * rad * 60.0) * 2.0) * power * sharp * edge;
-    return hf_refract(i, c);
+    return Show(i, scene, c);
 }

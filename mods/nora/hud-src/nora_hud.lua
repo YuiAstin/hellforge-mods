@@ -433,7 +433,7 @@ end
 local function status_bar(d)
     local s = d.scale
     local H = d.height or (d.width * 9 / 16)
-    local cx, y = d.width / 2, H - 64 * s
+    local cx, y = d.width / 2, H - 104 * s   -- above the subtitles
     -- one pip a jump: spent ones dark, the third fills as its charge comes back
     local pw, gap = 26 * s, 6 * s
     local used, charge = tonumber(state.jumps), tonumber(state.charge)
@@ -447,7 +447,7 @@ local function status_bar(d)
     if tonumber(state.spirit_left) > 0 then bits[#bits + 1] = ('SPIRIT %.0f'):format(math.ceil(tonumber(state.spirit_left))) end
     if tonumber(state.hunters) > 0 then bits[#bits + 1] = ('HUNTING %d'):format(tonumber(state.hunters)) end
     if tonumber(state.hunt_waiting) > 0 then bits[#bits + 1] = ('WAITING %d'):format(tonumber(state.hunt_waiting)) end
-    if #bits > 0 then heavy(d, table.concat(bits, '   '), cx, y - 6 * s, 20 * s, 'title', rgba(ELECTRIC, 1), 'center') end
+    if #bits > 0 then heavy(d, table.concat(bits, '   '), cx, y - 14 * s, 20 * s, 'title', rgba(ELECTRIC, 1), 'center') end
 end
 
 ------------------------------------------------------------------------- settings in the Mod Options Menu --

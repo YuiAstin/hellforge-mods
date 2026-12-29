@@ -20,6 +20,16 @@ void Card(In i, out float2 p, out float k)
     k = saturate((roll - 0.1745329) / 2.7925268);
     p = Turn((uv - 0.5) * 2.0, roll);
 }
+// The card shows the scene as it was before haze, smoke and flashes were drawn. So a pixel the effect hardly touches is left
+// out (or the card's outline would show against them), and the sky, glaring under a storm's haze, is held down in the rest
+// (or white holes would show in her violet).
+Out Show(In i, float3 scene, float3 c)
+{
+    float3 by = abs(c - scene);
+    float light = Luma(scene), held = min(light, 2.0);
+    clip(max(by.r, max(by.g, by.b)) - 0.04 - 0.10 * held);
+    return hf_refract(i, c - scene * (1.0 - held / max(light, 0.001)));
+}
 static const float3 VIOLET = float3(0.52, 0.20, 1.0);
 static const float3 PALE = float3(0.86, 0.72, 1.0);
 static const float3 ROSE = float3(1.0, 0.25, 0.62);

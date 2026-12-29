@@ -32,7 +32,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define BUILD "25480438"
 
 #define KB_KEYS 4         /* her three skills, and the jump */
@@ -108,7 +108,7 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "gun_damage = %d\ngun_durable = %d\ngun_ap = %d\ngun_magazine = %d\ngun_rpm = %d\n"
                "; How big her spirits look.\nwisp_size = %g\n"
                "; Her body: times a Helldiver's health and sprint.\nhp_mult = %g\nstamina_mult = %g\n",
-            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_keys[3].label, s_leaveVault, (double)s_jumpHeight, (double)s_jumpHeight2, (double)s_jumpHeight3, (double)s_jumpRecharge, (double)s_airSpeed,
+            VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_keys[3].label[0] ? s_keys[3].label : "Space", s_leaveVault, (double)s_jumpHeight, (double)s_jumpHeight2, (double)s_jumpHeight3, (double)s_jumpRecharge, (double)s_airSpeed,
             (double)s_s1Cd, (double)s_spiritSeconds, (double)s_spiritSpeed, (double)s_spiritReach, (double)s_spiritSight, (double)s_spiritRange, (double)s_spiritEvery, s_spiritDamage, (double)s_spiritRadius,
             (double)s_s2Cd, (double)s_hexReach, (double)s_hexSpeed, (double)s_hexTouch, (double)s_hexRadius, (double)s_hexSlow, (double)s_hexDelay, s_hexDamage1, s_hexDamage2, s_hexAp,
             (double)s_s3Cd, s_huntCount, (double)s_huntRange, (double)s_huntSpeed, (double)s_huntSeconds, (double)s_huntRadius, (double)s_huntDaze, (double)s_huntWait, s_huntDamage, s_huntAp,
