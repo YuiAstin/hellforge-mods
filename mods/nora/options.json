@@ -1,0 +1,196 @@
+{
+ "_": "The options screen's Advanced section and what it leaves out (tools/optgen.py; docs/kit-base.md).",
+ "advanced": [
+  [
+   "spirit_speed",
+   "Spirit Pursuit",
+   "Speed",
+   "How fast a spirit flies (metres a second)."
+  ],
+  [
+   "spirit_reach",
+   "Spirit Pursuit",
+   "Reach",
+   "How far away she can send it (metres)."
+  ],
+  [
+   "spirit_range",
+   "Spirit Pursuit",
+   "Shot Range",
+   "How near the spirit an enemy has to be for it to shoot (metres)."
+  ],
+  [
+   "spirit_damage",
+   "Spirit Pursuit",
+   "Shot Damage",
+   "Damage of its shot."
+  ],
+  [
+   "spirit_radius",
+   "Spirit Pursuit",
+   "Shot Radius",
+   "How wide its shot bursts (metres)."
+  ],
+  [
+   "hex_speed",
+   "Piercing Hex",
+   "Speed",
+   "How fast the bolt flies (metres a second)."
+  ],
+  [
+   "hex_touch",
+   "Piercing Hex",
+   "Touch",
+   "How near an enemy the bolt has to pass to burst (metres)."
+  ],
+  [
+   "hex_radius",
+   "Piercing Hex",
+   "Radius",
+   "How wide both bursts are (metres)."
+  ],
+  [
+   "hex_slow",
+   "Piercing Hex",
+   "Slow Strength",
+   "How strongly the first burst slows."
+  ],
+  [
+   "hex_damage1",
+   "Piercing Hex",
+   "First Burst Damage",
+   "Damage of the first burst."
+  ],
+  [
+   "hex_damage2",
+   "Piercing Hex",
+   "Second Burst Damage",
+   "Damage of the second burst at its middle."
+  ],
+  [
+   "hex_ap",
+   "Piercing Hex",
+   "Armour Penetration",
+   "What armour the second burst goes through (3 medium, 4 heavy)."
+  ],
+  [
+   "hunt_range",
+   "Shadow Hunt",
+   "Range",
+   "How near an enemy has to be for a spirit to go after it (metres)."
+  ],
+  [
+   "hunt_speed",
+   "Shadow Hunt",
+   "Speed",
+   "How fast the spirits fly (metres a second)."
+  ],
+  [
+   "hunt_seconds",
+   "Shadow Hunt",
+   "Duration",
+   "Seconds a spirit hunts at most."
+  ],
+  [
+   "hunt_radius",
+   "Shadow Hunt",
+   "Radius",
+   "How wide a spirit's burst is (metres)."
+  ],
+  [
+   "hunt_wait",
+   "Shadow Hunt",
+   "Wait",
+   "Seconds the spirits left over wait for more enemies."
+  ],
+  [
+   "hunt_damage",
+   "Shadow Hunt",
+   "Damage",
+   "Damage of a spirit's burst."
+  ],
+  [
+   "hunt_ap",
+   "Shadow Hunt",
+   "Armour Penetration",
+   "What armour a burst goes through (3 medium, 4 heavy)."
+  ],
+  [
+   "jump_height2",
+   "Void Step",
+   "Second Jump",
+   "How high her second jump goes (metres)."
+  ],
+  [
+   "air_speed",
+   "Void Step",
+   "Air Speed",
+   "How fast a jump in the air at least goes the way you hold (metres a second)."
+  ],
+  [
+   "leave_vault",
+   "Void Step",
+   "Vault First",
+   "On Space, a ledge right in front of her is left to the game's vault."
+  ],
+  [
+   "gun_damage",
+   "Yuhui",
+   "Damage",
+   "Her submachine gun's damage."
+  ],
+  [
+   "gun_durable",
+   "Yuhui",
+   "Durable Damage",
+   "Its damage to durable parts."
+  ],
+  [
+   "gun_ap",
+   "Yuhui",
+   "Armour Penetration",
+   "What armour it goes through (2 light, 3 medium)."
+  ],
+  [
+   "gun_magazine",
+   "Yuhui",
+   "Magazine",
+   "Rounds in a magazine."
+  ],
+  [
+   "gun_rpm",
+   "Yuhui",
+   "Fire Rate",
+   "Rounds a minute."
+  ],
+  [
+   "wisp_size",
+   "Looks",
+   "Spirit Size",
+   "How big her spirits look."
+  ]
+ ],
+ "hidden": [],
+ "when": {
+  "spirit_damage": "restart",
+  "spirit_radius": "restart",
+  "hex_radius": "restart",
+  "hex_damage1": "restart",
+  "hex_damage2": "restart",
+  "hex_ap": "restart",
+  "hunt_radius": "restart",
+  "hunt_damage": "restart",
+  "hunt_ap": "restart",
+  "gun_damage": "restart",
+  "gun_durable": "restart",
+  "gun_ap": "restart",
+  "gun_magazine": "restart",
+  "gun_rpm": "restart"
+ },
+ "keys": [
+  "Spirit Pursuit",
+  "Piercing Hex",
+  "Shadow Hunt",
+  "Void Step (jump)"
+ ]
+}

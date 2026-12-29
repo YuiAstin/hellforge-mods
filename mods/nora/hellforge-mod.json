@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "yui.nora",
+  "name": "Nora",
+  "version": "0.1.0",
+  "icon": "icon.png",
+  "description": "Nora's kit from Strinova for your Helldiver: a sorceress who sends spirits. Spirit Pursuit (Z): a spirit flies to where you aim, marks the enemies around it for the squad and shoots the nearest one. Piercing Hex (X): a bolt through walls that slows and bursts twice. Shadow Hunt (C): up to 8 spirits hunt the heaviest enemies near, and what their bursts reach loses track of the squad. Void Step (Space): she jumps, and twice more in the air. Yuhui, her submachine gun, is in the armory. F9: options.",
+  "gameplay": true,
+  "code": {
+    "dll": "nora.dll",
+    "sdk": 17
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "Nora HUD",
+  "resource": "mods/yui/nora_hud",
+  "guid": "717d459a-e8e2-5c13-83ee-3d242bfb1ca1",
+  "requires": {
+    "bingus": {
+      "min_release": 15,
+      "api": 1
+    },
+    "hd2runtime": {
+      "min_version": "0.30.0",
+      "api": 1,
+      "module": "mods/skyeshade/hd2runtime"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "format": 1,
+  "patches": [
+    {
+      "package": "yui/nora/package",
+      "load": "session",
+      "resources": [
+        {
+          "shader": "refract",
+          "name": "yui/nora/wisp",
+          "dxbc": "shaders/wisp.dxbc",
+          "mesh": {
+            "obj": "models/card.obj",
+            "yUp": true
+          }
+        },
+        {
+          "shader": "refract",
+          "name": "yui/nora/ring",
+          "dxbc": "shaders/ring.dxbc",
+          "mesh": {
+            "obj": "models/card.obj",
+            "yUp": true
+          }
+        },
+        {
+          "shader": "refract",
+          "name": "yui/nora/gather",
+          "dxbc": "shaders/gather.dxbc",
+          "mesh": {
+            "obj": "models/card.obj",
+            "yUp": true
+          }
+        },
+        {
+          "shader": "refract",
+          "name": "yui/nora/line",
+          "dxbc": "shaders/line.dxbc",
+          "mesh": {
+            "obj": "models/card.obj",
+            "yUp": true
+          }
+        }
+      ]
+    }
+  ]
+}
