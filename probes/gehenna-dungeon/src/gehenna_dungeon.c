@@ -19,7 +19,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
-#define VERSION "0.3.2"
+#define VERSION "0.3.3"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -125,7 +125,10 @@ static uintptr_t MapWorld(void* map)
     if (!hf->code_matches(code, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9") || !ReadAt(code + 18, &rel, 4)) return 0;
     core = Pointer(code + 22 + (intptr_t)rel);
     if (!ReadAt((uintptr_t)map + 0x40, &world, 8) || !world || !core || !ReadAt(core + 0x590, &n, 4) || n > 64) return 0;
-    for (uint32_t i = 0; i < n; i++) if (Pointer(core + 0x598 + 8ull * i) == world) return world;
+    /* (the list is behind a pointer; 0.3.2 took it to be in place, and refused the right world) */
+    uintptr_t list = Pointer(core + 0x598);
+    for (uint32_t i = 0; list && i < n; i++) if (Pointer(list + 8ull * i) == world) return world;
+    if (g_worldId && g_cutOk && g_worldId((const void*)world) < 4) return world;   /* one with physics is as good */
     Log("the map's world %p is none of the engine's %u", (void*)world, n);
     return 0;
 }

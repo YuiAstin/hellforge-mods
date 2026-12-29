@@ -1,6 +1,6 @@
 # Gehenna Dungeon, rough version
 
-Hina's own mission, to walk through and judge the sizes. One mission on Gehenna (planet 264) is it: place 4 at difficulty 4.
+Hina's own mission, to walk through and judge the sizes. One mission on Gehenna (planet 264) is it: place 4 at difficulty 4, "Sabotage Supply Bases" in the Peacekeeping Operation.
 Hina Boss has to be on: it puts the planet on the map and draws its missions from `planet_seed`, so a place always holds the same mission
 (with another `planet_seed` than 1, place 4 may be at another difficulty or missing).
 Design: `docs/hina-boss-design.md`. `src/walls.h` is written by `tools/gehenna_plan.py` from floor plan v2 (about 3 minutes; it closes the walls
@@ -16,7 +16,8 @@ until nothing of 0.1 m gets out), the models, textures and `src/palace.h` by
 - They are put in while the map loads: game.dll+0xC14950 runs one step of the map's list a call, and all pieces go in ahead of
   `setup_navmesh_geometry` (2.3 ms). Boxes are also cut out of the navmesh once in the mission.
 - **The world to put them in** is the map steps' own (`map + 0x40`), not `MainWorld`: started from the war table, the ship is still the main world
-  while the map is made, and 0.3.1 lost the palace with it (the bridge's `mission start` never shows this). 0.3.2 has the fix, not played yet.
+  while the map is made, and 0.3.1 lost the palace with it (the bridge's `mission start` never shows this). 0.3.2 found the
+  right world and refused it (it read the engine's list of worlds wrongly); 0.3.3 is played from the war table: palace, court drop, closed all round.
 - 1.5 m of them is in the ground: a Hellbomb's crater beside one is 0.9 m deep.
 
 ## The palace (0.3.0; Yui: "gehenna actually have a victorian era feel to it")
