@@ -104,6 +104,14 @@ static int PlanetObjectives(int* done)
     }
     return main;
 }
+/* The Gehenna Dungeon's mission is hers in another way: there she does not come after the objectives */
+static int PlanetDungeon(void)
+{
+    static int (*here)(void);
+    HMODULE m = here ? NULL : GetModuleHandleA("gehenna_dungeon.dll");
+    if (m) here = (int (*)(void))(void*)GetProcAddress(m, "gehenna_dungeon_here");
+    return here && here();
+}
 static int g_planetSkip;   /* a test key: the main objectives count as done */
 static void PlanetFrame(void)
 {
@@ -125,7 +133,8 @@ static void PlanetFrame(void)
     KbLoadFor(HF_ENTITY_MG43_MACHINE_GUN);
     KbLoadFor(HF_ENTITY_G3_SMOKE);
     if (!g_lead) return;
-    if (!g_planet.here) { g_planet.here = 1; Log("planet: a mission on her planet"); }
+    if (!g_planet.here) { g_planet.here = 1; Log("planet: a mission on her planet%s", PlanetDungeon() ? ": the dungeon, where she does not come by herself" : ""); }
+    if (PlanetDungeon()) return;
     int done = 0, main = PlanetObjectives(&done);
     if (g_planetSkip) done = main;
     if (main * 100 + done != g_planet.told) { g_planet.told = main * 100 + done; Log("planet: %d of %d main objectives done", done, main); }

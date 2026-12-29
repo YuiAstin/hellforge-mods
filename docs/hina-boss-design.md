@@ -203,3 +203,9 @@ probe's README for how, and the joint the box needs.
 Our own pale stone palace: a portico with six leafed columns and a gable on the Great Court, arched windows below and square ones above (some
 lit), a balustrade on every roof edge, round archways in the passages, an arcade of five columns down each side of the Great Hall. The game's own
 arch set was tried in our stone and is too alien. Details: `probes/gehenna-dungeon/README.md`.
+
+### One place on her map (0.3.1; Yui: "the game seems to have fixed map for each mission node can we do the same")
+
+The dungeon is the mission of place 4 at difficulty 4 only; the other three of that difficulty are ordinary again (410 played: normal map). The
+places stay as they are because `planet_seed` fixes her planet's missions. In the dungeon Hina Boss 0.1.7 does not bring her in after the objectives.
+The game's minimap draws the palace's walls by itself.

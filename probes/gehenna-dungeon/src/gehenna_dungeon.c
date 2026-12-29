@@ -5,7 +5,7 @@
  *   the walls    our own wall and pillar, from floor plan v2 (walls.h), each machine its own, with boxes cut out of the enemies' navmesh
  *   the way      in the Great Hall's middle the way back begins: the extraction's beam stands in the Great Court and bots come
  *                up behind; a Helldiver back in the court brings the shuttle
- * Only on Gehenna (planet 264) at difficulty 4. The one that hosts runs the way and spawns; walls are the same everywhere. */
+ * Only the mission of one place on Gehenna (planet 264; Hina Boss puts her on the map and keeps her missions the same): place 4, difficulty 4. The one that hosts runs the way and spawns; walls are the same everywhere. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -19,7 +19,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -32,6 +32,7 @@
 
 #define PLANET 264
 #define DIFFICULTY 4
+#define PLACE 4   /* the spot on her map (one of four at this difficulty) */
 #define COUNT_OF(a) ((int)(sizeof(a) / sizeof(a)[0]))
 #define WAR 0x347CEE8u   /* the war: +0x17A298 the planet, +0x17A2A4 the mission's place, +0x17A2A8 its difficulty */
 
@@ -39,8 +40,8 @@ static uint32_t Role(void) { HfSession s = {0}; hf->session(self, &s); return s.
 static int Chosen(void)
 {
     uintptr_t war = Pointer(game + WAR);
-    int32_t planet = -1, difficulty = -1;
-    return war && ReadAt(war + 0x17A298, &planet, 4) && ReadAt(war + 0x17A2A8, &difficulty, 4) && planet == PLANET && difficulty == DIFFICULTY;
+    int32_t planet = -1, difficulty = -1, place = -1;
+    return war && ReadAt(war + 0x17A298, &planet, 4) && ReadAt(war + 0x17A2A8, &difficulty, 4) && ReadAt(war + 0x17A2A4, &place, 4) && planet == PLANET && difficulty == DIFFICULTY && place == PLACE;
 }
 
 /* ---- the empty map ---- */
@@ -332,6 +333,8 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     g_cutOk = hf->code_matches(x + CUT_MAKE, "48 89 5C 24 18 55 56 57 41 54 41 55") && hf->code_matches(x + 0x79F860, "33 c0 4c 8d 05 c7 b2 01 02 0f 1f 80 00 00 00 00 49 39 0c c0 74 0c ff c0 83 f8 04 75 f3");
     Log("ready: %d wall pieces, enemies' paths %s", COUNT_OF(kPiece), g_cutOk ? "round them" : "NOT round them");
 }
+/* for Hina Boss: she does not come down by herself after the objectives of this mission */
+HF_MOD_EXPORT int gehenna_dungeon_here(void) { return g_blank != 0; }
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
 {
     hf = api;

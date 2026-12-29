@@ -1,6 +1,8 @@
 # Gehenna Dungeon, rough version
 
-Hina's own mission, to walk through and judge the sizes. Every difficulty 4 mission on Gehenna (planet 264) becomes it.
+Hina's own mission, to walk through and judge the sizes. One mission on Gehenna (planet 264) is it: place 4 at difficulty 4.
+Hina Boss has to be on: it puts the planet on the map and draws its missions from `planet_seed`, so a place always holds the same mission
+(with another `planet_seed` than 1, place 4 may be at another difficulty or missing).
 Design: `docs/hina-boss-design.md`. `src/walls.h` is written by `tools/gehenna_plan.py` from floor plan v2 (about 3 minutes; it closes the walls
 until nothing of 0.1 m gets out), the models, textures and `src/palace.h` by
 `tools/gehenna_palace.py` (run in this folder, with the plan's plan.json).
@@ -33,5 +35,7 @@ until nothing of 0.1 m gets out), the models, textures and `src/palace.h` by
 - 0.3.0: stops at both kinds of column, walks between them and through a bay of the arcade; the left way there and back, 45 chasers in the end; the
   shuttle lands clear of the portico; 107 to 112 fps at the drop, 69 in the Great Hall with Hina, chasers and SEAF; scanned: closed all round.
 
+0.3.1: place 4 is the dungeon, place 410 an ordinary map; Hina stays away in the dungeon.
+
 Not checked: rounds fired at a wall, kits that dash or teleport, started from the war table, co-op, boarding in the dungeon and the results.
-Hina Boss, when it is on, comes as soon as the mission's main objectives are done, wherever the players are.
+Hina Boss does not bring her in by herself here (`gehenna_dungeon_here`).
