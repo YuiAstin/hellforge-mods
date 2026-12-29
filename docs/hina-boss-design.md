@@ -188,3 +188,12 @@ was played. For Hina's part: she has to wait in the Great Hall and the way back 
 
 0.2.4: the cabins are gone (Yui's call): our own stone wall and pillar on two of the game's solid boxes, put in while the map loads. See the
 probe's README for how, and the joint the box needs.
+
+### The game's own walls (looked at in the court, 2026-12-29; Yui: "find some wall asset ... or paint it texture onto our walls")
+- Any of the game's props can be had by listing it in a data spec's own package: the unit, its `physics` and `bones`, its materials and their
+  textures, all as `include` (HellForge builds it from each player's copy). HellForge's `load_package` refuses the game's packages.
+- `il_ruin_*`, the temple ruins, look like a ruined palace: plaster with gold inlay. Walls a22dd0117b5deff2, 66aff1c7fbe94d9a,
+  88bd8301d3b26183, round d35385898fa52868; column a13037034d7a45eb; roof arch eaebd42df6990207; dome 5a69570376f90db7. About 40 MB of
+  materials for the set. There are also trims, stairs, floors, a brazier, statues and broken versions of most.
+- The game's materials on our wall model: drawn, but they are sheets of ornaments made for the pieces' own UVs, so they repeat like wallpaper;
+  some come out black or red. Not worth it as they are.
