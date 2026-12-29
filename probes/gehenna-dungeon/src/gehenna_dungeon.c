@@ -19,7 +19,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
-#define VERSION "0.3.1"
+#define VERSION "0.3.2"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -57,7 +57,7 @@ static const char* const kOut[] = {
 static int g_blank;        /* the last map made is ours */
 static uint8_t* g_list;    /* its steps, and the one the walls go in ahead of */
 static uint32_t g_wallsAt;
-static struct { int built, cut, cuts, done; } g_walls;
+static struct { int built, cut, cuts, done; uintptr_t world; } g_walls;   /* world: the mission's, which is not the main one while the ship is still there */
 static int LeftOut(const char* name)
 {
     for (int i = 0; i < COUNT_OF(kOut); i++)
@@ -115,14 +115,27 @@ static uint64_t g_pieceUnit[2];   /* our own wall and pillar (hellforge-data.jso
 static int g_cutOk;
 static uint32_t (*g_worldId)(const void*);
 static uint64_t g_frontUnit[COUNT_OF(kFront)], g_columnUnit, g_lowUnit, g_plateUnit;
+/* The world the map is being made for: the steps' own (+0x40). From the war table the ship stays, as the main world, until the hellpods are
+ * gone (0.3.1: the palace was put up in the ship's world and went with it). It has to be one of the engine's worlds (what MainWorld reads). */
+static uintptr_t MapWorld(void* map)
+{
+    uintptr_t world = 0, code = exe + 0x317DE0, core;
+    int32_t rel = 0;
+    uint32_t n = 0;
+    if (!hf->code_matches(code, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 48 8B 05 ?? ?? ?? ?? 33 C9") || !ReadAt(code + 18, &rel, 4)) return 0;
+    core = Pointer(code + 22 + (intptr_t)rel);
+    if (!ReadAt((uintptr_t)map + 0x40, &world, 8) || !world || !core || !ReadAt(core + 0x590, &n, 4) || n > 64) return 0;
+    for (uint32_t i = 0; i < n; i++) if (Pointer(core + 0x598 + 8ull * i) == world) return world;
+    Log("the map's world %p is none of the engine's %u", (void*)world, n);
+    return 0;
+}
 static int Stand(uint64_t res, float x, float y, float z, float degrees)
 {
     HfFn_WorldSpawnUnit spawn = hf_fn_WorldSpawnUnit(self);
-    HfFn_MainWorld world = hf_fn_MainWorld(self);
     uint64_t none = 0;
     float a = degrees * 0.01745329f, c = cosf(a), s = sinf(a);
     float pose[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, x, y, z, 1};
-    void* w = world ? world() : NULL;
+    void* w = (void*)g_walls.world;
     if (spawn && w && KbUnitLoaded(res) && spawn(w, &res, &none, pose, 0, 0, 1, 0)) return 1;
     Log("a piece was refused: %016llx at %.0f %.0f", (unsigned long long)res, (double)x, (double)y);
     return 0;
@@ -164,32 +177,35 @@ static int Cut1(int i)
 }
 /* All of them at once, while the map loads and nothing moves yet: fixed walls put in later, in the middle of a mission, ended the
  * game (0.2.0: a ray met the collision tree half changed). */
-static void WallsBuild(void)
+static void WallsBuild(void* map)
 {
     LARGE_INTEGER f, t0, t1;
     int n = 0;
+    HfFn_MainWorld mainWorld = hf_fn_MainWorld(self);
+    uintptr_t first = mainWorld ? (uintptr_t)mainWorld() : 0;
     g_walls.built = 1;
+    g_walls.world = MapWorld(map);
+    if (!g_walls.world) { Log("the map's own world was not found: the main one"); g_walls.world = first; }
     if (!KbUnitLoaded(g_pieceUnit[0]) || !KbUnitLoaded(g_pieceUnit[1])) { Log("NO WALLS: our wall pieces are not loaded"); return; }
     QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
     for (int i = 0; i < COUNT_OF(kPiece); i++) n += Stand(g_pieceUnit[kPiece[i].pillar], kPiece[i].x, kPiece[i].y, -WALL_SUNK, kPiece[i].turned ? 90.0f : 0);
     for (int i = 0; i < COUNT_OF(kFront); i++) n += Stand(g_frontUnit[i], 0, 0, 0, 0);
     for (int i = 0; i < COUNT_OF(kColumn); i++) n += Column(kColumn[i][0], kColumn[i][1], kColumn[i][2] > 0);
     QueryPerformanceCounter(&t1);
-    HfFn_MainWorld world = hf_fn_MainWorld(self);
-    Log("the palace: %d pieces in %.1f ms, world %p", n, (double)(t1.QuadPart - t0.QuadPart) * 1000 / (double)f.QuadPart, world ? world() : NULL);
+    Log("the palace: %d pieces in %.1f ms, world %p (%s)", n, (double)(t1.QuadPart - t0.QuadPart) * 1000 / (double)f.QuadPart, (void*)g_walls.world, g_walls.world == first ? "the main one" : "the ship's is still the main one");
 }
 /* One step of the list, the one *at names (a step can take several calls); steps whose flags meet `mask` are another thread's */
 typedef uint64_t (*StepFn)(uint8_t* list, void* map, uint32_t* at, uint32_t count, void* stop, uint32_t mask);
 static StepFn s_step;
 static uint64_t Step(uint8_t* list, void* map, uint32_t* at, uint32_t count, void* stop, uint32_t mask)
 {
-    if (g_blank && list == g_list && !g_walls.built && at && *at == g_wallsAt && *at < count && !(mask & *(uint32_t*)(list + (uintptr_t)*at * ROW + 0x1998)) && hf->game_state(self) != HF_STATE_SHIP) WallsBuild();
+    if (g_blank && list == g_list && !g_walls.built && at && *at == g_wallsAt && *at < count && !(mask & *(uint32_t*)(list + (uintptr_t)*at * ROW + 0x1998)) && hf->game_state(self) != HF_STATE_SHIP) WallsBuild(map);
     return s_step(list, map, at, count, stop, mask);
 }
 static void WallsFrame(void)
 {
     if (g_walls.done) return;
-    if (!g_walls.cut) { HfFn_MainWorld world = hf_fn_MainWorld(self); Log("in the mission, world %p", world ? world() : NULL); }
+    if (!g_walls.cut) Log("in the mission's world");
     for (int k = 0; k < 2 && g_walls.cut < CUTS; k++) g_walls.cuts += Cut1(g_walls.cut++);
     if (g_walls.cut == CUTS) { g_walls.done = 1; Log("%d of %d boxes cut out of the enemies' paths", g_walls.cuts, CUTS); }
 }
@@ -311,7 +327,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     int was = g_inMission;
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission) { if (was) memset(&g_way, 0, sizeof g_way); return; }
-    if (!g_blank) return;
+    if (!g_blank || !g_walls.world || Pointer(game + 0x346BFA0) != g_walls.world) return;   /* (still on the way down from the ship) */
     WallsFrame();
     PlayersFrame();
     if (Role() != HF_SESSION_JOINER && g_walls.done) WayFrame();

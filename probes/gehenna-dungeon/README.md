@@ -15,6 +15,8 @@ until nothing of 0.1 m gets out), the models, textures and `src/palace.h` by
   at +0x78). Without it the game dies in Havok's tree (helldivers2.exe+0xd3e4ac, +0xd7e182).
 - They are put in while the map loads: game.dll+0xC14950 runs one step of the map's list a call, and all pieces go in ahead of
   `setup_navmesh_geometry` (2.3 ms). Boxes are also cut out of the navmesh once in the mission.
+- **The world to put them in** is the map steps' own (`map + 0x40`), not `MainWorld`: started from the war table, the ship is still the main world
+  while the map is made, and 0.3.1 lost the palace with it (the bridge's `mission start` never shows this). 0.3.2 has the fix, not played yet.
 - 1.5 m of them is in the ground: a Hellbomb's crater beside one is 0.9 m deep.
 
 ## The palace (0.3.0; Yui: "gehenna actually have a victorian era feel to it")
