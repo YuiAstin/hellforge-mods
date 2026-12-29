@@ -4,10 +4,11 @@
  *   jump.h    Void Step                      wisps.h   the spirits of every player: how they fly and look, and her blasts
  *   skills.h  the three skills               gun.h     Yuhui, her submachine gun in the armory
  *
- *   Spirit Pursuit (key_s1, Z)    a spirit flies to where she aims, shows the squad the enemies around it and shoots the
- *     nearest one it sees; pressed again it is sent somewhere else. The cooldown starts when it is gone
- *   Piercing Hex (key_s2, X)      a bolt through walls; it bursts on an enemy, at the end of its way or at her key, slows
- *     what is there, and bursts again harder hex_delay s later
+ *   Spirit Pursuit (key_s1, Z)    a spirit that glides straight on and bounces off walls and steep ground like a puck, shows the
+ *     squad the enemies around it and spits small fire at the nearest one it sees; pressed again it turns towards where she
+ *     aims. The cooldown starts when it is gone
+ *   Piercing Hex (key_s2, X)      the spirit (without one: she) throws a great ball of fire at where she aims, through walls; it
+ *     bursts on an enemy, at the end of its way or at her key, and leaves a sphere that burns and slows for zone_seconds
  *   Shadow Hunt (key_s3, C)       hunt_count spirits, each after the heaviest enemy no other is after; they burst on it, and
  *     what the burst reaches loses track of the squad
  *   Void Step (key_jump, Space)   she jumps, and twice more in the air
@@ -32,7 +33,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.2.0"
 #define BUILD "25480438"
 
 #define KB_KEYS 4         /* her three skills, and the jump */
@@ -56,10 +57,10 @@ KB_ROSTER_EXPORTS(nora)
 KB_OPTIONS_EXPORTS(nora)
 
 /* ---- settings ------------------------------------------------------------------------------------------------- */
-static float s_s1Cd = 25, s_spiritSeconds = 40, s_spiritSpeed = 10, s_spiritReach = 60, s_spiritSight = 35, s_spiritRange = 15, s_spiritEvery = 3, s_spiritRadius = 4;
+static float s_s1Cd = 25, s_spiritSeconds = 40, s_spiritSpeed = 10, s_spiritReach = 60, s_spiritSight = 35, s_spiritRange = 20, s_spiritEvery = 2, s_spiritRadius = 2.5f, s_fireSpeed = 28;
 static int s_spiritDamage = 150;
-static float s_s2Cd = 25, s_hexReach = 60, s_hexSpeed = 30, s_hexTouch = 2, s_hexRadius = 6, s_hexSlow = 60, s_hexDelay = 2;
-static int s_hexDamage1 = 100, s_hexDamage2 = 600, s_hexAp = 4;
+static float s_s2Cd = 25, s_hexReach = 60, s_hexSpeed = 30, s_hexTouch = 2, s_hexRadius = 6, s_hexSlow = 60, s_zoneSeconds = 6, s_zoneEvery = 0.5f;
+static int s_hexDamage = 300, s_zoneDamage = 60, s_hexAp = 4;
 static float s_s3Cd = 120, s_huntRange = 50, s_huntSpeed = 12, s_huntSeconds = 15, s_huntRadius = 5, s_huntDaze = 4, s_huntWait = 9.5f;
 static int s_huntCount = 8, s_huntDamage = 500, s_huntAp = 3;
 static float s_jumpHeight = 1.2f, s_jumpHeight2 = 1.2f, s_jumpHeight3 = 2, s_jumpRecharge = 6, s_airSpeed = 4.5f;
@@ -70,10 +71,10 @@ static float s_wispSize = 1;
 static const KbSetting kSettings[] = {
     KB_F("s1_cooldown", s_s1Cd, 0, 600), KB_F("spirit_seconds", s_spiritSeconds, 1, 600), KB_F("spirit_speed", s_spiritSpeed, 1, 100), KB_F("spirit_reach", s_spiritReach, 5, 200),
     KB_F("spirit_sight", s_spiritSight, 0, 200), KB_F("spirit_range", s_spiritRange, 0, 200), KB_F("spirit_every", s_spiritEvery, 0.2, 60), KB_I("spirit_damage", s_spiritDamage, 0, 100000),
-    KB_F("spirit_radius", s_spiritRadius, 0.5, 20),
+    KB_F("spirit_radius", s_spiritRadius, 0.5, 20), KB_F("fire_speed", s_fireSpeed, 5, 200),
     KB_F("s2_cooldown", s_s2Cd, 0, 600), KB_F("hex_reach", s_hexReach, 5, 300), KB_F("hex_speed", s_hexSpeed, 5, 200), KB_F("hex_touch", s_hexTouch, 0.2, 10),
-    KB_F("hex_radius", s_hexRadius, 0.5, 20), KB_F("hex_slow", s_hexSlow, 0, 1000), KB_F("hex_delay", s_hexDelay, 0.1, 30), KB_I("hex_damage1", s_hexDamage1, 0, 100000),
-    KB_I("hex_damage2", s_hexDamage2, 0, 100000), KB_I("hex_ap", s_hexAp, 0, 10),
+    KB_F("hex_radius", s_hexRadius, 0.5, 20), KB_F("hex_slow", s_hexSlow, 0, 1000), KB_F("zone_seconds", s_zoneSeconds, 0, 60), KB_F("zone_every", s_zoneEvery, 0.1, 10),
+    KB_I("hex_damage", s_hexDamage, 0, 100000), KB_I("zone_damage", s_zoneDamage, 0, 100000), KB_I("hex_ap", s_hexAp, 0, 10),
     KB_F("s3_cooldown", s_s3Cd, 0, 3600), KB_I("hunt_count", s_huntCount, 1, 20), KB_F("hunt_range", s_huntRange, 5, 90), KB_F("hunt_speed", s_huntSpeed, 1, 60),
     KB_F("hunt_seconds", s_huntSeconds, 1, 120), KB_F("hunt_radius", s_huntRadius, 0.5, 20), KB_F("hunt_daze", s_huntDaze, 0, 20), KB_F("hunt_wait", s_huntWait, 0, 60),
     KB_I("hunt_damage", s_huntDamage, 0, 100000), KB_I("hunt_ap", s_huntAp, 0, 10),
@@ -92,14 +93,16 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; front of her to the game. Heights in m; the third jump takes a charge that fills in jump_recharge s; air_speed (m/s) is how\n"
                "; fast a jump in the air at least goes the way you hold.\n"
                "key_jump = %s\nleave_vault = %d\njump_height = %g\njump_height2 = %g\njump_height3 = %g\njump_recharge = %g\nair_speed = %g\n"
-               "; Spirit Pursuit: the cooldown (from when the spirit is gone); how long it stays, its speed and how far it can be sent;\n"
-               "; within spirit_sight m of it enemies are marked for the squad, and it shoots the nearest it sees within spirit_range m\n"
-               "; every spirit_every s (a blast of spirit_damage over spirit_radius m: from the next start of the game).\n"
-               "s1_cooldown = %g\nspirit_seconds = %g\nspirit_speed = %g\nspirit_reach = %g\nspirit_sight = %g\nspirit_range = %g\nspirit_every = %g\nspirit_damage = %d\nspirit_radius = %g\n"
-               "; Piercing Hex: a bolt that flies hex_reach m at hex_speed m/s through walls and bursts within hex_touch m of an enemy.\n"
-               "; The first burst deals hex_damage1 and slows (hex_slow: how strongly), the second, hex_delay s later, hex_damage2 with\n"
-               "; armour penetration hex_ap (damage, hex_ap and hex_radius: from the next start of the game).\n"
-               "s2_cooldown = %g\nhex_reach = %g\nhex_speed = %g\nhex_touch = %g\nhex_radius = %g\nhex_slow = %g\nhex_delay = %g\nhex_damage1 = %d\nhex_damage2 = %d\nhex_ap = %d\n"
+               "; Spirit Pursuit: the cooldown (from when the spirit is gone); how long it stays, its speed and how far from her it turns\n"
+               "; back; within spirit_sight m of it enemies are marked for the squad, and it spits at the nearest it sees within\n"
+               "; spirit_range m every spirit_every s, a small fireball that flies fire_speed m/s (spirit_damage over spirit_radius m: from\n"
+               "; the next start of the game).\n"
+               "s1_cooldown = %g\nspirit_seconds = %g\nspirit_speed = %g\nspirit_reach = %g\nspirit_sight = %g\nspirit_range = %g\nspirit_every = %g\nspirit_damage = %d\nspirit_radius = %g\nfire_speed = %g\n"
+               "; Piercing Hex: the spirit throws a great fireball at what she aims at within hex_reach m, at hex_speed m/s, through walls. It\n"
+               "; bursts within hex_touch m of an enemy for hex_damage and leaves a sphere of hex_radius m that burns for zone_seconds s:\n"
+               "; zone_damage every zone_every s, and a slow (hex_slow: how strongly). hex_ap is the armour penetration of both (damage,\n"
+               "; hex_ap and hex_radius: from the next start of the game).\n"
+               "s2_cooldown = %g\nhex_reach = %g\nhex_speed = %g\nhex_touch = %g\nhex_radius = %g\nhex_slow = %g\nhex_damage = %d\nzone_seconds = %g\nzone_every = %g\nzone_damage = %d\nhex_ap = %d\n"
                "; Shadow Hunt: hunt_count spirits after the heaviest enemies within hunt_range m, for hunt_seconds s at hunt_speed m/s. Each\n"
                "; burst deals hunt_damage with armour penetration hunt_ap over hunt_radius m (from the next start of the game), and what it\n"
                "; reaches loses track of the squad for hunt_daze s. With too few enemies near, the rest wait hunt_wait s for more.\n"
@@ -109,8 +112,8 @@ static __attribute__((unused)) void DefaultIni(FILE* f)
                "; How big her spirits look.\nwisp_size = %g\n"
                "; Her body: times a Helldiver's health and sprint.\nhp_mult = %g\nstamina_mult = %g\n",
             VERSION, s_keys[0].label, s_keys[1].label, s_keys[2].label, s_keys[3].label[0] ? s_keys[3].label : "Space", s_leaveVault, (double)s_jumpHeight, (double)s_jumpHeight2, (double)s_jumpHeight3, (double)s_jumpRecharge, (double)s_airSpeed,
-            (double)s_s1Cd, (double)s_spiritSeconds, (double)s_spiritSpeed, (double)s_spiritReach, (double)s_spiritSight, (double)s_spiritRange, (double)s_spiritEvery, s_spiritDamage, (double)s_spiritRadius,
-            (double)s_s2Cd, (double)s_hexReach, (double)s_hexSpeed, (double)s_hexTouch, (double)s_hexRadius, (double)s_hexSlow, (double)s_hexDelay, s_hexDamage1, s_hexDamage2, s_hexAp,
+            (double)s_s1Cd, (double)s_spiritSeconds, (double)s_spiritSpeed, (double)s_spiritReach, (double)s_spiritSight, (double)s_spiritRange, (double)s_spiritEvery, s_spiritDamage, (double)s_spiritRadius, (double)s_fireSpeed,
+            (double)s_s2Cd, (double)s_hexReach, (double)s_hexSpeed, (double)s_hexTouch, (double)s_hexRadius, (double)s_hexSlow, s_hexDamage, (double)s_zoneSeconds, (double)s_zoneEvery, s_zoneDamage, s_hexAp,
             (double)s_s3Cd, s_huntCount, (double)s_huntRange, (double)s_huntSpeed, (double)s_huntSeconds, (double)s_huntRadius, (double)s_huntDaze, (double)s_huntWait, s_huntDamage, s_huntAp,
             s_gunDamage, s_gunDurable, s_gunAp, s_gunMagazine, s_gunRpm, (double)s_wispSize, (double)s_hpMult, (double)s_staminaMult);
 }
@@ -144,7 +147,7 @@ static void DamageTaken(HfDamagePreEvent* e, HfDamageEvent* d, uint32_t me)
 static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfSpawnEvent* s = (const HfSpawnEvent*)info;
-    if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); return; }
+    if (s->resource != AVATAR) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); else if (FriendRes(s->resource)) PalAdd(s->entity); return; }
     DiverAdd(s->entity);
     if (!s->authority) return;
     g_spawnEntity[g_spawnNext % 8] = s->entity;
@@ -181,7 +184,7 @@ static void Reset(const char* why)
     memset(g_jumps, 0, sizeof g_jumps);
     g_shots = g_hunted = g_dazes = g_blasts = g_spared = g_lands = 0;
     g_lastTarget = 0;
-    if (!start) memset(g_diver, 0, sizeof g_diver);
+    if (!start) { memset(g_diver, 0, sizeof g_diver); memset(g_pal, 0, sizeof g_pal); }
     SkillsForget();
     WispForget();
     JumpForget();
@@ -332,7 +335,7 @@ static void Tick(HfMod* mod, float dt, void* user)
 /* ---- options ------------------------------------------------------------------------------------------------------- */
 static const KbOption kOptions[] = {
     {"s1_cooldown", &s_s1Cd, NULL}, {"spirit_seconds", &s_spiritSeconds, NULL}, {"spirit_every", &s_spiritEvery, NULL}, {"spirit_sight", &s_spiritSight, NULL},
-    {"s2_cooldown", &s_s2Cd, NULL}, {"hex_reach", &s_hexReach, NULL}, {"hex_delay", &s_hexDelay, NULL},
+    {"s2_cooldown", &s_s2Cd, NULL}, {"hex_reach", &s_hexReach, NULL}, {"zone_seconds", &s_zoneSeconds, NULL},
     {"s3_cooldown", &s_s3Cd, NULL}, {"hunt_count", NULL, &s_huntCount}, {"hunt_daze", &s_huntDaze, NULL},
     {"jump_height", &s_jumpHeight, NULL}, {"jump_height3", &s_jumpHeight3, NULL}, {"jump_recharge", &s_jumpRecharge, NULL},
     {"hp_mult", &s_hpMult, NULL}, {"stamina_mult", &s_staminaMult, NULL},
@@ -343,10 +346,10 @@ HF_MOD_EXPORT int nora_option_set(const char* name, double value) { return Optio
 #include "kit_options.h"   /* kOpRows: the options screen's rows (kitbase/kb_options.h) */
 #include "kit_icon.h"      /* kOpIcon, KB_OP_ACCENT */
 static const KbOpSkill kSkills[] = {
-    {0, "SPIRIT PURSUIT", "A spirit flies to where she aims and stays {spirit_seconds} s. Enemies within {spirit_sight} m of it are marked for the squad, and "
-        "it shoots the nearest one it sees every {spirit_every} s. Press again to send it somewhere else. Cooldown {s1_cooldown} s once it is gone.", NULL},
-    {1, "PIERCING HEX", "A bolt that flies {hex_reach} m through walls and bursts on the first enemy, at the end of its way, or when she presses the key "
-        "again. The burst slows; {hex_delay} s later it bursts a second time, far harder. Cooldown {s2_cooldown} s.", NULL},
+    {0, "SPIRIT PURSUIT", "A spirit glides straight ahead for {spirit_seconds} s and bounces off walls and steep ground. Enemies within {spirit_sight} m of it are "
+        "marked for the squad, and it spits a small fireball at the nearest one every {spirit_every} s. Press again to turn it. Cooldown {s1_cooldown} s once it is gone.", NULL},
+    {1, "PIERCING HEX", "The spirit throws a great fireball at what she aims at, through walls; without a spirit she throws it herself. It bursts on an "
+        "enemy, at the end of its way, or at her key, and leaves a sphere that burns and slows for {zone_seconds} s. Cooldown {s2_cooldown} s.", NULL},
     {2, "SHADOW HUNT", "Up to {hunt_count} spirits go after the heaviest enemies within {hunt_range} m and burst on them. What a burst reaches loses track "
         "of the squad for {hunt_daze} s. With too few enemies near, the rest wait for more. Cooldown {s3_cooldown} s.", NULL},
     {3, "VOID STEP", "She jumps, and up to twice more in the air, the way you hold. The third jump takes a charge that fills in {jump_recharge} s. Her "

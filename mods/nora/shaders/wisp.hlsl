@@ -1,5 +1,5 @@
 // One of her spirits: a dark heart with a burning rim, a slit of light for an eye, and flames that lick upward and trail. k says which: 0.1 the calm
-// one she sends to watch, 0.5 a hunter (rose, restless), 0.9 the hex's bolt (sharp, a star).
+// one she sends to watch, 0.5 a hunter (rose, restless), 0.9 a ball of fire (the great one she throws and the small ones a spirit spits).
 #include "nora_math.hlsli"
 
 Out main(In i)
@@ -23,14 +23,16 @@ Out main(In i)
     e.x = lerp(e.x, abs(e.x) - 0.10, angry);
     e = Turn(e, angry * 0.5);
     float eye = exp(-(e.x * e.x * lerp(160.0, 90.0, angry) + e.y * e.y * 900.0)) * step(0.06, frac(t * 0.23 + 0.5));
-    // the bolt: four long points
-    float2 s = abs(Turn(p, t * 4.0));
-    float star = saturate(0.030 / (s.x * s.y * 14.0 + 0.012) - 0.15) * (1.0 - smoothstep(0.1, 0.85, rad));
+    // a ball of fire: a white heart, a boiling skin and tongues that lick up off it
+    float boil = Noise(p * 4.5 + float2(2.0, -t * 5.0)) * 0.6 + Noise(p * 10.0 + float2(5.0, -t * 9.0)) * 0.4;
+    float ball = length(float2(p.x, p.y > 0.0 ? p.y * 0.72 : p.y)) - 0.40 - (boil - 0.5) * lerp(0.16, 0.42, saturate(p.y + 0.3));
+    float skin = 1.0 - smoothstep(-0.10, 0.03, ball), hot = 1.0 - smoothstep(-0.42, -0.12, ball), halo = exp(-max(ball, 0.0) * 8.0);
     float3 scene = hf_scene(hf_bend(i, hf_screen(i), p * 0.02 * glow * edge));
     float light = clamp(Luma(scene), 0.15, 2.0), power = 3.0 + light * 2.0;
     float3 c = lerp(scene, float3(0.015, 0.0, 0.04) * light, heart * 0.92 * (1.0 - sharp) * edge);
-    c += hue * power * (rim * 1.7 + glow * glow * 0.55) * (1.0 - sharp * 0.6) * edge;
+    c += hue * power * (rim * 1.7 + glow * glow * 0.55) * (1.0 - sharp) * edge;
     c += lerp(PALE, float3(1.0, 0.8, 0.9), angry) * power * 2.4 * eye * (1.0 - sharp) * edge;
-    c += (hue * star * 1.6 + float3(1.0, 1.0, 1.0) * exp(-rad * rad * 60.0) * 2.0) * power * sharp * edge;
+    c = lerp(c, scene * 0.5, skin * sharp * edge * 0.8);
+    c += (VIOLET * (skin * (0.8 + boil * 1.2) + halo * halo * 0.7) + ROSE * skin * boil * 0.6 + PALE * hot * (0.7 + boil) * 1.5) * power * sharp * edge;
     return Show(i, scene, c);
 }

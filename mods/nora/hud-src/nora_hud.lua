@@ -399,7 +399,7 @@ local function ability(d, i, x, y, size, alpha)
     local tx = x + size + 10 * s
     local nsize = math.max(17 * s, size * 0.36)
     heavy(d, NAMES[i], tx, y + size * 0.02, nsize, 'title', ready and rgba(TEXT, a) or rgba(MUTED, a))
-    local label = on and (i == 1 and 'SEND IT ELSEWHERE' or i == 2 and 'BURST NOW' or 'HUNTING') or X.labels[i] or ffi.string(state.key_label[i - 1])
+    local label = on and (i == 1 and 'TURN IT' or i == 2 and 'BURST NOW' or 'HUNTING') or X.labels[i] or ffi.string(state.key_label[i - 1])
     local ksize = math.max(18 * s, size * 0.4)
     heavy(d, label, tx, y + size * 0.5, ksize, 'title', ready and rgba(YELLOW, a) or rgba(MUTED, a))
     if left > 0.05 and not passive then
@@ -457,11 +457,11 @@ end
 local OPTIONS = {
     {'s1_cooldown', 'slider', 'Spirit Pursuit: Cooldown', 0, 120, 1, 'Seconds before another spirit can be called, from when the last one is gone.', true},
     {'spirit_seconds', 'slider', 'Spirit Pursuit: Duration', 5, 120, 1, 'Seconds the spirit stays.'},
-    {'spirit_every', 'slider', 'Spirit Pursuit: Shot Interval', 0.5, 10, 0.5, 'Seconds between its shots.'},
+    {'spirit_every', 'slider', 'Spirit Pursuit: Shot Interval', 0.5, 10, 0.5, 'Seconds between the small fireballs it spits.'},
     {'spirit_sight', 'slider', 'Spirit Pursuit: Sight', 5, 100, 1, 'Metres around the spirit within which enemies are marked for the squad.'},
     {'s2_cooldown', 'slider', 'Piercing Hex: Cooldown', 0, 120, 1, 'Seconds before Piercing Hex can be used again.', true},
-    {'hex_reach', 'slider', 'Piercing Hex: Reach', 10, 100, 1, 'How far the bolt flies (metres).'},
-    {'hex_delay', 'slider', 'Piercing Hex: Second Burst', 0.5, 6, 0.1, 'Seconds from the first burst to the second.'},
+    {'hex_reach', 'slider', 'Piercing Hex: Reach', 10, 100, 1, 'How far away the fireball can be aimed (metres).'},
+    {'zone_seconds', 'slider', 'Piercing Hex: Burning', 0, 20, 0.5, 'Seconds the burning sphere stays.'},
     {'s3_cooldown', 'slider', 'Shadow Hunt: Cooldown', 0, 300, 5, 'Seconds before Shadow Hunt can be used again.', true},
     {'hunt_count', 'slider', 'Shadow Hunt: Spirits', 1, 20, 1, 'How many spirits hunt.'},
     {'hunt_daze', 'slider', 'Shadow Hunt: Lost Track', 0, 20, 0.5, 'Seconds an enemy a burst reaches loses track of the squad.'},

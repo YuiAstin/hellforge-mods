@@ -5,13 +5,13 @@ spirit by hand (her Awakening 3) comes later; Shadow Hunt goes up to 8, since 5 
 
 | Strinova | Here |
 |---|---|
-| Active: a spirit (5 s, 25 s cooldown; 40 s when awakened) that shows enemies within 35 m and shoots within 15 m every 3 s, 4 m blasts | **Spirit Pursuit (Z)**: the 40 s one. Z again sends it elsewhere. The cooldown starts when it is gone |
-| Tactical: a bolt through cover, 60 m at 30 m/s, 6 m burst with a slow, a second harder burst 2 s later | **Piercing Hex (X)**: the same; X again bursts it early |
+| Active: a spirit that flies straight on and bounces off walls and terrain "like air hockey", and spits small fire (Yui, who plays her) | **Spirit Pursuit (Z)**: 40 s; a puck on a table: chest height over gentle ground, off walls, columns and ground steeper than some 45 degrees, and off 60 m from her. A small fireball (150, 2.5 m) every 2 s at the nearest enemy within 20 m. Z again turns it to where she aims |
+| Tactical: makes the spirit throw a big fireball that leaves a sphere of harm | **Piercing Hex (X)**: from the spirit to what she aims at, through walls; without a spirit she throws it herself (our choice). A burst of 300 over 6 m, then 60 twice a second for 6 s and a slow; X again bursts it early |
 | Ultimate: one decoy per enemy within 50 m, 15 s, that dashes at 6 m and bursts over 5 m; 4 s of limited perception; with nobody near, 9.5 s in which they come as enemies do | **Shadow Hunt (C)**: up to 8 on the heaviest enemies. What a burst reaches loses track of every Helldiver for 4 s |
 | Passive: a third jump, about 2 m, on a charge (16.66 % a second) | **Void Step (Space)**: three jumps, the third on a charge of 6 s |
 | Yuhui, her submachine gun | A copy of the SMG-37 Defender in the armory, with the Defender's model for now |
 
-Damage is new (hers is for players with 130 health): spirit 150, hex 100 then 600 (penetration 4), hunt 500 (penetration 3).
+Damage is new (hers is for players with 130 health); hex and sphere have penetration 4, hunt 500 with 3.
 
 ## How
 
@@ -20,6 +20,9 @@ Damage is new (hers is for players with 130 health): spirit 150, hex 100 then 60
   On Space, a ledge within 1.4 m ahead is left to the game's vault.
 - **Spirits** (`src/wisps.h`): no entities. The caster's machine flies them, the others are told once and fly a picture. Drawn on cards by
   this mod's shaders.
+- **The bounce** (`src/skills.h`, `FlyRay`): the raycast's hits hold the face's direction at +12 (place +0, distance +24). It passes leaves,
+  bodies, enemies, Helldivers and SEAF. The caster tells the others at each bounce and once a second.
+- **The sphere's ticks** are an explosion row of this mod's own with its particles (+0x38) taken out.
 - **Losing track** (`src/skills.h`, `Daze`): each frame the enemy's target and what it senses of a Helldiver are taken out of its own records
   (kb_stealth.h's layout). On the host only.
 - **Friends** are spared by place: a blast hit on a Helldiver or friend near one of her blasts within a second is cancelled, on every
@@ -33,6 +36,9 @@ Damage is new (hers is for players with 130 health): spirit 150, hex 100 then 60
 
 Jumps one to three with their landings, all three skills with their blasts, the hunt's eight spirits, Yuhui's record and numbers. Not checked:
 co-op, Yuhui in the hands, bugs and Illuminate.
+
+0.2.0 (2026-12-29, alone, in the Gehenna dungeon): bounces off walls and columns at the right angles, passes SEAF, spits, throws the fireball from
+where it is, the sphere's 12 ticks. Not checked: hills, sound, co-op.
 
 ## Not done
 

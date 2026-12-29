@@ -25,17 +25,8 @@
         },
         {
           "shader": "refract",
-          "name": "yui/nora/gather",
-          "dxbc": "shaders/gather.dxbc",
-          "mesh": {
-            "obj": "models/card.obj",
-            "yUp": true
-          }
-        },
-        {
-          "shader": "refract",
-          "name": "yui/nora/line",
-          "dxbc": "shaders/line.dxbc",
+          "name": "yui/nora/zone",
+          "dxbc": "shaders/zone.dxbc",
           "mesh": {
             "obj": "models/card.obj",
             "yUp": true

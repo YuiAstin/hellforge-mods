@@ -11,7 +11,7 @@
    "spirit_reach",
    "Spirit Pursuit",
    "Reach",
-   "How far away she can send it (metres)."
+   "How far from her the spirit turns back (metres)."
   ],
   [
    "spirit_range",
@@ -23,55 +23,67 @@
    "spirit_damage",
    "Spirit Pursuit",
    "Shot Damage",
-   "Damage of its shot."
+   "Damage of a small fireball."
   ],
   [
    "spirit_radius",
    "Spirit Pursuit",
    "Shot Radius",
-   "How wide its shot bursts (metres)."
+   "How wide a small fireball bursts (metres)."
+  ],
+  [
+   "fire_speed",
+   "Spirit Pursuit",
+   "Shot Speed",
+   "How fast a small fireball flies (metres a second)."
   ],
   [
    "hex_speed",
    "Piercing Hex",
    "Speed",
-   "How fast the bolt flies (metres a second)."
+   "How fast the fireball flies (metres a second)."
   ],
   [
    "hex_touch",
    "Piercing Hex",
    "Touch",
-   "How near an enemy the bolt has to pass to burst (metres)."
+   "How near an enemy the fireball has to pass to burst (metres)."
   ],
   [
    "hex_radius",
    "Piercing Hex",
    "Radius",
-   "How wide both bursts are (metres)."
+   "How wide the burst and the burning sphere are (metres)."
   ],
   [
    "hex_slow",
    "Piercing Hex",
    "Slow Strength",
-   "How strongly the first burst slows."
+   "How strongly the burning sphere slows."
   ],
   [
-   "hex_damage1",
+   "hex_damage",
    "Piercing Hex",
-   "First Burst Damage",
-   "Damage of the first burst."
+   "Burst Damage",
+   "Damage of the fireball where it bursts."
   ],
   [
-   "hex_damage2",
+   "zone_damage",
    "Piercing Hex",
-   "Second Burst Damage",
-   "Damage of the second burst at its middle."
+   "Burning Damage",
+   "Damage of each tick of the burning sphere."
+  ],
+  [
+   "zone_every",
+   "Piercing Hex",
+   "Burning Tick",
+   "Seconds between two ticks of the burning sphere."
   ],
   [
    "hex_ap",
    "Piercing Hex",
    "Armour Penetration",
-   "What armour the second burst goes through (3 medium, 4 heavy)."
+   "What armour the burst and the burning go through (3 medium, 4 heavy)."
   ],
   [
    "hunt_range",
@@ -175,8 +187,8 @@
   "spirit_damage": "restart",
   "spirit_radius": "restart",
   "hex_radius": "restart",
-  "hex_damage1": "restart",
-  "hex_damage2": "restart",
+  "hex_damage": "restart",
+  "zone_damage": "restart",
   "hex_ap": "restart",
   "hunt_radius": "restart",
   "hunt_damage": "restart",
