@@ -42,6 +42,8 @@ inventory record (InventoryManager, 0x30 bytes): +0 primary, +4 secondary, +8 su
 - **Support weapon.** A medic runs behaviour 617, a specialist 618. Only 618's options (0x422650, table 0x2128550) have action **2331**
   (0x11187C0: slot 3 in hand, one shot, the weapon dropped, slot 1 back), so a medic never uses slot 3 by itself. With slot 3 put in its hands by
   `SwitchWeapon(inventory, entity, 3)` its ordinary fire action shoots it and its own reload refills it (Anti-Materiel Rifle, about 4 s).
+  **That call only changes which slot is used: the gun stays on the back.** The model moves with `game.dll+0x8C0E90 ([game+0x3326DC0], gun, 0 in
+  hand / 1 put away, 0.0f)` for each gun (state at its record +0x10). Neither call reaches the other machines.
   Its grenade throw puts slot 1 back. Seen firing from slot 3: Anti-Materiel Rifle, MG-43, GL-21. Not the Railgun (a charge weapon). The Laser
   Cannon was held in hand; whether it fired could not be told (a beam makes no ProjectileFire).
 - **Enemy class:** `HealthSettings` +0x28: Scout Raider 0, Hulk 2; 1 and 3 seen on others. The specialist's rule asks for 2.

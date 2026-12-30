@@ -76,6 +76,7 @@
 #define F_CREED 1u
 #define F_FIELD 2u
 #define F_PROTECT 4u   /* charged */
+#define F_SUPPORT 8u   /* shared only: her support weapon is in her hands */
 
 /* settings (shining.ini beside the mod, read at game start) */
 static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 20, s_creedCd = 42;
@@ -385,7 +386,8 @@ static void OnShare(HfMod* mod, const HfEventInfo* info, void* user)
     if (s->key == MAGIC_R) { uint32_t r[3]; if (s->bytes == sizeof r) { memcpy(r, s->value, sizeof r); if (r[0] == MAGIC_R) atomic_store(&g_boxFor, r[1]); } return; }
     if (s->key != MAGIC_S || g_mine) return;
     if (s->bytes == sizeof w) memcpy(w, s->value, sizeof w);
-    atomic_store(&g_flags, w[0] == MAGIC_S ? w[1] : 0);
+    atomic_store(&g_flags, w[0] == MAGIC_S ? w[1] & ~F_SUPPORT : 0);
+    atomic_store(&g_arHeld, w[0] == MAGIC_S && (w[1] & F_SUPPORT) ? 3 : 1);
 }
 /* The game's seats (Koleda's "Let's Go For a Spin!", from Seat Probe and Yui's private dump: offsets only): the seater
  * manager [game+0x3326D78] (hash +0x20, 64-byte entries at [+0x48]: +0 the seat collection, +0x10 the seat), the seat
@@ -937,7 +939,7 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
      * only the pod's cargo, and the one who walks takes her place in the next frame (PodFrame) */
     if (g_podUntil > 0 && s->authority) { g_podCargoE = s->entity; return; }
     if (atomic_load(&g_she) != s->entity) Fresh();
-    ArArrived(s->entity);
+    ArArrived(s->entity, s->authority != 0);
     atomic_store(&g_she, s->entity);
     if (s->authority) g_mine = 1;
     Log("Shining spawned here: entity %u, %s", s->entity, s->authority ? "this machine walks her" : "another machine walks her");
@@ -1247,6 +1249,7 @@ static void SkillsFrame(void)
     }
     uint32_t flags = (g_now < g_creedUntil ? F_CREED : 0) | (g_now < g_fieldUntil ? F_FIELD : 0) | (Has(2) && g_now >= g_protectReady ? F_PROTECT : 0);
     atomic_store(&g_flags, flags);
+    if (atomic_load(&g_arHeld) == 3) flags |= F_SUPPORT;
     if (flags != g_flagsShared && hf->share_set)
     {
         uint32_t w[2] = {MAGIC_S, flags};

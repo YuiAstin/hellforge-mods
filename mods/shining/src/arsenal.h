@@ -221,8 +221,33 @@ static uint32_t ArClass(uint32_t e)
     return s && ReadAt((uintptr_t)s + 0x28, &v, 4) ? v : 0;
 }
 static int g_arWield;       /* the test word "wield <slot>": that slot now, 0 hers to choose */
+/* A gun in her hands or on her back. SwitchWeapon only says which slot is used; the model stays where it was (Yui: "the
+ * weapon stay on her back"). The game's own changes for a SEAF (0x11187C0, 0x11A7900) follow it with
+ * game.dll+0x8C0E90 (the equipment, [game+0x3326DC0], the gun, 0 in hand / 1 put away, 0.0): its draw or holster move and
+ * the gun fixed to the hand or the back. The state is at the gun's record +0x10 (map +0x20, 0x30 bytes each at +0x40). */
+static int g_arEquipOk;
+static int g_arMine;                /* this machine walks her */
+static atomic_int g_arHeld = 1;     /* the slot she fights with, 1 or 3: hers here, the host's on a joined machine */
+static int ArEquipState(uint32_t item)
+{
+    uintptr_t m = Pointer(game + 0x3326DC0), recs;
+    uint32_t i, state;
+    if (!item || item >= 0x40000000 || !m || !Lookup(m + 0x20, item, 65536, &i) || i >= 65536 || !(recs = Pointer(m + 0x40)) || !ReadAt(recs + 0x30ull * i + 0x10, &state, 4)) return -1;
+    return (int)state;
+}
+static int ArEquip(uint32_t item, uint32_t state)
+{
+    uintptr_t m = Pointer(game + 0x3326DC0);
+    if (!g_arEquipOk || !m || ArEquipState(item) < 0) return 0;
+    ((void (*)(uintptr_t, uint32_t, uint32_t, float))(game + 0x8C0E90))(m, item, state, 0.0f);
+    return 1;
+}
+static int32_t ArHealth(uint32_t e) { int32_t h = 0; uintptr_t r = ArHealthRec(e); return r && ReadAt(r + 20, &h, 4) ? h : -1; }
 static void ArSupport(uint32_t she, double now)
 {
+    static uint32_t swapTo, shotAt;     /* a change under way: the slot, taken once the other gun is put away */
+    static int32_t shotHealth;
+    static double swapAt, handsAt;
     static double at, since;
     static uint32_t last, lastTarget, had;
     static int32_t lastRounds = -99;
@@ -237,7 +262,7 @@ static void ArSupport(uint32_t she, double now)
     void* im = hf_global_InventoryManager(self);
     uint32_t item[4], sel;
     if (!inv || !sw || !im || !ArAlive(she) || !ReadAt(inv, item, 16) || !ReadAt(inv + 0x1C, &sel, 4)) return;
-    if (she != had) { had = she; last = 0; since = now; emptyAt = 0; spent = 0; loaded = 0; Log("her inventory: primary %u, secondary %u, support %u, backpack %u; slot %u in hand", item[0], item[1], item[2], item[3], sel); }
+    if (she != had) { had = she; last = 0; since = now; emptyAt = 0; spent = 0; loaded = 0; swapTo = 0; shotAt = 0; handsAt = now + 2; Log("her inventory: primary %u, secondary %u, support %u, backpack %u; slot %u in hand; primary %d, support %d (0 in hand, 1 put away)", item[0], item[1], item[2], item[3], sel, ArEquipState(item[0]), ArEquipState(item[2])); }
     uint32_t target = ArTargetOf(she), kind = ArClass(target);
     int carries = item[2] && item[2] != UINT32_MAX && item[2] < 0x40000000;
     int32_t left = carries && rounds && weapons ? rounds(weapons, item[2]) : -1;
@@ -247,12 +272,45 @@ static void ArSupport(uint32_t she, double now)
     else if (!spent && now - emptyAt > 9) { spent = 1; Log("her support weapon is empty and does not reload: her primary from here on"); }
     if (sel != last) since = now;
     if (sel != last || (carries && left != lastRounds && sel == 3)) { Log("in her hands: slot %u (support weapon: %d rounds)", sel, left); last = sel; lastRounds = left; }
-    uint32_t want = g_arWield ? (uint32_t)g_arWield : carries && !spent && target && kind >= 1 && kind <= 8 && ArAlive(target) ? 3u : 1u;
-    if (sel == 2 || (sel != 1 && sel != 3) || want == sel || (want == 3 && !carries)) { if (want == sel) since = now; return; }
+    if (shotAt && (target != shotAt || sel != 3))   /* a beam or flame counts no rounds: what the fight did to her target */
+    {
+        Log("with her support weapon in hand: target %u went from %d to %d health", shotAt, shotHealth, ArHealth(shotAt));
+        shotAt = 0;
+    }
+    if (!shotAt && sel == 3 && target) { shotAt = target; shotHealth = ArHealth(target); }
+    if (swapTo)
+    {
+        if (sel != 1 && sel != 3) { swapTo = 0; return; }     /* she stims: the game has her hands */
+        if (now < swapAt) return;
+        if (swapTo != sel) sw(im, she, swapTo);
+        int ok = ArEquip(item[swapTo == 3 ? 2 : 0], 0);
+        Log("she takes slot %u in hand (target %u, class %u, %d rounds in the support weapon): %s", swapTo, target, kind, left, ok ? "drawn" : "the model was not moved");
+        since = now;
+        handsAt = now + 1.2;
+        swapTo = 0;
+        return;
+    }
+    if ((sel == 1 || sel == 3) && carries && now >= handsAt)   /* what the game's own moves (a grenade, a dart) left behind */
+    {
+        uint32_t used = item[sel == 3 ? 2 : 0], other = item[sel == 3 ? 0 : 2];
+        int o = ArEquipState(other), u = sel == 3 ? ArEquipState(used) : 0;
+        if (o == 0 || u == 1)
+        {
+            if (o == 0) ArEquip(other, 1);
+            if (u == 1) ArEquip(used, 0);
+            Log("her hands put right: slot %u used, its gun was %d, the other %d", sel, u, o);
+        }
+        handsAt = now + 1.2;
+    }
+    if (sel == 2) handsAt = now + 1.2;
+    uint32_t want = g_arWield ? (uint32_t)g_arWield : !g_arMine ? (uint32_t)atomic_load(&g_arHeld) : carries && !spent && target && kind >= 1 && kind <= 8 && ArAlive(target) ? 3u : 1u;
+    if (sel == 2 || (sel != 1 && sel != 3) || want == sel || (want == 3 && !carries)) { if (want == sel) { since = now; if (g_arMine) atomic_store(&g_arHeld, (int)sel); } return; }
     if (now - since < (want == 3 ? 0.7 : 1.5)) return;      /* no flicker between the two */
     since = now;
-    sw(im, she, want);
-    Log("she takes slot %u in hand (target %u, class %u, %d rounds in the support weapon)", want, target, kind, left);
+    if (g_arMine) atomic_store(&g_arHeld, (int)want);
+    ArEquip(item[sel == 3 ? 2 : 0], 1);
+    swapTo = want;
+    swapAt = now + 0.5;
 }
 static void ArFireDetour(void* p, uint32_t weapon, uint8_t r8, uint64_t r9, uint32_t s5, uint32_t type, uint64_t s7, uint32_t s8, float s9, float s10, float s11)
 {
@@ -383,14 +441,18 @@ static void ArInstall(void)
         { Log("her loadout: the guards could not be set: her own gun stays"); return; }
     if (!hf->code_matches(game + 0x650B90, "48 89 5C 24 20 55 56 57 41 55 41 56 48 83 EC 20 4C 8B EA 4C 8B C9 45 84 C0 74 5B 48 8B 0A") || hf->hook(self, game + 0x650B90, (void*)ArShieldOnDetour, (void**)&s_arShieldOn))
         Log("her loadout: a Shield Generator Pack will not work on her (the game's code is not the reviewed one)");
+    g_arEquipOk = hf->code_matches(game + 0x8C0E90, "4C 8B DC 53 55 57 48 81 EC E0 00 00 00 45 0F 29 43 B8 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 90 00 00 00");
+    if (!g_arEquipOk) Log("her loadout: a changed gun stays on her back (the game's code is not the reviewed one)");
     if (hf_hook_ProjectileFire(self, ArFireDetour, &s_arFire, 0)) Log("her loadout: her shots are not counted (ProjectileFire could not be hooked)");
     g_arOn = 1;
     Log("her loadout: on (%d guns known)", GUNS);
 }
 /* She has come (called as she spawns, ahead of her things) */
-static void ArArrived(uint32_t she)
+static void ArArrived(uint32_t she, int mine)
 {
     g_arShe = she;
+    g_arMine = mine;
+    if (mine) atomic_store(&g_arHeld, 1);
     g_arDrone = 0;
     g_arDeposit = 0;
     g_arShield = 0;
