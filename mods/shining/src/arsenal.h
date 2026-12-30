@@ -9,8 +9,11 @@
 #ifndef ARSENAL_H
 #define ARSENAL_H
 #include "guns.h"
-static int i_primary = -1;      /* shining.ini primary: -1 her own SMG, else the gun's number in guns.h */
-static int g_arOn, g_arWritten = -2;
+static int i_primary = -1;
+static int i_support = -1;      /* the same, for her support slot (+0x10) */
+static int i_pack;              /* her backpack (+0x20): 0 the medic's own, 1 Shield Generator Pack, 2 Supply Pack, 3 Guard Dog */
+static uint32_t g_arShots, g_arShotWeapon;      /* shining.ini primary: -1 her own SMG, else the gun's number in guns.h */
+static int g_arOn;
 static uintptr_t g_arExe;
 
 static uintptr_t ArHealthRec(uint32_t entity)
@@ -156,30 +159,54 @@ static void ArMissiles(uint32_t she)
         ms[slot].target = t;
     }
 }
-/* Her gun into her record, once its package is in memory: on the ship and in a mission, before her pod lands. The one
- * she spawns with is the one written by then; a change of the pick is for her next drop. */
+/* Her record's slots, read in the game (0.34.0's "inv" test): +0x00 primary (the medic's SMG), +0x08 secondary (her
+ * stim pistol), +0x10 support (the specialists' EAT), +0x18 grenade, +0x20 backpack (the medic's pack; a trooper's is 0).
+ * A slot gets its pick once the pick's package is in memory: on the ship and in a mission, before her pod lands. What
+ * she spawns with is what was written by then; a change is for her next drop. */
+static const uint64_t kArPacks[4] = {0, UINT64_C(0x12C8D71AC3897A5C), UINT64_C(0x4EF9A47109239A58), UINT64_C(0xDFC8B9519169B67A)};
+static const char* const kArPackName[4] = {"her own", "SH-32 Shield Generator Pack", "B-1 Supply Pack", "AX/AR-23 Guard Dog"};
+static HfFn_ProjectileFire s_arFire;
+static uint32_t g_arShe;
+static void ArFireDetour(void* p, uint32_t weapon, uint8_t r8, uint64_t r9, uint32_t s5, uint32_t type, uint64_t s7, uint32_t s8, float s9, float s10, float s11)
+{
+    uint32_t holder = 0;
+    if (g_arOn && g_arShe && weapon)
+    {
+        ((uint32_t* (*)(void*, uint32_t*, uint32_t))(game + 0x5896F0))(NULL, &holder, weapon);
+        if (holder == g_arShe) { g_arShots++; g_arShotWeapon = weapon; }
+    }
+    s_arFire(p, weapon, r8, r9, s5, type, s7, s8, s9, s10, s11);
+}
 static void ArTick(uint64_t her_resource, uint32_t she, int mission, double now)
 {
-    static uint64_t was;
-    static int have;
+    static uint64_t was[3];
+    static int have, written[3] = {-2, -2, -2};
+    static const int at[3] = {0x00, 0x10, 0x20};
+    static const char* const slot[3] = {"primary", "support", "backpack"};
+    static double sayAt, shotsAt;
+    static uint32_t shotsSaid;
     if (!g_arOn) return;
+    g_arShe = she;
     if (mission) ArMissiles(she);
-    int want = i_primary >= 0 && i_primary < GUNS && kGuns[i_primary].use ? i_primary : -1;
-    if (g_arWritten == -2 && want < 0) return;   /* her own gun, and nothing was ever written */
-    if (want == g_arWritten || (want >= 0 && !ArPackage(want))) return;
-    static double sayAt;
-    uint32_t n = 0, m = 0;
-    uintptr_t inv = hf->component_record("InventoryComponentData", her_resource, &n), medic = hf->component_record("InventoryComponentData", UINT64_C(0x14453B8FCB040099), &m);
-    if (!inv || n != 144 || inv == medic)
+    if (g_arShots != shotsSaid && now >= shotsAt) { shotsAt = now + 3; shotsSaid = g_arShots; Log("her loadout: she has fired %u rounds (weapon entity %u)", g_arShots, g_arShotWeapon); }
+    int want[3] = {i_primary >= 0 && i_primary < GUNS && kGuns[i_primary].use ? i_primary : -1, i_support >= 0 && i_support < GUNS ? i_support : -1, i_pack > 0 && i_pack < 4 ? i_pack : -1};
+    for (int k = 0; k < 3; k++)
     {
-        if (now >= sayAt) { sayAt = now + 20; Log("her loadout: her own inventory record is not there yet (%llx, %u; the medic's %llx)", (unsigned long long)inv, n, (unsigned long long)medic); }
-        return;
+        if (want[k] == written[k] || (written[k] == -2 && want[k] < 0)) continue;
+        if (want[k] >= 0 && !(k < 2 ? ArPackage(want[k]) : KbLoadFor(kArPacks[want[k]]) == HF_PACKAGE_RESIDENT)) continue;
+        uint32_t n = 0, m = 0;
+        uintptr_t inv = hf->component_record("InventoryComponentData", her_resource, &n), medic = hf->component_record("InventoryComponentData", UINT64_C(0x14453B8FCB040099), &m);
+        if (!inv || n != 144 || inv == medic)
+        {
+            if (now >= sayAt) { sayAt = now + 20; Log("her loadout: her own inventory record is not there yet (%llx, %u; the medic's %llx)", (unsigned long long)inv, n, (unsigned long long)medic); }
+            return;
+        }
+        if (!have) { if (!ReadAt(inv, &was[0], 8) || !ReadAt(inv + 0x10, &was[1], 8) || !ReadAt(inv + 0x20, &was[2], 8)) return; have = 1; }
+        uint64_t res = want[k] < 0 ? was[k] : k < 2 ? kGuns[want[k]].resource : kArPacks[want[k]];
+        if (hf->write(inv + (uintptr_t)at[k], &res, 8)) continue;
+        written[k] = want[k];
+        Log("her loadout: %s %s (%016llx), for her next drop", slot[k], want[k] < 0 ? "her own" : k < 2 ? kGuns[want[k]].name : kArPackName[want[k]], (unsigned long long)res);
     }
-    if (!have) { if (!ReadAt(inv, &was, 8)) return; have = 1; }
-    uint64_t gun = want >= 0 ? kGuns[want].resource : was;
-    if (hf->write(inv, &gun, 8)) return;
-    g_arWritten = want;
-    Log("her loadout: primary %s (%016llx), for her next drop", want >= 0 ? kGuns[want].name : "her own", (unsigned long long)gun);
 }
 static void ArInstall(void)
 {
@@ -192,6 +219,7 @@ static void ArInstall(void)
     if (hf->hook(self, game + 0x11B13A0, (void*)ArFlagDetour, (void**)&s_arFlag) || hf->hook(self, game + 0x11B11F0, (void*)ArUnflagDetour, (void**)&s_arUnflag) ||
         hf->hook(self, game + 0x109E6C0, (void*)ArTotalDetour, (void**)&s_arTotal) || hf->hook(self, game + 0x506FE0, (void*)ArLockDetour, (void**)&s_arLock))
         { Log("her loadout: the guards could not be set: her own gun stays"); return; }
+    if (hf_hook_ProjectileFire(self, ArFireDetour, &s_arFire, 0)) Log("her loadout: her shots are not counted (ProjectileFire could not be hooked)");
     g_arOn = 1;
     Log("her loadout: on (%d guns known)", GUNS);
 }

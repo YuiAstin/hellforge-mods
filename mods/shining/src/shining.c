@@ -61,11 +61,11 @@
 #define BUILD "25480438"
 #define VERSION "0.34.0"
 #include "kitbase/kb_core.h"
-#include "arsenal.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
 #include "kitbase/kb_spawn.h"
+#include "arsenal.h"
 #include "kitbase/kb_wallet.h"
 
 #define MEDIC UINT64_C(0x14453B8FCB040099)
@@ -81,6 +81,8 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
+static int g_foeAsk;
+static uint32_t g_testFoe[12];
 static int g_somOffset;   /* test file "mapoff <m>": her map marker drawn that far east of her, to see it apart from the Helldiver's */
 static int i_hud = 1, i_mapIcon = 1;   /* her panel on the HUD and her marker on the map (hud.h) */
 static float s_ledgerHidden = 1;   /* wbpay.h */
@@ -208,7 +210,7 @@ static void LoadSettings(void)
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
         {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_release", &s_bunkerRelease, 0, 0, 2}, {"bunker_ai_pause", &s_bunkerAiPause, 0, 0, 1}, {"bunker_walk", &s_bunkerWalk, 0, 1, 60}, {"bunker_face", &s_bunkerFace, 0, -180, 180}, {"bunker_hold", &s_bunkerHold, 0, 0, 120}, {"ledger_hidden", &s_ledgerHidden, 0, 0, 1}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 2}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
-        {"health", 0, &s_health, 50, 20000}, {"hud", 0, &i_hud, 0, 1}, {"primary", 0, &i_primary, -1, 200}, {"map_icon", 0, &i_mapIcon, 0, 1}, {"skill", 0, &s_skill, 1, 4}};
+        {"health", 0, &s_health, 50, 20000}, {"hud", 0, &i_hud, 0, 1}, {"primary", 0, &i_primary, -1, 200}, {"support", 0, &i_support, -1, 200}, {"backpack", 0, &i_pack, 0, 3}, {"map_icon", 0, &i_mapIcon, 0, 1}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
         if (sscanf(line, " %47[a-z_] = %f", key, &v) != 2) continue;
@@ -1349,6 +1351,28 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     g_fileDone = n;
     Log("file: %lld %s", n, word);
     if (!strcmp(word, "mapoff")) { g_somOffset = arg; return 0; }
+    if (!strcmp(word, "inv"))   /* the inventory records, for the loadout's research */
+    {
+        static const struct { const char* name; uint64_t res; } who[] = {{"her", 0}, {"medic", MEDIC}, {"specialist", UINT64_C(0xBFB5C88D557595D8)}, {"trooper", UINT64_C(0x75F7E96AF7DCD303)}, {"helldiver", AVATAR}};
+        for (int i = 0; i < 5; i++)
+        {
+            uint32_t n = 0;
+            uint8_t b[144];
+            char hex[144 * 2 + 40];
+            uintptr_t r = hf->component_record("InventoryComponentData", i ? who[i].res : g_res, &n);
+            if (!r || n != 144 || !ReadAt(r, b, 144)) { Log("inv %s: none (%u)", who[i].name, n); continue; }
+            for (int k = 0; k < 144; k += 48)
+            {
+                int o = 0;
+                for (int j = k; j < k + 48; j++) o += snprintf(hex + o, sizeof hex - (size_t)o, "%02x%s", b[j], (j & 7) == 7 ? " " : "");
+                Log("inv %s +%02x: %s", who[i].name, k, hex);
+            }
+        }
+        return 0;
+    }
+    if (!strcmp(word, "foe")) { g_foeAsk = arg > 0 && arg < 12 ? arg : 3; return 0; }   /* that many Scout Raiders 24 m in front of you */
+    if (!strcmp(word, "support")) { i_support = arg; Log("test: support %d", arg); return 0; }
+    if (!strcmp(word, "pack")) { i_pack = arg; Log("test: pack %d", arg); return 0; }
     if (!strcmp(word, "primary")) { i_primary = arg; Log("test: primary %d", arg); return 0; }   /* her gun for her next drop: a number in guns.h, -1 her own */
     return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : !strcmp(word, "clip") ? 26 : !strcmp(word, "ai") ? 27 : !strcmp(word, "field") ? 28 : !strcmp(word, "face") ? 29 : !strcmp(word, "yaw") ? 30 : !strcmp(word, "rot") ? 31 : 0;
 }
@@ -1513,6 +1537,36 @@ static void Tick(HfMod* mod, float dt, void* user)
             }
         }
         else if (atomic_load(&g_she) || g_call || g_podUntil) dropped = 1;
+    }
+    {
+        static int left;
+        float p[3], aim[3];
+        if (g_foeAsk) { left = g_foeAsk; g_foeAsk = 0; }
+        static double foeAt;
+        if (g_now >= foeAt && g_testFoe[0])
+        {
+            int up = 0, all = 0;
+            for (int i = 0; i < 12; i++) if (g_testFoe[i]) { all++; up += ArAlive(g_testFoe[i]); }
+            foeAt = g_now + 5;
+            Log("test: %d of %d foes alive", up, all);
+            if (!up) memset(g_testFoe, 0, sizeof g_testFoe);
+        }
+        if (left && g_inMission)
+        {
+            int st = KbLoadFor(HF_ENTITY_SCOUT_RAIDER);
+            if (!st) { Log("test: the foes' package was refused"); left = 0; }
+            else if (st == HF_PACKAGE_RESIDENT && PlayerPose(p, aim))
+            {
+                float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]), dx = n > 0.01f ? aim[0] / n : 1, dy = n > 0.01f ? aim[1] / n : 0;
+                for (int i = 0; i < left; i++)
+                {
+                    float at[3] = {p[0] + dx * 24 - dy * 3 * (i - left / 2), p[1] + dy * 24 + dx * 3 * (i - left / 2), p[2] + 0.5f};
+                    g_testFoe[i] = KbSpawnEntity(HF_ENTITY_SCOUT_RAIDER, at, "a test foe");
+                    Log("test: foe %d is entity %u", i, g_testFoe[i]);
+                }
+                left = 0;
+            }
+        }
     }
     if (ask == 1 && Role() != HF_SESSION_JOINER)
     {
