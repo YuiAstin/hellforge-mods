@@ -40,5 +40,8 @@ until nothing of 0.1 m gets out), the models, textures and `src/palace.h` by
 
 0.3.1: place 4 is the dungeon, place 410 an ordinary map; Hina stays away in the dungeon.
 
+0.4.0: an objective of its own, "Defeat Sorasaki Hina" (`src/objective.h`); the whole way there and back from the war table, boarded, Mission Completed. The Objective
+Test probe must be off: it writes the same donor. See the design doc for the empty hexagon on the results screen.
+
 Not checked: rounds fired at a wall, kits that dash or teleport, started from the war table, co-op, boarding in the dungeon and the results.
 Hina Boss does not bring her in by herself here (`gehenna_dungeon_here`).

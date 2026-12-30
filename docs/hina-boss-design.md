@@ -209,3 +209,20 @@ arch set was tried in our stone and is too alien. Details: `probes/gehenna-dunge
 The dungeon is the mission of place 4 at difficulty 4 only; the other three of that difficulty are ordinary again (410 played: normal map). The
 places stay as they are because `planet_seed` fixes her planet's missions. In the dungeon Hina Boss 0.1.7 does not bring her in after the objectives.
 The game's minimap draws the palace's walls by itself.
+
+### Her own objective (0.4.0; played alone from the war table, 2026-12-30)
+
+"DEFEAT SORASAKI HINA", with an icon of its own, stands in the mission's list; done, extraction opens; after boarding: Mission Completed, three stars, 800
+requisition and 4 medals. For now it is done on entering the Great Hall, until she stands there. The host spawns the donor's entity once the walls
+stand; an objective that is not in the mission's row counts as a main one, so no row is changed and other missions keep theirs. (Before, the only
+objective here was the Objective Test probe's "Run 100 metres"; without it done the results said Mission Failed.)
+
+- Icon: definition +0x40, a data spec `icon` with `"prepare": "image"` (white on clear). `auto` is drawn green.
+- **Open:** the results screen shows the objective as an empty hexagon. It reads the same +0x40 (game.dll+0x19C52B4) and was as empty with the game's own
+  icon, so the picture is not the cause. Not known: whether an ordinary mission shows one (the control run never got aboard the shuttle).
+
+### Mocap for her (Yui, 2026-12-30: "i have an animation pack from rokoko ... can we use those for hina")
+
+Works: 13 of the Rokoko clips put on her skeleton (`tools/hina_mocap.py`) keep her proportions. Proposed, not decided: Regular_Medium waiting in the hall, Rise_01
+intro, BigFrontKick for Skybound, GiantEnergyBlast for Ishbosheth, MagicExplosion for a phase change, KnockOut_Loser when beaten. To do: write them as clips
+of `animations/hina.json`, and have `src/arms.h` let go of her upper body while one plays.

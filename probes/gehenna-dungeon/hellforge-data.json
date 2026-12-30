@@ -325,6 +325,18 @@
      }
     }
    ]
+  },
+  {
+   "archives": [
+    "007e093ca718ca1a"
+   ],
+   "resources": [
+    {
+     "icon": "textures/objective.png",
+     "name": "yui/gehenna-dungeon/icons/objective",
+     "prepare": "image"
+    }
+   ]
   }
  ]
 }

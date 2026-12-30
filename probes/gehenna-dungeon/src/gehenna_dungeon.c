@@ -19,7 +19,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
-#define VERSION "0.3.3"
+#define VERSION "0.4.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -43,6 +43,8 @@ static int Chosen(void)
     int32_t planet = -1, difficulty = -1, place = -1;
     return war && ReadAt(war + 0x17A298, &planet, 4) && ReadAt(war + 0x17A2A8, &difficulty, 4) && ReadAt(war + 0x17A2A4, &place, 4) && planet == PLANET && difficulty == DIFFICULTY && place == PLACE;
 }
+
+#include "objective.h"
 
 /* ---- the empty map ---- */
 #define ROW 0x19B0u        /* a step: +0x1988 its name */
@@ -314,6 +316,7 @@ static void WayFrame(void)
         g_way.stage = WAY_BACK;
         g_way.next = g_now + 4;
         Log("in the Great Hall: the way back begins (the beam: %s)", Beam() ? "asked for" : "not possible");
+        ObjDone();   /* until Hina herself stands here */
     }
     if (g_way.stage != WAY_IN) Chase();
     if (g_way.stage == WAY_BACK && AnyIn(-26, -20, 26, 37)) { g_way.stage = WAY_OUT; Log("back in the Great Court: the shuttle is entity %u; %d chasers came", Shuttle(), g_way.spawned); }
@@ -329,11 +332,11 @@ static void Tick(HfMod* mod, float dt, void* user)
     uintptr_t pool = Pointer(game + 0x347CEA8);
     int was = g_inMission;
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
-    if (!g_inMission) { if (was) memset(&g_way, 0, sizeof g_way); return; }
+    if (!g_inMission) { if (was) { memset(&g_way, 0, sizeof g_way); g_obj.spawned = 0; } if (hf->game_state(self) == HF_STATE_SHIP) ObjShip(); return; }
     if (!g_blank || !g_walls.world || Pointer(game + 0x346BFA0) != g_walls.world) return;   /* (still on the way down from the ship) */
     WallsFrame();
     PlayersFrame();
-    if (Role() != HF_SESSION_JOINER && g_walls.done) WayFrame();
+    if (Role() != HF_SESSION_JOINER && g_walls.done) { ObjSpawn(); WayFrame(); }
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
 {
@@ -366,6 +369,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     g_plateUnit = api->resource_hash("yui/gehenna-dungeon/plate");
     g_lowUnit = api->resource_hash("yui/gehenna-dungeon/column_low");
     for (int i = 0; i < COUNT_OF(kFront); i++) { char name[80]; snprintf(name, sizeof name, "yui/gehenna-dungeon/%s", kFront[i]); g_frontUnit[i] = api->resource_hash(name); }
+    ObjInit();
+    if (api->on(mod, HF_EVENT_ENTITIES_READY, ObjReady, NULL)) Log("NO OBJECTIVE: no word when the tables are in");
     if (api->on(mod, HF_EVENT_GAME_LOADED, Loaded, NULL) || !api->on_game_thread(mod, Tick, NULL)) Log("events or the game thread are unavailable");
     return 0;
 }
