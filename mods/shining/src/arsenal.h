@@ -227,7 +227,7 @@ static void ArSupport(uint32_t she, double now)
     static uint32_t last, lastTarget, had;
     static int32_t lastRounds = -99;
     static double emptyAt;
-    static int spent;
+    static int spent, loaded;      /* loaded: it has shown rounds, so 0 is empty (a heat weapon always reads 0) */
     if (now < at) return;
     at = now + 0.25;
     uintptr_t inv = ArInv(she);
@@ -237,12 +237,13 @@ static void ArSupport(uint32_t she, double now)
     void* im = hf_global_InventoryManager(self);
     uint32_t item[4], sel;
     if (!inv || !sw || !im || !ArAlive(she) || !ReadAt(inv, item, 16) || !ReadAt(inv + 0x1C, &sel, 4)) return;
-    if (she != had) { had = she; last = 0; since = now; emptyAt = 0; spent = 0; Log("her inventory: primary %u, secondary %u, support %u, backpack %u; slot %u in hand", item[0], item[1], item[2], item[3], sel); }
+    if (she != had) { had = she; last = 0; since = now; emptyAt = 0; spent = 0; loaded = 0; Log("her inventory: primary %u, secondary %u, support %u, backpack %u; slot %u in hand", item[0], item[1], item[2], item[3], sel); }
     uint32_t target = ArTargetOf(she), kind = ArClass(target);
     int carries = item[2] && item[2] != UINT32_MAX && item[2] < 0x40000000;
     int32_t left = carries && rounds && weapons ? rounds(weapons, item[2]) : -1;
     if (target != lastTarget) { lastTarget = target; if (target) Log("her target: entity %u, class %u", target, kind); }
-    if (sel != 3 || left != 0) emptyAt = now;
+    if (left > 0) loaded = 1;
+    if (sel != 3 || left != 0 || !loaded) emptyAt = now;
     else if (!spent && now - emptyAt > 9) { spent = 1; Log("her support weapon is empty and does not reload: her primary from here on"); }
     if (sel != last) since = now;
     if (sel != last || (carries && left != lastRounds && sel == 3)) { Log("in her hands: slot %u (support weapon: %d rounds)", sel, left); last = sel; lastRounds = left; }

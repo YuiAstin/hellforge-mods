@@ -2,9 +2,9 @@
   "format": 1,
   "id": "yui.shining",
   "name": "Shining",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "icon": "icon.png",
-  "description": "Shining from Arknights as a companion, not a kit: a fifth squad member the game runs. She drops in beside you in her own hellpod, follows the squad, fights, and heals hurt Helldivers and herself with her stim pistol. Her skills work by themselves: Creed, +67% healing for 20 s; Auto Protect, a barrier bubble on the Helldiver she heals; Creed Field, +40% healing and +600 armour rating near her. F6 opens Companion options: pick the four stratagems she calls, let her call Resupply and Reinforce, and buy her promotions, skill masteries and stratagems with the game's own currencies. She has a row in the squad list (her tag and health) and her tag on the map. She presses the second button of a bunker door. When she is down, your Reinforce brings her back. She wears the SEAF medic's body: no character model is included. Solo or host; co-op is built in and not yet tested. Numbers in shining.ini. Needs HellForge 0.5.",
+  "description": "Shining from Arknights as a companion, not a kit: a fifth squad member the game runs. She drops in beside you in her own hellpod, follows the squad, fights, and heals hurt Helldivers and herself with her stim pistol. Her skills work by themselves: Creed, +67% healing for 20 s; Auto Protect, a barrier bubble on the Helldiver she heals; Creed Field, +40% healing and +600 armour rating near her. F6 opens Companion options: pick the four stratagems she calls, let her call Resupply and Reinforce, choose her primary, support weapon and backpack on the LOADOUT page, and buy her promotions, skill masteries, stratagems and gear with the game's own currencies. She has a row in the squad list (her tag and health) and her tag on the map. She presses the second button of a bunker door. When she is down, your Reinforce brings her back. She wears the SEAF medic's body: no character model is included. Solo or host; co-op is built in and not yet tested. Numbers in shining.ini. Needs HellForge 0.5.",
   "gameplay": true,
   "code": {
     "dll": "shining.dll",
