@@ -42,7 +42,8 @@ inventory record (InventoryManager, 0x30 bytes): +0 primary, +4 secondary, +8 su
 - **Support weapon.** A medic runs behaviour 617, a specialist 618. Only 618's options (0x422650, table 0x2128550) have action **2331**
   (0x11187C0: slot 3 in hand, one shot, the weapon dropped, slot 1 back), so a medic never uses slot 3 by itself. With slot 3 put in its hands by
   `SwitchWeapon(inventory, entity, 3)` its ordinary fire action shoots it and its own reload refills it (Anti-Materiel Rifle, about 4 s).
-  Its grenade throw puts slot 1 back.
+  Its grenade throw puts slot 1 back. Seen firing from slot 3: Anti-Materiel Rifle, MG-43, GL-21. Not the Railgun (a charge weapon). The Laser
+  Cannon was held in hand; whether it fired could not be told (a beam makes no ProjectileFire).
 - **Enemy class:** `HealthSettings` +0x28: Scout Raider 0, Hulk 2; 1 and 3 seen on others. The specialist's rule asks for 2.
 - **Not the support range:** AiEnemy +0xBC / +0xC0 (specialists 20 / 75, medics 0 / 0) is the distance at which a SEAF alternates its
   burst and pause timers (0xAA42D0).

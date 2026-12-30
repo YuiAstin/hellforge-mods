@@ -1108,7 +1108,7 @@ static void LoadoutPage(const HfDraw* d, const HfInput* in, int click, int rclic
         {
             d->rect(tx, y, tx + tw, y + th - 8, hot ? C_HOT : C_ROW, on ? C_GOLD : 0, on ? 2 : 0);
             if (strat >= 0) IconAt(d, strat, tx + (tw - 64) / 2, y + 8, 64, locked ? HF_RGBA(255, 255, 255, 80) : HF_RGBA(255, 255, 255, 255));
-            else if (k >= 0) d->text(tx + tw / 2, y + 52, kPrimary[k].model, strlen(kPrimary[k].model) > 8 ? 17 : 23, HF_FACE_TITLE, HF_ALIGN_CENTRE, locked ? C_DIM : C_GOLD);
+            else if (k >= 0) d->text(tx + tw / 2, y + 58, kPrimary[k].model, strlen(kPrimary[k].model) > 8 ? 17 : 23, HF_FACE_TITLE, HF_ALIGN_CENTRE, locked ? C_DIM : C_GOLD);
             else d->text(tx + tw / 2, y + 48, "-", 34, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_DIM);
             NameAt(d, name, tx + tw / 2, y + 86, tw - 10, 13, locked ? C_DIM : C_TEXT);
             if (locked)
