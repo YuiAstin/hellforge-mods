@@ -243,6 +243,74 @@ static int ArEquip(uint32_t item, uint32_t state)
     return 1;
 }
 static int32_t ArHealth(uint32_t e) { int32_t h = 0; uintptr_t r = ArHealthRec(e); return r && ReadAt(r + 20, &h, 4) ? h : -1; }
+/* Her finger on the trigger. A SEAF's AI pulls it in taps of 0.25 s, 0.85 s apart. A gun that builds up first (the Laser
+ * Cannon and the other heat guns with a charge to reach, HfWeaponHeat +0x94; a wind-up gun) waits in the wielder's state 3 and
+ * never gets to 4, so it was held on a target and never fired (seen in the game). The game's release (0x786DF0: the
+ * wielders, the entity, the slot) is held back for her with such a gun while her AI keeps tapping, and done here: 2 s after
+ * the gun is up, near its overheat, or once her AI, her target or the gun is gone. */
+typedef void (*ArReleaseFn)(uintptr_t wielders, uint32_t entity, uint32_t slot);
+static ArReleaseFn s_arRelease;
+static uint32_t g_arHoldGun;            /* the gun whose release is held back */
+static double g_arHoldAt, g_arHoldAsk, g_arHoldUp, g_arHoldRest;
+static uint32_t ArWielded(uint32_t e)   /* the item in its hands */
+{
+    uintptr_t w = Pointer(game + 0x3326420), p;
+    uint32_t i, item = 0;
+    if (!e || !w || !Lookup(w + 0x30, e, 65536, &i) || i >= 65536 || !(p = Pointer(w + 0x60)) || !ReadAt(p + 0x1D0ull * i, &item, 4)) return 0;
+    return item && item < 0x40000000 ? item : 0;
+}
+/* 0: the gun fires at once; 1: it builds up, and is not there yet; 2: it is up. *hot: its heat, of what it takes */
+static int ArBuildUp(uint32_t gun, float* hot)
+{
+    uintptr_t h = (uintptr_t)hf_global_WeaponHeats(self), u = (uintptr_t)hf_global_WeaponWindUps(self), p, d;
+    uint32_t i;
+    float v = 0, need = 0, cap = 0, heat = 0;
+    *hot = 0;
+    if (!gun) return 0;
+    if (u && Lookup(u + 0x28, gun, 65536, &i) && i < 65536) return (p = Pointer(u + 0x48)) && ReadAt(p + 8ull * i + 4, &v, 4) && v >= 1.0f ? 2 : 1;
+    HfFn_WeaponHeatRecord rec = hf_fn_WeaponHeatRecord(self);
+    if (!h || !rec || !Lookup(h + 0x28, gun, 65536, &i) || i >= 65536 || !(d = Pointer(h + 0x40)) || !(d = Pointer(d + 8ull * i))) return 0;
+    uintptr_t r = (uintptr_t)rec((void*)d);
+    if (!r || !ReadAt(r + 0x94, &need, 4) || !ReadAt(r + 96, &cap, 4) || need <= 0) return 0;
+    if ((p = Pointer(h + 0x58)) && ReadAt(p + 12ull * i + 4, &heat, 4) && cap > 0) *hot = heat / cap;
+    return (p = Pointer(h + 0x50)) && ReadAt(p + 0x48ull * i + 0xC, &v, 4) && v >= need ? 2 : 1;
+}
+static void ArReleaseDetour(uintptr_t wielders, uint32_t entity, uint32_t slot)
+{
+    if (g_arOn && g_arMine && entity && entity == g_arShe && slot == 0 && g_now >= g_arHoldRest)
+    {
+        uint32_t gun = ArWielded(entity);
+        float hot;
+        if (gun && gun == g_arHoldGun) { g_arHoldAsk = g_now; return; }
+        if (gun && ArTargetOf(entity) && ArBuildUp(gun, &hot) && hot < 0.5f)
+        {
+            g_arHoldGun = gun;
+            g_arHoldAt = g_arHoldAsk = g_now;
+            g_arHoldUp = 0;
+            return;
+        }
+    }
+    s_arRelease(wielders, entity, slot);
+}
+static void ArHold(uint32_t she, double now)
+{
+    static uint32_t bursts;
+    static double sayAt;
+    if (!g_arHoldGun) return;
+    float hot;
+    uint32_t target = ArTargetOf(she);
+    int up = ArBuildUp(g_arHoldGun, &hot), same = ArWielded(she) == g_arHoldGun;
+    if (up == 2 && !g_arHoldUp) g_arHoldUp = now;
+    const char* why = !she || !ArAlive(she) ? "she is down" : !same ? "another gun in her hands" : !target || !ArAlive(target) ? "no target" : hot > 0.85f ? "near its overheat" :
+        g_arHoldUp && now - g_arHoldUp > 2 ? "a burst" : now - g_arHoldAsk > 1.3 ? "her AI stopped" : now - g_arHoldAt > 7 ? "too long" : NULL;
+    if (!why) return;
+    uintptr_t w = Pointer(game + 0x3326420);
+    if (w && she && s_arRelease) s_arRelease(w, she, 0);
+    bursts += g_arHoldUp != 0;
+    if (now >= sayAt) { sayAt = now + 10; Log("her finger: held %.1f s, %.1f s of it firing, heat %.0f%%, let go: %s; %u bursts so far", now - g_arHoldAt, g_arHoldUp ? now - g_arHoldUp : 0, (double)hot * 100, why, bursts); }
+    g_arHoldGun = 0;
+    g_arHoldRest = now + (hot > 0.85f ? 2.5 : 0.5);
+}
 /* What stops her support weapon from firing (test only, with "wield 3"): her AI's press on the wielder ([game+0x3326420],
  * state +0x58, 0x20 each), the wielder's readiness (+0x68, 4 ready), the gun's trigger byte (WeaponManager +0x58), the
  * game's may-fire (0x744AD0), its reload state (0x7776F0) and its heat ([game+0x3326D48] +0x58, 12 bytes: +4). */
@@ -423,7 +491,8 @@ static void ArTick(uint64_t her_resource, uint32_t she, int mission, double now)
     if (!g_arOn) return;
     g_arShe = she;
     if (mission) ArMissiles(she);
-    if (mission && she) { ArSupport(she, now); ArPackLook(she, now); }
+    if (mission && she) { ArHold(she, now); ArSupport(she, now); ArPackLook(she, now); }
+    else g_arHoldGun = 0;
     {
         static uint32_t droneSaid;
         static double droneAt;
@@ -470,6 +539,8 @@ static void ArInstall(void)
         Log("her loadout: a Shield Generator Pack will not work on her (the game's code is not the reviewed one)");
     g_arEquipOk = hf->code_matches(game + 0x8C0E90, "4C 8B DC 53 55 57 48 81 EC E0 00 00 00 45 0F 29 43 B8 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 90 00 00 00");
     if (!g_arEquipOk) Log("her loadout: a changed gun stays on her back (the game's code is not the reviewed one)");
+    if (!hf->code_matches(game + 0x786DF0, "40 53 57 41 54 41 57 48 83 EC 28 44 8B 0D ?? ?? ?? ?? 45 33 D2 48 89 6C 24 58 48 8B F9 48 89 74 24 60") || hf->hook(self, game + 0x786DF0, (void*)ArReleaseDetour, (void**)&s_arRelease))
+        Log("her loadout: guns that build up before they fire (the Laser Cannon) stay silent in her hands (the game's trigger could not be hooked)");
     if (hf_hook_ProjectileFire(self, ArFireDetour, &s_arFire, 0)) Log("her loadout: her shots are not counted (ProjectileFire could not be hooked)");
     g_arOn = 1;
     Log("her loadout: on (%d guns known)", GUNS);
