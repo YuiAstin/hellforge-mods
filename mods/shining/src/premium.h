@@ -1,7 +1,8 @@
 /* Premium content (0.34.0; Yui: "yes put it on all of them"). HellForge's rule for mods (its modding/concepts.md, "Premium
  * content"): what Arrowhead sells is a player's only when he bought it in the normal game and synced it. So a stratagem or
- * primary from a premium warbond is not hers to have, bought, worn or called, unless the player owns that warbond (the
- * game's own OwnsWarbond) or holds the thing itself; six primaries are on no warbond's page (Super Credits, an edition)
+ * primary from a premium warbond is not hers to have, bought, worn or called, unless the player owns that warbond (holds
+ * one of its tokens, which is what the game's OwnsWarbond asks; that function itself is not to be had while HellForge has
+ * its own code there) or holds the thing itself; six primaries are on no warbond's page (Super Credits, an edition)
  * and go by the thing alone. With upgrades = 0 too. Helldivers Mobilize is everyone's and not listed. What she had bought
  * already stays in her file and is hers again with the warbond. In co-op it is the host's ownership: she is the host's.
  * Generated from HellForge's copy of the game's catalogue, build 25480438 (seasonPassDetails; a stratagem's permit names
@@ -82,6 +83,33 @@ static const struct { int gun, id; uint32_t warbond, item; } kPremium[] = {   /*
     {1, 13, 3884062529u, 2979303494u},   /* GL-15 Evictor */
 };
 #define PREMS ((int)(sizeof kPremium / sizeof kPremium[0]))
+static const struct { uint32_t warbond, token[2]; } kBond[] = {
+    {610512218u, {2021502022u, 1093811959u}},
+    {19991972u, {3757336775u, 1862878975u}},
+    {3361652624u, {2730511750u, 2417118373u}},
+    {2771132378u, {4076697763u, 1252797739u}},
+    {1817825735u, {1157246699u, 934193969u}},
+    {1227305489u, {3159264367u, 4123456080u}},
+    {4150031036u, {684418136u, 741173417u}},
+    {2597223066u, {3294022076u, 917715141u}},
+    {1960598782u, {926087156u, 2079479932u}},
+    {1183163392u, {2129328462u, 810793842u}},
+    {1941379384u, {3790145971u, 3471996196u}},
+    {3301315302u, {3198940275u, 39167449u}},
+    {896747512u, {3502486012u, 1119980037u}},
+    {1518605421u, {2979044991u, 2737828285u}},
+    {1859364959u, {2866303435u, 0u}},
+    {1579552700u, {2818741242u, 3666450029u}},
+    {593507300u, {2255845491u, 15374561u}},
+    {2248848355u, {3377946761u, 0u}},
+    {1452732551u, {3873029268u, 485947769u}},
+    {1193171589u, {185624238u, 2324358662u}},
+    {3978214801u, {311805898u, 2204709497u}},
+    {4228295283u, {1379960997u, 3114740356u}},
+    {3224975204u, {743335871u, 1266353164u}},
+    {3884062529u, {2253810203u, 833806223u}},
+};
+#define BONDS ((int)(sizeof kBond / sizeof kBond[0]))
 static atomic_int g_premHave[PREMS];     /* the player owns it; 0 also before it has been read */
 static int PremAt(int gun, int id) { for (int i = 0; i < PREMS; i++) if (kPremium[i].gun == gun && kPremium[i].id == id) return i; return -1; }
 /* 1: not premium, or the player owns it */
@@ -95,16 +123,24 @@ static void PremLook(void)
     int mine = 0;
     if (g_now < next) return;
     next = g_now + 2;
-    HfFn_OwnsWarbond owns = hf_fn_OwnsWarbond(self);
+    static uint32_t tokenAt[BONDS][2];
+    int bond[BONDS], bonds = 0;
+    for (int b = 0; b < BONDS; b++)
+    {
+        bond[b] = 0;
+        for (int t = 0; t < 2; t++) if (kBond[b].token[t] && KbBalance(kBond[b].token[t], &tokenAt[b][t]) > 0) bond[b] = 1;
+        bonds += bond[b];
+    }
     for (int i = 0; i < PREMS; i++)
     {
-        int have = (kPremium[i].warbond && owns && owns(0, kPremium[i].warbond)) || KbBalance(kPremium[i].item, &at[i]) > 0;
+        int have = KbBalance(kPremium[i].item, &at[i]) > 0;
+        for (int b = 0; b < BONDS && !have; b++) have = kBond[b].warbond == kPremium[i].warbond && bond[b];
         atomic_store(&g_premHave[i], have);
         mine += have;
     }
     if (mine == told) return;
     told = mine;
-    Log("premium: %d of %d premium stratagems and primaries are yours%s", mine, PREMS, owns ? "" : " (OwnsWarbond is not there)");
+    Log("premium: %d of %d premium stratagems and primaries are yours, %d of %d warbonds", mine, PREMS, bonds, BONDS);
     for (int i = 0; i < PREMS; i++) if (!atomic_load(&g_premHave[i])) Log("premium: not yours: %s %d (warbond %u, item %u)", kPremium[i].gun ? "gun" : "stratagem", kPremium[i].id, kPremium[i].warbond, kPremium[i].item);
 }
 #endif

@@ -966,7 +966,7 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
     const char* names[7] = {"Health", "A dart heals", "Armour rating", "Creed", "Auto Protect", "Creed Field", "Her stratagems"};
     char vals[7][64];
     int owned = 0, all = 0;
-    for (int i = 0; i < NSTRAT; i++) if (g_stGroup[i] != G_NONE) { all++; owned += g_own[i] != 0; }
+    for (int i = 0; i < NSTRAT; i++) if (g_stGroup[i] != G_NONE) { all++; owned += Owned(i); }
     snprintf(vals[0], 64, "%.0f", (double)hp);
     snprintf(vals[1], 64, "%.0f health", (double)dart);
     snprintf(vals[2], 64, "%.0f", (double)armor);
