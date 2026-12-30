@@ -207,7 +207,7 @@ static uintptr_t ArInv(uint32_t e)
 }
 /* Her support weapon. A SEAF medic's AI (behaviour 617) has no action for one; a specialist's (618, its actions at
  * 0x422650) has 2331: take slot 3, fire once, drop it. So she is given hers here: against a medium or heavy enemy (HealthSettings
- * +0x28: 1 and 2; the specialist's own rule asks for 2) slot 3 is put in her hands with the game's weapon switch,
+ * +0x28: 1 to 3; the specialist's own rule asks for 2) slot 3 is put in her hands with the game's weapon switch,
  * her ordinary fire action shoots it, and her primary comes back when it is gone. Empty, she keeps it: her own reload fills it (4 s with the
  * Anti-Materiel Rifle, in the game); one still empty after 9 s is left alone for the rest of the drop. Never while her
  * stim pistol is out (slot 2). Her grenade throw puts slot 1 back by itself; it is taken again a moment later. */
@@ -246,7 +246,7 @@ static void ArSupport(uint32_t she, double now)
     else if (!spent && now - emptyAt > 9) { spent = 1; Log("her support weapon is empty and does not reload: her primary from here on"); }
     if (sel != last) since = now;
     if (sel != last || (carries && left != lastRounds && sel == 3)) { Log("in her hands: slot %u (support weapon: %d rounds)", sel, left); last = sel; lastRounds = left; }
-    uint32_t want = g_arWield ? (uint32_t)g_arWield : carries && !spent && target && kind >= 1 && kind <= 2 && ArAlive(target) ? 3u : 1u;
+    uint32_t want = g_arWield ? (uint32_t)g_arWield : carries && !spent && target && kind >= 1 && kind <= 8 && ArAlive(target) ? 3u : 1u;
     if (sel == 2 || (sel != 1 && sel != 3) || want == sel || (want == 3 && !carries)) { if (want == sel) since = now; return; }
     if (now - since < (want == 3 ? 0.7 : 1.5)) return;      /* no flicker between the two */
     since = now;
@@ -263,6 +263,23 @@ static void ArFireDetour(void* p, uint32_t weapon, uint8_t r8, uint64_t r9, uint
         else if (g_arDrone && holder == g_arDrone) g_arDroneShots++;
     }
     s_arFire(p, weapon, r8, r9, s5, type, s7, s8, s9, s10, s11);
+}
+/* A worn shield is let on by game.dll+0x650B90 (the shields, a shield's binding, a flag for ones worn by nobody) only
+ * when its wearer is in the Helldivers' own table ([game+0x3326D20] +0xF8), so the Shield Generator Pack on her back
+ * stood at 150 and off, and stopped nothing (in the game). For her pack the answer is yes while it is not broken; its
+ * bubble, what it takes, breaking and coming back are then the game's own. */
+static uint32_t g_arShield;
+static uint8_t (*s_arShieldOn)(uint8_t* shields, uint8_t* binding, uint8_t loose);
+static uint8_t ArShieldOnDetour(uint8_t* shields, uint8_t* binding, uint8_t loose)
+{
+    uint8_t on = s_arShieldOn(shields, binding, loose);
+    uint32_t e = 0, idx = 0;
+    if (on || loose || !binding || !g_arShield) return on;
+    memcpy(&e, binding + 8, 4);
+    if (e != g_arShield || !Lookup((uintptr_t)shields + 0x30, e, 65536, &idx) || idx > 4096) return on;
+    uint8_t* live;
+    memcpy(&live, shields + 0x58, 8);
+    return live && !live[0x14u * idx + 2] && ArAlive(g_arShe) ? 1 : on;
 }
 /* Her pack's live record: the deposits ([game+0x33265E8]: +0x10 how many, +0x38 a descriptor each, +0x50 eight bytes
  * each: what is left, and its drone as a network id). The pack is one of the entities made right after her. */
@@ -284,7 +301,10 @@ static void ArPackLook(uint32_t she, double now)
         float hp;
         if (!inv || !live || !ReadAt(inv + 0xC, &pack, 4) || !pack || !Lookup((uintptr_t)sm + 0x30, pack, 65536, &idx) || idx > 4096 || !ReadAt(live + 0x14u * idx, s, sizeof s)) return;
         memcpy(&hp, s + 4, 4);
-        if (hp != was) { was = hp; Log("her shield: %.0f%s", (double)hp, s[2] ? ", broken" : ""); }
+        static uint32_t flagsWas = ~0u;
+        uint32_t flags = s[0] | (uint32_t)s[1] << 8 | (uint32_t)s[2] << 16;
+        g_arShield = pack;
+        if (hp != was || flags != flagsWas) { was = hp; flagsWas = flags; Log("her shield: %.0f (asked %u, on %u, broken %u)", (double)hp, s[0], s[1], s[2]); }
         return;
     }
     if (g_arPackOn == PACK_OWN || !m || !ReadAt(m + 0x10, &n, 4) || n > 512 || !(heads = Pointer(m + 0x38)) || !(amounts = Pointer(m + 0x50))) return;
@@ -360,6 +380,8 @@ static void ArInstall(void)
     if (hf->hook(self, game + 0x11B13A0, (void*)ArFlagDetour, (void**)&s_arFlag) || hf->hook(self, game + 0x11B11F0, (void*)ArUnflagDetour, (void**)&s_arUnflag) ||
         hf->hook(self, game + 0x109E6C0, (void*)ArTotalDetour, (void**)&s_arTotal) || hf->hook(self, game + 0x506FE0, (void*)ArLockDetour, (void**)&s_arLock))
         { Log("her loadout: the guards could not be set: her own gun stays"); return; }
+    if (!hf->code_matches(game + 0x650B90, "48 89 5C 24 20 55 56 57 41 55 41 56 48 83 EC 20 4C 8B EA 4C 8B C9 45 84 C0 74 5B 48 8B 0A") || hf->hook(self, game + 0x650B90, (void*)ArShieldOnDetour, (void**)&s_arShieldOn))
+        Log("her loadout: a Shield Generator Pack will not work on her (the game's code is not the reviewed one)");
     if (hf_hook_ProjectileFire(self, ArFireDetour, &s_arFire, 0)) Log("her loadout: her shots are not counted (ProjectileFire could not be hooked)");
     g_arOn = 1;
     Log("her loadout: on (%d guns known)", GUNS);
@@ -370,6 +392,7 @@ static void ArArrived(uint32_t she)
     g_arShe = she;
     g_arDrone = 0;
     g_arDeposit = 0;
+    g_arShield = 0;
     g_arDroneShots = 0;
     g_arPackOn = i_pack > 0 && i_pack < PACK_N ? i_pack : PACK_OWN;
     g_arBoxes = g_arPackOn == PACK_SUPPLY ? 4 : 0;
