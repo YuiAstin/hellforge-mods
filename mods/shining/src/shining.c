@@ -345,7 +345,11 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfStratagemEvent* e = (const HfStratagemEvent*)info;
     if (g_ready) StratSeen(e->type, e->position);
-    if (g_ready && e->type == HF_STRATAGEM_RESUPPLY && g_arPackOn == PACK_SUPPLY && atomic_load(&g_she) && g_arBoxes < 4) g_arBoxes++;
+    if (g_ready && e->type == HF_STRATAGEM_RESUPPLY && g_arPackOn == PACK_SUPPLY && atomic_load(&g_she) && g_arBoxes < 4)
+    {
+        uint32_t left = (uint32_t)++g_arBoxes;
+        if (g_arDeposit) hf->write(g_arDeposit, &left, 4);
+    }
     /* a Reinforce while she is down brings her back with it: her pod 5 m from the beacon */
     if (g_ready && e->type == 124 && g_herDownAt && !atomic_load(&g_she) && !g_call && !g_podUntil && Role() != HF_SESSION_JOINER)
     {
@@ -928,7 +932,6 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
         }
         return;
     }
-    ArSpawned(s->entity, s->resource);
     if (!g_res || s->resource != g_res) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); else TrustThing(s->entity); return; }
     /* the one her pod sets down stands rooted where it lands (0.14.0's test: 80 orders to walk, not a step): she is
      * only the pod's cargo, and the one who walks takes her place in the next frame (PodFrame) */
@@ -1217,6 +1220,7 @@ static void BoxFrame(uint32_t she)
             if (!w[1] || w[1] >= 0x7FFF || Role() != HF_SESSION_HOST || !hf->share_set || hf->share_set(self, MAGIC_R, w, sizeof w)) continue;
         }
         g_arBoxes--;
+        if (g_arDeposit) { uint32_t left = (uint32_t)g_arBoxes; hf->write(g_arDeposit, &left, 4); }
         next = g_now + 12;
         Log("her Supply Pack: a box for Helldiver %u (low on weapon %u), %d left", e, low, g_arBoxes);
     }

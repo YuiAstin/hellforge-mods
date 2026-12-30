@@ -264,6 +264,35 @@ static void ArFireDetour(void* p, uint32_t weapon, uint8_t r8, uint64_t r9, uint
     }
     s_arFire(p, weapon, r8, r9, s5, type, s7, s8, s9, s10, s11);
 }
+/* Her pack's live record: the deposits ([game+0x33265E8]: +0x10 how many, +0x38 a descriptor each, +0x50 eight bytes
+ * each: what is left, and its drone as a network id). The pack is one of the entities made right after her. */
+static uintptr_t g_arDeposit;
+static void ArPackLook(uint32_t she, double now)
+{
+    static double at;
+    uintptr_t m = Pointer(game + 0x33265E8), heads, amounts;
+    uint32_t n = 0;
+    if (now < at) return;
+    at = now + 1;
+    if (g_arPackOn == PACK_OWN || g_arPackOn == PACK_SHIELD || !m || !ReadAt(m + 0x10, &n, 4) || n > 512 || !(heads = Pointer(m + 0x38)) || !(amounts = Pointer(m + 0x50))) return;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        uintptr_t h = Pointer(heads + 8u * i);
+        uint64_t res = 0;
+        uint32_t e = 0, a[2];
+        if (!h || !ReadAt(h, &res, 8) || res != kArPacks[g_arPackOn] || !ReadAt(h + 8, &e, 4) || (e & 0x3FFFFF) <= (she & 0x3FFFFF) || (e & 0x3FFFFF) > (she & 0x3FFFFF) + 16) continue;
+        if (!ReadAt(amounts + 8u * i, a, 8)) return;
+        if (!g_arDeposit) Log("her %s: entity %u, %u in it, its drone network id %u", kArPackName[g_arPackOn], e, a[0], a[1]);
+        g_arDeposit = amounts + 8u * i;
+        if (g_arPackOn == PACK_SUPPLY) g_arBoxes = a[0] <= 4 ? (int)a[0] : 4;
+        HfFn_EntityOfNetwork of = hf_fn_EntityOfNetwork(self);
+        uint32_t drone = 0;
+        if (kArDrones[g_arPackOn] && of && a[1] && a[1] < 0x7FFF) of(&drone, a[1]);
+        if (drone && drone != g_arDrone && drone < 0x40000000) { g_arDrone = drone; Log("her %s is out: entity %u", kArPackName[g_arPackOn], drone); }
+        return;
+    }
+    if (g_arDeposit) { g_arDeposit = 0; Log("her %s's record is gone", kArPackName[g_arPackOn]); }
+}
 static void ArTick(uint64_t her_resource, uint32_t she, int mission, double now)
 {
     static uint64_t was[3];
@@ -275,7 +304,7 @@ static void ArTick(uint64_t her_resource, uint32_t she, int mission, double now)
     if (!g_arOn) return;
     g_arShe = she;
     if (mission) ArMissiles(she);
-    if (mission) ArSupport(she, now);
+    if (mission && she) { ArSupport(she, now); ArPackLook(she, now); }
     {
         static uint32_t droneSaid;
         static double droneAt;
@@ -322,19 +351,12 @@ static void ArInstall(void)
     g_arOn = 1;
     Log("her loadout: on (%d guns known)", GUNS);
 }
-/* Something spawned on this machine: her pack's drone, when it comes with her (the entities right after hers) */
-static void ArSpawned(uint32_t entity, uint64_t resource)
-{
-    if (g_arPackOn < PACK_DOG || g_arPackOn >= PACK_N || resource != kArDrones[g_arPackOn] || !g_arShe) return;
-    if ((entity & 0x3FFFFF) <= (g_arShe & 0x3FFFFF) || (entity & 0x3FFFFF) > (g_arShe & 0x3FFFFF) + 16) return;
-    g_arDrone = entity;
-    Log("her %s is out: entity %u", kArPackName[g_arPackOn], entity);
-}
 /* She has come (called as she spawns, ahead of her things) */
 static void ArArrived(uint32_t she)
 {
     g_arShe = she;
     g_arDrone = 0;
+    g_arDeposit = 0;
     g_arDroneShots = 0;
     g_arPackOn = i_pack > 0 && i_pack < PACK_N ? i_pack : PACK_OWN;
     g_arBoxes = g_arPackOn == PACK_SUPPLY ? 4 : 0;
