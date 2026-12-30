@@ -502,4 +502,6 @@ own: [file]
   `0x1E84C4C3`, which every layer-8 state answers by going to the default. The plain `land` event is not among them. [file]
 - Mask words in the file: S307 0x221F74; S49 to S51 0x342D4, 0x3478C, 0x34C44; S11 to S13 0x285F4, 0x28A64, 0x28ED4. Mask 68 is the two legs, mask 51 no
   bone. [file] Changed while in the air they give a jump of the legs alone. [played, Nora 0.2.1]
-
+- The rifle stance's hips are 38 degrees right of the view, the jump clips' within some 10. Legs from one on hips from the other point aside: give the
+  clip mask 16 (legs, hips, spine), not 68. [played, Nora 0.2.4]
+- With its end event (state +0x48) set to 0 a jump clip holds its last pose until an event ends it. [played]

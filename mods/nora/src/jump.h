@@ -37,17 +37,20 @@ static void JumpInstall(void)
     Log("Void Step: %s (animation events %s, airborne flag %s, velocity %s)", g_anim && g_airborne && g_setVelocity ? "ready" : "OFF",
         g_anim ? "found" : "not the reviewed code", g_airborne ? "found" : "not the reviewed code (another mod hooks it?)", g_setVelocity ? "found" : "not found");
 }
-/* Only her legs jump. The jump events reach two layers of the Helldiver's machine: layer 1 plays the jump's clip on every bone, layer 8 holds
+/* Only her lower body jumps. The jump events reach two layers of the Helldiver's machine: layer 1 plays the jump's clip on every bone, layer 8 holds
  * the chest, the right arm and the head in a pose of its own, which only the game's own landings let go of (0.2.0: she looked down until
- * she next aimed). While someone of this kit is in the air layer 1's six jump states have the legs' mask (68), and layer 8's one that
+ * she next aimed). While someone of this kit is in the air layer 1's six jump states have the mask of legs, hips and spine (16), and layer 8's one that
  * moves no bone (51); the game's go back after. Every Helldiver of this machine shares it: one who jumps then does it the same way. */
 #define SM_TYPE UINT64_C(0xA486D4045106165C)
 #define SM_NAME UINT64_C(0x4D1C334D294DFA97)
-#define MASK_LEGS 68
+#define MASK_LOWER 16   /* legs, hips and spine. The legs alone (68, 0.2.3) hang on the rifle stance's hips, turned 35 degrees to the right */
 #define MASK_NOTHING 51
 static const struct { uint32_t at; int32_t game, ours; } kJumpMask[] = {   /* the mask words' places in its file */
-    {0x342D4, -1, MASK_LEGS}, {0x3478C, -1, MASK_LEGS}, {0x34C44, -1, MASK_LEGS}, {0x285F4, -1, MASK_LEGS}, {0x28A64, -1, MASK_LEGS}, {0x28ED4, -1, MASK_LEGS},
-    {0x221F74, 76, MASK_NOTHING}};
+    {0x342D4, -1, MASK_LOWER}, {0x3478C, -1, MASK_LOWER}, {0x34C44, -1, MASK_LOWER}, {0x285F4, -1, MASK_LOWER}, {0x28A64, -1, MASK_LOWER}, {0x28ED4, -1, MASK_LOWER},
+    {0x221F74, 76, MASK_NOTHING},
+    /* the word the clips send at their end, which lets go of them: none, or she falls the last of a long jump standing. The landing sends it */
+    {0x342B0, (int32_t)EV_JUMP_DONE, 0}, {0x34768, (int32_t)EV_JUMP_DONE, 0}, {0x34C20, (int32_t)EV_JUMP_DONE, 0},
+    {0x285D0, (int32_t)EV_JUMP_DONE, 0}, {0x28A40, (int32_t)EV_JUMP_DONE, 0}, {0x28EB0, (int32_t)EV_JUMP_DONE, 0}};
 typedef void* (*SmGetFn)(void* manager, const uint64_t* type, const uint64_t* name, uint64_t* resolved);
 static uintptr_t g_sm;
 static int g_smState, g_maskOn;   /* g_smState: 0 not looked for, 1 found, -1 not to be had */
@@ -226,7 +229,7 @@ static void JumpFrame(float dt)
     }
     if (!g_air.n) return;
     MaskFor(0.5);   /* (past the landing: the layers fade back) */
-    if (!g_air.again && g_now >= g_air.againAt) { g_air.again = 1; SendAnim(me, g_air.event); SendAnim(me, EV_IDLE); }   /* idle: the run on layer 0 stops too, or it goes on in her hips (0.2.2). The spine in the mask instead (16) leans her 20 cm forward and back */
+    if (!g_air.again && g_now >= g_air.againAt) { g_air.again = 1; SendAnim(me, g_air.event); SendAnim(me, EV_IDLE); }   /* idle: the run on layer 0 stops too */
     float t = (float)(g_now - g_air.jumpedAt), vz = g_vel[2], under = GroundUnder(unit, p), flat = sqrtf(g_vel[0] * g_vel[0] + g_vel[1] * g_vel[1]);
     if (p[2] - g_air.from[2] > 0.15f) g_air.rose = 1;
     if (g_air.rose && vz < -0.5f) g_air.fell = 1;
