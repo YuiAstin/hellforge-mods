@@ -314,7 +314,7 @@ static void ArHold(uint32_t she, double now)
 /* What stops her support weapon from firing (test only, with "wield 3"): her AI's press on the wielder ([game+0x3326420],
  * state +0x58, 0x20 each), the wielder's readiness (+0x68, 4 ready), the gun's trigger byte (WeaponManager +0x58), the
  * game's may-fire (0x744AD0), its reload state (0x7776F0) and its heat ([game+0x3326D48] +0x58, 12 bytes: +4). */
-static void ArLook(uint32_t she, uint32_t gun, uint32_t target)
+static void ArLook(uint32_t she, uint32_t gun, uint32_t target, uint32_t slot)
 {
     static char was[160];
     static uint32_t runs[2];
@@ -329,7 +329,7 @@ static void ArLook(uint32_t she, uint32_t gun, uint32_t target)
     may = wm ? ((uint8_t (*)(uintptr_t, uint32_t))(game + 0x744AD0))(wm, gun) : 9;
     for (uint32_t b = 1; b < 256; b <<= 1) if (((uint8_t (*)(uintptr_t, uint32_t, uint32_t))(game + 0x7776F0))(Pointer(game + 0x3326A70), gun, b)) reload |= b;
     runs[0]++; runs[1] += trig == 1;
-    snprintf(line, sizeof line, "press %u, wielder %u, holds %s, trigger %u, may fire %u, reload %x", press, state, held == gun ? "it" : "another", trig, may, reload);
+    snprintf(line, sizeof line, "slot %u, press %u, wielder %u, holds %s, trigger %u, may fire %u, reload %x, heat step %d", slot, press, state, held == gun ? "it" : "another", trig, may, reload, (int)(heat / 10));
     if (strcmp(line, was)) { strcpy(was, line); Log("look: %s, heat %.1f, target %u at %d health; trigger down %u of %u looks", line, (double)heat, target, ArHealth(target), runs[1], runs[0]); }
 }
 static void ArSupport(uint32_t she, double now)
@@ -346,7 +346,7 @@ static void ArSupport(uint32_t she, double now)
     {
         uintptr_t v = ArInv(she);
         uint32_t it, sl;
-        if (v && ReadAt(v + 8, &it, 4) && ReadAt(v + 0x1C, &sl, 4) && sl == 3 && it && it < 0x40000000) ArLook(she, it, ArTargetOf(she));
+        if (v && ReadAt(v + 8, &it, 4) && ReadAt(v + 0x1C, &sl, 4) && it && it < 0x40000000) ArLook(she, it, ArTargetOf(she), sl);
     }
     if (now < at) return;
     at = now + 0.25;
@@ -388,17 +388,22 @@ static void ArSupport(uint32_t she, double now)
         swapTo = 0;
         return;
     }
-    if ((sel == 1 || sel == 3) && carries && now >= handsAt)   /* what the game's own moves (a grenade, a dart) left behind */
+    /* what the game's own moves left behind. A grenade or a stratagem ball puts her gun away for about 2.5 s and brings it back
+     * itself, so only what has been wrong for 3 s is touched: earlier, the gun was drawn in the middle of her throw. */
+    if ((sel == 1 || sel == 3) && carries && now >= handsAt)
     {
+        static double wrongAt;
         uint32_t used = item[sel == 3 ? 2 : 0], other = item[sel == 3 ? 0 : 2];
         int o = ArEquipState(other), u = sel == 3 ? ArEquipState(used) : 0;
-        if (o == 0 || u == 1)
+        if (o != 0 && u != 1) wrongAt = 0;
+        else if (!wrongAt) wrongAt = now;
+        else if (now - wrongAt > 3)
         {
             if (o == 0) ArEquip(other, 1);
             if (u == 1) ArEquip(used, 0);
             Log("her hands put right: slot %u used, its gun was %d, the other %d", sel, u, o);
+            wrongAt = 0;
         }
-        handsAt = now + 1.2;
     }
     if (sel == 2) handsAt = now + 1.2;
     uint32_t want = g_arWield ? (uint32_t)g_arWield : !g_arMine ? (uint32_t)atomic_load(&g_arHeld) : carries && !spent && target && kind >= 1 && kind <= 8 && ArAlive(target) ? 3u : 1u;
