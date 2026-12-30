@@ -1626,7 +1626,14 @@ static void Tick(HfMod* mod, float dt, void* user)
             if (!st) { Log("test: the foes' package was refused"); left = 0; }
             else if (st == HF_PACKAGE_RESIDENT && PlayerPose(p, aim))
             {
-                float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1]), dx = n > 0.01f ? aim[0] / n : 1, dy = n > 0.01f ? aim[1] / n : 0;
+                float dx = 1, dy = 0;
+                for (int k = 0; k < 24; k++)   /* the first way round her with 24 m of open ground, from the way you look */
+                {
+                    float a = atan2f(aim[1], aim[0]) + (float)((k & 1) ? -(k + 1) / 2 : k / 2) * 0.2618f;
+                    float to[3] = {p[0] + cosf(a) * 24, p[1] + sinf(a) * 24, p[2]};
+                    dx = cosf(a); dy = sinf(a);
+                    if (SheSees(to)) break;
+                }
                 for (int i = 0; i < left; i++)
                 {
                     float at[3] = {p[0] + dx * 24 - dy * 3 * (i - left / 2), p[1] + dy * 24 + dx * 3 * (i - left / 2), p[2] + 0.5f};

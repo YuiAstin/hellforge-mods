@@ -196,7 +196,7 @@ static const char* ArGunName(uint64_t resource)
     for (int i = 0; i < GUNS; i++) if (kGuns[i].resource == resource) return kGuns[i].name;
     return resource == UINT64_C(0xCA4BBEF63C869C18) ? "the medic's SMG" : "?";
 }
-/* Her inventory's live record (InventoryManager: 0x30 bytes; +0 primary, +4 secondary, +8 support, +0xC grenade, +0x10
+/* Her inventory's live record (InventoryManager: 0x30 bytes; +0 primary, +4 secondary, +8 support, +0xC
  * backpack, as entities; +0x1C the slot in her hands: 1, 2, 3) */
 static uintptr_t ArInv(uint32_t e)
 {
@@ -235,9 +235,9 @@ static void ArSupport(uint32_t she, double now)
     HfFn_MagazineRounds rounds = hf_fn_MagazineRounds(self);
     void* weapons = hf_global_WeaponManager(self);
     void* im = hf_global_InventoryManager(self);
-    uint32_t item[5], sel;
-    if (!inv || !sw || !im || !ArAlive(she) || !ReadAt(inv, item, 20) || !ReadAt(inv + 0x1C, &sel, 4)) return;
-    if (she != had) { had = she; last = 0; since = now; emptyAt = 0; spent = 0; Log("her inventory: primary %u, secondary %u, support %u, grenade %u, backpack %u; slot %u in hand", item[0], item[1], item[2], item[3], item[4], sel); }
+    uint32_t item[4], sel;
+    if (!inv || !sw || !im || !ArAlive(she) || !ReadAt(inv, item, 16) || !ReadAt(inv + 0x1C, &sel, 4)) return;
+    if (she != had) { had = she; last = 0; since = now; emptyAt = 0; spent = 0; Log("her inventory: primary %u, secondary %u, support %u, backpack %u; slot %u in hand", item[0], item[1], item[2], item[3], sel); }
     uint32_t target = ArTargetOf(she), kind = ArClass(target);
     int carries = item[2] && item[2] != UINT32_MAX && item[2] < 0x40000000;
     int32_t left = carries && rounds && weapons ? rounds(weapons, item[2]) : -1;
@@ -273,8 +273,21 @@ static void ArPackLook(uint32_t she, double now)
     uintptr_t m = Pointer(game + 0x33265E8), heads, amounts;
     uint32_t n = 0;
     if (now < at) return;
-    at = now + 1;
-    if (g_arPackOn == PACK_OWN || g_arPackOn == PACK_SHIELD || !m || !ReadAt(m + 0x10, &n, 4) || n > 512 || !(heads = Pointer(m + 0x38)) || !(amounts = Pointer(m + 0x50))) return;
+    at = now + 0.25;
+    if (g_arPackOn == PACK_SHIELD)   /* its shield's own health, while it changes */
+    {
+        static float was = -1;
+        HfShieldManager* sm = hf_global_ShieldManager(self);
+        uintptr_t inv = ArInv(she), live = sm ? Pointer((uintptr_t)sm + 0x58) : 0;
+        uint32_t pack = 0, idx = 0;
+        uint8_t s[0x14];
+        float hp;
+        if (!inv || !live || !ReadAt(inv + 0xC, &pack, 4) || !pack || !Lookup((uintptr_t)sm + 0x30, pack, 65536, &idx) || idx > 4096 || !ReadAt(live + 0x14u * idx, s, sizeof s)) return;
+        memcpy(&hp, s + 4, 4);
+        if (hp != was) { was = hp; Log("her shield: %.0f%s", (double)hp, s[2] ? ", broken" : ""); }
+        return;
+    }
+    if (g_arPackOn == PACK_OWN || !m || !ReadAt(m + 0x10, &n, 4) || n > 512 || !(heads = Pointer(m + 0x38)) || !(amounts = Pointer(m + 0x50))) return;
     for (uint32_t i = 0; i < n; i++)
     {
         uintptr_t h = Pointer(heads + 8u * i);
