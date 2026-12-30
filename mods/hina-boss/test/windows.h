@@ -20,3 +20,7 @@ static inline int MultiByteToWideChar(unsigned a, unsigned b, const char* c, int
 static inline HANDLE CreateFileW(const wchar_t* a, DWORD b, DWORD c, void* d, DWORD e, DWORD f, HANDLE g) { return INVALID_HANDLE_VALUE; }
 static inline int WriteFile(HANDLE a, const void* b, DWORD c, DWORD* d, void* e) { return 0; }
 static inline int CloseHandle(HANDLE a) { return 0; }
+typedef void* HMODULE;
+typedef void* FARPROC;
+static inline HMODULE GetModuleHandleA(const char* n) { (void)n; return 0; }
+static inline FARPROC GetProcAddress(HMODULE m, const char* n) { (void)m; (void)n; return 0; }

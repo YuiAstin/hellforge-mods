@@ -5,6 +5,7 @@
 #include "kitbase/kb_gunfx.h"
 #include "arms.h"
 #include "wings.h"
+#include "run.h"
 
 #define GUN_UNIT "yui/hina-boss/gun"
 #define GUN_SWING 85.0f
@@ -12,7 +13,7 @@ static const float kGunHold[12] = {0.97972f, -0.18156f, 0.08475f, 0.19333f, 0.96
 static const float kGunMuzzle[3] = {0, 1.148f, 0.115f};   /* from the grip: right, along the barrel, up */
 static KbOff g_held;
 static KbGunFx g_gunFx;
-static struct { int on, shown; float dir[3], ahead[3], grip[3], joint[9], scale, kick; double aimedAt, heardAt; } g_hold;   /* dir: the way it points; ahead: as her hold has it */
+static struct { int on, shown; float dir[3], ahead[3], held[3], grip[3], joint[9], scale, kick; double aimedAt, heardAt; } g_hold;   /* dir: the way it points; ahead: as her hold has it; held: as it is in her hands, which her dodge turns behind her */
 
 static void GunHide(void)
 {
@@ -176,6 +177,12 @@ static int HeldArms(uint32_t unit, float dt, Xf* attach)
     QOfRows(from, qf); QOfRows(to, qt); QInv(qf, qf);
     QMul(qt, qf, turn);
     ArmsSolve(&spine, g_hold.scale, turn, push, g, attach);
+    memcpy(g_hold.held, g_hold.dir, sizeof g_hold.held);
+    if (g_run.part > 0)
+    {
+        ArmsRun(&spine, g_hold.scale, g_run.part, g, attach);
+        QTurn(attach->q, kGunHold + 3, g_hold.held);
+    }
     ArmsWrite(unit, &spine, g);
     return 1;
 }
@@ -191,13 +198,14 @@ static void HeldFrame(float dt)
     if (!kb_offReady || !unit || !KbOffLive(unit)) { g_hold.on = 0; if (g_hold.shown) GunHide(); return; }
     KbGunFxReady(&g_gunFx, HF_ENTITY_MG43_MACHINE_GUN);
     if (!model) model = hf->resource_hash(GUN_UNIT);
+    RunFrame(unit, dt);
     if (!HeldArms(unit, dt, &attach)) { g_hold.on = 0; return; }
     WingsFrame(unit, dt);
     g_hold.on = 0;
     memcpy(hold, kGunHold, sizeof hold);
     QRows(attach.q, g_hold.joint);
     for (int k = 0; k < 3; k++) g_hold.grip[k] = attach.p[k] + g_hold.scale * (kGunHold[9] * g_hold.joint[k] + kGunHold[10] * g_hold.joint[3 + k] + kGunHold[11] * g_hold.joint[6 + k]);
-    GunAxes(g_hold.dir, a);
+    GunAxes(g_hold.held, a);
     for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++)
         hold[3 * r + k] = a[3 * r] * g_hold.joint[3 * k] + a[3 * r + 1] * g_hold.joint[3 * k + 1] + a[3 * r + 2] * g_hold.joint[3 * k + 2];
     HideOther(unit);
@@ -211,6 +219,7 @@ static void HeldForget(void)
     KbOffForget(&g_held, "her gun");
     memset(&g_hold, 0, sizeof g_hold);
     memset(&g_arms, 0, sizeof g_arms);
+    memset(&g_run, 0, sizeof g_run);
     WingsForget();
     g_gunFx.looping = g_gunFx.shots = g_gunFx.heard = g_gunFx.flashed = 0;
 }

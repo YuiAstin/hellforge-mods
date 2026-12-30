@@ -476,12 +476,13 @@ static void LeadFrame(void)
     }
     float dz = g_fly.spot[2] - g_fly.z, up = (g_fight.step == F_DROP ? 4.5f : g_fly.state == FLY_LUNGE ? 9.0f : 2.5f) * dt;
     g_fly.z += dz > up ? up : dz < -up ? -up : dz;
-    if (t)
+    if (g_fly.state == FLY_DASH) g_fly.yaw = remainderf(atan2f(g_fight.dash[1], g_fight.dash[0]) - 1.5707963f, 6.2831853f);   /* she runs the way she goes */
+    else if (t)
     {
         float tx = t[0] - p[0], ty = t[1] - p[1];
         if (tx * tx + ty * ty > 0.25f)
         {
-            float off = remainderf(atan2f(ty, tx) - 1.5707963f - g_fly.yaw, 6.2831853f), most = FLY_TURN * dt;
+            float off = remainderf(atan2f(ty, tx) - 1.5707963f - g_fly.yaw, 6.2831853f), most = (g_now - g_fight.dodgeUntil < 0.6 ? 4 : 1) * FLY_TURN * dt;
             g_fly.yaw = remainderf(g_fly.yaw + (off > most ? most : off < -most ? -most : off), 6.2831853f);
             err = FacingErr(unit, tx, ty);
         }

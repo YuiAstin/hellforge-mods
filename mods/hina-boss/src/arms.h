@@ -6,17 +6,30 @@
 enum { J_CHEST, J_NECK, J_HEAD, J_R_CLAVICLE, J_R_SHOULDER, J_R_ELBOW, J_R_HAND, J_L_CLAVICLE, J_L_SHOULDER, J_L_ELBOW, J_L_HAND, JOINTS };
 typedef struct { const char* name; int parent; float p[3], q[4]; } Joint;   /* parent -1: spine2 */
 static const Joint kJoint[JOINTS] = {
-    {"chest", -1, {0.08711f, 0, 0.01433f}, {-0.1241f, -0.08221f, -0.01751f, 0.9887f}},
+    {"chest", -1, {0.08711f, 0, 0.01433f}, {-0.39007f, -0.07616f, -0.05503f, 0.91598f}},
     {"neck", 0, {0.13667f, 0, -0.03174f}, {-0.99088f, 0.00297f, -0.08507f, 0.10449f}},
-    {"head", 1, {0.06219f, 0, 0.00777f}, {0.10433f, -0.05266f, 0.00638f, 0.99313f}},
-    {"r_clavicle", 0, {0.07406f, 0.03141f, -0.04441f}, {0.36514f, 0.57214f, 0.36894f, 0.63499f}},
-    {"r_shoulder", 3, {0.05404f, 0.02755f, 6e-05f}, {-0.04651f, 0.36276f, 0.31578f, 0.87551f}},
-    {"r_elbow", 4, {0.1294f, -0.01521f, -0.01479f}, {0.1876f, 0.25492f, 0.58408f, 0.74745f}},
-    {"r_hand", 5, {0.12171f, -0.0978f, -0.00109f}, {0.18858f, 0.116f, 0.17157f, 0.95997f}},
+    {"head", 1, {0.06219f, 0, 0.00777f}, {0.3739f, -0.04909f, 0.02288f, 0.92588f}},
+    {"r_clavicle", 0, {0.07406f, 0.03141f, -0.04441f}, {0.43262f, 0.39678f, 0.57982f, 0.565f}},
+    {"r_shoulder", 3, {0.05404f, 0.02755f, 0.00006f}, {0.09367f, 0.35758f, 0.54648f, 0.75148f}},
+    {"r_elbow", 4, {0.1294f, -0.01521f, -0.01479f}, {0.15919f, 0.20958f, 0.50605f, 0.82137f}},
+    {"r_hand", 5, {0.12171f, -0.0978f, -0.00109f}, {0.18026f, 0.01967f, 0.1134f, 0.97686f}},
     {"l_clavicle", 0, {0.07406f, -0.03141f, -0.04441f}, {-0.36515f, 0.57213f, -0.36893f, 0.635f}},
-    {"l_shoulder", 7, {0.05404f, -0.02755f, 6e-05f}, {-0.03123f, 0.73609f, -0.50967f, 0.44434f}},
-    {"l_elbow", 8, {0.1294f, 0.01521f, -0.01479f}, {-0.0416f, 0.02946f, -0.35959f, 0.93172f}},
-    {"l_hand", 9, {0.12171f, 0.09659f, -0.0154f}, {-0.24323f, -0.10369f, -0.26768f, 0.92652f}},
+    {"l_shoulder", 7, {0.05404f, -0.02755f, 0.00006f}, {-0.32031f, 0.69777f, -0.60671f, 0.20595f}},
+    {"l_elbow", 8, {0.1294f, 0.01521f, -0.01479f}, {-0.20295f, 0.40583f, -0.6194f, 0.64066f}},
+    {"l_hand", 9, {0.12171f, 0.09659f, -0.0154f}, {0.59346f, 0.05922f, 0.8003f, 0.06183f}},
+};
+static const float kRun[JOINTS][4] = {   /* her dodge: the same joints, arms swept back, the gun aimed behind her */
+    {0, -0.27821f, 0, 0.96052f},
+    {0.99235f, 0, -0.12348f, 0},
+    {0, -0.29296f, 0, 0.95612f},
+    {0.36514f, 0.57214f, 0.36894f, 0.63499f},
+    {-0.13215f, 0.48327f, 0.29265f, 0.81446f},
+    {0.03695f, 0.11708f, 0.11889f, 0.98529f},
+    {-0.71251f, 0.68433f, 0.14705f, 0.04894f},
+    {-0.36515f, 0.57213f, -0.36893f, 0.635f},
+    {0.23766f, 0.48987f, -0.15422f, 0.82448f},
+    {0.1129f, 0.1531f, -0.14012f, 0.97169f},
+    {-0.21756f, -0.06371f, 0.26401f, 0.9375f},
 };
 static const Joint kAttach = {"attach_hand_r", J_R_HAND, {0.04173f, -0.0051f, -0.04527f}, {-0.57937f, -0.43732f, -0.44205f, 0.52694f}};
 #define ARM_CHEST 0.35f     /* how much of the gun's turn her chest takes, then her head */
@@ -158,6 +171,26 @@ static void ArmsSolve(const Xf* spine, float scale, const float turn[4], const f
             for (int k = 0; k < 3; k++) { float by = (g[s].p[k] - to[i][k]) * (1 - reach / n); to[0][k] += by; to[1][k] += by; }
         }
     for (int i = 0; i < 2; i++) { int s = kShoulder[i]; ArmBend(h, s, turn, to[i], g); QMul(turn, h[s + 2].q, g[s + 2].q); }
+    XfChild(&g[J_R_HAND], kAttach.p, kAttach.q, scale, attach);
+}
+
+/* `part` of the way from what was solved to the run (kRun) */
+static void ArmsRun(const Xf* spine, float scale, float part, Xf g[JOINTS], Xf* attach)
+{
+    Xf was[JOINTS];
+    memcpy(was, g, sizeof was);
+    for (int i = 0; i < JOINTS; i++)
+    {
+        const Xf *up0 = kJoint[i].parent < 0 ? spine : &was[kJoint[i].parent], *up = kJoint[i].parent < 0 ? spine : &g[kJoint[i].parent];
+        float inv[4], q[4], n = 0, dot = 0;
+        QInv(up0->q, inv);
+        QMul(inv, was[i].q, q);
+        for (int k = 0; k < 4; k++) dot += q[k] * kRun[i][k];
+        for (int k = 0; k < 4; k++) { q[k] += part * ((dot < 0 ? -kRun[i][k] : kRun[i][k]) - q[k]); n += q[k] * q[k]; }
+        n = sqrtf(n);
+        for (int k = 0; k < 4; k++) q[k] /= n;
+        XfChild(up, kJoint[i].p, q, scale, &g[i]);
+    }
     XfChild(&g[J_R_HAND], kAttach.p, kAttach.q, scale, attach);
 }
 

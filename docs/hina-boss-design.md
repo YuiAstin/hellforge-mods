@@ -38,7 +38,7 @@ She comes once a mission, and also if players leave optional objectives undone. 
 |---|---|---|
 | Opening | floats down, then sweeps the field 3 times in a 30 degree arc for each target she sees, enemies before Helldivers, to clear the field | built |
 | Burst (repeats) | 5 shots with spread, then 10 s idle | built |
-| Dodge (while idle) | every 5 hits by players her hurt box is off and she moves very fast in a direction with no obstacle | built. A shotgun blast is one hit, burning is none. Hits during a move count towards the dodge after it |
+| Dodge (while idle) | every 5 hits by players her hurt box is off and she moves very fast in a direction with no obstacle; she faces that way in a ninja's run, arms and gun swept back (0.1.8) | built. A shotgun blast is one hit, burning is none. Hits during a move count towards the dodge after it |
 
 ## Phase 2: 90% health
 
@@ -67,6 +67,8 @@ Between moves she idles 10 s. A smoke move takes a burst's place at most every 2
 
 Her arms are bent by code to hold the gun wherever it points (`src/arms.h`), up to 85 degrees from straight ahead.
 
+- Right hand on the pistol grip, left on the bar of the carry handle on top (0.1.8; before, it hung by the grip). Her arm is short: the chest is
+  turned 32 degrees, left shoulder forward, for it to reach past her face.
 - Both hands keep their places on the gun. The chest takes 35% of its turn and the head 70%.
 - Each shot kicks the gun back 3 cm.
 - A round leaves along the barrel. The log gives, for each volley, how far the gun was off its rounds a frame earlier.
@@ -226,3 +228,13 @@ objective here was the Objective Test probe's "Run 100 metres"; without it done 
 Works: 13 of the Rokoko clips put on her skeleton (`tools/hina_mocap.py`) keep her proportions. Proposed, not decided: Regular_Medium waiting in the hall, Rise_01
 intro, BigFrontKick for Skybound, GiantEnergyBlast for Ishbosheth, MagicExplosion for a phase change, KnockOut_Loser when beaten. To do: write them as clips
 of `animations/hina.json`, and have `src/arms.h` let go of her upper body while one plays.
+
+### The dodge's run (0.1.8; Yui: "naruto style running, we could use that for her dodges")
+
+The pack has no such run (Mixamo and HumanIK folders searched by name), so it is made by code: `tools/hina_poses`. The legs and lean are the clip `run`, started
+by the event `yui_run` on her own unit on each machine (the engine's trigger, not the networked call); the arms are `kRun` in `src/arms.h`; `src/run.h`
+decides when. Others than the leader go by her speed (over 14 m/s, not during Skybound).
+
+- A looped clip shows its time 0, which is always the rest pose, once a turn: she flashed upright. So the clip is 12 turns long, 3.84 s.
+- Measured in game (her head over her hips, 60 times a second, seven takes): in 0.05 s, out in 0.1 s, steady between. A dodge is 0.3 s long.
+- Not tested: co-op with players.
