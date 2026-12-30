@@ -1076,7 +1076,7 @@ static void LoadoutPage(const HfDraw* d, const HfInput* in, int click, int rclic
         d->clip_push(sx + 8, sy, sx + sw - 8, sy + 92);
         d->text(sx + 94, sy + 20, heads[s], 14, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
         d->text(sx + 94, sy + 45, at < 0 ? own[s] : strat >= 0 ? kStrats[strat].name : kPrimary[at].name, 20, HF_FACE_TITLE, HF_ALIGN_LEFT, at >= 0 ? C_TEXT : C_DIM);
-        d->text(sx + 94, sy + 72, hers ? "" : "not bought yet: she drops without it", 16, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        d->text(sx + 94, sy + 72, hers ? "" : !s && kPrimary[at].premium ? "premium, not yours: she drops without it" : "not bought yet: she drops without it", 16, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
         d->clip_pop();
     }
     const int s = g_loSlot, count = !s ? PRIMS : s == 1 ? SUPS : PACKS;
@@ -1096,8 +1096,9 @@ static void LoadoutPage(const HfDraw* d, const HfInput* in, int click, int rclic
         float tx = gx0 + col * (tw + gap);
         int hot = In(in, tx, y, tx + tw, y + th - 8) && In(in, gx0, gy0, gx1, gy1);
         if (hot) HotMark(k < 0 ? 970 + s : item);
-        float held = locked ? Hold(in, item, hot) : 0;
-        if (hot && click && !locked && fixed) Sfx(SFX_REFUSE);
+        int premium = !s && k >= 0 && locked && kPrimary[k].premium != 0;     /* the player does not own it: nothing to buy here */
+        float held = locked && !premium ? Hold(in, item, hot) : 0;
+        if (hot && click && (premium || (!locked && fixed))) Sfx(SFX_REFUSE);
         else if (hot && click && !locked)
         {
             Sfx(SFX_CLICK);
@@ -1111,7 +1112,8 @@ static void LoadoutPage(const HfDraw* d, const HfInput* in, int click, int rclic
             else if (k >= 0) d->text(tx + tw / 2, y + 58, kPrimary[k].model, strlen(kPrimary[k].model) > 8 ? 17 : 23, HF_FACE_TITLE, HF_ALIGN_CENTRE, locked ? C_DIM : C_GOLD);
             else d->text(tx + tw / 2, y + 48, "-", 34, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_DIM);
             NameAt(d, name, tx + tw / 2, y + 86, tw - 10, 13, locked ? C_DIM : C_TEXT);
-            if (locked)
+            if (premium) d->text(tx + tw / 2, y + 20, hot ? "OWN IT IN THE GAME" : "PREMIUM", 12, HF_FACE_TITLE, HF_ALIGN_CENTRE, hot ? C_GOLD : C_DIM);
+            else if (locked)
             {
                 int cost[CUR_N];
                 LeftOf(item, cost);
