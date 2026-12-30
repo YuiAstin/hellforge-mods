@@ -28,7 +28,9 @@ static void BarInit(const HfApi* api, HfMod* mod)
 }
 static void BarFrame(void)
 {
-    int want = g_barScreen && g_state.phase && g_inMission;
+    static double won;
+    if (!g_state.won) won = g_now;   /* (she stays in the dungeon after a win: the bar does not) */
+    int want = g_barScreen && g_state.phase && g_inMission && g_state.step != F_WAIT && g_now - won < 6;
     if (want == g_barOpen) return;
     g_barOpen = want;
     hf->screen_show(self, g_barScreen, want);

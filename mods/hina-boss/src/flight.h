@@ -73,6 +73,7 @@ static void FlySpot(const float p[3], const float t[3], uint32_t unit, uint32_t 
     {
         float turn = (0.5f + 0.35f * (float)(i / 2) + 0.4f * (float)rand() / RAND_MAX) * (i & 1 ? -side : side), r = 14 + 8.0f * (float)rand() / RAND_MAX;
         float s[3] = {t[0] + cosf(base + turn) * r, t[1] + sinf(base + turn) * r, t[2]};
+        DenHold(s);
         s[2] = fmaxf(GroundZ(s, t[2], 12, unit) + FLY_UP, t[2] + 2.5f);
         memcpy(g_fly.spot, s, sizeof s);
         float chest[3] = {p[0], p[1], p[2] + 0.8f}, there[3] = {s[0], s[1], s[2] + 0.8f}, seen[3] = {t[0], t[1], t[2] + 1.2f};
@@ -89,7 +90,7 @@ static int PlaceBy(const float t[3], float way, float reach, float room, uint32_
         float a = way + kTurn[i % 5] * room, r = i < 5 ? reach : reach * 0.6f, s[3] = {t[0] + cosf(a) * r, t[1] + sinf(a) * r, t[2]};
         s[2] = GroundZ(s, t[2], 6, unit) + 1.5f;
         float eye[3] = {s[0], s[1], s[2] + 0.8f};
-        if (fabsf(s[2] - t[2]) <= 5 && Clear(seen, eye, unit, target)) { memcpy(out, s, 12); return 1; }
+        if (DenHas(s) && fabsf(s[2] - t[2]) <= 5 && Clear(seen, eye, unit, target)) { memcpy(out, s, 12); return 1; }
     }
     return 0;
 }

@@ -108,7 +108,7 @@ static void Adopt(void)
 {
     State s = g_state;
     uint32_t e = g_boss.entity;
-    if (!s.phase || !e || s.won || hf->is_authority(self, e) != 1) { if (g_boss.fight) FollowEnd(); return; }
+    if (!s.phase || !e || hf->is_authority(self, e) != 1) { if (g_boss.fight) FollowEnd(); return; }
     memset(&g_follow, 0, sizeof g_follow);
     FightStart();
     FlyStop();
@@ -116,7 +116,7 @@ static void Adopt(void)
     g_fight.shield = s.shield;
     g_fight.phase = s.phase;
     for (int i = 0; i < LIMBS; i++) if (s.broken >> i & 1) g_fight.limb[i] = 0;
-    FightStep(F_IDLE);
+    FightStep(s.won ? F_WON : s.step == F_WAIT ? F_WAIT : F_IDLE);
     Log("the host left: she is this game's now, phase %u, %.0f health, %.0f shield", s.phase, (double)s.hp, (double)s.shield);
 }
 

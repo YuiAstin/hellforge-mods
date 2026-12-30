@@ -212,10 +212,23 @@ The dungeon is the mission of place 4 at difficulty 4 only; the other three of t
 places stay as they are because `planet_seed` fixes her planet's missions. In the dungeon Hina Boss 0.1.7 does not bring her in after the objectives.
 The game's minimap draws the palace's walls by itself.
 
+### She waits in the Great Hall (Hina Boss 0.1.9, dungeon 0.5.0; played alone, 2026-12-31)
+
+The dungeon's host calls Hina Boss's `hina_boss_den(spot, box, wake)` every frame (`src/den.h`): she stands at the south end of the hall, wakes when a
+Helldiver comes in or a player hurts her, and keeps every spot, dodge and strike inside the hall. Beaten, she comes down and stays there on no side,
+so the chasers and she leave each other alone. Then the objective is done and the way back begins; the chasers start 8 s later. If she cannot come,
+the way back begins on entering, as before.
+
+- Gehenna's falling fire reaches the hall and hurt her while she waited: only players' hits count until she is awake.
+- The ground is looked for once when she comes down: far from the players it has no body, and she sank with her own bob.
+- The objective's texts are set on the way down too: a start seconds after reaching the ship left it with the donor's "Collect samples".
+- Seen, with 4000 health and a weak gun: waking, all three phases, the win, the objective, the chasers, the shuttle landing. Not seen: the fight at
+  full strength in there, boarding with this version (the bridge's player does not shoot, and the chasers held it off the ramp), co-op.
+
 ### Her own objective (0.4.0; played alone from the war table, 2026-12-30)
 
 "DEFEAT SORASAKI HINA", with an icon of its own, stands in the mission's list; done, extraction opens; after boarding: Mission Completed, three stars, 800
-requisition and 4 medals. For now it is done on entering the Great Hall, until she stands there. The host spawns the donor's entity once the walls
+requisition and 4 medals. (Until 0.5.0 it was done on entering the Great Hall.) The host spawns the donor's entity once the walls
 stand; an objective that is not in the mission's row counts as a main one, so no row is changed and other missions keep theirs. (Before, the only
 objective here was the Objective Test probe's "Run 100 metres"; without it done the results said Mission Failed.)
 

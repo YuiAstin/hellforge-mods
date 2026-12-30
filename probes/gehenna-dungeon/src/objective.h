@@ -56,13 +56,14 @@ static void ObjReady(HfMod* mod, HfEvent event, void* user)
     }
     g_obj.ok = 1;
 }
-/* on the ship the game can give texts: ours */
+/* once the game can give texts, on the ship or on the way down from it (a quick start leaves the ship in seconds): ours */
 static void ObjShip(void)
 {
     HfFn_EngineText text = hf_fn_EngineText(self);
     HfFn_EncyclopediaRecord named = hf_fn_EncyclopediaRecord(self);
     uint32_t id[3] = {0};
-    if (!g_obj.ok || g_obj.texts || !text || !named) return;
+    if (!g_obj.ok || g_obj.texts) return;
+    if (!text || !named) { static int told; if (!told++) Log("the objective: the game's %s is not to be found", text ? "names" : "texts"); return; }
     g_obj.texts = 1;
     for (int k = 0; k < 3; k++) { uint8_t* r = g_obj.text[k] ? named(g_obj.text[k]) : NULL; id[k] = r ? ObjWord((uintptr_t)r) : 0; }
     const char* t = id[0] ? (const char*)text(id[0]) : NULL;

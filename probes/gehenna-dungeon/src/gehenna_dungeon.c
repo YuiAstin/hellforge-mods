@@ -19,7 +19,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
-#define VERSION "0.4.0"
+#define VERSION "0.5.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -309,14 +309,26 @@ static int AnyIn(float x0, float y0, float x1, float y1)
     for (int i = 0; i < g_players; i++) if (Alive(g_player[i].entity) && PosOf(g_player[i].entity, p) && p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1) return 1;
     return 0;
 }
+/* Hina, who waits in the Great Hall (Hina Boss, hina_boss_den): -1 she cannot come, 0 not there yet, 1 waiting, 2 fighting, 3 beaten */
+static int Hina(int wake)
+{
+    static const float spot[3] = {0, 57, 0.3f}, box[4] = {-13, 53, 13, 87};   /* the south end; between the arcades */
+    static int (*den)(const float*, const float*, int);
+    HMODULE m = den ? NULL : GetModuleHandleA("hina_boss.dll");
+    if (m) den = (int (*)(const float*, const float*, int))(void*)GetProcAddress(m, "hina_boss_den");
+    return den ? den(spot, box, wake) : -1;
+}
 static void WayFrame(void)
 {
-    if (g_way.stage == WAY_IN && AnyIn(-20, 58, 20, 80))
+    static int was = -2;
+    int hina = Hina(AnyIn(-26, 50.5f, 27, 87));
+    if (hina != was) { was = hina; Log("Hina: %s", hina < 0 ? "cannot come (the way back begins without her)" : hina == 0 ? "not there yet" : hina == 1 ? "waiting in the Great Hall" : hina == 2 ? "fighting" : "beaten"); }
+    if (g_way.stage == WAY_IN && (hina == 3 || (hina < 0 && AnyIn(-20, 58, 20, 80))))
     {
         g_way.stage = WAY_BACK;
-        g_way.next = g_now + 4;
-        Log("in the Great Hall: the way back begins (the beam: %s)", Beam() ? "asked for" : "not possible");
-        ObjDone();   /* until Hina herself stands here */
+        g_way.next = g_now + 8;
+        Log("the way back begins (the beam: %s)", Beam() ? "asked for" : "not possible");
+        ObjDone();
     }
     if (g_way.stage != WAY_IN) Chase();
     if (g_way.stage == WAY_BACK && AnyIn(-26, -20, 26, 37)) { g_way.stage = WAY_OUT; Log("back in the Great Court: the shuttle is entity %u; %d chasers came", Shuttle(), g_way.spawned); }
@@ -334,6 +346,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     g_inMission = pool && ReadAt(pool + 0x28, &running, 1) && running == 1;
     if (!g_inMission) { if (was) { memset(&g_way, 0, sizeof g_way); g_obj.spawned = 0; } if (hf->game_state(self) == HF_STATE_SHIP) ObjShip(); return; }
     if (!g_blank || !g_walls.world || Pointer(game + 0x346BFA0) != g_walls.world) return;   /* (still on the way down from the ship) */
+    ObjShip();
     WallsFrame();
     PlayersFrame();
     if (Role() != HF_SESSION_JOINER && g_walls.done) { ObjSpawn(); WayFrame(); }

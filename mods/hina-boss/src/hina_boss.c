@@ -25,7 +25,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.8"
+#define VERSION "0.1.9"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -73,6 +73,7 @@ static struct
 #include "net.h"
 #include "guard.h"
 #include "volley.h"
+#include "den.h"
 #include "flight.h"
 #include "fight.h"
 #include "reward.h"
@@ -100,13 +101,17 @@ static void SetSide(uint32_t e, uint32_t mask)
 }
 
 /* ---- she comes and goes (the machine that leads) ---- */
+static int CanCome(void)
+{
+    if (!g_canLead || !g_res || !s_move) { Log("she cannot come: part of the game's code is not the reviewed one"); return 0; }
+    if (!KbUnitLoaded(hf->resource_hash(HINA_UNIT))) { Log("she cannot come: her model is not loaded (is the Hina Boss Model pack on?)"); return 0; }
+    return 1;
+}
 static int Come(void)
 {
     float p[3], f[2];
     uint32_t e = atomic_load(&g_avatar);
-    if (g_boss.entity || g_come.due || !g_lead) return 0;
-    if (!g_canLead || !g_res || !s_move) { Log("she cannot come: part of the game's code is not the reviewed one"); return 0; }
-    if (!KbUnitLoaded(hf->resource_hash(HINA_UNIT))) { Log("she cannot come: her model is not loaded (is the Hina Boss Model pack on?)"); return 0; }
+    if (g_boss.entity || g_come.due || !g_lead || !CanCome()) return 0;
     if (!Alive(e) || !PosOf(e, p)) { float any[3] = {0}; e = AnyPlayer(any, 1e5f, 1); if (!PosOf(e, p)) return 0; }
     if (!Facing(e, f)) { f[0] = 1; f[1] = 0; }
     g_come.at[0] = p[0] + f[0] * 20; g_come.at[1] = p[1] + f[1] * 20; g_come.at[2] = p[2] + 1;
@@ -133,6 +138,7 @@ static void ComeFrame(void)
     g_target = 0;
     g_paid = 0;
     FightStart();
+    if (g_den.on) FightStep(F_WAIT);
     SetSide(e, HER_SIDE);
     Log("she comes: entity %u, network %u, at %.1f %.1f %.1f, %d player(s), %s", e, NetOf(e), (double)g_come.at[0], (double)g_come.at[1], (double)g_come.at[2], g_players, g_lobby ? "shared with the lobby" : "solo");
 }
@@ -154,9 +160,36 @@ static void SheFrame(void)
     if (!g_boss.entity) return;
     if (!Descriptor(g_boss.entity, d) || Quad(d) != g_res) { g_boss.entity = 0; Log("she is gone from the world"); FlyStop(); memset(&g_fight, 0, sizeof g_fight); g_volley.left = 0; return; }
     g_boss.unit = Word(d + 12);
-    if (g_now >= g_boss.check) { g_boss.check = g_now + 0.5; if (MaskOf(g_boss.entity, &m) && m != HER_SIDE) SetSide(g_boss.entity, HER_SIDE); }
+    uint32_t side = g_den.on && g_fight.step == F_WON ? 0 : HER_SIDE;   /* beaten in the dungeon she stays: on no side, so nobody shoots at her */
+    if (g_now >= g_boss.check) { g_boss.check = g_now + 0.5; if (MaskOf(g_boss.entity, &m) && m != side) SetSide(g_boss.entity, side); }
     LeadFrame();
     FightHealth();
+}
+/* For the Gehenna Dungeon, on its host, every frame of its mission: she is at `spot`, facing north, and keeps to `box`
+ * (x0 y0 x1 y1); wake: a Helldiver is in there. Says -1 she cannot come, 0 not there yet, 1 waiting, 2 fighting, 3 beaten */
+HF_MOD_EXPORT int hina_boss_den(const float* spot, const float* box, int wake)
+{
+    if (!game || !g_inMission || !g_lead) return 0;
+    g_den.on = 1;
+    memcpy(g_den.spot, spot, sizeof g_den.spot);
+    memcpy(g_den.box, box, sizeof g_den.box);
+    if (g_boss.entity && g_fight.step == F_WON) g_den.won = 1;
+    if (g_den.won) return 3;
+    if (!g_boss.entity)
+    {
+        if (g_come.due || g_now < g_den.next) return 0;
+        if (g_den.tries >= 8) return -1;
+        g_den.tries++;
+        g_den.next = g_now + 4;
+        if (!CanCome()) return 0;
+        memcpy(g_come.at, spot, sizeof g_come.at);
+        g_come.due = 1;
+        g_come.until = g_now + 6;
+        return 0;
+    }
+    if (g_fight.step != F_WAIT) return 2;
+    if (wake) FightWake("a Helldiver came in");
+    return 1;
 }
 #include "planet.h"
 
@@ -264,6 +297,7 @@ static void Forget(void)   /* the mission is over: the world and all in it went 
     memset(&g_follow, 0, sizeof g_follow);
     memset(&g_state, 0, sizeof g_state);
     memset(&g_come, 0, sizeof g_come);
+    memset(&g_den, 0, sizeof g_den);
     memset(g_foe, 0, sizeof g_foe);
     g_smoke.due = g_roundIn = 0;
     g_target = 0;
@@ -293,7 +327,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         {
             ComeFrame();
             SheFrame();
-            if (g_fight.step == F_WON && g_boss.entity && g_now - g_fight.since > 4) Leave("beaten");
+            if (g_fight.step == F_WON && !g_den.on && g_boss.entity && g_now - g_fight.since > 4) Leave("beaten");
         }
         else FollowFrame();
         RoundFrame();

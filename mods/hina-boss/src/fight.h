@@ -3,7 +3,7 @@
  *
  * Phase 1: the opening sweeps, then bursts with rests between. Phase 2 opens with Skybound and adds the two smoke moves;
  * phase 3 opens with Ishbosheth, repeats it, and adds Lock & Load to her bursts. */
-enum { F_DROP, F_SWEEP, F_BURST, F_IDLE, F_ISH, F_SKY, F_THROW, F_SMOKE, F_SPRAY, F_BLINK, F_AMBUSH, F_TIRED, F_WON };
+enum { F_DROP, F_SWEEP, F_BURST, F_IDLE, F_ISH, F_SKY, F_THROW, F_SMOKE, F_SPRAY, F_BLINK, F_AMBUSH, F_TIRED, F_WON, F_WAIT };
 /* ---- the throw ----
  * The game's own: action 100 (0xA747D0 on a Helldiver's ragdoll controller) lets the body go limp, as an enemy that lets go
  * of a Helldiver does, and rpc_ragdoll_set_velocity (0xBEE440) gives it its speed on every machine. It is not a knockdown,
@@ -77,10 +77,19 @@ static void FightStart(void)
     g_fight.hurtAt = g_fight.last = g_now;
     FightStep(F_DROP);
 }
+/* in the dungeon: she was waiting (den.h) */
+static void FightWake(const char* why)
+{
+    if (g_fight.step != F_WAIT) return;
+    g_fly.spot[2] += FLY_UP;
+    FightStep(F_DROP);
+    Log("she wakes: %s", why);
+}
 /* A hit on her, counted here: the shield first, then her health. The game itself takes nothing. */
 static void FightHurt(const NetHit* h, int players)
 {
     if (!g_fight.phase || g_fight.step == F_WON || !HitAny(h)) return;
+    if (g_fight.step == F_WAIT && !players) return;   /* Gehenna's fire falls on the hall too */
     if (g_now < g_fight.dodgeUntil || g_fight.step == F_SKY || g_fight.step == F_THROW) { g_fight.dodged++; return; }
     float side = players ? 1 : c_share, amount = h->body * side;
     for (int i = 0; i < LIMBS; i++)
@@ -94,6 +103,7 @@ static void FightHurt(const NetHit* h, int players)
         Log("her %s is broken: it counts in full from now on", kLimb[i]);
     }
     if (amount <= 0) return;
+    if (g_fight.step == F_WAIT) FightWake("hurt");
     g_fight.hurtAt = g_now;
     float s = fminf(amount, g_fight.shield);
     g_fight.shield -= s;
@@ -167,7 +177,7 @@ static int Dodge(const float p[3], const float* t, uint32_t unit)
     for (int i = 0; i < 8; i++)
     {
         float a = ahead + side * kWays[i] * 0.01745329f, to[3] = {p[0] + cosf(a) * (c_far + 1), p[1] + sinf(a) * (c_far + 1), chest[2]};
-        if (!Clear(chest, to, unit, 0)) continue;
+        if (!DenHas(to) || !Clear(chest, to, unit, 0)) continue;
         g_fight.dash[0] = cosf(a) * c_dash;
         g_fight.dash[1] = sinf(a) * c_dash;
         g_fight.dodgeUntil = g_now + c_far / c_dash;
@@ -220,7 +230,7 @@ static void SkyFrame(uint32_t unit, const float p[3], const float* t)
     if (!t || g_target != g_fight.victim) return;
     if (g_fight.step == F_SKY)
     {
-        if (isnan(g_fight.skyTo[0])) memcpy(g_fight.skyTo, t, sizeof g_fight.skyTo);
+        if (isnan(g_fight.skyTo[0])) { memcpy(g_fight.skyTo, t, sizeof g_fight.skyTo); DenHold(g_fight.skyTo); }
         const float* to = g_fight.skyTo;
         float dx = to[0] - p[0], dy = to[1] - p[1], dist = sqrtf(dx * dx + dy * dy);
         g_fly.spot[0] = p[0]; g_fly.spot[1] = p[1]; g_fly.spot[2] = to[2] + 0.2f;
@@ -431,7 +441,10 @@ static void FightFrame(uint32_t unit, const float p[3], const float* t, float er
         g_fight.hits = 0;
         if (t0 >= g_fight.tiredFor) FightStep(F_IDLE);
         return;
+    case F_WAIT: return;
     case F_WON:
+        /* down to the floor, where she stays. Looked for once she has stopped, and only once: far from the players the ground has no body */
+        if (g_den.on && !g_den.down && g_fly.state == FLY_HOLD) { g_den.down = 1; g_fly.spot[2] = GroundZ(p, p[2], 1.5f, unit); }
         if (g_fly.state != FLY_HOLD) FlyState(FLY_HOLD);
         return;
     }
@@ -451,11 +464,12 @@ static void LeadFrame(void)
         g_fly.on = 1;
         g_fly.last = g_now;
         memcpy(g_fly.spot, p, sizeof g_fly.spot);
-        g_fly.spot[2] = GroundZ(p, p[2], 1.5f, unit) + FLY_UP;
+        g_fly.spot[2] = GroundZ(p, p[2], 1.5f, unit) + (g_fight.step == F_WAIT ? 0 : FLY_UP);
         g_fly.z = g_fight.step == F_DROP ? g_fly.spot[2] + c_drop : p[2];
         FlyState(FLY_HOLD);
     }
     if ((g_now >= g_fight.retarget && g_volley.left <= 0) || !g_target || !Alive(g_target)) { g_target = PickTarget(p); g_fight.retarget = g_now + 2; }
+    if (g_fight.step == F_WAIT || (g_fight.step == F_WON && g_den.on)) g_target = 0;
     if (g_target && PosOf(g_target, at)) t = at;
     float dt = fminf((float)(g_now - g_fly.last), 0.1f), want[2] = {0, 0}, dx = g_fly.spot[0] - p[0], dy = g_fly.spot[1] - p[1], left = sqrtf(dx * dx + dy * dy);
     g_fly.last = g_now;
@@ -488,7 +502,8 @@ static void LeadFrame(void)
         }
     }
     static float bob;   /* a slow bob, held while she shoots */
-    if (g_fly.state != FLY_SHOOT) bob = 0.12f * sinf((float)fmod(g_now * 1.8, 6.2831853));
+    if (g_fight.step == F_WAIT || (g_fight.step == F_WON && g_den.on)) bob = 0;   /* she stands */
+    else if (g_fly.state != FLY_SHOOT) bob = 0.12f * sinf((float)fmod(g_now * 1.8, 6.2831853));
     g_flyV[0] = g_fly.v[0]; g_flyV[1] = g_fly.v[1];
     g_flyZ = g_fly.z + bob;
     InterlockedExchange(&g_flying, 1);
