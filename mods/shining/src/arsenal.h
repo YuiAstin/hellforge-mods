@@ -341,7 +341,7 @@ static void ArSupport(uint32_t she, double now)
     static uint32_t last, lastTarget, had;
     static int32_t lastRounds = -99;
     static double emptyAt;
-    static int spent, loaded;      /* loaded: it has shown rounds, so 0 is empty (a heat weapon always reads 0) */
+    static int spent, loaded;      /* loaded: it has shown rounds, so 0 is empty */
     if (g_arWield == 3)
     {
         uintptr_t v = ArInv(she);
@@ -360,13 +360,16 @@ static void ArSupport(uint32_t she, double now)
     if (she != had) { had = she; last = 0; since = now; emptyAt = 0; spent = 0; loaded = 0; swapTo = 0; shotAt = 0; handsAt = now + 2; Log("her inventory: primary %u, secondary %u, support %u, backpack %u; slot %u in hand; primary %d, support %d (0 in hand, 1 put away)", item[0], item[1], item[2], item[3], sel, ArEquipState(item[0]), ArEquipState(item[2])); }
     uint32_t target = ArTargetOf(she), kind = ArClass(target);
     int carries = item[2] && item[2] != UINT32_MAX && item[2] < 0x40000000;
-    int32_t left = carries && rounds && weapons ? rounds(weapons, item[2]) : -1;
+    /* a heat gun has no rounds: the game's count is its heat, 0 once it is cool, and is never "empty" */
+    uint32_t hi;
+    int heatGun = carries && hf_global_WeaponHeats(self) && Lookup((uintptr_t)hf_global_WeaponHeats(self) + 0x28, item[2], 65536, &hi);
+    int32_t left = carries && !heatGun && rounds && weapons ? rounds(weapons, item[2]) : -1;
     if (target != lastTarget) { lastTarget = target; if (target) Log("her target: entity %u, class %u", target, kind); }
     if (left > 0) loaded = 1;
     if (sel != 3 || left != 0 || !loaded) emptyAt = now;
     else if (!spent && now - emptyAt > 9) { spent = 1; Log("her support weapon is empty and does not reload: her primary from here on"); }
     if (sel != last) since = now;
-    if (sel != last || (carries && left != lastRounds && sel == 3)) { Log("in her hands: slot %u (support weapon: %d rounds)", sel, left); last = sel; lastRounds = left; }
+    if (sel != last || (carries && left != lastRounds && sel == 3)) { Log("in her hands: slot %u (support weapon: %d rounds, -1 for a heat gun)", sel, left); last = sel; lastRounds = left; }
     if (shotAt && (target != shotAt || sel != 3))   /* a beam or flame counts no rounds: what the fight did to her target */
     {
         Log("with her support weapon in hand: target %u went from %d to %d health", shotAt, shotHealth, ArHealth(shotAt));
