@@ -82,6 +82,7 @@ static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBo
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
 static int g_foeAsk;
+static uint64_t g_foeRes1 = HF_ENTITY_SCOUT_RAIDER;
 static uint32_t g_testFoe[12];
 static int g_somOffset;   /* test file "mapoff <m>": her map marker drawn that far east of her, to see it apart from the Helldiver's */
 static int i_hud = 1, i_mapIcon = 1;   /* her panel on the HUD and her marker on the map (hud.h) */
@@ -1370,7 +1371,9 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
         }
         return 0;
     }
-    if (!strcmp(word, "foe")) { g_foeAsk = arg > 0 && arg < 12 ? arg : 3; return 0; }   /* that many Scout Raiders 24 m in front of you */
+    if (!strcmp(word, "heavy")) { g_foeRes1 = arg == 2 ? HF_ENTITY_CHARGER : HF_ENTITY_HULK; g_foeAsk = 1; return 0; }   /* one Hulk (2: a Charger) there */
+    if (!strcmp(word, "wield")) { g_arWield = arg; Log("test: wield %d", arg); return 0; }
+    if (!strcmp(word, "foe")) { g_foeRes1 = HF_ENTITY_SCOUT_RAIDER; g_foeAsk = arg > 0 && arg < 12 ? arg : 3; return 0; }   /* that many Scout Raiders 24 m in front of you */
     if (!strcmp(word, "support")) { i_support = arg; Log("test: support %d", arg); return 0; }
     if (!strcmp(word, "pack")) { i_pack = arg; Log("test: pack %d", arg); return 0; }
     if (!strcmp(word, "primary")) { i_primary = arg; Log("test: primary %d", arg); return 0; }   /* her gun for her next drop: a number in guns.h, -1 her own */
@@ -1553,7 +1556,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         }
         if (left && g_inMission)
         {
-            int st = KbLoadFor(HF_ENTITY_SCOUT_RAIDER);
+            int st = KbLoadFor(g_foeRes1);
             if (!st) { Log("test: the foes' package was refused"); left = 0; }
             else if (st == HF_PACKAGE_RESIDENT && PlayerPose(p, aim))
             {
@@ -1561,7 +1564,7 @@ static void Tick(HfMod* mod, float dt, void* user)
                 for (int i = 0; i < left; i++)
                 {
                     float at[3] = {p[0] + dx * 24 - dy * 3 * (i - left / 2), p[1] + dy * 24 + dx * 3 * (i - left / 2), p[2] + 0.5f};
-                    g_testFoe[i] = KbSpawnEntity(HF_ENTITY_SCOUT_RAIDER, at, "a test foe");
+                    g_testFoe[i] = KbSpawnEntity(g_foeRes1, at, "a test foe");
                     Log("test: foe %d is entity %u", i, g_testFoe[i]);
                 }
                 left = 0;

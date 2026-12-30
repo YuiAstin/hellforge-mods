@@ -12,7 +12,7 @@
 static int i_primary = -1;
 static int i_support = -1;      /* the same, for her support slot (+0x10) */
 static int i_pack;              /* her backpack (+0x20): 0 the medic's own, 1 Shield Generator Pack, 2 Supply Pack, 3 Guard Dog */
-static uint32_t g_arShots, g_arShotWeapon;      /* shining.ini primary: -1 her own SMG, else the gun's number in guns.h */
+static uint32_t g_arShots;      /* shining.ini primary: -1 her own SMG, else the gun's number in guns.h */
 static int g_arOn;
 static uintptr_t g_arExe;
 
@@ -162,18 +162,92 @@ static void ArMissiles(uint32_t she)
 /* Her record's slots, read in the game (0.34.0's "inv" test): +0x00 primary (the medic's SMG), +0x08 secondary (her
  * stim pistol), +0x10 support (the specialists' EAT), +0x18 grenade, +0x20 backpack (the medic's pack; a trooper's is 0).
  * A slot gets its pick once the pick's package is in memory: on the ship and in a mission, before her pod lands. What
- * she spawns with is what was written by then; a change is for her next drop. */
-static const uint64_t kArPacks[4] = {0, UINT64_C(0x12C8D71AC3897A5C), UINT64_C(0x4EF9A47109239A58), UINT64_C(0xDFC8B9519169B67A)};
+ * she spawns with is what was written by then; a change is for her next drop.
+ * The Guard Dog is 255EBC5767D7CEEC, with the drone A0FF2F9A0CA6992A. The SDK's HF_ENTITY_AXAR23_GUARD_DOG
+ * (DFC8B9519169B67A) is a pack the game has no drone for: its DepositComponentData +0x18 names 125BA73B28DBB3E3, an
+ * entity that does not exist, and the game (0x87F0C0) spawns it unchecked and ends at 0x5813E8. */
+static const uint64_t kArPacks[4] = {0, UINT64_C(0x12C8D71AC3897A5C), UINT64_C(0x4EF9A47109239A58), UINT64_C(0x255EBC5767D7CEEC)};
 static const char* const kArPackName[4] = {"her own", "SH-32 Shield Generator Pack", "B-1 Supply Pack", "AX/AR-23 Guard Dog"};
 static HfFn_ProjectileFire s_arFire;
 static uint32_t g_arShe;
+/* What she fires, by the weapon's own type: one row a weapon entity */
+static struct { uint32_t entity; uint64_t resource; uint32_t shots, said; } g_arGuns[8];
+static void ArCount(uint32_t weapon)
+{
+    int i = 0;
+    for (; i < 8 && g_arGuns[i].entity && g_arGuns[i].entity != weapon; i++) { }
+    if (i == 8) { memset(g_arGuns, 0, sizeof g_arGuns); i = 0; }
+    if (!g_arGuns[i].entity)
+    {
+        uint8_t d[24];
+        g_arGuns[i].entity = weapon;
+        g_arGuns[i].resource = Descriptor(weapon, d) ? Quad(d) : 0;
+    }
+    g_arGuns[i].shots++;
+}
+static const char* ArGunName(uint64_t resource)
+{
+    for (int i = 0; i < GUNS; i++) if (kGuns[i].resource == resource) return kGuns[i].name;
+    return resource == UINT64_C(0xCA4BBEF63C869C18) ? "the medic's SMG" : "?";
+}
+/* Her inventory's live record (InventoryManager: 0x30 bytes; +0 primary, +4 secondary, +8 support, +0xC grenade, +0x10
+ * backpack, as entities; +0x1C the slot in her hands: 1, 2, 3) */
+static uintptr_t ArInv(uint32_t e)
+{
+    uintptr_t m = (uintptr_t)hf_global_InventoryManager(self), records;
+    uint32_t i;
+    if (!e || !m || !Lookup(m + 0x28, e, 1048576, &i) || i >= 65536 || !(records = Pointer(m + 0x50))) return 0;
+    return records + 0x30ull * i;
+}
+/* Her support weapon. A SEAF medic's AI (behaviour 617) has no action for one; a specialist's (618, its actions at
+ * 0x422650) has 2331: take slot 3, fire once, drop it. So she is given hers here: against a heavy enemy (the class the
+ * specialist's own rule asks for: HealthSettings +0x28 == 2) slot 3 is put in her hands with the game's weapon switch,
+ * her ordinary fire action shoots it, and her primary comes back when the heavy is gone or the support weapon is empty.
+ * Never while her stim pistol is out (slot 2). */
+static uint32_t ArClass(uint32_t e)
+{
+    HfFn_EntityDescriptor desc = hf_fn_EntityDescriptor(self);
+    HfFn_HealthSettings settings = hf_fn_HealthSettings(self);
+    uint8_t* d = e && desc && settings && ArHealthRec(e) ? desc(e) : NULL;
+    uint8_t* s = d ? settings(d) : NULL;
+    uint32_t v = 0;
+    return s && ReadAt((uintptr_t)s + 0x28, &v, 4) ? v : 0;
+}
+static int g_arWield;       /* the test word "wield <slot>": that slot now, 0 hers to choose */
+static void ArSupport(uint32_t she, double now)
+{
+    static double at, since;
+    static uint32_t last, lastTarget, had;
+    static int32_t lastRounds = -99;
+    if (now < at) return;
+    at = now + 0.25;
+    uintptr_t inv = ArInv(she);
+    HfFn_SwitchWeapon sw = hf_fn_SwitchWeapon(self);
+    HfFn_MagazineRounds rounds = hf_fn_MagazineRounds(self);
+    void* weapons = hf_global_WeaponManager(self);
+    void* im = hf_global_InventoryManager(self);
+    uint32_t item[5], sel;
+    if (!inv || !sw || !im || !ArAlive(she) || !ReadAt(inv, item, 20) || !ReadAt(inv + 0x1C, &sel, 4)) return;
+    if (she != had) { had = she; last = 0; since = now; Log("her inventory: primary %u, secondary %u, support %u, grenade %u, backpack %u; slot %u in hand", item[0], item[1], item[2], item[3], item[4], sel); }
+    uint32_t target = ArTargetOf(she), kind = ArClass(target);
+    int carries = item[2] && item[2] != UINT32_MAX && item[2] < 0x40000000;
+    int32_t left = carries && rounds && weapons ? rounds(weapons, item[2]) : -1;
+    if (target != lastTarget) { lastTarget = target; if (target) Log("her target: entity %u, class %u", target, kind); }
+    if (sel != last || (carries && left != lastRounds && sel == 3)) { Log("in her hands: slot %u (support weapon: %d rounds)", sel, left); last = sel; lastRounds = left; }
+    uint32_t want = g_arWield ? (uint32_t)g_arWield : carries && target && kind == 2 && left != 0 && ArAlive(target) ? 3u : 1u;
+    if (sel == 2 || (sel != 1 && sel != 3) || want == sel || (want == 3 && !carries)) { if (want == sel) since = now; return; }
+    if (now - since < (want == 3 ? 0.5 : 1.5)) return;      /* no flicker between the two */
+    since = now;
+    sw(im, she, want);
+    Log("she takes slot %u in hand (target %u, class %u, %d rounds in the support weapon)", want, target, kind, left);
+}
 static void ArFireDetour(void* p, uint32_t weapon, uint8_t r8, uint64_t r9, uint32_t s5, uint32_t type, uint64_t s7, uint32_t s8, float s9, float s10, float s11)
 {
     uint32_t holder = 0;
     if (g_arOn && g_arShe && weapon)
     {
         ((uint32_t* (*)(void*, uint32_t*, uint32_t))(game + 0x5896F0))(NULL, &holder, weapon);
-        if (holder == g_arShe) { g_arShots++; g_arShotWeapon = weapon; }
+        if (holder == g_arShe) { g_arShots++; ArCount(weapon); }
     }
     s_arFire(p, weapon, r8, r9, s5, type, s7, s8, s9, s10, s11);
 }
@@ -188,7 +262,14 @@ static void ArTick(uint64_t her_resource, uint32_t she, int mission, double now)
     if (!g_arOn) return;
     g_arShe = she;
     if (mission) ArMissiles(she);
-    if (g_arShots != shotsSaid && now >= shotsAt) { shotsAt = now + 3; shotsSaid = g_arShots; Log("her loadout: she has fired %u rounds (weapon entity %u)", g_arShots, g_arShotWeapon); }
+    if (mission) ArSupport(she, now);
+    if (g_arShots != shotsSaid && now >= shotsAt)
+    {
+        shotsAt = now + 3;
+        shotsSaid = g_arShots;
+        for (int i = 0; i < 8 && g_arGuns[i].entity; i++)
+            if (g_arGuns[i].shots != g_arGuns[i].said) { g_arGuns[i].said = g_arGuns[i].shots; Log("she fires: %s (%016llx, entity %u), %u rounds", ArGunName(g_arGuns[i].resource), (unsigned long long)g_arGuns[i].resource, g_arGuns[i].entity, g_arGuns[i].shots); }
+    }
     int want[3] = {i_primary >= 0 && i_primary < GUNS && kGuns[i_primary].use ? i_primary : -1, i_support >= 0 && i_support < GUNS ? i_support : -1, i_pack > 0 && i_pack < 4 ? i_pack : -1};
     for (int k = 0; k < 3; k++)
     {
