@@ -71,6 +71,7 @@
 #define MEDIC UINT64_C(0x14453B8FCB040099)
 #define MAGIC 0x314E4853u    /* "SHN1": a joined player's beacon */
 #define MAGIC_S 0x324E4853u  /* "SHN2": the host's skill row */
+#define MAGIC_R 0x354E4853u  /* "SHN5": a box of her Supply Pack for a joined Helldiver */
 #define MAGIC_P 0x334E4853u  /* "SHN3": a joined machine used the Auto Protect charge */
 #define F_CREED 1u
 #define F_FIELD 2u
@@ -81,7 +82,7 @@ static float s_range = 15, s_stimHeal = 42, s_creedBonus = 0.67f, s_creedTime = 
 static float s_protectCd = 30, s_protectPool = 150, s_protectTime = 8, s_fieldBonus = 0.4f, s_fieldArmor = 600, s_fieldTime = 30, s_fieldCd = 90;
 static float s_armor = 100, s_allyArmor = 100, s_armorStep = 0.8f, s_armorCap = 0.9f, s_bubbleRadius = 1.1f, s_repair = 0.015f, s_repairAfter = 6, s_cooldown = 180;
 static int s_health = 900, s_skill = 4;
-static int g_foeAsk;
+static int g_foeAsk, g_shotAt;
 static uint64_t g_foeRes1 = HF_ENTITY_SCOUT_RAIDER;
 static uint32_t g_testFoe[12];
 static int g_somOffset;   /* test file "mapoff <m>": her map marker drawn that far east of her, to see it apart from the Helldiver's */
@@ -211,7 +212,7 @@ static void LoadSettings(void)
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
         {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_release", &s_bunkerRelease, 0, 0, 2}, {"bunker_ai_pause", &s_bunkerAiPause, 0, 0, 1}, {"bunker_walk", &s_bunkerWalk, 0, 1, 60}, {"bunker_face", &s_bunkerFace, 0, -180, 180}, {"bunker_hold", &s_bunkerHold, 0, 0, 120}, {"ledger_hidden", &s_ledgerHidden, 0, 0, 1}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 2}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
-        {"health", 0, &s_health, 50, 20000}, {"hud", 0, &i_hud, 0, 1}, {"primary", 0, &i_primary, -1, 200}, {"support", 0, &i_support, -1, 200}, {"backpack", 0, &i_pack, 0, 3}, {"map_icon", 0, &i_mapIcon, 0, 1}, {"skill", 0, &s_skill, 1, 4}};
+        {"health", 0, &s_health, 50, 20000}, {"hud", 0, &i_hud, 0, 1}, {"map_icon", 0, &i_mapIcon, 0, 1}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
         if (sscanf(line, " %47[a-z_] = %f", key, &v) != 2) continue;
@@ -344,6 +345,7 @@ static void OnStratagem(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfStratagemEvent* e = (const HfStratagemEvent*)info;
     if (g_ready) StratSeen(e->type, e->position);
+    if (g_ready && e->type == HF_STRATAGEM_RESUPPLY && g_arPackOn == PACK_SUPPLY && atomic_load(&g_she) && g_arBoxes < 4) g_arBoxes++;
     /* a Reinforce while she is down brings her back with it: her pod 5 m from the beacon */
     if (g_ready && e->type == 124 && g_herDownAt && !atomic_load(&g_she) && !g_call && !g_podUntil && Role() != HF_SESSION_JOINER)
     {
@@ -370,11 +372,13 @@ static void OnMessage(HfMod* mod, const HfEventInfo* info, void* user)
     if (!isfinite(m.at[0]) || !isfinite(m.at[1]) || !isfinite(m.at[2])) return;
     HostCall(m.at, "a joined player's");
 }
+static atomic_uint g_boxFor;   /* on a joined machine: the Helldiver (network id) her box is for */
 static void OnShare(HfMod* mod, const HfEventInfo* info, void* user)
 {
     const HfShareEvent* s = (const HfShareEvent*)(const void*)info;
     uint32_t w[2] = {0, 0};
     if (s->key == MAGIC_U) { UpShared(s); return; }
+    if (s->key == MAGIC_R) { uint32_t r[3]; if (s->bytes == sizeof r) { memcpy(r, s->value, sizeof r); if (r[0] == MAGIC_R) atomic_store(&g_boxFor, r[1]); } return; }
     if (s->key != MAGIC_S || g_mine) return;
     if (s->bytes == sizeof w) memcpy(w, s->value, sizeof w);
     atomic_store(&g_flags, w[0] == MAGIC_S ? w[1] : 0);
@@ -924,11 +928,13 @@ static void OnSpawn(HfMod* mod, const HfEventInfo* info, void* user)
         }
         return;
     }
+    ArSpawned(s->entity, s->resource);
     if (!g_res || s->resource != g_res) { if (FoeKind(s->resource)) AddFoe(s->entity, s->resource); else TrustThing(s->entity); return; }
     /* the one her pod sets down stands rooted where it lands (0.14.0's test: 80 orders to walk, not a step): she is
      * only the pod's cargo, and the one who walks takes her place in the next frame (PodFrame) */
     if (g_podUntil > 0 && s->authority) { g_podCargoE = s->entity; return; }
     if (atomic_load(&g_she) != s->entity) Fresh();
+    ArArrived(s->entity);
     atomic_store(&g_she, s->entity);
     if (s->authority) g_mine = 1;
     Log("Shining spawned here: entity %u, %s", s->entity, s->authority ? "this machine walks her" : "another machine walks her");
@@ -965,7 +971,7 @@ static void OnKill(HfMod* mod, const HfEventInfo* info, void* user)
 static int FromHer(uint32_t from)
 {
     uint32_t she = atomic_load(&g_she);
-    return she && from && (from == she || ((from & 0x3FFFFF) > (she & 0x3FFFFF) && (from & 0x3FFFFF) <= (she & 0x3FFFFF) + 8 && ResOf(from) != AVATAR && !FoeKind(ResOf(from))));
+    return she && from && (from == she || from == g_arDrone || ((from & 0x3FFFFF) > (she & 0x3FFFFF) && (from & 0x3FFFFF) <= (she & 0x3FFFFF) + 8 && ResOf(from) != AVATAR && !FoeKind(ResOf(from))));
 }
 typedef void (*AddStatusFn)(void*, uint32_t, uint32_t, uint32_t, float, uint32_t, uint64_t);
 static AddStatusFn original_add;
@@ -1162,6 +1168,59 @@ static int DiversFrame(void)
     }
     return hurt >= 0 ? hurt : best;
 }
+/* Her Supply Pack (0.34.0). A medic's AI has no use for one, so she gives its boxes here: to a Helldiver within 6 m who
+ * is down to half the spare ammunition she has seen on one of his guns, by the game's own resupply of all he carries
+ * (game.dll+0x880E20, what a supply box runs, with NeedsAmmo asked first as the pack does). Four a drop, 12 s apart, and
+ * one back with each Resupply. A joined Helldiver's guns are his machine's: the host tells it by a share. */
+static int g_boxOk = -1;
+static int BoxGive(uint32_t e)
+{
+    HfFn_NeedsAmmo needs = hf_fn_NeedsAmmo(self);
+    if (g_boxOk < 0) { g_boxOk = hf->code_matches(game + 0x880E20, "45 85 C0 0F 84 D2 02 00 00 53 48 83 EC 40"); if (!g_boxOk) Log("her Supply Pack: the game's resupply is not the reviewed code: she gives no boxes"); }
+    if (!g_boxOk || !needs || !needs(NULL, e)) return 0;
+    ((void (*)(void*, void*, uint32_t))(game + 0x880E20))(NULL, NULL, e);
+    return 1;
+}
+static void BoxFrame(uint32_t she)
+{
+    static double at, next;
+    static struct { uint32_t weapon, most; } seen[32];
+    static unsigned seenNext, seq;
+    if (!she || !g_mine || g_arPackOn != PACK_SUPPLY || g_now < at) return;
+    at = g_now + 0.5;
+    HfFn_OwnSpareAmmo spareOf = hf_fn_OwnSpareAmmo(self);
+    HfFn_EntityToNetwork net = hf_fn_EntityToNetwork(self);
+    void* weapons = hf_global_WeaponManager(self);
+    if (!spareOf || !weapons) return;
+    for (int i = 0; i < 8; i++)
+    {
+        Diver* d = &g_divers[i];
+        uint32_t e = atomic_load(&d->e), item[3], low = 0;
+        uintptr_t inv = e && d->hp > 0 ? ArInv(e) : 0;
+        if (!inv || !ReadAt(inv, item, 12)) continue;
+        for (int k = 0; k < 3; k++)
+        {
+            int n = 0;
+            if (!item[k] || item[k] >= 0x40000000) continue;
+            uint32_t spare = spareOf(weapons, item[k]);
+            if (spare > 100000) continue;
+            while (n < 32 && seen[n].weapon != item[k]) n++;
+            if (n == 32) { n = (int)(seenNext++ % 32); seen[n].weapon = item[k]; seen[n].most = 0; }
+            if (spare > seen[n].most) seen[n].most = spare;
+            if (seen[n].most && spare * 2 <= seen[n].most) low = item[k];
+        }
+        if (!low || g_arBoxes <= 0 || g_now < next || Dist2(d->pos, g_shePos) > 36) continue;
+        if (e == atomic_load(&g_avatar)) { if (!BoxGive(e)) continue; }
+        else
+        {
+            uint32_t w[3] = {MAGIC_R, net ? net(e) : 0, ++seq};
+            if (!w[1] || w[1] >= 0x7FFF || Role() != HF_SESSION_HOST || !hf->share_set || hf->share_set(self, MAGIC_R, w, sizeof w)) continue;
+        }
+        g_arBoxes--;
+        next = g_now + 12;
+        Log("her Supply Pack: a box for Helldiver %u (low on weapon %u), %d left", e, low, g_arBoxes);
+    }
+}
 /* her skills' clocks: the machine that walks her */
 static void SkillsFrame(void)
 {
@@ -1300,7 +1359,7 @@ static void OnDamagePre(HfMod* mod, HfDamagePreEvent* e, void* user)
 {
     HfDamageEvent* d = &e->damage;
     uint32_t she = atomic_load(&g_she), flags = atomic_load(&g_flags);
-    if (g_testSafe && d->target && (d->target == she || d->target == atomic_load(&g_avatar))) { e->cancel = 1; return; }   /* the test file's "safe" */
+    if (g_testSafe && d->target && ((d->target == she && g_testSafe != 3) || d->target == atomic_load(&g_avatar))) { e->cancel = 1; return; }   /* the test file's "safe" */
     if (!she || d->amount <= 0 || e->cancel || !d->target) return;
     if (d->target == she)
     {
@@ -1372,11 +1431,13 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
         return 0;
     }
     if (!strcmp(word, "heavy")) { g_foeRes1 = arg == 2 ? HF_ENTITY_CHARGER : HF_ENTITY_HULK; g_foeAsk = 1; return 0; }   /* one Hulk (2: a Charger) there */
+    if (!strcmp(word, "own")) { g_testSafe = 3; Log("safe: only the player"); return 0; }   /* she can be hurt, the player not */
+    if (!strcmp(word, "at")) { g_shotAt = arg > 0 && arg < 60 ? arg : 1; return 0; }   /* that many Liberator rounds at her, 0.2 s apart, from 6 m */
     if (!strcmp(word, "wield")) { g_arWield = arg; Log("test: wield %d", arg); return 0; }
     if (!strcmp(word, "foe")) { g_foeRes1 = HF_ENTITY_SCOUT_RAIDER; g_foeAsk = arg > 0 && arg < 12 ? arg : 3; return 0; }   /* that many Scout Raiders 24 m in front of you */
-    if (!strcmp(word, "support")) { i_support = arg; Log("test: support %d", arg); return 0; }
-    if (!strcmp(word, "pack")) { i_pack = arg; Log("test: pack %d", arg); return 0; }
-    if (!strcmp(word, "primary")) { i_primary = arg; Log("test: primary %d", arg); return 0; }   /* her gun for her next drop: a number in guns.h, -1 her own */
+    if (!strcmp(word, "support")) { i_support = arg; g_loTest = 1; Log("test: support %d", arg); return 0; }
+    if (!strcmp(word, "pack")) { i_pack = arg; g_loTest = 1; Log("test: pack %d", arg); return 0; }
+    if (!strcmp(word, "primary")) { i_primary = arg; g_loTest = 1; Log("test: primary %d", arg); return 0; }   /* her gun for her next drop: a number in guns.h, -1 her own */
     return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : !strcmp(word, "clip") ? 26 : !strcmp(word, "ai") ? 27 : !strcmp(word, "field") ? 28 : !strcmp(word, "face") ? 29 : !strcmp(word, "yaw") ? 30 : !strcmp(word, "rot") ? 31 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
@@ -1425,6 +1486,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (atomic_exchange(&g_loadoutDirty, 0)) LoadoutWrite();
     BeamFrame(g_inMission);
     HudFrame(g_inMission);
+    LoadoutPicks();
     ArTick(g_res, atomic_load(&g_she), g_inMission, g_now);
     if (ask == 10) atomic_store(&g_grantAsk, 1);
     /* the test file's "<number> buy <thing>": 0..4 an upgrade's next level, 1000 + a stratagem's type that stratagem */
@@ -1569,6 +1631,28 @@ static void Tick(HfMod* mod, float dt, void* user)
                 }
                 left = 0;
             }
+        }
+    }
+    {   /* a box from her pack, told by the host */
+        uint32_t want = atomic_load(&g_boxFor), mine = atomic_load(&g_avatar);
+        HfFn_EntityToNetwork net = hf_fn_EntityToNetwork(self);
+        if (want) { atomic_store(&g_boxFor, 0); if (mine && net && net(mine) == want) Log("her Supply Pack: a box for you: %s", BoxGive(mine) ? "given" : "not needed"); }
+    }
+    if (g_shotAt)   /* the test word "at" */
+    {
+        static double shotNext;
+        float p[3];
+        uint32_t s = atomic_load(&g_she);
+        if (!s || !UnitPos(s, p)) g_shotAt = 0;
+        else if (g_now >= shotNext)
+        {
+            float from[3] = {p[0] + 6, p[1], p[2] + 1.2f}, dir[3] = {-1, 0, 0};
+            int32_t hp = 0; uint32_t life = 0;
+            shotNext = g_now + 0.2;
+            HealthOf(s, &hp, &life);
+            int r = hf->spawn_projectile ? hf->spawn_projectile(self, HF_PROJECTILE_AR23_LIBERATOR, from, dir) : -1;
+            if (g_shotAt % 5 == 0 || g_shotAt == 1) Log("test: a round at her (%d), %d to go, her health %d", r, g_shotAt - 1, hp);
+            g_shotAt--;
         }
     }
     if (ask == 1 && Role() != HF_SESSION_JOINER)
@@ -1930,6 +2014,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     }
     atomic_store(&g_sheKnown, she != 0);
     int lead = DiversFrame();
+    BoxFrame(she);
     if (!she) return;
     RepairFrame();
     if (g_sheHp <= 0 && g_now - g_sheSince > 2) { Gone("is down"); return; }

@@ -58,6 +58,7 @@ static const char* const kCurName[CUR_N] = {"requisition", "common samples", "ra
 static const int kCurCap[CUR_N] = {50000, 500, 250, 100, 250};
 #include "prices.h"
 #include "wbpay.h"
+#define ITEM_GUN 2000                  /* ITEM_GUN + i: loadout.h's primary i */
 #define ITEM_STRAT 100                 /* a thing to buy: 0 .. UP_N - 1 an upgrade's next level, ITEM_STRAT + i stratagem i */
 
 static uint8_t g_own[NSTRAT];
@@ -80,6 +81,7 @@ static int UpOn(void) { return s_upgrades > 0.5f; }
 static int g_trustKills, g_trustDirty;
 static atomic_int g_trustShown;
 static float Trust(void) { return !UpOn() || g_trustKills >= TRUST_KILLS ? 1 : (float)g_trustKills / TRUST_KILLS; }
+static int GunOwned(int i) { return i >= 0 && i < PRIMS && (!UpOn() || g_ownGun[i]); }
 static int Owned(int i) { return i >= 0 && i < NSTRAT && (!UpOn() || g_own[i]); }
 static const GamePrice* GamePriceOf(int type)
 {
@@ -93,6 +95,7 @@ static int Lmd(int lmd) { float v = (float)lmd * s_lmdRate / 10; int r = (int)lr
 static void Price(int item, int p[CUR_N])
 {
     memset(p, 0, sizeof(int) * CUR_N);
+    if (item >= ITEM_GUN) { if (item < ITEM_GUN + PRIMS) p[CUR_MEDAL] = kPrimary[item - ITEM_GUN].medals; return; }
     if (item >= ITEM_STRAT)
     {
         int i = item - ITEM_STRAT;
@@ -124,6 +127,7 @@ static void Price(int item, int p[CUR_N])
 /* Why a thing cannot be bought now, or NULL. */
 static const char* Barred(int item)
 {
+    if (item >= ITEM_GUN) return g_ownGun[item - ITEM_GUN] ? "Hers already." : NULL;
     if (item >= ITEM_STRAT) return g_own[item - ITEM_STRAT] ? "Hers already." : g_stGroup[item - ITEM_STRAT] == G_NONE ? "Not hers to call." : NULL;
     if (g_up[item] >= kUpMax[item]) return "At its highest.";
     if (item == UP_TRUST) return "Earned by her kills.";
@@ -131,7 +135,7 @@ static const char* Barred(int item)
     if (item == UP_FIELD && g_up[UP_PROMO] < 3) return "Creed Field opens at Elite 2.";
     return NULL;
 }
-static const char* ItemName(int item) { return item >= ITEM_STRAT ? kStrats[item - ITEM_STRAT].name : kUpName[item]; }
+static const char* ItemName(int item) { return item >= ITEM_GUN ? kGuns[kPrimary[item - ITEM_GUN].gun].name : item >= ITEM_STRAT ? kStrats[item - ITEM_STRAT].name : kUpName[item]; }
 static void UpSay(const char* fmt, ...)
 {
     char b[140];
@@ -150,14 +154,17 @@ static void UpSave(void)
     FILE* f = g_upFile[0] ? fopen(g_upFile, "w") : NULL;
     if (!f) { Log("upgrades: could not be saved"); return; }
     fprintf(f, "kills %d\npromotion %d\ntrust %d\ncreed %d\nprotect %d\nfield %d\npaid %d %d %d %d %d %d\nown", g_trustKills, g_up[UP_PROMO], g_up[UP_TRUST], g_up[UP_CREED], g_up[UP_PROTECT], g_up[UP_FIELD],
-            g_payItem < 0 ? -1 : g_payItem >= ITEM_STRAT ? 1000 + kStrats[g_payItem - ITEM_STRAT].type : g_payItem, g_paid[0], g_paid[1], g_paid[2], g_paid[3], g_paid[4]);
+            g_payItem < 0 ? -1 : g_payItem >= ITEM_GUN ? 5000 + kPrimary[g_payItem - ITEM_GUN].gun : g_payItem >= ITEM_STRAT ? 1000 + kStrats[g_payItem - ITEM_STRAT].type : g_payItem, g_paid[0], g_paid[1], g_paid[2], g_paid[3], g_paid[4]);
     for (int i = 0; i < NSTRAT; i++) if (g_own[i]) fprintf(f, " %d", kStrats[i].type);
+    fprintf(f, "\nguns");
+    for (int i = 0; i < PRIMS; i++) if (g_ownGun[i]) fprintf(f, " %d", kPrimary[i].gun);
     fprintf(f, "\n");
     fclose(f);
 }
 static void UpRead(void)
 {
     for (int i = 0; i < NSTRAT; i++) g_own[i] = (uint8_t)Starter(kStrats[i].type);
+    for (int i = 0; i < PRIMS; i++) g_ownGun[i] = !kPrimary[i].medals;
     FILE* f = g_upFile[0] ? fopen(g_upFile, "r") : NULL;
     char word[16];
     if (!f) return;
@@ -165,12 +172,13 @@ static void UpRead(void)
     {
         int v = 0;
         if (!strcmp(word, "own")) { while (fscanf(f, " %d", &v) == 1) { int at = StratIndex(v); if (at >= 0) g_own[at] = 1; } continue; }
+        if (!strcmp(word, "guns")) { while (fscanf(f, " %d", &v) == 1) { int at = PrimIndex(v); if (at >= 0) g_ownGun[at] = 1; } continue; }
         if (!strcmp(word, "paying") || !strcmp(word, "paid"))   /* "paying": 0.9's, requisition and common samples only */
         {
             int n = !strcmp(word, "paid") ? CUR_N : 2, got[CUR_N] = {0};
             if (fscanf(f, " %d", &v) != 1) break;
             for (int k = 0; k < n; k++) if (fscanf(f, " %d", &got[k]) != 1) got[k] = 0;
-            g_payItem = v >= 1000 ? (StratIndex(v - 1000) >= 0 ? ITEM_STRAT + StratIndex(v - 1000) : -1) : v >= 0 && v < UP_N ? v : -1;
+            g_payItem = v >= 5000 ? (PrimIndex(v - 5000) >= 0 ? ITEM_GUN + PrimIndex(v - 5000) : -1) : v >= 1000 ? (StratIndex(v - 1000) >= 0 ? ITEM_STRAT + StratIndex(v - 1000) : -1) : v >= 0 && v < UP_N ? v : -1;
             for (int k = 0; k < CUR_N; k++) g_paid[k] = g_payItem >= 0 && got[k] > 0 && got[k] <= 1000000 ? got[k] : 0;
             continue;
         }
@@ -266,7 +274,8 @@ static void UpStart(void)
 }
 static void Grant(int item)
 {
-    if (item >= ITEM_STRAT) g_own[item - ITEM_STRAT] = 1;
+    if (item >= ITEM_GUN) g_ownGun[item - ITEM_GUN] = 1;
+    else if (item >= ITEM_STRAT) g_own[item - ITEM_STRAT] = 1;
     else if (g_up[item] < kUpMax[item]) g_up[item]++;
     g_payItem = -1;
     memset(g_paid, 0, sizeof g_paid);
@@ -296,7 +305,8 @@ static void BuyNext(int item)
         Grant(item);
         atomic_store(&g_buying, 0);
         g_boughtNow = 1;
-        if (item >= ITEM_STRAT) UpSay("Bought: %s is hers to call.", ItemName(item));
+        if (item >= ITEM_GUN) UpSay("Bought: %s is hers to carry.", ItemName(item));
+        else if (item >= ITEM_STRAT) UpSay("Bought: %s is hers%s.", ItemName(item), SupIndex(kStrats[item - ITEM_STRAT].type) >= 0 || PackIndex(kStrats[item - ITEM_STRAT].type) >= 0 ? " to call and to carry" : " to call");
         else if (item == UP_PROMO) UpSay("Bought: she is %s now.", kPromoName[g_up[UP_PROMO]]);
         else UpSay("Bought: %s %d.", ItemName(item), g_up[item]);
         return;
@@ -334,6 +344,7 @@ static void UpTick(void)
     if (atomic_exchange(&g_grantAsk, 0))   /* the test file's "<number> grant": everything hers, for tests */
     {
         for (int i = 0; i < NSTRAT; i++) g_own[i] = 1;
+        for (int i = 0; i < PRIMS; i++) g_ownGun[i] = 1;
         for (int k = 0; k < UP_N; k++) g_up[k] = kUpMax[k];
         g_payItem = -1;
         UpSave();
@@ -360,7 +371,7 @@ static void UpTick(void)
     }
     int ask = atomic_exchange(&g_buyAsk, 0) - 1;
     if (ask < 0 || atomic_load(&g_buying) || !UpOn()) return;
-    if (ask >= ITEM_STRAT + NSTRAT || (ask >= UP_N && ask < ITEM_STRAT)) return;
+    if (ask >= ITEM_GUN + PRIMS || (ask < ITEM_GUN && ask >= ITEM_STRAT + NSTRAT) || (ask >= UP_N && ask < ITEM_STRAT)) return;
     if (!ship) { UpSay("Buying is on your ship only."); return; }
     if (Barred(ask)) { UpSay("%s", Barred(ask)); return; }
     char words[160];
