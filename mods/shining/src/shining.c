@@ -59,8 +59,9 @@
 #include "hellforge_globals.h"
 
 #define BUILD "25480438"
-#define VERSION "0.33.0"
+#define VERSION "0.34.0"
 #include "kitbase/kb_core.h"
+#include "arsenal.h"
 #include "kitbase/kb_player.h"
 #include "kitbase/kb_friends.h"
 #include "kitbase/kb_world.h"
@@ -207,7 +208,7 @@ static void LoadSettings(void)
         {"field_cooldown", &s_fieldCd, 0, 0, 600}, {"armor", &s_armor, 0, 0, 5000}, {"armor_step", &s_armorStep, 0, 0.1f, 1}, {"armor_cap", &s_armorCap, 0, 0.35f, 0.99f}, {"bubble_radius", &s_bubbleRadius, 0, 0.5f, 5}, {"ally_armor", &s_allyArmor, 0, 0, 5000},
         {"repair", &s_repair, 0, 0, 1}, {"repair_after", &s_repairAfter, 0, 0, 120}, {"cooldown", &s_cooldown, 0, 5, 1200},
         {"resupply_every", &s_resupplyEvery, 0, 30, 3600}, {"bunker_pose", &s_bunkerPose, 0, 0, 4}, {"bunker_release", &s_bunkerRelease, 0, 0, 2}, {"bunker_ai_pause", &s_bunkerAiPause, 0, 0, 1}, {"bunker_walk", &s_bunkerWalk, 0, 1, 60}, {"bunker_face", &s_bunkerFace, 0, -180, 180}, {"bunker_hold", &s_bunkerHold, 0, 0, 120}, {"ledger_hidden", &s_ledgerHidden, 0, 0, 1}, {"bunker_stand", &s_bunkerStand, 0, 0.3f, 3}, {"bunker_hands", &s_bunkerHands, 0, 0, 2}, {"bunker_jab", &s_bunkerJab, 0, 0, 1}, {"bunker_jab_lead", &s_bunkerJabLead, 0, 0, 3}, {"reinforce_after", &s_reinforceAfter, 0, 0, 300}, {"menu_key", &s_menuKey, 0, 0, 254}, {"thrown_ball", &s_thrownBall, 0, 0, 1}, {"ball_gravity", &s_ballGravity, 0, 0, 60}, {"lmd_rate", &s_lmdRate, 0, 0, 10}, {"auto_drop", &s_autoDrop, 0, 0, 1}, {"return_after", &s_returnAfter, 0, 0, 3600}, {"self_heal_at", &s_selfHealAt, 0, 0, 1}, {"menu_sounds", &s_menuSounds, 0, 0, 1}, {"self_heal_every", &s_selfHealEvery, 0, 1, 600}, {"count_as_player", &s_countAsPlayer, 0, 0, 1}, {"beacon_light", &s_beaconLight, 0, 0, 2}, {"upgrades", &s_upgrades, 0, 0, 1},
-        {"health", 0, &s_health, 50, 20000}, {"hud", 0, &i_hud, 0, 1}, {"map_icon", 0, &i_mapIcon, 0, 1}, {"skill", 0, &s_skill, 1, 4}};
+        {"health", 0, &s_health, 50, 20000}, {"hud", 0, &i_hud, 0, 1}, {"primary", 0, &i_primary, -1, 200}, {"map_icon", 0, &i_mapIcon, 0, 1}, {"skill", 0, &s_skill, 1, 4}};
     while (fgets(line, sizeof line, f))
     {
         if (sscanf(line, " %47[a-z_] = %f", key, &v) != 2) continue;
@@ -1348,6 +1349,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     g_fileDone = n;
     Log("file: %lld %s", n, word);
     if (!strcmp(word, "mapoff")) { g_somOffset = arg; return 0; }
+    if (!strcmp(word, "primary")) { i_primary = arg; Log("test: primary %d", arg); return 0; }   /* her gun for her next drop: a number in guns.h, -1 her own */
     return !strcmp(word, "call") ? 1 : !strcmp(word, "remove") ? 2 : !strcmp(word, "hurt") ? 3 : !strcmp(word, "shot") ? 4 : !strcmp(word, "injure") ? 5 : !strcmp(word, "armor") ? 6 : !strcmp(word, "beacon") ? 7 : !strcmp(word, "drop") ? 8 : !strcmp(word, "ball") ? 9 : !strcmp(word, "grant") ? 10 : !strcmp(word, "buy") ? 11 : !strcmp(word, "balls") ? 12 : !strcmp(word, "throw") ? 13 : !strcmp(word, "ledger") ? 14 : !strcmp(word, "wound") ? 15 : !strcmp(word, "fall") ? 16 : !strcmp(word, "zones") ? 17 : !strcmp(word, "occupy") ? 18 : !strcmp(word, "goto") ? 19 : !strcmp(word, "btn") ? 20 : !strcmp(word, "press") ? 21 : !strcmp(word, "sit") ? 22 : !strcmp(word, "stand") ? 23 : !strcmp(word, "safe") ? 24 : !strcmp(word, "anim") ? 25 : !strcmp(word, "clip") ? 26 : !strcmp(word, "ai") ? 27 : !strcmp(word, "field") ? 28 : !strcmp(word, "face") ? 29 : !strcmp(word, "yaw") ? 30 : !strcmp(word, "rot") ? 31 : 0;
 }
 /* Research for her own stratagems (0.6.1, test file only: "<number> beacon <stratagem type>"): a stratagem's beacon
@@ -1396,6 +1398,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (atomic_exchange(&g_loadoutDirty, 0)) LoadoutWrite();
     BeamFrame(g_inMission);
     HudFrame(g_inMission);
+    ArTick(g_res, atomic_load(&g_she), g_inMission, g_now);
     if (ask == 10) atomic_store(&g_grantAsk, 1);
     /* the test file's "<number> buy <thing>": 0..4 an upgrade's next level, 1000 + a stratagem's type that stratagem */
     /* the test file's "<number> ledger <currency 1..4>": one unit of it paid through her ledger (common, rare, super, medal) */
@@ -1998,6 +2001,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     HudInstall();
     SquadInstall();
     MapTagInstall();
+    ArInstall();
     if (hf->code_matches(game + 0x94C9C0, "40 53 55 56 57 41 55 41 56 41 57 48 81 EC 00 01 00 00") && !hf->hook(self, game + 0x94C9C0, (void*)DirectorSetup, (void**)&o_directorSetup)) Log("the director's set-up is hooked: she counts as a player");
     else Log("the director's set-up is not the reviewed code: she does not count as a player");
     if (hf->code_matches(game + 0x1839310, "41 56 41 57 48 81 EC 88 00 00 00 F7 81 70 28 00 00 00 00 00 08") && hf->code_matches(game + 0x1451100, "40 56 48 81 EC 90 00 00 00 0F 28 E9 0F 28 DA") && !hf->hook(self, game + 0x1839310, (void*)HudEntry, (void**)&o_hudEntry)) Log("the HUD's stratagem entry is hooked: Reinforce is lit while she is down");
@@ -2033,7 +2037,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     if (!api || api->version < 17 || api->size < offsetof(HfApi, global) + sizeof api->global || !api->build_id() || strcmp(api->build_id(), BUILD)) return 1;
     Log("Shining " VERSION);
     LoadSettings();
-    static const char* const own[] = {"HealthComponentData", NULL};
+    static const char* const own[] = {"HealthComponentData", "InventoryComponentData", NULL};
     HfEntity she = {sizeof she};
     she.base = MEDIC;
     she.name = "yui/shining/shining";

@@ -1,0 +1,198 @@
+/* Her loadout's guns (0.34.0; Yui: "give it a loadout of primary, backpack and support weapon"). The research is
+ * docs/research/seaf-and-objectives.md, section 1, and the code is SEAF Arsenal's (probes/seaf-arsenal), tested in the
+ * game on 2026-12-28: a SEAF reads its gun from +0 of its InventoryComponentData record as it spawns, so her record (her
+ * own: "InventoryComponentData" is in her entity's own_components) gets the gun before her pod sets her down, with the
+ * gun's package in memory. The medic's own gun there is its SMG (Yui: "just replace the SMG she's holding"); her stim
+ * pistol is not in that slot. guns.h: the guns marked 1 fired in a SEAF's hands.
+ * Three things in the game assume a Helldiver holds the gun and are guarded here, as in SEAF Arsenal.
+ * Include after kitbase/kb_core.h. */
+#ifndef ARSENAL_H
+#define ARSENAL_H
+#include "guns.h"
+static int i_primary = -1;      /* shining.ini primary: -1 her own SMG, else the gun's number in guns.h */
+static int g_arOn, g_arWritten = -2;
+static uintptr_t g_arExe;
+
+static uintptr_t ArHealthRec(uint32_t entity)
+{
+    uintptr_t m = Pointer(game + 0x3326688);
+    uint8_t h[88];
+    if (!entity || !m || !ReadAt(m + 4112, h, sizeof h)) return 0;
+    uint32_t live, cap, empty, mult;
+    uint64_t buckets, records;
+    memcpy(&live, h + 16, 4); memcpy(&cap, h + 40, 4); memcpy(&empty, h + 44, 4); memcpy(&mult, h + 48, 4);
+    memcpy(&buckets, h + 32, 8); memcpy(&records, h + 72, 8);
+    if (!buckets || !records || !cap || cap > 65536 || (cap & (cap - 1)) || live > 4096) return 0;
+    for (uint32_t k = 0; k < cap; k++)
+    {
+        uint32_t b[2];
+        if (!ReadAt((uintptr_t)buckets + 8u * ((entity * mult + k) & (cap - 1)), b, 8) || b[0] == empty) return 0;
+        if (b[0] == entity) return b[1] < live ? (uintptr_t)records + 440u * b[1] : 0;
+    }
+    return 0;
+}
+static int ArAlive(uint32_t entity)
+{
+    uint32_t life = 9;
+    uintptr_t r = ArHealthRec(entity);
+    return r && ReadAt(r + 412, &life, 4) && life == 0;
+}
+/* is this entity a Helldiver (the avatar manager's own table)? Not known: yes, and the game is left to it */
+static int ArHelldiver(uint32_t entity)
+{
+    uintptr_t m = Pointer(game + 0x3326D20);
+    uint8_t h[24];
+    if (!m || !ReadAt(m + 0xF8, h, sizeof h)) return 1;
+    uintptr_t buckets;
+    uint32_t cap, empty, mult;
+    memcpy(&buckets, h, 8); memcpy(&cap, h + 8, 4); memcpy(&empty, h + 12, 4); memcpy(&mult, h + 16, 4);
+    if (!cap || (cap & (cap - 1)) || cap > 65536) return 1;
+    for (uint32_t k = 0; k < cap; k++)
+    {
+        uint32_t b[2];
+        if (!ReadAt(buckets + 8u * ((k + mult * entity) & (cap - 1)), b, 8)) return 1;
+        if (b[0] == empty) return 0;
+        if (b[0] == entity) return 1;
+    }
+    return 0;
+}
+/* A gun's package, asked of the game's own package system (HellForge's load_package knows no NPC package) */
+static int ArPackage(int gun)
+{
+    static uint8_t asked[GUNS + 1];
+    HfFn_RequestPackages request = hf_fn_RequestPackages(self);
+    void* sys = hf_global_PackageSystem(self);
+    if (!g_arOn || !request || !sys || gun < 0 || gun >= GUNS) return 0;
+    if (!asked[gun]) { asked[gun] = 1; request(sys, &kGuns[gun].package, 1); }
+    return ((int (*)(uint64_t))(g_arExe + 0x321330))(kGuns[gun].package) == 1;
+}
+/* the R-36 Eruptor's firing ability (2660) sets and clears a Helldiver's flag, and ability 50 (the VG-70 Variable's and
+ * MGX-42's fire mode 7) looks its shooter up among the Helldivers: both end the game for a SEAF, so they are skipped */
+static void (*s_arFlag)(uint8_t* descriptor, uint32_t flag);
+static void (*s_arUnflag)(uint8_t* descriptor, uint32_t flag);
+static uint8_t (*s_arTotal)(uint8_t* ctx, uint32_t tick);
+static void ArFlagDetour(uint8_t* descriptor, uint32_t flag)
+{
+    uint32_t e;
+    if (descriptor) { memcpy(&e, descriptor + 8, 4); if (!ArHelldiver(e)) return; }
+    s_arFlag(descriptor, flag);
+}
+static void ArUnflagDetour(uint8_t* descriptor, uint32_t flag)
+{
+    uint32_t e;
+    if (descriptor) { memcpy(&e, descriptor + 8, 4); if (!ArHelldiver(e)) return; }
+    s_arUnflag(descriptor, flag);
+}
+static uint8_t ArTotalDetour(uint8_t* ctx, uint32_t tick)
+{
+    uint32_t weapon, holder = 0;
+    memcpy(&weapon, ctx + 8, 4);
+    ((uint32_t* (*)(void*, uint32_t*, uint32_t))(game + 0x5896F0))(NULL, &holder, weapon);
+    if (holder && !ArHelldiver(holder)) return 1;
+    return s_arTotal(ctx, tick);
+}
+/* lock-on (the Spear's, W.A.S.P.'s, Warrant's, P-33's) scans from the local player's camera and crashes for anyone
+ * else's weapon: a weapon no Helldiver holds gets a lock-on record with lock-on off, as the Commando's own is */
+static uint8_t* (*s_arLock)(uint8_t* descriptor);
+static struct { uint8_t* from; uint8_t off[0x7C]; } g_arLock[32];
+static uint8_t* ArLockDetour(uint8_t* descriptor)
+{
+    uint8_t* rec = s_arLock(descriptor);
+    uint32_t weapon, holder = 0;
+    if (!rec || !descriptor) return rec;
+    memcpy(&weapon, descriptor + 8, 4);
+    ((uint32_t* (*)(void*, uint32_t*, uint32_t))(game + 0x5896F0))(NULL, &holder, weapon);
+    if (!holder || holder >= 0x40000000 || !ArAlive(holder) || ArHelldiver(holder)) return rec;
+    for (int i = 0; i < 32; i++)
+    {
+        if (g_arLock[i].from == rec) return g_arLock[i].off;
+        if (g_arLock[i].from) continue;
+        memcpy(g_arLock[i].off, rec, 0x7C);
+        g_arLock[i].off[0x1C] = 0;
+        g_arLock[i].from = rec;
+        return g_arLock[i].off;
+    }
+    return rec;
+}
+/* what she is fighting: her Behavior record's target ([game+0x3326740], +0x18) */
+static uint32_t ArTargetOf(uint32_t entity)
+{
+    uintptr_t m = Pointer(game + 0x3326740), recs, buckets;
+    uint32_t h[3], target = 0;
+    if (!m || !(recs = Pointer(m + 0x60)) || !(buckets = Pointer(m + 0x40)) || !ReadAt(m + 0x48, h, 12) || !h[0] || h[0] > 1048576 || (h[0] & (h[0] - 1))) return 0;
+    for (uint32_t k = 0; k < 128; k++)
+    {
+        uint32_t b[2];
+        if (!ReadAt(buckets + 8u * ((entity * h[2] + k) & (h[0] - 1)), b, 8) || b[0] == h[1]) return 0;
+        if (b[0] == entity) return b[1] < 65536 && ReadAt(recs + 0x1F8u * b[1] + 0x18, &target, 4) ? target : 0;
+    }
+    return 0;
+}
+/* each guided missile she fires gets her own target (docs/research/homing.md); a new one only when that dies */
+static void ArMissiles(uint32_t she)
+{
+    static struct { uint32_t entity, target; } ms[32];
+    static unsigned next;
+    uintptr_t m = Pointer(game + 0x3326DF0), heads, states, locals;
+    uint32_t count = 0;
+    HfFn_EntityToNetwork net = hf_fn_EntityToNetwork(self);
+    if (!she || !net || !m || !ReadAt(m + 0x10, &count, 4) || !count || count > 256) return;
+    if (!(heads = Pointer(m + 0x38)) || !(states = Pointer(m + 0x50)) || !(locals = Pointer(m + 0x48))) return;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        uintptr_t h = Pointer(heads + 8u * i), state = states + 0x38u * i;
+        uint32_t entity = 0, shooter = 0, node = 0x10;
+        uint8_t on = 1;
+        int slot;
+        if (!h || !ReadAt(h + 8, &entity, 4) || !entity || !ReadAt(locals + 0xC0u * i + 0x84, &shooter, 4) || shooter != she) continue;
+        for (slot = 0; slot < 32 && ms[slot].entity != entity; slot++) { }
+        if (slot == 32) { slot = (int)(next++ % 32); ms[slot].entity = entity; ms[slot].target = 0; }
+        if (ms[slot].target && ArAlive(ms[slot].target)) continue;
+        uint32_t t = ArTargetOf(she), tn;
+        if (!t || t == ms[slot].target || !ArAlive(t) || (tn = net(t)) >= 0x7FFF || !tn) continue;
+        hf->write(state + 0x00, &tn, 4);
+        hf->write(state + 0x04, &node, 4);
+        hf->write(state + 0x34, &on, 1);
+        ms[slot].target = t;
+    }
+}
+/* Her gun into her record, once its package is in memory: on the ship and in a mission, before her pod lands. The one
+ * she spawns with is the one written by then; a change of the pick is for her next drop. */
+static void ArTick(uint64_t her_resource, uint32_t she, int mission, double now)
+{
+    static uint64_t was;
+    static int have;
+    if (!g_arOn) return;
+    if (mission) ArMissiles(she);
+    int want = i_primary >= 0 && i_primary < GUNS && kGuns[i_primary].use ? i_primary : -1;
+    if (g_arWritten == -2 && want < 0) return;   /* her own gun, and nothing was ever written */
+    if (want == g_arWritten || (want >= 0 && !ArPackage(want))) return;
+    static double sayAt;
+    uint32_t n = 0, m = 0;
+    uintptr_t inv = hf->component_record("InventoryComponentData", her_resource, &n), medic = hf->component_record("InventoryComponentData", UINT64_C(0x14453B8FCB040099), &m);
+    if (!inv || n != 144 || inv == medic)
+    {
+        if (now >= sayAt) { sayAt = now + 20; Log("her loadout: her own inventory record is not there yet (%llx, %u; the medic's %llx)", (unsigned long long)inv, n, (unsigned long long)medic); }
+        return;
+    }
+    if (!have) { if (!ReadAt(inv, &was, 8)) return; have = 1; }
+    uint64_t gun = want >= 0 ? kGuns[want].resource : was;
+    if (hf->write(inv, &gun, 8)) return;
+    g_arWritten = want;
+    Log("her loadout: primary %s (%016llx), for her next drop", want >= 0 ? kGuns[want].name : "her own", (unsigned long long)gun);
+}
+static void ArInstall(void)
+{
+    g_arExe = (uintptr_t)GetModuleHandleA(NULL);
+    if (!g_arExe || !hf->code_matches(g_arExe + 0x321330, "48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 8B D1 48 8B 88 00 04 00 00")) { Log("her loadout: the engine's package check is not the reviewed code: her own gun stays"); return; }
+    if (!hf->code_matches(game + 0x11B11F0, "48 85 C9 0F 84 91 01 00 00 41 56 48") || !hf->code_matches(game + 0x11B13A0, "48 85 C9 0F 84 A7 01 00 00 41 57 48 83 EC 50 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 38 F6 41 14 01 4C 8B FA 0F 84 72") ||
+        !hf->code_matches(game + 0x109E6C0, "40 53 48 83 EC 50 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 38 48 8B D9") || !hf->code_matches(game + 0x506FE0, "48 83 EC 28 4C 8B D1 48 85 C9 75 07 33 C0 48 83 C4 28 C3 8B 41 08") ||
+        !hf->code_matches(game + 0x5896F0, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 44 3B 05 ?? ?? ?? ?? 4C 8B 1D"))
+        { Log("her loadout: the game's code is not the reviewed one: her own gun stays"); return; }
+    if (hf->hook(self, game + 0x11B13A0, (void*)ArFlagDetour, (void**)&s_arFlag) || hf->hook(self, game + 0x11B11F0, (void*)ArUnflagDetour, (void**)&s_arUnflag) ||
+        hf->hook(self, game + 0x109E6C0, (void*)ArTotalDetour, (void**)&s_arTotal) || hf->hook(self, game + 0x506FE0, (void*)ArLockDetour, (void**)&s_arLock))
+        { Log("her loadout: the guards could not be set: her own gun stays"); return; }
+    g_arOn = 1;
+    Log("her loadout: on (%d guns known)", GUNS);
+}
+#endif
