@@ -58,6 +58,7 @@ static const char* const kCurName[CUR_N] = {"requisition", "common samples", "ra
 static const int kCurCap[CUR_N] = {50000, 500, 250, 100, 250};
 #include "prices.h"
 #include "wbpay.h"
+#include "premium.h"
 #define ITEM_GUN 2000                  /* ITEM_GUN + i: loadout.h's primary i */
 #define ITEM_STRAT 100                 /* a thing to buy: 0 .. UP_N - 1 an upgrade's next level, ITEM_STRAT + i stratagem i */
 
@@ -81,8 +82,10 @@ static int UpOn(void) { return s_upgrades > 0.5f; }
 static int g_trustKills, g_trustDirty;
 static atomic_int g_trustShown;
 static float Trust(void) { return !UpOn() || g_trustKills >= TRUST_KILLS ? 1 : (float)g_trustKills / TRUST_KILLS; }
-static int GunOwned(int i) { return i >= 0 && i < PRIMS && (kPrimary[i].premium ? atomic_load(&g_haveGun[i]) : !UpOn() || g_ownGun[i]); }
-static int Owned(int i) { return i >= 0 && i < NSTRAT && (!UpOn() || g_own[i]); }
+static int GunOwned(int i) { return i >= 0 && i < PRIMS && PremOk(1, kPrimary[i].gun) && (!UpOn() || g_ownGun[i]); }
+static int Owned(int i) { return i >= 0 && i < NSTRAT && PremOk(0, kStrats[i].type) && (!UpOn() || g_own[i]); }
+/* A thing to buy that is premium and not the player's */
+static int PremShut(int item) { return item >= ITEM_GUN ? !PremOk(1, kPrimary[item - ITEM_GUN].gun) : item >= ITEM_STRAT && !PremOk(0, kStrats[item - ITEM_STRAT].type); }
 static const GamePrice* GamePriceOf(int type)
 {
     for (size_t k = 0; k < sizeof kGamePrice / sizeof *kGamePrice; k++) if (kGamePrice[k].type == type) return &kGamePrice[k];
@@ -127,7 +130,7 @@ static void Price(int item, int p[CUR_N])
 /* Why a thing cannot be bought now, or NULL. */
 static const char* Barred(int item)
 {
-    if (item >= ITEM_GUN && kPrimary[item - ITEM_GUN].premium) return GunOwned(item - ITEM_GUN) ? "Hers already." : "Premium: she can carry it once you own it in the game.";
+    if (PremShut(item)) return "Premium: hers to have once you own it in the game (Profile > Account sync).";
     if (item >= ITEM_GUN) return g_ownGun[item - ITEM_GUN] ? "Hers already." : NULL;
     if (item >= ITEM_STRAT) return g_own[item - ITEM_STRAT] ? "Hers already." : g_stGroup[item - ITEM_STRAT] == G_NONE ? "Not hers to call." : NULL;
     if (g_up[item] >= kUpMax[item]) return "At its highest.";
@@ -158,7 +161,7 @@ static void UpSave(void)
             g_payItem < 0 ? -1 : g_payItem >= ITEM_GUN ? 5000 + kPrimary[g_payItem - ITEM_GUN].gun : g_payItem >= ITEM_STRAT ? 1000 + kStrats[g_payItem - ITEM_STRAT].type : g_payItem, g_paid[0], g_paid[1], g_paid[2], g_paid[3], g_paid[4]);
     for (int i = 0; i < NSTRAT; i++) if (g_own[i]) fprintf(f, " %d", kStrats[i].type);
     fprintf(f, "\nguns");
-    for (int i = 0; i < PRIMS; i++) if (g_ownGun[i] && !kPrimary[i].premium) fprintf(f, " %d", kPrimary[i].gun);
+    for (int i = 0; i < PRIMS; i++) if (g_ownGun[i]) fprintf(f, " %d", kPrimary[i].gun);
     fprintf(f, "\n");
     fclose(f);
 }
@@ -328,24 +331,6 @@ static void BuyNext(int item)
     atomic_store(&g_buying, 0);
     UpSay("The payment could not be sent. Nothing more was taken.");
 }
-/* The premium primaries, from the player's own inventory. One that cannot be read counts as not owned. */
-static void GunLook(void)
-{
-    static uint32_t at[PRIMS];
-    static int told = -1;
-    int mine = 0, all = 0;
-    char names[200] = "";
-    for (int i = 0; i < PRIMS; i++)
-    {
-        if (!kPrimary[i].premium) continue;
-        int64_t n = KbBalance(kPrimary[i].premium, &at[i]);
-        size_t len = strlen(names);
-        atomic_store(&g_haveGun[i], n > 0);
-        all++; mine += n > 0;
-        snprintf(names + len, sizeof names - len, "%s%s %lld", len ? ", " : "", kPrimary[i].name, (long long)n);
-    }
-    if (mine != told) { told = mine; Log("her loadout: %d of %d premium primaries are yours (%s)", mine, all, names); }
-}
 /* Every tick: the balances for the screen, a payment's answer, and the screen's ask. */
 static void UpTick(void)
 {
@@ -357,7 +342,7 @@ static void UpTick(void)
         static uint32_t at[CUR_N];
         int all = ship;
         nextLook = g_now + 0.25;
-        if (ship) GunLook();
+        if (ship) PremLook();
         for (int k = 0; k < CUR_N; k++) { int64_t v = ship ? KbBalance(kCurMix[k], &at[k]) : -1; atomic_store(&g_have[k], v); all &= v >= 0; }
         atomic_store(&g_shopOpen, all);
     }
@@ -395,7 +380,7 @@ static void UpTick(void)
     if (!ship) { UpSay("Buying is on your ship only."); return; }
     if (Barred(ask)) { UpSay("%s", Barred(ask)); return; }
     char words[160];
-    if (g_payItem >= 0 && g_payItem != ask && AnyPaid()) { UpSay("Finish paying for %s first (%s still to pay).", ItemName(g_payItem), LeftWords(g_payItem, words, sizeof words)); return; }
+    if (g_payItem >= 0 && g_payItem != ask && AnyPaid() && !PremShut(g_payItem)) { UpSay("Finish paying for %s first (%s still to pay).", ItemName(g_payItem), LeftWords(g_payItem, words, sizeof words)); return; }
     for (int k = 0; k < CUR_N; k++)
     {
         int left = Left(ask, k);

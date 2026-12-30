@@ -1044,6 +1044,13 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
         d->text((bx0 + rx1 - 22) / 2, by0 + 40, "HOLD TO BUY", 11, HF_FACE_TITLE, HF_ALIGN_CENTRE, hot ? C_TEXT : C_DIM);
     }
 }
+/* On a tile that is premium and not the player's, where its price would stand */
+static void PremTag(const HfDraw* d, float tx, float y, int hot)
+{
+    HfColour c = hot ? C_GOLD : C_DIM;
+    d->rect(tx + 6, y + 6, tx + 76, y + 26, HF_RGBA(20, 20, 24, 235), c, 1);
+    d->text(tx + 41, y + 16, "PREMIUM", 12, HF_FACE_TITLE, HF_ALIGN_CENTRE, c);
+}
 /* The LOADOUT page (0.34.0): three slots, primary, support weapon and backpack, and what fits the one picked, as the
  * stratagems' page shows hers. Support weapons and backpacks have their stratagem's icon; a primary has its name. */
 static int g_loSlot;
@@ -1076,7 +1083,7 @@ static void LoadoutPage(const HfDraw* d, const HfInput* in, int click, int rclic
         d->clip_push(sx + 8, sy, sx + sw - 8, sy + 92);
         d->text(sx + 94, sy + 20, heads[s], 14, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
         d->text(sx + 94, sy + 45, at < 0 ? own[s] : strat >= 0 ? kStrats[strat].name : kPrimary[at].name, 20, HF_FACE_TITLE, HF_ALIGN_LEFT, at >= 0 ? C_TEXT : C_DIM);
-        d->text(sx + 94, sy + 72, hers ? "" : !s && kPrimary[at].premium ? "premium, not yours: she drops without it" : "not bought yet: she drops without it", 16, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        d->text(sx + 94, sy + 72, hers ? "" : PremShut(s ? ITEM_STRAT + strat : ITEM_GUN + at) ? "premium, not yours: she drops without it" : "not bought yet: she drops without it", 16, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
         d->clip_pop();
     }
     const int s = g_loSlot, count = !s ? PRIMS : s == 1 ? SUPS : PACKS;
@@ -1096,7 +1103,7 @@ static void LoadoutPage(const HfDraw* d, const HfInput* in, int click, int rclic
         float tx = gx0 + col * (tw + gap);
         int hot = In(in, tx, y, tx + tw, y + th - 8) && In(in, gx0, gy0, gx1, gy1);
         if (hot) HotMark(k < 0 ? 970 + s : item);
-        int premium = !s && k >= 0 && locked && kPrimary[k].premium != 0;     /* the player does not own it: nothing to buy here */
+        int premium = locked && PremShut(item);     /* the player does not own it: nothing to buy here */
         float held = locked && !premium ? Hold(in, item, hot) : 0;
         if (hot && click && (premium || (!locked && fixed))) Sfx(SFX_REFUSE);
         else if (hot && click && !locked)
@@ -1112,7 +1119,7 @@ static void LoadoutPage(const HfDraw* d, const HfInput* in, int click, int rclic
             else if (k >= 0) d->text(tx + tw / 2, y + 58, kPrimary[k].model, strlen(kPrimary[k].model) > 8 ? 17 : 23, HF_FACE_TITLE, HF_ALIGN_CENTRE, locked ? C_DIM : C_GOLD);
             else d->text(tx + tw / 2, y + 48, "-", 34, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_DIM);
             NameAt(d, name, tx + tw / 2, y + 86, tw - 10, 13, locked ? C_DIM : C_TEXT);
-            if (premium) d->text(tx + tw / 2, y + 20, hot ? "OWN IT IN THE GAME" : "PREMIUM", 12, HF_FACE_TITLE, HF_ALIGN_CENTRE, hot ? C_GOLD : C_DIM);
+            if (premium) PremTag(d, tx, y, hot);
             else if (locked)
             {
                 int cost[CUR_N];
@@ -1249,7 +1256,7 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         snprintf(line, sizeof line, "SLOT %d", s + 1);
         d->text(sx + 94, sy + 20, line, 14, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
         d->text(sx + 94, sy + 45, type ? StratName(type) : "Empty", 20, HF_FACE_TITLE, HF_ALIGN_LEFT, type ? C_TEXT : C_DIM);
-        if (type && !Owned(StratIndex(type))) snprintf(line, sizeof line, "not bought yet: she does not call it");
+        if (type && !Owned(StratIndex(type))) snprintf(line, sizeof line, PremShut(ITEM_STRAT + StratIndex(type)) ? "premium, not yours: not called" : "not bought yet: she does not call it");
         else if (type && wait == -2) snprintf(line, sizeof line, "loading");
         else if (type && wait == -3) snprintf(line, sizeof line, "used up this mission");
         else if (type && wait == -4) snprintf(line, sizeof line, "its package cannot be loaded");
@@ -1278,8 +1285,9 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
             float tx = gx0 + col * (tw + gap);
             int at = SlotOf(kStrats[i].type), hot = In(in, tx, y, tx + tw, y + th - 8) && In(in, gx0, gy0, gx1, gy1), locked = !Owned(i);
             if (hot) HotMark(ITEM_STRAT + i);
-            float held = locked ? Hold(in, ITEM_STRAT + i, hot) : 0;
-            if (hot && click && !locked && fixed) Sfx(SFX_REFUSE);
+            int premium = locked && PremShut(ITEM_STRAT + i);
+            float held = locked && !premium ? Hold(in, ITEM_STRAT + i, hot) : 0;
+            if (hot && click && (premium || (!locked && fixed))) Sfx(SFX_REFUSE);
             else if (hot && click && !locked)
             {
                 Sfx(SFX_CLICK);
@@ -1292,7 +1300,8 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
                 d->rect(tx, y, tx + tw, y + th - 8, hot ? C_HOT : C_ROW, at >= 0 ? C_GOLD : 0, at >= 0 ? 2 : 0);
                 IconAt(d, i, tx + (tw - 64) / 2, y + 8, 64, locked ? HF_RGBA(255, 255, 255, 80) : HF_RGBA(255, 255, 255, 255));
                 NameAt(d, kStrats[i].name, tx + tw / 2, y + 86, tw - 10, 13, g_stBlocked[i] ? HF_RGBA(255, 120, 90, 255) : locked ? C_DIM : C_TEXT);
-                if (locked)
+                if (premium) PremTag(d, tx, y, hot);
+                else if (locked)
                 {
                     int cost[CUR_N];
                     LeftOf(ITEM_STRAT + i, cost);
