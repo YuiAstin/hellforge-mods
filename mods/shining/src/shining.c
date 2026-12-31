@@ -1440,6 +1440,7 @@ static int FileAsk(void)   /* 1 call, 2 remove, 3 hurt <health>, 4 shot, 5 injur
     if (!strcmp(word, "heavy")) { g_foeRes1 = arg == 2 ? HF_ENTITY_CHARGER : HF_ENTITY_HULK; g_foeAsk = 1; return 0; }   /* one Hulk (2: a Charger) there */
     if (!strcmp(word, "own")) { g_testSafe = 3; Log("safe: only the player"); return 0; }   /* she can be hurt, the player not */
     if (!strcmp(word, "at")) { g_shotAt = arg > 0 && arg < 60 ? arg : 1; return 0; }   /* that many Liberator rounds at her, 0.2 s apart, from 6 m */
+    if (!strcmp(word, "side")) { g_testSide = arg; Log("test: whoever is on side 16 is on side %d", arg); return 0; }   /* the game's eyes skip side 16 (0x887760) */
     if (!strcmp(word, "wield")) { g_arWield = arg; Log("test: wield %d", arg); return 0; }
     if (!strcmp(word, "foe")) { g_foeRes1 = HF_ENTITY_SCOUT_RAIDER; g_foeAsk = arg > 0 && arg < 12 ? arg : 3; return 0; }   /* that many Scout Raiders 24 m in front of you */
     if (!strcmp(word, "support")) { i_support = arg; g_loTest = 1; Log("test: support %d", arg); return 0; }

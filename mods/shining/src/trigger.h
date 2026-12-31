@@ -46,6 +46,13 @@ static int TrigClear(uint32_t gun, uint32_t target, float* deg, float* reach)
     g_trigWhy = sees ? "yes" : "a wall";
     return sees;
 }
+static void TrigSide(void)      /* the test word "side <n>" */
+{
+    uintptr_t m, masks;
+    uint32_t n = 0, v;
+    if (!g_testSide || !(m = Pointer(game + 0x3326CB8)) || !(masks = Pointer(m + 0x12078)) || !ReadAt(m + 0x12040, &n, 4) || n > 65536) return;
+    for (uint32_t i = 0; i < n; i++) if (ReadAt(masks + 4ull * i, &v, 4) && v == 16) { v = (uint32_t)g_testSide; hf->write(masks + 4ull * i, &v, 4); }
+}
 static void TrigFrame(uint32_t she, double now)
 {
     static double lookAt, aiAt, sayAt, since;
@@ -56,6 +63,7 @@ static void TrigFrame(uint32_t she, double now)
         g_trigOk = hf->code_matches(game + 0x786BE0, "48 89 4C 24 08 53 55 56 57 41 54 48 83 EC 30 48 8B 3D ?? ?? ?? ?? 45 33 C9 3B 15") && hf->code_matches(game + 0x7582D0, "4C 8B DC 48 81 EC 88 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 30 3B 15");
         if (!g_trigOk) Log("her finger: the game's trigger is not the reviewed code: only her AI pulls it");
     }
+    TrigSide();
     if (!g_trigOk || !s_arRelease || !g_arMine || !she || !ArAlive(she)) { mine = 0; return; }
     if (!g_arHoldGun) mine = 0;
     if (!mine && ArPressed(she)) aiAt = now;         /* her AI's own */
