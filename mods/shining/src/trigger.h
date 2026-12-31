@@ -14,7 +14,7 @@ static float TrigReach(uint32_t gun)     /* the farthest it is worth firing, m: 
     for (int i = 0; i < GUNS; i++) if (r && kGuns[i].resource == r) return kGuns[i].max < 70 ? kGuns[i].max : 70;
     return 40;
 }
-/* 1 clear; 0 not. *deg: how reach the gun points off the target */
+/* 1 clear; 0 not. *deg: how far the gun points off the target */
 static int TrigClear(uint32_t gun, uint32_t target, float* deg, float* reach)
 {
     float to[3], from[3] = {g_shePos[0], g_shePos[1], g_shePos[2] + 1.4f}, a, b, v[3], len = 0;
@@ -74,7 +74,7 @@ static void TrigFrame(uint32_t she, double now)
     float most = 3 + 57.3f * 0.6f / (reach > 3 ? reach : 3);
     int why = !clear ? 1 : !near_ ? 2 : deg > most ? 3 : 0;
     whyN[why]++;
-    if (now >= sayAt) { sayAt = now + 10; Log("her finger: %u pulls of its own; looks: %u good, %u not clear, %u too reach, %u not on it (now %.1f degrees off, %.0f m)", pulls, whyN[0], whyN[1], whyN[2], whyN[3], (double)deg, (double)reach); }
+    if (now >= sayAt) { sayAt = now + 10; Log("her finger: %u pulls of its own; looks: %u good, %u not clear, %u too far, %u not on it (now %.1f degrees off, %.0f m)", pulls, whyN[0], whyN[1], whyN[2], whyN[3], (double)deg, (double)reach); }
     if (why || hot > 0.5f || !((uint8_t (*)(uintptr_t, uint32_t))(game + 0x744AD0))((uintptr_t)hf_global_WeaponManager(self), gun)) return;
     ((void (*)(uintptr_t, uint32_t, uint32_t))(game + 0x786BE0))(Pointer(game + 0x3326420), she, 0);
     pulls++;
