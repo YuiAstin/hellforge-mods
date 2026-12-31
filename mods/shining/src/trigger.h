@@ -7,6 +7,7 @@
 #ifndef TRIGGER_H
 #define TRIGGER_H
 static int g_trigOk = -1;
+static const char* g_trigWhy = "";
 static float TrigReach(uint32_t gun)     /* the farthest it is worth firing, m: guns.h's longest range, 70 at most */
 {
     uint8_t d[24];
@@ -19,6 +20,7 @@ static int TrigClear(uint32_t gun, uint32_t target, float* deg, float* reach)
 {
     float to[3], from[3] = {g_shePos[0], g_shePos[1], g_shePos[2] + 1.4f}, a, b, v[3], len = 0;
     *deg = 180; *reach = 0;
+    g_trigWhy = "no place";
     if (!UnitPos(target, to)) return 0;
     float (*degrees)(void*, uint32_t, const float*) = (float (*)(void*, uint32_t, const float*))(game + 0x7582D0);
     to[2] += 1.0f; a = degrees(NULL, gun, to);
@@ -27,7 +29,9 @@ static int TrigClear(uint32_t gun, uint32_t target, float* deg, float* reach)
     to[2] -= 0.7f;
     for (int k = 0; k < 3; k++) { v[k] = to[k] - from[k]; len += v[k] * v[k]; }
     *reach = len = sqrtf(len);
+    g_trigWhy = "too near";
     if (len < 1.5f) return 0;
+    g_trigWhy = "a Helldiver in the way";
     for (int k = 0; k < 3; k++) v[k] /= len;
     for (int i = 0; i < 8; i++)          /* a Helldiver within 1.2 m of the line, up to 5 m behind the target */
     {
@@ -38,7 +42,9 @@ static int TrigClear(uint32_t gun, uint32_t target, float* deg, float* reach)
         if (off < 1.2f * 1.2f) return 0;
     }
     to[2] -= 1.2f;                       /* SheSees looks 1.2 m above the place */
-    return SheSees(to);
+    int sees = SheSees(to);
+    g_trigWhy = sees ? "yes" : "a wall";
+    return sees;
 }
 static void TrigFrame(uint32_t she, double now)
 {
@@ -63,6 +69,11 @@ static void TrigFrame(uint32_t she, double now)
     if (now - since < 0.6 || ArEquipState(gun) != 0) return;
     float deg, reach, hot;
     int clear = TrigClear(gun, target, &deg, &reach), near_ = reach < TrigReach(gun);
+    if (g_arWield == 3)     /* test: her aim, five times a second */
+    {
+        static double tellAt;
+        if (now >= tellAt) { tellAt = now + 0.2; Log("aim: %.1f degrees off %u at %.0f m, clear %d (%s), press %d, holding %d%s", (double)deg, target, (double)reach, clear, g_trigWhy, ArPressed(she), g_arHoldGun != 0, mine ? " hers" : ""); }
+    }
     if (g_arHoldGun == gun)
     {
         if (!clear || deg > 12) g_arHoldStop = 1;
