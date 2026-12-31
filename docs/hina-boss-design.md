@@ -18,7 +18,7 @@ what is where); the numbers are in `hina-boss.ini`. Her model is a pack of its o
 | Gun | the playable Hina's machine gun and stats, but armour penetration 10; always in her hands, no reload, unlimited ammo | built: her own model's gun, held in both hands, with the MG-43's bullets, firing sound and muzzle flash (`src/gun.h`) |
 | Side | an enemy to every character kit, and never an ally for their shields and buffs | built: her entity has no base, because the kits spare any copy of a SEAF |
 | Movement | does not move while shooting | built |
-| Cover | looks for a clear line to enemies before she fires, never to Helldivers | built |
+| Cover | every spot she picks has a clear line to her target, 0.4 m to either side as well, and a clear way there. Hidden from her as she is about to fire, she moves for a line, at most twice for a Helldiver; then she fires at the cover | built, played alone (0.1.10) |
 
 ## Her planet
 
@@ -211,6 +211,16 @@ arch set was tried in our stone and is too alien. Details: `probes/gehenna-dunge
 The dungeon is the mission of place 4 at difficulty 4 only; the other three of that difficulty are ordinary again (410 played: normal map). The
 places stay as they are because `planet_seed` fixes her planet's missions. In the dungeon Hina Boss 0.1.7 does not bring her in after the objectives.
 The game's minimap draws the palace's walls by itself.
+
+### Pillars, and the crash in a long fight (Hina Boss 0.1.10; played alone, 2026-12-31)
+
+Yui: "crashed while fighting, also noticed hina got blocked by the pillars because the point she picked didnt have clear LoS to the player".
+
+- The crash (wwise_pluginw64_release.dll+0x53892): every shot of hers made a new sound source on her unit, and none was given back; a unit's list
+  of them breaks after about 1000. Now one is made and kept (`KbSoundObject`, `kitbase/kb_gunfx.h`). See research/game-notes.md.
+- Measured in the hall: 0.1.9 went from 46 to 159 sources in 12 s; 0.1.10 stayed at one per object through 98 bursts of 60 rounds (13 minutes).
+- Spots: 48 stops with the Helldiver put behind the columns by turns; the line to them cleared the columns by over 0.75 m in 46.
+- Not seen: co-op.
 
 ### Roofs, and respawns kept inside (dungeon 0.6.0; played alone, 2026-12-31)
 

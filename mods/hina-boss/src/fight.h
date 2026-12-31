@@ -310,14 +310,14 @@ static void SmokeMoveFrame(uint32_t unit, const float p[3], const float* t)
     g_fight.firing = VolleyStart(V_SURE, c_blinkShots, 0, 1, 60.0f / c_rpm);
     FlyState(FLY_SHOOT);
 }
-/* A clear line to an enemy before she fires: 1 yes (always for a Helldiver: they may take cover), 0 she moves for one, -1
- * none found after `most` moves */
+/* A clear line before she fires: 1 yes, 0 she moves for one, -1 none found after `most` moves. A Helldiver may take cover: after
+ * `most` moves (2 at the most) she fires at the cover. */
 static int FindLine(uint32_t unit, const float p[3], const float* t, int most)
 {
-    float eye[3] = {p[0], p[1], p[2] + 1.0f}, seen[3] = {t[0], t[1], t[2] + 1.0f};
+    int diver = AvatarEntity(g_target) != 0;
     if (g_fly.state == FLY_GLIDE) return 0;
-    if (AvatarEntity(g_target) || Clear(eye, seen, unit, g_target)) return 1;
-    if (g_fight.moved >= most) return -1;
+    if (Sees(p, t, unit, g_target)) return 1;
+    if (g_fight.moved >= (diver && most > 2 ? 2 : most)) { g_spots.hidden += (unsigned)diver; return diver ? 1 : -1; }
     g_fight.moved++;
     FlySpot(p, t, unit, g_target);
     FlyState(FLY_GLIDE);
@@ -397,6 +397,7 @@ static void FightFrame(uint32_t unit, const float p[3], const float* t, float er
             return;
         }
         if (!t || g_fly.state == FLY_GLIDE || (err > 12 && t0 < 15)) return;
+        if (!FindLine(unit, p, t, 1)) return;
         Log("Ishbosheth");
         g_fight.firing = VolleyStart(V_ISH, (int)(c_ishS * c_ishRounds), 2 * c_ishCone, (int)fmaxf(1, c_ishS * c_ishSwings), 1 / c_ishRounds);
         FlyState(FLY_SHOOT);
@@ -434,6 +435,7 @@ static void FightFrame(uint32_t unit, const float p[3], const float* t, float er
             return;
         }
         if (!t || (err > 12 && t0 < 3)) return;
+        if (!FindLine(unit, p, t, 1)) return;
         g_fight.firing = VolleyStart(V_BURST, c_spray, c_spraySpread, 1, gap);
         FlyState(FLY_SHOOT);
         return;

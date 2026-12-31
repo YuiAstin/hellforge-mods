@@ -8,6 +8,7 @@
 #define FLY_TURN 3.5f      /* radians a second */
 enum { FLY_GLIDE, FLY_HOLD, FLY_SHOOT, FLY_DASH, FLY_LUNGE };
 static struct { int on, state; double since, last; float spot[3], z, yaw, v[2]; } g_fly;
+static struct { unsigned asked, blind, hidden; } g_spots;   /* spots looked for; none that sees them; fired at one behind cover */
 static volatile LONG g_flying, g_flyBlink;   /* g_flyBlink 1: her next step is a jump to g_flyTo */
 static volatile float g_flyV[2], g_flyZ, g_flyTo[2];
 static HfFn_MoveObject s_move;
@@ -65,20 +66,48 @@ static int Clear(const float a[3], const float b[3], uint32_t unit, uint32_t tar
     float d = FirstWall(id, a, dir, n, unit, UnitOf(target), 0, &hit);
     return hit || d > n - 1.0f;
 }
-/* the next spot round the target: reached in a straight line and seeing it, or the last one tried */
+/* Clear over a width: `w` m to either side of the line as well, so a pillar's edge counts */
+static int ClearWide(const float a[3], const float b[3], float w, uint32_t unit, uint32_t target)
+{
+    float dx = b[0] - a[0], dy = b[1] - a[1], n = sqrtf(dx * dx + dy * dy);
+    if (!Clear(a, b, unit, target)) return 0;
+    if (n < 1.5f) return 1;
+    for (int k = -1; k <= 1; k += 2)
+    {
+        float ox = -dy / n * w * (float)k, oy = dx / n * w * (float)k, c[3] = {a[0] + ox, a[1] + oy, a[2]}, e[3] = {b[0] + ox, b[1] + oy, b[2]};
+        if (!Clear(c, e, unit, target)) return 0;
+    }
+    return 1;
+}
+/* from a place of hers to their chest, as wide as her shots stray */
+static int Sees(const float s[3], const float t[3], uint32_t unit, uint32_t target)
+{
+    float eye[3] = {s[0], s[1], s[2] + 1.0f}, seen[3] = {t[0], t[1], t[2] + 1.1f};
+    return ClearWide(eye, seen, 0.4f, unit, target);
+}
+/* The next spot round the target: one she sees them from, reached in a straight line. With none, she stays if she sees them from
+ * where she is; else the last one she can reach. */
 static void FlySpot(const float p[3], const float t[3], uint32_t unit, uint32_t target)
 {
-    float base = atan2f(p[1] - t[1], p[0] - t[0]), side = rand() & 1 ? 1.0f : -1.0f;
-    for (int i = 0; i < 8; i++)
+    float base = atan2f(p[1] - t[1], p[0] - t[0]), side = rand() & 1 ? 1.0f : -1.0f, chest[3] = {p[0], p[1], p[2] + 0.8f}, reach[3];
+    int reached = 0;
+    g_spots.asked++;
+    for (int i = 0; i < 16; i++)   /* wider round them with each pair, and nearer to them in the second half */
     {
-        float turn = (0.5f + 0.35f * (float)(i / 2) + 0.4f * (float)rand() / RAND_MAX) * (i & 1 ? -side : side), r = 14 + 8.0f * (float)rand() / RAND_MAX;
+        float turn = (0.5f + 0.35f * (float)(i / 2) + 0.4f * (float)rand() / RAND_MAX) * (i & 1 ? -side : side), r = (i < 8 ? 14 : 8) + 8.0f * (float)rand() / RAND_MAX;
         float s[3] = {t[0] + cosf(base + turn) * r, t[1] + sinf(base + turn) * r, t[2]};
         DenHold(s);
         s[2] = fmaxf(GroundZ(s, t[2], 12, unit) + FLY_UP, t[2] + 2.5f);
-        memcpy(g_fly.spot, s, sizeof s);
-        float chest[3] = {p[0], p[1], p[2] + 0.8f}, there[3] = {s[0], s[1], s[2] + 0.8f}, seen[3] = {t[0], t[1], t[2] + 1.2f};
-        if (Clear(chest, there, unit, 0) && (AvatarEntity(target) || Clear(there, seen, unit, target))) return;   /* a Helldiver may hide */
+        float there[3] = {s[0], s[1], s[2] + 0.8f};
+        if (i == 0) memcpy(g_fly.spot, s, sizeof s);
+        if (!ClearWide(chest, there, 0.6f, unit, 0)) continue;
+        if (Sees(s, t, unit, target)) { memcpy(g_fly.spot, s, sizeof s); return; }
+        memcpy(reach, s, sizeof s);
+        reached = 1;
     }
+    g_spots.blind++;
+    if (Sees(p, t, unit, target)) { memcpy(g_fly.spot, p, 8); g_fly.spot[2] = GroundZ(p, p[2], 1.5f, unit) + FLY_UP; }
+    else if (reached) memcpy(g_fly.spot, reach, sizeof reach);
 }
 /* a place `reach` m from them, `way` radians round, with nothing between, 1.5 m up; nearer or further round if it must */
 static int PlaceBy(const float t[3], float way, float reach, float room, uint32_t unit, uint32_t target, float out[3])

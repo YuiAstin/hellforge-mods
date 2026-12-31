@@ -22,8 +22,30 @@ typedef struct KbGunFx
     unsigned shots, heard, flashed;   /* this mission: shots shown, sounds and flashes the game took */
 } KbGunFx;
 
-/* A sound at an entity, posted as the game posts a weapon's shot (HellForge's ability sounds, abilities.c): on the
- * source of its unit's root node. 0: the entity has no source now, and nothing was posted. */
+/* The sound source on a unit's root node. The API's "unit source" (+0x590) MAKES one with every call, and it stays until
+ * its unit goes: a new one for every shot filled the unit's list, and after about 1000 shots the game closed (2026-12-31).
+ * So one is made for a unit and kept, and another only once the game no longer knows it, as the game does for its own
+ * weapons (0x614A16). */
+KB_FN void* KbSoundObject(HfWwiseApi* api, uintptr_t world, uint64_t unit)
+{
+    static struct { uintptr_t world; uint64_t unit; uint32_t source; } kept[8];
+    static unsigned next;
+    void* (*objectOf)(void*, uint32_t) = (void* (*)(void*, uint32_t))api->source_object;
+    int at = -1;
+    for (int i = 0; i < 8; i++) if (kept[i].unit == unit && kept[i].world == world) at = i;
+    if (at >= 0)
+    {
+        void* o = objectOf((void*)world, kept[at].source);
+        if (o && o != (void*)(intptr_t)-1) return o;
+    }
+    else at = (int)(next++ % 8);
+    uint32_t source = ((uint32_t (*)(void*, uint64_t, uint32_t))api->unit_source)((void*)world, unit, 0);
+    kept[at].world = world; kept[at].unit = source != UINT32_MAX ? unit : 0; kept[at].source = source;
+    void* o = source != UINT32_MAX ? objectOf((void*)world, source) : NULL;
+    return o == (void*)(intptr_t)-1 ? NULL : o;
+}
+/* A sound at an entity, posted as the game posts a weapon's shot: on the source of its unit's root node. 0: the entity
+ * has no source now, and nothing was posted. */
 KB_FN int KbEntitySound(uint32_t entity, uint32_t event)
 {
     HfWwiseApi* api = hf_global_WwiseApi(self);
@@ -36,9 +58,8 @@ KB_FN int KbEntitySound(uint32_t entity, uint32_t event)
     if (!api || !world || !event || !api->post || !api->unit_source || !api->source_object || !d || !unitOf) return 0;
     if (!ReadAt((uintptr_t)d + 0xC, &index, 4) || !ReadAt((uintptr_t)d + 0x14, &flags, 4) || !(flags & 1)) return 0;
     uint64_t unit = ((uint64_t (*)(uint32_t))unitOf)(index);
-    uint32_t source = unit ? ((uint32_t (*)(void*, uint64_t, uint32_t))api->unit_source)((void*)world, unit, 0) : UINT32_MAX;
-    void* object = source != UINT32_MAX ? ((void* (*)(void*, uint32_t))api->source_object)((void*)world, source) : NULL;
-    if (!object || object == (void*)(intptr_t)-1) return 0;
+    void* object = unit ? KbSoundObject(api, world, unit) : NULL;
+    if (!object) return 0;
     ((uint64_t (*)(void*, uint32_t, void*, uint64_t))api->post)((void*)world, event, object, 0);
     return 1;
 }

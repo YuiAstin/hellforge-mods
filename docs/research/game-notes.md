@@ -124,6 +124,13 @@ To give a skill an explosion or arc of its own (own damage, own arc), see [nativ
 - A slider with a **negative minimum** reads back as 0. Keep ranges at 0 and above.
 - Saved menu values are pushed to the DLL at load (they override the .ini for that session).
 
+## Sound sources must be kept or ended (crash found 2026-12-31)
+
+The Wwise plugin's API (`[game + 0x3326318]`): `+0x588` makes a source on a game object, `+0x590` MAKES one on a unit's node with every call, `+0x598`
+ends one, `+0x5A0` answers a source's object, or -1 once it is gone. A source lasts as long as its unit. A unit's list of them doubles as it fills,
+out of 4096 places for the whole world; the step from 1024 to 2048 failed and wrote out of bounds (`+0x53892`). So: make one, keep its number, ask
+`+0x5A0` before each post, and make another only on -1. The game does that for its weapons (0x614A16). The bridge's `run sources` shows the count.
+
 ## A mod's own sounds (played)
 
 - **A game bank's sounds can be swapped** (Weapon Sound Probe 0.4.3, played): the AR-23 Liberator's shots played a

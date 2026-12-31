@@ -25,7 +25,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.9"
+#define VERSION "0.1.10"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -146,6 +146,8 @@ static void Leave(const char* why)
 {
     if (!g_boss.entity) return;
     Log("she leaves (%s) after %.0f s; %u rounds fired, %u refused; %u messages, %u not sent", why, g_now - g_boss.since, g_volley.fired, g_volley.refused, g_netSent, g_netLost);
+    Log("her spots: %u looked for, %u times none with a clear line; %u times she fired at cover; %u shots heard", g_spots.asked, g_spots.blind, g_spots.hidden, g_gunFx.heard);
+    memset(&g_spots, 0, sizeof g_spots);
     KbRemoveEntity(g_boss.entity, g_res);
     FlyStop();
     memset(&g_boss, 0, sizeof g_boss);
