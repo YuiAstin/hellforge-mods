@@ -41,6 +41,15 @@ the map loads. A cut in the navmesh (`helldivers2.exe+0x812CC0`) under the piece
 - The destination setter (`game.dll+0x5B36C0`) ends the game when the entity is dead. Asked several times a second, the
   enemy never sets off.
 
+## Where a respawn lands
+
+- The host picks the place and sends it (`rpc_from_host_respawn`, sent by `game.dll+0xBE1920`: `(-, id, float at[3], entity, bool, entity, bool)`).
+- Every machine keeps it at the player list (`[game.dll+0x3326468]`) `+0x10C + 0x70 * slot` until the pod leaves, about 5 s later. The host writes its
+  own copy itself, so changing the message alone does not move the host's own pod.
+- Pods in flight: `[game.dll+0x3326D58]`, `+0x2C` how many, `+0x58` descriptors, `+0x68` records (0xA0 bytes: `+0` state, 1 falling, 2 down; `+0x2C`
+  the target; `+0x44` sideways speed), `+0x70` the replicated place (0x14 bytes each, place at `+4`). The replicated place is the one that counts.
+- The player's pod is `ef9eb729a9d6d849`, the supply and sentry pods `73f8498bffdcf415`.
+
 ## Hina
 
 She hovers 4 to 6 m up, over a 3 m wall. Behind a 23 m wide wall she went around its end to reach the player.
@@ -53,7 +62,7 @@ game's normal maps.
 ## Not known
 
 - Objectives of a mod's own: how to add one, show it on the HUD and have it count for the mission.
-- Indoor rooms: ceilings, doors, and enemies' paths inside them.
+- Doors. (Ceilings work, and enemies walk under them: the Gehenna Dungeon 0.6.0.)
 
 - Co-op: each machine would have to place the same pieces at the same spots.
 - Whether the pieces' packages can be loaded on a map that does not have them.

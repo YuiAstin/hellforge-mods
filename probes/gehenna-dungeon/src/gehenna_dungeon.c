@@ -19,7 +19,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
-#define VERSION "0.5.0"
+#define VERSION "0.6.0"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -116,7 +116,7 @@ static uint64_t g_pieceUnit[2];   /* our own wall and pillar (hellforge-data.jso
 #define CUT_LOCKS 0x27C6350u
 static int g_cutOk;
 static uint32_t (*g_worldId)(const void*);
-static uint64_t g_frontUnit[COUNT_OF(kFront)], g_columnUnit, g_lowUnit, g_plateUnit;
+static uint64_t g_frontUnit[COUNT_OF(kFront)], g_columnUnit, g_lowUnit, g_plateUnit, g_slabUnit, g_beamUnit;
 /* The world the map is being made for: the steps' own (+0x40). From the war table the ship stays, as the main world, until the hellpods are
  * gone (0.3.1: the palace was put up in the ship's world and went with it). It has to be one of the engine's worlds (what MainWorld reads). */
 static uintptr_t MapWorld(void* map)
@@ -134,16 +134,34 @@ static uintptr_t MapWorld(void* map)
     Log("the map's world %p is none of the engine's %u", (void*)world, n);
     return 0;
 }
-static int Stand(uint64_t res, float x, float y, float z, float degrees)
+static int StandAs(uint64_t res, const float turn[9], float x, float y, float z)
 {
     HfFn_WorldSpawnUnit spawn = hf_fn_WorldSpawnUnit(self);
     uint64_t none = 0;
-    float a = degrees * 0.01745329f, c = cosf(a), s = sinf(a);
-    float pose[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, x, y, z, 1};
+    float pose[16] = {turn[0], turn[1], turn[2], 0, turn[3], turn[4], turn[5], 0, turn[6], turn[7], turn[8], 0, x, y, z, 1};
     void* w = (void*)g_walls.world;
     if (spawn && w && KbUnitLoaded(res) && spawn(w, &res, &none, pose, 0, 0, 1, 0)) return 1;
     Log("a piece was refused: %016llx at %.0f %.0f", (unsigned long long)res, (double)x, (double)y);
     return 0;
+}
+static int Stand(uint64_t res, float x, float y, float z, float degrees)
+{
+    float a = degrees * 0.01745329f, c = cosf(a), s = sinf(a), turn[9] = {c, s, 0, -s, c, 0, 0, 0, 1};
+    return StandAs(res, turn, x, y, z);
+}
+/* A roof's solid box (kRoof): the wall's box (x -1..0, y -12..0, z 0..11) or the pillar's (x -4..0, y 0..3.3, z 0..11) laid flat with its
+ * lowest corner at x y z, or the wall's upright. The rows are where the box's own x, y and z point; the move brings the corner there. */
+static int Roof(const float r[4])
+{
+    static const struct { int beam; float turn[9], move[3]; } kLie[] = {
+        {0, {0, 0, -1, 0, 1, 0, 1, 0, 0}, {0, 12, 0}},           /* 11 x 12 m */
+        {0, {0, 0, -1, -1, 0, 0, 0, 1, 0}, {0, 0, 0}},           /* 12 x 11 m */
+        {1, {1, 0, 0, 0, 0, -1, 0, 1, 0}, {4.04f, 0, 3.27f}},    /* 4 x 11 m */
+        {1, {0, 1, 0, 0, 0, -1, -1, 0, 0}, {10.98f, 4.04f, 3.27f}},   /* 11 x 4 m */
+        {0, {1, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0}},             /* upright, long in y: at its own origin */
+        {0, {0, 1, 0, -1, 0, 0, 0, 0, 1}, {0, 0, 0}}};           /* upright, long in x */
+    int k = (int)r[0];
+    return StandAs(kLie[k].beam ? g_beamUnit : g_slabUnit, kLie[k].turn, r[1] + kLie[k].move[0], r[2] + kLie[k].move[1], r[3] + kLie[k].move[2]);
 }
 /* A column's body: thin plates 1.4 m wide and 4.7 m high that hang from their unit, turned across each other, in two storeys. */
 #define PLATE_HIGH 4.66f
@@ -196,6 +214,7 @@ static void WallsBuild(void* map)
     for (int i = 0; i < COUNT_OF(kPiece); i++) n += Stand(g_pieceUnit[kPiece[i].pillar], kPiece[i].x, kPiece[i].y, -WALL_SUNK, kPiece[i].turned ? 90.0f : 0);
     for (int i = 0; i < COUNT_OF(kFront); i++) n += Stand(g_frontUnit[i], 0, 0, 0, 0);
     for (int i = 0; i < COUNT_OF(kColumn); i++) n += Column(kColumn[i][0], kColumn[i][1], kColumn[i][2] > 0);
+    for (int i = 0; i < COUNT_OF(kRoof); i++) n += Roof(kRoof[i]);
     QueryPerformanceCounter(&t1);
     Log("the palace: %d pieces in %.1f ms, world %p (%s)", n, (double)(t1.QuadPart - t0.QuadPart) * 1000 / (double)f.QuadPart, (void*)g_walls.world, g_walls.world == first ? "the main one" : "the ship's is still the main one");
 }
@@ -214,6 +233,8 @@ static void WallsFrame(void)
     for (int k = 0; k < 2 && g_walls.cut < CUTS; k++) g_walls.cuts += Cut1(g_walls.cut++);
     if (g_walls.cut == CUTS) { g_walls.done = 1; Log("%d of %d boxes cut out of the enemies' paths", g_walls.cuts, CUTS); }
 }
+
+#include "respawn.h"
 
 /* ---- the way there and back (the one that hosts) ---- */
 #define SHUTTLE UINT64_C(0xEF3A4136B21592CB)
@@ -349,6 +370,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     ObjShip();
     WallsFrame();
     PlayersFrame();
+    if (g_walls.done) { SlotsFrame(); PodsFrame(); LostFrame(dt); }
     if (Role() != HF_SESSION_JOINER && g_walls.done) { ObjSpawn(); WayFrame(); }
 }
 static void Loaded(HfMod* mod, HfEvent event, void* user)
@@ -364,6 +386,7 @@ static void Loaded(HfMod* mod, HfEvent event, void* user)
     if (!hf->code_matches(g + 0xC272A0, "48 89 5C 24 20 4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08") || hf->hook(mod, g + 0xC272A0, (void*)Map1, (void**)&s_map[1])) Log("the second map list could not be hooked");
     if (!hf->code_matches(g + 0x1350540, "48 89 5c 24 18 48 89 4c 24 08 56 48 83 ec 40") || hf->hook(mod, g + 0x1350540, (void*)Drop, (void**)&s_drop)) Log("the drop could not be hooked: drop in the middle of the map");
     if (!hf->code_matches(g + 0xC14950, "40 55 53 56 57 41 54 41 56 41 57 48 8d ac 24 c0 ea ff ff b8 40 16 00 00") || hf->hook(mod, g + 0xC14950, (void*)Step, (void**)&s_step)) Log("NO WALLS: the map's steps could not be hooked");
+    if (!hf->code_matches(g + RESPAWN_SEND, "48 89 5C 24 08 57 48 81 EC 90 00 00 00 48 8B 05") || hf->hook(mod, g + RESPAWN_SEND, (void*)Respawn, (void**)&s_respawn)) Log("respawns could not be hooked: they land where the game puts them");
     g_worldId = (void*)(x + 0x79F860);
     g_cutOk = hf->code_matches(x + CUT_MAKE, "48 89 5C 24 18 55 56 57 41 54 41 55") && hf->code_matches(x + 0x79F860, "33 c0 4c 8d 05 c7 b2 01 02 0f 1f 80 00 00 00 00 49 39 0c c0 74 0c ff c0 83 f8 04 75 f3");
     Log("ready: %d wall pieces, enemies' paths %s", COUNT_OF(kPiece), g_cutOk ? "round them" : "NOT round them");
@@ -380,6 +403,8 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* api, HfMod* mod)
     g_pieceUnit[1] = api->resource_hash("yui/gehenna-dungeon/pillar");
     g_columnUnit = api->resource_hash("yui/gehenna-dungeon/column");
     g_plateUnit = api->resource_hash("yui/gehenna-dungeon/plate");
+    g_slabUnit = api->resource_hash("yui/gehenna-dungeon/slab");
+    g_beamUnit = api->resource_hash("yui/gehenna-dungeon/beam");
     g_lowUnit = api->resource_hash("yui/gehenna-dungeon/column_low");
     for (int i = 0; i < COUNT_OF(kFront); i++) { char name[80]; snprintf(name, sizeof name, "yui/gehenna-dungeon/%s", kFront[i]); g_frontUnit[i] = api->resource_hash(name); }
     ObjInit();

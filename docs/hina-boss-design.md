@@ -212,6 +212,21 @@ The dungeon is the mission of place 4 at difficulty 4 only; the other three of t
 places stay as they are because `planet_seed` fixes her planet's missions. In the dungeon Hina Boss 0.1.7 does not bring her in after the objectives.
 The game's minimap draws the palace's walls by itself.
 
+### Roofs, and respawns kept inside (dungeon 0.6.0; played alone, 2026-12-31)
+
+Yui: "player can get stuck between walls when respawning ... cover the dungeon up with roofs, spare only the areas that are planned to have open sky
+like the yard, and always fix the player to spawning inside the dungeon".
+
+- Open to the sky, as in floor plan v2: Great Court, Kitchen Court, Stable Court. Every other room and passage has a coffered ceiling at 9.5 m; the
+  Great Hall's middle has upper windows and a vault, 16.7 m at its crown (Skybound throws a Helldiver about 9 m up).
+- Solid: 95 of the game's two boxes, laid flat or standing on the arcades, with nothing of their own to see (`kRoof`).
+- A respawn lands in a yard: the Kitchen Court from the rooms of the way in, the Stable Court from the Great Hall on, the Great Court from itself. The
+  host's choice is changed before it goes out, a steered pod is held 5 m from the yard's walls, and a Helldiver that still ends up off the ground plan or
+  on a roof for 1.5 s is put into the yard.
+- Supply and sentry pods called in a roofed room pass its roof and land on the floor. Orbitals and Eagles hit the roof.
+- Seen: a pod steered hard sideways, two pods through a roof, the fight's first phases under the vault, a bot walking out of the library through its
+  archway; 85 fps in the Great Hall. Not seen: co-op (a joiner's own pod), Skybound under the vault, the chase under the roofs.
+
 ### She waits in the Great Hall (Hina Boss 0.1.9, dungeon 0.5.0; played alone, 2026-12-31)
 
 The dungeon's host calls Hina Boss's `hina_boss_den(spot, box, wake)` every frame (`src/den.h`): she stands at the south end of the hall, wakes when a

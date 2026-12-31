@@ -56,6 +56,11 @@
      "format": "bc1"
     },
     {
+     "texture": "textures/slate_albedo.png",
+     "name": "yui/gehenna-dungeon/slate_albedo",
+     "format": "bc1"
+    },
+    {
      "texture": "textures/flat_normal.png",
      "name": "yui/gehenna-dungeon/flat_normal",
      "format": "bc5"
@@ -97,6 +102,16 @@
      "textures": {
       "albedo": "yui/gehenna-dungeon/door_albedo",
       "mra": "yui/gehenna-dungeon/door_mra",
+      "normal": "yui/gehenna-dungeon/flat_normal"
+     }
+    },
+    {
+     "type": "material",
+     "copy": "0x8F88D00CC016E00E",
+     "name": "yui/gehenna-dungeon/m_slate",
+     "textures": {
+      "albedo": "yui/gehenna-dungeon/slate_albedo",
+      "mra": "yui/gehenna-dungeon/stone_mra",
       "normal": "yui/gehenna-dungeon/flat_normal"
      }
     },
@@ -266,6 +281,69 @@
      "physics": "0xC8BD033CA76A7DC1",
      "materials": {
       "Stone": "yui/gehenna-dungeon/m_stone",
+      "Trim": "yui/gehenna-dungeon/m_trim"
+     }
+    },
+    {
+     "model": "models/roofs_east.glb",
+     "name": "yui/gehenna-dungeon/roofs_east",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Slate": "yui/gehenna-dungeon/m_slate"
+     }
+    },
+    {
+     "model": "models/roofs.glb",
+     "name": "yui/gehenna-dungeon/roofs",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Slate": "yui/gehenna-dungeon/m_slate"
+     }
+    },
+    {
+     "model": "models/hall_roof.glb",
+     "name": "yui/gehenna-dungeon/hall_roof",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Stone": "yui/gehenna-dungeon/m_stone",
+      "Trim": "yui/gehenna-dungeon/m_trim",
+      "Slate": "yui/gehenna-dungeon/m_slate",
+      "Glass": "yui/gehenna-dungeon/m_glass",
+      "Lit": "yui/gehenna-dungeon/m_lit"
+     }
+    },
+    {
+     "model": "models/slab.glb",
+     "name": "yui/gehenna-dungeon/slab",
+     "lods": [
+      100
+     ],
+     "physics": "0xC8BD033CA76A7DC1",
+     "materials": {
+      "Trim": "yui/gehenna-dungeon/m_trim"
+     }
+    },
+    {
+     "model": "models/beam.glb",
+     "name": "yui/gehenna-dungeon/beam",
+     "lods": [
+      100
+     ],
+     "physics": "0x8E631BD09F2CBC26",
+     "materials": {
       "Trim": "yui/gehenna-dungeon/m_trim"
      }
     },

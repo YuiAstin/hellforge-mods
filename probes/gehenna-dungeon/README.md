@@ -45,5 +45,7 @@ Test probe must be off: it writes the same donor. See the design doc for the emp
 
 0.5.0: Hina waits in the Great Hall and has to be beaten; that ends the objective and starts the way back (needs Hina Boss 0.1.9).
 
+0.6.0: roofs over everything but the three courts, and respawns always in a court (`src/respawn.h`; the roofs are drawn and placed by `tools/gehenna_palace.py`).
+
 Not checked: rounds fired at a wall, kits that dash or teleport, started from the war table, co-op, boarding in the dungeon and the results.
 Hina Boss does not bring her in by herself here (`gehenna_dungeon_here`): the dungeon asks for her (`hina_boss_den`).
