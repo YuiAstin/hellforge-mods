@@ -292,10 +292,46 @@ static void ArReleaseDetour(uintptr_t wielders, uint32_t entity, uint32_t slot)
     }
     s_arRelease(wielders, entity, slot);
 }
+static int g_arLetGoOk;     /* the build-up's stop (0x77F4C0) and the trigger's (0x7417A0) are the reviewed code */
+/* The game's release works on the gun in her hands. One that left them while held (she changed guns, a grenade) keeps its
+ * trigger down and its charge building: it is let go by name. */
+static void ArLetGo(uint32_t she, double now, const char* why, float hot)
+{
+    static uint32_t bursts, silent;
+    static double sayAt;
+    uint32_t gun = g_arHoldGun, i;
+    uintptr_t w = Pointer(game + 0x3326420), wm = (uintptr_t)hf_global_WeaponManager(self);
+    if (!gun) return;
+    if (!g_arHoldUp && now - g_arHoldAt > 1.5)     /* held long enough, and nothing came out: what it was waiting for */
+    {
+        uintptr_t h = (uintptr_t)hf_global_WeaponHeats(self), p;
+        uint8_t build = 9, live[12] = {0};
+        float charge = -1;
+        silent++;
+        if (h && Lookup(h + 0x28, gun, 65536, &i) && i < 65536)
+        {
+            if ((p = Pointer(h + 0x48))) ReadAt(p + i, &build, 1);
+            if ((p = Pointer(h + 0x50))) ReadAt(p + 0x48ull * i + 0xC, &charge, 4);
+            if ((p = Pointer(h + 0x58))) ReadAt(p + 12ull * i, live, 12);
+        }
+        uint8_t press = 9; uint32_t state = 9, reload = 0;
+        if (w && Lookup(w + 0x30, she, 65536, &i)) { if ((p = Pointer(w + 0x58))) ReadAt(p + 0x20ull * i, &press, 1); if ((p = Pointer(w + 0x68))) ReadAt(p + 4ull * i, &state, 4); }
+        for (uint32_t m = 1; m < 256; m <<= 1) if (((uint8_t (*)(uintptr_t, uint32_t, uint32_t))(game + 0x7776F0))(Pointer(game + 0x3326A70), gun, m)) reload |= m;
+        if (silent <= 20) Log("her finger: %.1f s and no shot (%s): in her hands %s, press %u, wielder %u, building %u, charge %.2f, overheated %u, charging %u, reload %x", now - g_arHoldAt, why, ArWielded(she) == gun ? "yes" : "no", press, state & 7, build, (double)charge, live[8], live[9], reload);
+    }
+    if (g_arLetGoOk && ArWielded(she) != gun)
+    {
+        ((void (*)(uint64_t, uint32_t))(game + 0x77F4C0))(0, gun);
+        if (wm && Lookup(wm + 0x28, gun, 65536, &i)) ((void (*)(uintptr_t, uint32_t))(game + 0x7417A0))(wm, gun);
+    }
+    if (w && she && s_arRelease) s_arRelease(w, she, 0);
+    bursts += g_arHoldUp != 0;
+    if (now >= sayAt) { sayAt = now + 10; Log("her finger: held %.1f s, %.1f s of it firing, heat %.0f%%, let go: %s; %u bursts so far", now - g_arHoldAt, g_arHoldUp ? now - g_arHoldUp : 0, (double)hot * 100, why, bursts); }
+    g_arHoldGun = 0;
+    g_arHoldRest = now + (hot > 0.85f ? 2.5 : 0.5);
+}
 static void ArHold(uint32_t she, double now)
 {
-    static uint32_t bursts;
-    static double sayAt;
     if (!g_arHoldGun) return;
     float hot;
     uint32_t target = ArTargetOf(she);
@@ -303,13 +339,7 @@ static void ArHold(uint32_t she, double now)
     if (up == 2 && !g_arHoldUp) g_arHoldUp = now;
     const char* why = !she || !ArAlive(she) ? "she is down" : !same ? "another gun in her hands" : !target || !ArAlive(target) ? "no target" : hot > 0.85f ? "near its overheat" :
         g_arHoldUp && now - g_arHoldUp > 2 ? "a burst" : now - g_arHoldAsk > 1.3 ? "her AI stopped" : now - g_arHoldAt > 7 ? "too long" : NULL;
-    if (!why) return;
-    uintptr_t w = Pointer(game + 0x3326420);
-    if (w && she && s_arRelease) s_arRelease(w, she, 0);
-    bursts += g_arHoldUp != 0;
-    if (now >= sayAt) { sayAt = now + 10; Log("her finger: held %.1f s, %.1f s of it firing, heat %.0f%%, let go: %s; %u bursts so far", now - g_arHoldAt, g_arHoldUp ? now - g_arHoldUp : 0, (double)hot * 100, why, bursts); }
-    g_arHoldGun = 0;
-    g_arHoldRest = now + (hot > 0.85f ? 2.5 : 0.5);
+    if (why) ArLetGo(she, now, why, hot);
 }
 /* What stops her support weapon from firing (test only, with "wield 3"): her AI's press on the wielder ([game+0x3326420],
  * state +0x58, 0x20 each), the wielder's readiness (+0x68, 4 ready), the gun's trigger byte (WeaponManager +0x58), the
@@ -359,12 +389,17 @@ static void ArSupport(uint32_t she, double now)
     if (!inv || !sw || !im || !ArAlive(she) || !ReadAt(inv, item, 16) || !ReadAt(inv + 0x1C, &sel, 4)) return;
     if (she != had) { had = she; last = 0; since = now; emptyAt = 0; spent = 0; loaded = 0; swapTo = 0; shotAt = 0; handsAt = now + 2; Log("her inventory: primary %u, secondary %u, support %u, backpack %u; slot %u in hand; primary %d, support %d (0 in hand, 1 put away)", item[0], item[1], item[2], item[3], sel, ArEquipState(item[0]), ArEquipState(item[2])); }
     uint32_t target = ArTargetOf(she), kind = ArClass(target);
+    /* medium or heavy by its class, or by its health: a mod's boss can be built on a small one's records (Hina Boss is class 0
+     * with 2000) */
+    static uint32_t bigOne;
+    if (target && ArHealth(target) >= 800) bigOne = target;
+    int big = (kind >= 1 && kind <= 8) || (target && target == bigOne);
     int carries = item[2] && item[2] != UINT32_MAX && item[2] < 0x40000000;
     /* a heat gun has no rounds: the game's count is its heat, 0 once it is cool, and is never "empty" */
     uint32_t hi;
     int heatGun = carries && hf_global_WeaponHeats(self) && Lookup((uintptr_t)hf_global_WeaponHeats(self) + 0x28, item[2], 65536, &hi);
     int32_t left = carries && !heatGun && rounds && weapons ? rounds(weapons, item[2]) : -1;
-    if (target != lastTarget) { lastTarget = target; if (target) Log("her target: entity %u, class %u", target, kind); }
+    if (target != lastTarget) { lastTarget = target; if (target) Log("her target: entity %u, class %u, %d health", target, kind, ArHealth(target)); }
     if (left > 0) loaded = 1;
     if (sel != 3 || left != 0 || !loaded) emptyAt = now;
     else if (!spent && now - emptyAt > 9) { spent = 1; Log("her support weapon is empty and does not reload: her primary from here on"); }
@@ -406,11 +441,13 @@ static void ArSupport(uint32_t she, double now)
         }
     }
     if (sel == 2) handsAt = now + 1.2;
-    uint32_t want = g_arWield ? (uint32_t)g_arWield : !g_arMine ? (uint32_t)atomic_load(&g_arHeld) : carries && !spent && target && kind >= 1 && kind <= 8 && ArAlive(target) ? 3u : 1u;
+    uint32_t want = g_arWield ? (uint32_t)g_arWield : !g_arMine ? (uint32_t)atomic_load(&g_arHeld) : carries && !spent && target && big && ArAlive(target) ? 3u : 1u;
     if (sel == 2 || (sel != 1 && sel != 3) || want == sel || (want == 3 && !carries)) { if (want == sel) { since = now; if (g_arMine) atomic_store(&g_arHeld, (int)sel); } return; }
     if (now - since < (want == 3 ? 0.7 : 1.5)) return;      /* no flicker between the two */
     since = now;
     if (g_arMine) atomic_store(&g_arHeld, (int)want);
+    if (g_arHoldGun) ArLetGo(she, now, "a change of gun", 0);
+    g_arHoldRest = now + 1.5;      /* and none is held while they change */
     ArEquip(item[sel == 3 ? 2 : 0], 1);
     swapTo = want;
     swapAt = now + 0.5;
@@ -549,6 +586,7 @@ static void ArInstall(void)
     if (!g_arEquipOk) Log("her loadout: a changed gun stays on her back (the game's code is not the reviewed one)");
     if (!hf->code_matches(game + 0x786DF0, "40 53 57 41 54 41 57 48 83 EC 28 44 8B 0D ?? ?? ?? ?? 45 33 D2 48 89 6C 24 58 48 8B F9 48 89 74 24 60") || hf->hook(self, game + 0x786DF0, (void*)ArReleaseDetour, (void**)&s_arRelease))
         Log("her loadout: guns that build up before they fire (the Laser Cannon) stay silent in her hands (the game's trigger could not be hooked)");
+    g_arLetGoOk = hf->code_matches(game + 0x77F4C0, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 45 33 C9 B9 FF FF FF FF 3B 15") && hf->code_matches(game + 0x7417A0, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 54 48 83 EC 20 45 33 E4 8B DA 3B 15");
     if (hf_hook_ProjectileFire(self, ArFireDetour, &s_arFire, 0)) Log("her loadout: her shots are not counted (ProjectileFire could not be hooked)");
     g_arOn = 1;
     Log("her loadout: on (%d guns known)", GUNS);
