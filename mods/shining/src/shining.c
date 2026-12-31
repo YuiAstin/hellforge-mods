@@ -1478,6 +1478,7 @@ static void BeaconTest(uint32_t type, uint32_t thrower, const float* at)
     uint64_t r = activate((void*)manager, -1, thrower, place, record, type, 0xFFFFFFFFu, 0, 0, 0);
     Log("beacon test: returned %llx", (unsigned long long)r);
 }
+#include "trigger.h"
 #include "hud.h"
 #include "squad.h"
 static void Tick(HfMod* mod, float dt, void* user)
@@ -1495,6 +1496,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     HudFrame(g_inMission);
     LoadoutPicks();
     ArTick(g_res, atomic_load(&g_she), g_inMission, g_now);
+    if (g_inMission) TrigFrame(atomic_load(&g_she), g_now);
     if (ask == 10) atomic_store(&g_grantAsk, 1);
     /* the test file's "<number> buy <thing>": 0..4 an upgrade's next level, 1000 + a stratagem's type that stratagem */
     /* the test file's "<number> ledger <currency 1..4>": one unit of it paid through her ledger (common, rare, super, medal) */

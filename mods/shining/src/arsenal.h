@@ -275,6 +275,15 @@ static int ArBuildUp(uint32_t gun, float* hot)
     if ((p = Pointer(h + 0x58)) && ReadAt(p + 12ull * i + 4, &heat, 4) && cap > 0) *hot = heat / cap;
     return (p = Pointer(h + 0x50)) && ReadAt(p + 0x48ull * i + 0xC, &v, 4) && v >= need ? 2 : 1;
 }
+static int ArPressed(uint32_t e)
+{
+    uintptr_t w = Pointer(game + 0x3326420), p;
+    uint32_t i;
+    uint8_t press = 0;
+    return e && w && Lookup(w + 0x30, e, 65536, &i) && i < 65536 && (p = Pointer(w + 0x58)) && ReadAt(p + 0x20ull * i, &press, 1) && press == 1;
+}
+static double g_arBurst = 2;            /* how long the held gun fires once it is up */
+static int g_arHoldStop;                /* trigger.h: her line of fire is no longer good */
 static void ArReleaseDetour(uintptr_t wielders, uint32_t entity, uint32_t slot)
 {
     if (g_arOn && g_arMine && entity && entity == g_arShe && slot == 0 && g_now >= g_arHoldRest)
@@ -282,11 +291,13 @@ static void ArReleaseDetour(uintptr_t wielders, uint32_t entity, uint32_t slot)
         uint32_t gun = ArWielded(entity);
         float hot;
         if (gun && gun == g_arHoldGun) { g_arHoldAsk = g_now; return; }
-        if (gun && ArTargetOf(entity) && ArBuildUp(gun, &hot) && hot < 0.5f)
+        if (gun && ArPressed(entity) && ArTargetOf(entity) && ArBuildUp(gun, &hot) && hot < 0.5f)
         {
             g_arHoldGun = gun;
             g_arHoldAt = g_arHoldAsk = g_now;
             g_arHoldUp = 0;
+            g_arBurst = 2;
+            g_arHoldStop = 0;
             return;
         }
     }
@@ -328,7 +339,7 @@ static void ArLetGo(uint32_t she, double now, const char* why, float hot)
     bursts += g_arHoldUp != 0;
     if (now >= sayAt) { sayAt = now + 10; Log("her finger: held %.1f s, %.1f s of it firing, heat %.0f%%, let go: %s; %u bursts so far", now - g_arHoldAt, g_arHoldUp ? now - g_arHoldUp : 0, (double)hot * 100, why, bursts); }
     g_arHoldGun = 0;
-    g_arHoldRest = now + (hot > 0.85f ? 2.5 : 0.5);
+    g_arHoldRest = now + (hot > 0.85f ? 2.5 : g_arBurst < 1 ? 0.35 : 0.5);
 }
 static void ArHold(uint32_t she, double now)
 {
@@ -338,7 +349,7 @@ static void ArHold(uint32_t she, double now)
     int up = ArBuildUp(g_arHoldGun, &hot), same = ArWielded(she) == g_arHoldGun;
     if (up == 2 && !g_arHoldUp) g_arHoldUp = now;
     const char* why = !she || !ArAlive(she) ? "she is down" : !same ? "another gun in her hands" : !target || !ArAlive(target) ? "no target" : hot > 0.85f ? "near its overheat" :
-        g_arHoldUp && now - g_arHoldUp > 2 ? "a burst" : now - g_arHoldAsk > 1.3 ? "her AI stopped" : now - g_arHoldAt > 7 ? "too long" : NULL;
+        g_arHoldStop ? "no clear shot" : g_arHoldUp && now - g_arHoldUp > g_arBurst ? "a burst" : now - g_arHoldAsk > 1.3 ? "her AI stopped" : now - g_arHoldAt > 7 ? "too long" : NULL;
     if (why) ArLetGo(she, now, why, hot);
 }
 /* What stops her support weapon from firing (test only, with "wield 3"): her AI's press on the wielder ([game+0x3326420],
