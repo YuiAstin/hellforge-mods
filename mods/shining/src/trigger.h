@@ -7,17 +7,18 @@
 #ifndef TRIGGER_H
 #define TRIGGER_H
 static int g_trigOk = -1;
-static float TrigReach(uint32_t gun)     /* the farthest it is worth firing, m */
+static float TrigReach(uint32_t gun)     /* the farthest it is worth firing, m: guns.h's longest range, 70 at most */
 {
     uint8_t d[24];
-    const char* n = Descriptor(gun, d) ? ArGunName(Quad(d)) : "";
-    return strstr(n, "FLAM") || strstr(n, "TX-41") || strstr(n, "MELT") || strstr(n, "Melt") ? 20.f : strstr(n, "ARC") ? 35.f : 70.f;
+    uint64_t r = Descriptor(gun, d) ? Quad(d) : 0;
+    for (int i = 0; i < GUNS; i++) if (r && kGuns[i].resource == r) return kGuns[i].max < 70 ? kGuns[i].max : 70;
+    return 40;
 }
-/* 1 clear; 0 not. *deg: how far the gun points off the target */
-static int TrigClear(uint32_t gun, uint32_t target, float* deg, float* far)
+/* 1 clear; 0 not. *deg: how reach the gun points off the target */
+static int TrigClear(uint32_t gun, uint32_t target, float* deg, float* reach)
 {
     float to[3], from[3] = {g_shePos[0], g_shePos[1], g_shePos[2] + 1.4f}, a, b, v[3], len = 0;
-    *deg = 180; *far = 0;
+    *deg = 180; *reach = 0;
     if (!UnitPos(target, to)) return 0;
     float (*degrees)(void*, uint32_t, const float*) = (float (*)(void*, uint32_t, const float*))(game + 0x7582D0);
     to[2] += 1.0f; a = degrees(NULL, gun, to);
@@ -25,7 +26,7 @@ static int TrigClear(uint32_t gun, uint32_t target, float* deg, float* far)
     *deg = a < b ? a : b;
     to[2] -= 0.7f;
     for (int k = 0; k < 3; k++) { v[k] = to[k] - from[k]; len += v[k] * v[k]; }
-    *far = len = sqrtf(len);
+    *reach = len = sqrtf(len);
     if (len < 1.5f) return 0;
     for (int k = 0; k < 3; k++) v[k] /= len;
     for (int i = 0; i < 8; i++)          /* a Helldiver within 1.2 m of the line, up to 5 m behind the target */
@@ -60,8 +61,8 @@ static void TrigFrame(uint32_t she, double now)
     if (!((sel == 3 && gun == item[2]) || (sel == 1 && gun == item[0] && ArClass(target) == 0 && ArHealth(target) >= 800))) return;
     if (gun != lastGun) { lastGun = gun; since = now; }
     if (now - since < 0.6 || ArEquipState(gun) != 0) return;
-    float deg, far, hot;
-    int clear = TrigClear(gun, target, &deg, &far), near_ = far < TrigReach(gun);
+    float deg, reach, hot;
+    int clear = TrigClear(gun, target, &deg, &reach), near_ = reach < TrigReach(gun);
     if (g_arHoldGun == gun)
     {
         if (!clear || deg > 12) g_arHoldStop = 1;
@@ -70,10 +71,10 @@ static void TrigFrame(uint32_t she, double now)
     }
     if (g_arHoldGun || now < g_arHoldRest || now - aiAt < 0.6) return;
     int builds = ArBuildUp(gun, &hot);
-    float most = 3 + 57.3f * 0.6f / (far > 3 ? far : 3);
+    float most = 3 + 57.3f * 0.6f / (reach > 3 ? reach : 3);
     int why = !clear ? 1 : !near_ ? 2 : deg > most ? 3 : 0;
     whyN[why]++;
-    if (now >= sayAt) { sayAt = now + 10; Log("her finger: %u pulls of its own; looks: %u good, %u not clear, %u too far, %u not on it (now %.1f degrees off, %.0f m)", pulls, whyN[0], whyN[1], whyN[2], whyN[3], (double)deg, (double)far); }
+    if (now >= sayAt) { sayAt = now + 10; Log("her finger: %u pulls of its own; looks: %u good, %u not clear, %u too reach, %u not on it (now %.1f degrees off, %.0f m)", pulls, whyN[0], whyN[1], whyN[2], whyN[3], (double)deg, (double)reach); }
     if (why || hot > 0.5f || !((uint8_t (*)(uintptr_t, uint32_t))(game + 0x744AD0))((uintptr_t)hf_global_WeaponManager(self), gun)) return;
     ((void (*)(uintptr_t, uint32_t, uint32_t))(game + 0x786BE0))(Pointer(game + 0x3326420), she, 0);
     pulls++;
