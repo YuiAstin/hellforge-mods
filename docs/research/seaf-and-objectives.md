@@ -51,6 +51,12 @@ inventory record (InventoryManager, 0x30 bytes): +0 primary, +4 secondary, +8 su
   the tap never fired. Holding the release back while the AI keeps tapping makes it fire: a Hulk went 1800 to 1169 in one 2 s beam,
   16% heat **[game]**. `MagazineRounds` gives a heat gun's heat, so 0 is cool, not empty.
 - **A throw** (grenade, stratagem ball) puts the gun away for about 2.5 s and brings it back by itself: do not touch the equipment meanwhile.
+- **The medic's AI is slow on the trigger** (up to 8 s without a pull with a target in front of it), though it keeps the gun within 1 to 4
+  degrees of the target. Pulling the trigger for it works: press 0x786BE0 `(wielders, entity, 0)`, aim by `WeaponDegreesTo` 0x7582D0 **[game]**.
+- **Side 16 is invisible.** `PerceptionUpdate` (0x887760) passes over any entity whose faction mask is exactly 0x10, so nobody's eyes
+  gather it; it is only noticed when it hurts someone. Hina Boss 0.1.9 is on 16 (`HER_SIDE`): SEAF, sentries and enemies do not see her **[code; the
+  medic in the game]**. Writing the entry into the perceiver's list A as the game does (time +0x10, seen +0x30, memory +0x40, the
+  eye's bit +0x4C) made the medic turn, aim and fire **[game]**. The clock is `[game+0x3326348]` +0x18, in us.
 - **Enemy class:** `HealthSettings` +0x28: Scout Raider 0, Hulk 2; 1 and 3 seen on others. The specialist's rule asks for 2.
 - **Not the support range:** AiEnemy +0xBC / +0xC0 (specialists 20 / 75, medics 0 / 0) is the distance at which a SEAF alternates its
   burst and pause timers (0xAA42D0).
