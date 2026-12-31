@@ -46,12 +46,73 @@ static int TrigClear(uint32_t gun, uint32_t target, float* deg, float* reach)
     g_trigWhy = sees ? "yes" : "a wall";
     return sees;
 }
-static void TrigSide(void)      /* the test word "side <n>" */
+/* Eyes for a mod's boss. The game's perception (0x887760) passes over anything whose side is exactly 16, and that is a side a
+ * mod may give a boss so that everyone fights it (Hina Boss): she only noticed it when it hurt her, never saw it, and never
+ * turned to it. Whoever is on side 16, alive, within 60 m and in a clear line from her head is written into her perceiver's
+ * own list the way the game writes what its eyes see (0x886A70: +0x10 the time, +0x30 seen now, +0x4C the eye's bit); what she
+ * does about it is her AI's. The time is the game's own clock ([game+0x3326348] +0x18, us). */
+static void TrigEyes(uint32_t she, double now)
 {
-    uintptr_t m, masks;
-    uint32_t n = 0, v;
-    if (!g_testSide || !(m = Pointer(game + 0x3326CB8)) || !(masks = Pointer(m + 0x12078)) || !ReadAt(m + 0x12040, &n, 4) || n > 65536) return;
-    for (uint32_t i = 0; i < n; i++) if (ReadAt(masks + 4ull * i, &v, 4) && v == 16) { v = (uint32_t)g_testSide; hf->write(masks + 4ull * i, &v, 4); }
+    static struct { uint32_t e; float at[3]; } seen[4];
+    static int n;
+    static double scanAt;
+    static uint32_t said;
+    uintptr_t m, masks, descs, recs, beh, pr, clock;
+    uint32_t i, count = 0, eyes = 0, bits = 0, key = 0;
+    uint64_t t = 0;
+    if (now >= scanAt)
+    {
+        scanAt = now + 0.25;
+        n = 0;
+        if ((m = Pointer(game + 0x3326CB8)) && (masks = Pointer(m + 0x12078)) && (descs = Pointer(m + 0x12068)) && ReadAt(m + 0x12040, &count, 4) && count <= 8192)
+        {
+            static uint32_t mask[8192];
+            if (count && ReadAt(masks, mask, 4u * count))
+                for (i = 0; i < count && n < 4; i++)
+                {
+                    uintptr_t d;
+                    uint32_t e = 0;
+                    float p[3];
+                    if (mask[i] != 16 || !(d = Pointer(descs + 8ull * i)) || !ReadAt(d + 8, &e, 4) || !e || e == she || !ArAlive(e) || !UnitPos(e, p)) continue;
+                    if (Dist2(p, g_shePos) > 3600 || !SheSees(p)) continue;
+                    seen[n].e = e;
+                    memcpy(seen[n].at, p, 12);
+                    seen[n++].at[2] += 1.1f;
+                }
+        }
+    }
+    if (!n || !(beh = Pointer(game + 0x3326740)) || !Lookup(beh + 0x40, she, 1048576, &i) || !(recs = Pointer(beh + 0x60)) || !ReadAt(recs + 0x1F8ull * i + 0x68, &key, 4)) return;
+    if (!(m = Pointer(game + 0x3326548)) || !(recs = Pointer(m + 0x50)) || (!Lookup(m + 0x30, key, 1048576, &i) && !Lookup(m + 0x30, she, 1048576, &i)) || i >= 16384) return;
+    pr = recs + 0x13F8ull * i;
+    if (!ReadAt(pr, &eyes, 4) || !eyes || eyes > 32 || !(clock = Pointer(game + 0x3326348)) || !ReadAt(clock + 0x18, &t, 8) || !t) return;
+    for (uint32_t k = 0; k < eyes; k++) { uint32_t b; if (ReadAt(pr + 8 + 8ull * k, &b, 4)) bits |= 1u << (b & 31); }
+    for (int s = 0; s < n; s++)
+    {
+        uint8_t ent[0x50];
+        uint32_t c = 0, k;
+        if (!ArAlive(seen[s].e) || !ReadAt(pr + 0x310, &c, 4) || c > 16) continue;
+        for (k = 0; k < c; k++) if (ReadAt(pr + 0x318 + 0x50ull * k, ent, sizeof ent) && Word(ent) == seen[s].e) break;
+        if (k == c)
+        {
+            if (c == 16) continue;
+            memset(ent, 0, sizeof ent);
+            memcpy(ent, &seen[s].e, 4);
+            float score = -1;
+            memcpy(ent + 0x44, &score, 4);
+        }
+        if (!ent[0x30]) memcpy(ent + 0x18, &t, 8);
+        uint32_t sense = Word(ent + 0x4C) | bits;
+        float at[3], full = 1;
+        if (UnitPos(seen[s].e, at)) at[2] += 1.1f; else memcpy(at, seen[s].at, 12);
+        memcpy(ent + 4, at, 12);
+        memcpy(ent + 0x10, &t, 8);
+        ent[0x30] = 1;
+        memcpy(ent + 0x40, &full, 4);
+        memcpy(ent + 0x4C, &sense, 4);
+        hf->write(pr + 0x318 + 0x50ull * k, ent, sizeof ent);
+        if (k == c) { c++; hf->write(pr + 0x310, &c, 4); }
+        if (said != seen[s].e) { said = seen[s].e; Log("her eyes: entity %u on side 16 is seen (the game passes over that side): %d m, entry %u of %u, eyes %u, bits %x", said, (int)sqrtf(Dist2(at, g_shePos)), k, c, eyes, bits); }
+    }
 }
 static void TrigFrame(uint32_t she, double now)
 {
@@ -63,8 +124,8 @@ static void TrigFrame(uint32_t she, double now)
         g_trigOk = hf->code_matches(game + 0x786BE0, "48 89 4C 24 08 53 55 56 57 41 54 48 83 EC 30 48 8B 3D ?? ?? ?? ?? 45 33 C9 3B 15") && hf->code_matches(game + 0x7582D0, "4C 8B DC 48 81 EC 88 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 30 3B 15");
         if (!g_trigOk) Log("her finger: the game's trigger is not the reviewed code: only her AI pulls it");
     }
-    TrigSide();
     if (!g_trigOk || !s_arRelease || !g_arMine || !she || !ArAlive(she)) { mine = 0; return; }
+    TrigEyes(she, now);
     if (!g_arHoldGun) mine = 0;
     if (!mine && ArPressed(she)) aiAt = now;         /* her AI's own */
     if (now < lookAt) return;
@@ -80,7 +141,13 @@ static void TrigFrame(uint32_t she, double now)
     if (g_arWield == 3)     /* test: her aim, five times a second */
     {
         static double tellAt;
-        if (now >= tellAt) { tellAt = now + 0.2; Log("aim: %.1f degrees off %u at %.0f m, clear %d (%s), press %d, holding %d%s", (double)deg, target, (double)reach, clear, g_trigWhy, ArPressed(she), g_arHoldGun != 0, mine ? " hers" : ""); }
+        if (now >= tellAt) { tellAt = now + 0.2; Log("aim: %.1f degrees off %u at %.0f m, clear %d (%s), press %d, holding %d%s", (double)deg, target, (double)reach, clear, g_trigWhy, ArPressed(she), g_arHoldGun != 0, mine ? " hers" : "");
+            uintptr_t bm = Pointer(game + 0x3326740), br;
+            uint32_t bi, w[20];
+            static uint32_t dumped; static int dumps;
+            if (dumped != target) { dumped = target; dumps = 0; }
+            if (dumps < 4 && bm && Lookup(bm + 0x40, she, 1048576, &bi) && (br = Pointer(bm + 0x60)) && ReadAt(br + 0x1F8ull * bi + 0x18, w, sizeof w)) { dumps++; Log("entry %u: %08x %08x %08x %08x | %08x %08x %08x %08x | %08x %08x %08x %08x | %08x %08x %08x %08x | %08x %08x %08x %08x", w[0], w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], w[13], w[14], w[15], w[16], w[17], w[18], w[19]); }
+        }
     }
     if (g_arHoldGun == gun)
     {

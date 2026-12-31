@@ -220,7 +220,6 @@ static uint32_t ArClass(uint32_t e)
     uint32_t v = 0;
     return s && ReadAt((uintptr_t)s + 0x28, &v, 4) ? v : 0;
 }
-static int g_testSide;
 static int g_arWield;       /* the test word "wield <slot>": that slot now, 0 hers to choose */
 /* A gun in her hands or on her back. SwitchWeapon only says which slot is used; the model stays where it was (Yui: "the
  * weapon stay on her back"). The game's own changes for a SEAF (0x11187C0, 0x11A7900) follow it with
