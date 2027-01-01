@@ -6,7 +6,7 @@ import sys, os, struct
 import numpy as np
 from PIL import Image
 PX=2                 # picture pixels for a unit of the screen (1/1080 of its height)
-WIDE,HIGH=640,18     # the opening, units
+WIDE,HIGH=640,22     # the opening, units
 # the columns of the source that may be stretched (plain rail): one stretch, or one each side of a centre piece
 RAIL={'a':[(330,1010)],'b':[(350,1000)],'c':[(260,475),(870,1085)]}
 def cut(im):
@@ -37,12 +37,20 @@ def frame(src,name):
         at=q
     row=np.hstack([size(x,max(1,round(x.shape[1]*g)),x.shape[0]) if g!=1 else x for x,g in parts]); W=round(row.shape[1]*k); out=size(row,W,H)
     full=row.shape[1]; return out,(moved(l)/full,t/a.shape[0],moved(r)/full,b/a.shape[0])
-def fill(src,name):
-    im=Image.open('%s/fill_%s.png'%(src,name)).convert('RGB'); w,h=im.size
-    if name=='shield': im=im.crop((0,0,w,round(w*HIGH/WIDE*2.2)))
-    a=np.asarray(im.resize((WIDE*PX,HIGH*PX),Image.LANCZOS)).astype(float)/255; n=a.shape[0]; y=np.linspace(0,1,n)[:,None,None]
-    if name=='shield': a=np.clip((a-.55)*1.5+.50,0,1)*np.array([.62,.86,1.0]); 
-    a=a*(1.12-.45*y); a[:2]=np.clip(a[:2]*1.25+.08,0,1)          # lit from above, a bright upper edge
+def soft(a,r):       # a wide blur, edges held
+    im=[Image.fromarray(a[...,i].astype('float32')) for i in range(3)]; h,w=a.shape[:2]
+    return np.dstack([np.asarray(i.resize((max(2,w//r),max(2,h//r)),Image.BOX).resize((w,h),Image.BICUBIC)) for i in im])
+def fill(src,name):  # a strip of it at its own proportions, its detail brought out, and its mirror image after it: it repeats without a seam
+    a=np.asarray(Image.open('%s/fill_%s.png'%(src,name)).convert('RGB')).astype(float)/255; n=HIGH*PX
+    if name=='health':
+        a=a[215:365]; base=soft(a,75); a=base+(a-base)*3.2; wide=1.9        # one bright stream with its wisps, drawn out lengthwise
+    else:
+        g=a.mean(2); best=lambda lo,hi:max(range(lo,hi),key=lambda c:(lambda l,r:(l*r).sum()/np.sqrt((l*l).sum()*(r*r).sum()))(*(lambda q,t:(q-q.mean(),t-t.mean()))(g[500:700,c-90:c][:,::-1],g[500:700,c+1:c+91])))
+        x0,x1=best(110,200),best(1130,1230); a=a[561:675,x0:x1+1]; d=(a-soft(a,57)).mean(2); d=d/np.percentile(d,97); wide=1    # between two hexagons' middles
+        a=np.array([.48,.76,.93])*(.88+0*d[...,None])+np.clip(d,-.25,1)[...,None]*np.array([.48,.26,.10])
+    h,w=a.shape[:2]; a=np.hstack([a,a[:,::-1]]); W=round(2*w*n/h*wide); a=np.clip(a,0,1)
+    a=np.dstack([np.asarray(Image.fromarray(a[...,i].astype('float32')).resize((W,n),Image.LANCZOS)) for i in range(3)])
+    y=np.linspace(0,1,n)[:,None,None]; a=a*(1.10-.38*y**2); a[:2]=a[:2]*1.15+.06          # a little darker below, lit at the upper edge
     return np.dstack([np.clip(a,0,1),np.ones(a.shape[:2])])
 if __name__=='__main__':
     src,dst=sys.argv[1:3]; os.makedirs(dst,exist_ok=True)

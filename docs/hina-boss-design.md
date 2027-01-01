@@ -297,6 +297,8 @@ of `animations/hina.json`, and have `src/arms.h` let go of her upper body while 
 Yui: "ask agy for some healthbar graphics this one looks plain". Antigravity made three frames on flat green and two fillings with its image model;
 `tools/hina_bar.py` cuts them out, lengthens the plain rails so the ends keep their shape, and writes `mods/hina-boss/bar/*.rgba` (the originals are
 on the PC in `claude-tools/hina-bar`). `bar_style`: 1 wings and horns, 2 military plates, 3 violet crystals, 0 the plain boxes. Yui has not picked yet.
+The fillings keep their own proportions (0.1.17; squashed to the bar's height they had lost their texture, Yui): a strip each, its detail brought out,
+repeated with its mirror image; the health's streams along at 24 units a second. Styles 1 and 3 seen in game with them.
 
 ### The dodge's run (0.1.8; Yui: "naruto style running, we could use that for her dodges")
 
