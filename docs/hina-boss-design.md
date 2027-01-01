@@ -86,8 +86,8 @@ animation moves. One wing is skinned to each. A wing trails when she dashes and 
 further than `wing_cone` from rest. The numbers are in `hina-boss.ini` (`wing_axis`, `wing_length`, `wing_stiff`,
 `wing_damp`, `wing_fall`, `wing_cone`; `wings = 0` turns it off).
 
-- It is the mod's own spring, not the game's jiggle bones: the SEAF trooper she is built on has none, and one added to
-  its animation set did not move (`docs/research/jiggle-bones.md`).
+- It is the mod's own spring, not the game's jiggle bones: the SEAF trooper she is built on has none. They can be added
+  (2027-01-02, `docs/research/jiggle-bones.md`), but for her the spring does the same with less.
 - Looks only, so every machine swings its own.
 - `test/wings_test.c` checks the spring by itself. In game the two joints were seen to turn while she fought; the
   wings themselves are not skinned to them yet.

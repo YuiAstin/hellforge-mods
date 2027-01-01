@@ -146,7 +146,7 @@ Stingray's state machine editor, which HD2's engine descends from, documents the
 | 0x1C (1, sometimes 2) | "Randomize": pick once, every loop, or without repeats | | [guess] |
 | 0x48 / 0x4C | "Emit end Anim event" shortly before the end; 0x4C is how long before | trooper values 0.1 to 0.5 s | [guess, strong] |
 | 0x70 list | "Constraints" active in the state | trooper values 0 to 2 of 4 constraints; Helldiver 0 to 14 of 16 | [guess, strong] |
-| 0x88 list | "Muted Layers" | Helldiver lists such as `[0,5,3,2,4]` | [guess] |
+| 0x88 list | the jiggle bones active in the state | Helldiver lists `[0,5,3,2,4]` and `[1]`, its six jiggle bones; see jiggle-bones.md | [code] [game] |
 | link type 0 to 5 | Immediate, Wait Until End, Sync-Beat-Closest, Sync-Beat-Wait, Sync-Percentage, Sync-Inverse-Percent | type 2 links carry beats | [guess] for the order |
 | selectors | "TransitionSwitch": an expression picks the target | | [guess, strong] |
 
@@ -308,7 +308,7 @@ Keep the trooper's machine and replace what it plays. Everything below edits the
 | Which events and variables the turret AI drives | Turret Anim Probe log |
 | The two unnamed variables (`0xED675808`, `0xB69E7C41`) | the same log while turning and on alert |
 | Constraint records' bone chains and the (0, *a*, *b*) target triples | read the engine's constraint setup, or toggle one per state in a test copy |
-| 0x88 list = muted layers; 0x1C = randomize mode | Helldiver test edits |
+| 0x88 list = active jiggle bones (jiggle-bones.md); 0x1C = randomize mode | Helldiver test edits |
 | Link types 1, 3, 4, 5 | swap one link's type in a copy |
 | Root motion on the trooper | `UnitAnimationRootMode` on a trooper in game |
 | The trooper's clip format (quantized or float, beats) | its clips are not in the connected folders; read one in HD2SDK |
