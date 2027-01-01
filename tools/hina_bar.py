@@ -1,6 +1,6 @@
 """Hina's boss bar: the frames and fillings (made by an image model, the frames on flat green) cut out and sized for the screen.
-  python3 hina_bar.py <folder with frame_a|b|c.png, fill_health|shield.png> <mods/hina-boss/bar>
-Writes frame1..3.rgba, health.rgba, shield.rgba: u32 width, u32 height, four floats (the opening's box in the picture, 0 to 1), then RGBA8 rows.
+  python3 hina_bar.py <folder with frame_a|b|c.png, fill_health|shield.png> <mods/hina-boss/bar> [a|b|c]
+Writes frame.rgba, health.rgba, shield.rgba: u32 width, u32 height, four floats (the opening's box in the picture, 0 to 1), then RGBA8 rows.
 A frame is drawn smaller than a stretched one would be and its plain rails are lengthened, so that its ends keep their shape."""
 import sys, os, struct
 import numpy as np
@@ -54,5 +54,5 @@ def fill(src,name):  # a strip of it at its own proportions, its detail brought 
     return np.dstack([np.clip(a,0,1),np.ones(a.shape[:2])])
 if __name__=='__main__':
     src,dst=sys.argv[1:3]; os.makedirs(dst,exist_ok=True)
-    for i,n in enumerate('abc',1): put('%s/frame%d.rgba'%(dst,i),*frame(src,n))
+    put(dst+'/frame.rgba',*frame(src,sys.argv[3] if len(sys.argv)>3 else 'b'))    # Yui's pick of the three
     for n in('health','shield'): put('%s/%s.rgba'%(dst,n),fill(src,n),(0,0,1,1))

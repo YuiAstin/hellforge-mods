@@ -111,14 +111,15 @@ static void FlySpot(const float p[3], const float t[3], uint32_t unit, uint32_t 
     if (Sees(p, t, unit, target)) { memcpy(g_fly.spot, p, 8); g_fly.spot[2] = GroundZ(p, p[2], 1.5f, unit) + FLY_UP; }
     else if (reached) memcpy(g_fly.spot, reach, sizeof reach);
 }
-/* a place `reach` m from them, `way` radians round, with nothing between, 1.5 m up; nearer or further round if it must */
+/* a place `reach` m from them, `way` radians round, with nothing between, 1.5 m up; nearer or further round if it must, in the end on any side */
 static int PlaceBy(const float t[3], float way, float reach, float room, uint32_t unit, uint32_t target, float out[3])
 {
     static const float kTurn[] = {0, 0.4f, -0.4f, 0.8f, -0.8f};
     float seen[3] = {t[0], t[1], t[2] + 1.2f};
-    for (int i = 0; i < 10; i++)
+    for (int i = 0; i < 58; i++)
     {
-        float a = way + kTurn[i % 5] * room, r = i < 5 ? reach : reach * 0.6f, s[3] = {t[0] + cosf(a) * r, t[1] + sinf(a) * r, t[2]};
+        int k = i - 10;
+        float a = way + (k < 0 ? kTurn[i % 5] * room : 0.3926991f * (float)((k % 16 + 1) / 2) * (k & 1 ? 1.0f : -1.0f)), r = i < 5 ? reach : k < 0 ? reach * 0.6f : reach * (1 - 0.25f * (float)(k / 16)), s[3] = {t[0] + cosf(a) * r, t[1] + sinf(a) * r, t[2]};
         s[2] = GroundZ(s, t[2], 6, unit) + 1.5f;
         float eye[3] = {s[0], s[1], s[2] + 0.8f};
         if (DenHas(s) && fabsf(s[2] - t[2]) <= 5 && Clear(seen, eye, unit, target)) { memcpy(out, s, 12); return 1; }

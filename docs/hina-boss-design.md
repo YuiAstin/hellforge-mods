@@ -37,7 +37,7 @@ She comes once a mission, and also if players leave optional objectives undone. 
 | Step | Design | State |
 |---|---|---|
 | Opening | floats down, then sweeps the field 3 times in a 30 degree arc for each target she sees, enemies before Helldivers, to clear the field | built |
-| Burst (repeats) | 5 shots with spread, then 10 s idle | built |
+| Burst (repeats) | 5 shots with spread, then 10 s idle (5 from phase 2 on) | built |
 | Dodge (while idle) | every 5 hits by players her hurt box is off and she moves very fast in a direction with no obstacle; she faces that way in a ninja's run, arms and gun swept back (0.1.8; since 0.1.16 whenever she goes fast, so in Skybound's rush too) | built. A shotgun blast is one hit, burning is none. Hits during a move count towards the dodge after it |
 
 ## Phase 2: 90% health
@@ -61,7 +61,9 @@ She comes once a mission, and also if players leave optional objectives undone. 
 | Skybound | as phase 2 | built |
 | Both smokes | as phase 2 | built |
 
-Between moves she idles 10 s. A smoke move takes a burst's place at most every 20 s, the two in turn.
+Between moves she idles 10 s, from phase 2 on 5 (`burst_idle2`, 0.1.18, Yui: "halve that for later phases"). Her 4 to 8 tired seconds are her rest
+after the spray: no idle follows them. In Yui's fight of 2027-01-02 she went 19 to 27 s without an attack: the smoke moves found no place for her near him,
+and each time she began another idle. Now they look all round him, and with no place at all she fires at once. A smoke move takes a burst's place at most every 20 s, the two in turn.
 
 ## Her arms
 
@@ -296,7 +298,7 @@ of `animations/hina.json`, and have `src/arms.h` let go of her upper body while 
 
 Yui: "ask agy for some healthbar graphics this one looks plain". Antigravity made three frames on flat green and two fillings with its image model;
 `tools/hina_bar.py` cuts them out, lengthens the plain rails so the ends keep their shape, and writes `mods/hina-boss/bar/*.rgba` (the originals are
-on the PC in `claude-tools/hina-bar`). `bar_style`: 1 wings and horns, 2 military plates, 3 violet crystals, 0 the plain boxes. Yui has not picked yet.
+on the PC in `claude-tools/hina-bar`). Of wings and horns, military plates and violet crystals Yui took the plates (0.1.18; the others are left out). `bar_style = 0`: the plain boxes.
 The fillings keep their own proportions (0.1.17; squashed to the bar's height they had lost their texture, Yui): a strip each, its detail brought out,
 repeated with its mirror image; the health's streams along at 24 units a second. Styles 1 and 3 seen in game with them.
 

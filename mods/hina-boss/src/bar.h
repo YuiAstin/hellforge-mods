@@ -1,5 +1,4 @@
-/* The bar at the top: her health, then the shield as the part that grows back, with the phases' marks, in one of three frames
- * (bar_style). Its pictures are the mod's `bar` folder, made by tools/hina_bar.py; without them, or with style 0, plain boxes. */
+/* The bar at the top: her health, then the shield as the part that grows back, with the phases' marks, in a frame. Its pictures are the mod's `bar` folder, made by tools/hina_bar.py; without them, or with bar_style 0, plain boxes. */
 #define BAR_W 640.0f
 #define BAR_H 22.0f
 #define BAR_PX 2.0f      /* the fillings' pixels for a unit of the screen */
@@ -25,10 +24,8 @@ static int BarRead(const char* name, BarPic* b)
 static void BarLoad(void)
 {
     if (atomic_load(&g_barRead)) return;
-    char frame[16];
-    snprintf(frame, sizeof frame, "frame%d", c_barStyle);
-    int ok = c_barStyle && BarRead(frame, &g_barPic[0]) && BarRead("health", &g_barPic[1]) && BarRead("shield", &g_barPic[2]);
-    if (c_barStyle && !ok) Log("her bar: no pictures in the mod's bar folder for style %d: the plain one", c_barStyle);
+    int ok = c_barStyle && BarRead("frame", &g_barPic[0]) && BarRead("health", &g_barPic[1]) && BarRead("shield", &g_barPic[2]);
+    if (c_barStyle && !ok) Log("her bar: no pictures in the mod's bar folder: the plain one");
     atomic_store(&g_barRead, ok ? 1 : -1);
 }
 static int BarPics(const HfDraw* d)
@@ -64,7 +61,7 @@ static int BarDraw(void* user, const HfDraw* d, const HfInput* input, float dt)
     const State s = g_state;
     if (input->closing || !s.phase) return !input->closing;
     const int pics = BarPics(d);
-    float x = d->width / 2 - BAR_W / 2, y = c_barStyle == 3 ? 142 : 128, all = s.hpMax + s.shieldMax, hp = fmaxf(0, s.hp / all), sum = fminf(1, fmaxf(hp, (s.hp + s.shield) / all));
+    float x = d->width / 2 - BAR_W / 2, y = 128, all = s.hpMax + s.shieldMax, hp = fmaxf(0, s.hp / all), sum = fminf(1, fmaxf(hp, (s.hp + s.shield) / all));
     static float slow = 1, flow;
     char text[32];
     if (pics) flow = fmodf(flow + dt * 24, (float)g_barPic[1].w / BAR_PX);   /* her health streams along */

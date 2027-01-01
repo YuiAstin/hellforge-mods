@@ -191,6 +191,8 @@ static int Dodge(const float p[3], const float* t, uint32_t unit)
 }
 
 /* ---- her moves ---- */
+/* between her moves (s): shorter from phase 2 on */
+static double Idle(void) { return g_fight.phase >= 2 ? c_idle2 : c_idle; }
 static void Rest(const float p[3], const float* t, uint32_t unit, int step)   /* after a move: off to another spot */
 {
     FightStep(step);
@@ -296,7 +298,12 @@ static void SmokeMoveFrame(uint32_t unit, const float p[3], const float* t)
         int ambush = g_fight.step == F_AMBUSH;
         if (t0 < c_hide || !t || g_target != g_fight.victim || !PosOf(g_fight.victim, you)) return;
         float way = ambush || !Facing(g_fight.victim, face) ? 6.2831853f * (float)rand() / RAND_MAX : atan2f(-face[1], -face[0]);
-        if (!PlaceBy(you, way, ambush ? c_ambush : c_behind, ambush ? 4 : 1, unit, g_fight.victim, at)) { SkyOver(p, t, unit, F_IDLE); return; }
+        if (!PlaceBy(you, way, ambush ? c_ambush : c_behind, ambush ? 4 : 1, unit, g_fight.victim, at))
+        {
+            Log("the smoke move: no room round them for her, she shoots");   /* at once: she has rested */
+            FightStep(F_BURST);
+            return;
+        }
         BlinkTo(at, you);
         Log("the smoke move: she is %s, %.1f m away", ambush ? "round them" : "behind them", (double)sqrtf(Dist2(at, you)));
         if (ambush) { g_fight.ambushes++; SkyStart(g_fight.victim); return; }
@@ -348,7 +355,7 @@ static void FightFrame(uint32_t unit, const float p[3], const float* t, float er
             g_target = 0;
             return;
         }
-        if (g_fight.nextTodo >= g_fight.ntodo) { g_target = 0; FightStep(F_IDLE); g_fight.since = g_now - c_idle + 1.5; return; }
+        if (g_fight.nextTodo >= g_fight.ntodo) { g_target = 0; FightStep(F_IDLE); g_fight.since = g_now - fmax(0, Idle() - 1.5); return; }
         if (!Alive(g_fight.todo[g_fight.nextTodo]) || (t0 > 4 + 7 * g_fight.moved && g_fly.state != FLY_GLIDE)) { g_fight.nextTodo++; g_target = 0; g_fight.since = g_now; return; }
         if (!t || g_target != g_fight.todo[g_fight.nextTodo] || err > 12 || t0 < 0.5) return;
         switch (FindLine(unit, p, t, 2))
@@ -414,7 +421,7 @@ static void FightFrame(uint32_t unit, const float p[3], const float* t, float er
             if (victim && (g_fight.skyDue || (close && g_now >= g_fight.skyReady))) { SkyStart(close ? victim : AnyPlayer(p, 80, 0)); return; }
         }
         if (Dodge(p, t, unit)) { FlyState(FLY_DASH); return; }
-        if (t0 < c_idle || g_fly.state != FLY_HOLD || !t) return;
+        if (t0 < Idle() || g_fly.state != FLY_HOLD || !t) return;
         if (g_fight.phase >= 2 && g_now >= g_fight.smokeReady && (victim = AnyPlayer(p, 80, 0)) != 0) { SmokeMove(g_fight.ambushNext, victim, p); g_fight.ambushNext = !g_fight.ambushNext; return; }
         FightStep(F_BURST);
         return;
@@ -441,7 +448,7 @@ static void FightFrame(uint32_t unit, const float p[3], const float* t, float er
         return;
     case F_TIRED:
         g_fight.hits = 0;
-        if (t0 >= g_fight.tiredFor) FightStep(F_IDLE);
+        if (t0 >= g_fight.tiredFor) { FightStep(F_IDLE); g_fight.since = g_now - Idle(); }   /* that was her rest */
         return;
     case F_WAIT: return;
     case F_WON:
