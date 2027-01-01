@@ -151,6 +151,8 @@ static void TrigFrame(uint32_t she, double now)
     }
     if (g_arHoldGun == gun)
     {
+        float c1, c2, c3;
+        if (ArCharges(gun, &c1, &c2, &c3) == 1) { g_arHoldStop = !clear || deg > 3 + 57.3f * 0.6f / (reach > 3 ? reach : 3); g_arHoldAsk = now; return; }
         if (!clear || deg > 12) g_arHoldStop = 1;
         else if (mine) g_arHoldAsk = now;
         return;

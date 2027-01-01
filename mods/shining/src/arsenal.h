@@ -289,6 +289,7 @@ static int g_arHoldStop;                /* trigger.h: her line of fire is no lon
  * (+0x30) the ones with +0xB9 blow up in her hands. `goal` is when to let go: full charge (+0x18) plus a little, kept 0.3 s
  * short of the overcharge, else the first level (+0) plus a little (the Epoch: full at 2.5 s, gone at 2.6). Returns 0 for any
  * other gun, 1 for one let go by hand, 2 for one that goes off by itself. Live: [WeaponCharges] +0x40, 0x28 each, +4 seconds. */
+static float g_arChargeMost;            /* the longest it may be held, s: 0.5 s short of blowing up (0.3 for the Epoch's short window) */
 static int ArCharges(uint32_t gun, float* now_, float* first, float* goal)
 {
     uintptr_t m = (uintptr_t)hf_global_WeaponCharges(self), d, r, p;
@@ -304,6 +305,8 @@ static int ArCharges(uint32_t gun, float* now_, float* first, float* goal)
     *first = l1;
     *goal = l2 + 0.05f;
     if (flags[1] && *goal > l3 - 0.3f) *goal = l1 + 0.1f < l3 - 0.3f ? l1 + 0.1f : l1;
+    g_arChargeMost = flags[1] ? (l3 - 0.5f > *goal ? l3 - 0.5f : *goal) : *goal + 2;
+    if (g_arChargeMost > *goal + 2) g_arChargeMost = *goal + 2;
     return flags[0] ? 2 : 1;
 }
 static int g_arHoldCharge;              /* ArCharges' answer for the gun being held */
@@ -376,7 +379,9 @@ static void ArHold(uint32_t she, double now)
     static float most;
     if (now - g_arHoldAt < 0.05) most = 0;
     if (charge > most) most = charge;
-    if (kind == 1 && charge >= goal) { g_arHoldUp = now; g_arBurst = 0.3; Log("her finger: charged %.2f s (full at %.2f): let go", (double)charge, (double)goal); ArLetGo(she, now, "charged", 0); return; }
+    /* charged: let go once the gun points at the target and the line is clear (g_arHoldStop), or when it may be held no longer */
+    if (kind == 1 && same && ArAlive(she) && (charge < goal || (g_arHoldStop && charge < g_arChargeMost)) && now - g_arHoldAt < 5) return;
+    if (kind == 1 && charge >= goal) { g_arHoldUp = now; g_arBurst = 0.3; Log("her finger: charged %.2f s (ready at %.2f, %.2f at most): let go, %s", (double)charge, (double)goal, (double)g_arChargeMost, g_arHoldStop ? "not on it" : "on it"); ArLetGo(she, now, "charged", 0); return; }
     if (kind == 2 && most > 0.05f && charge < most * 0.5f) { most = charge; g_arHoldUp = now; g_arBurst = 1.5; }     /* it went off by itself: one more */
     const char* why = !she || !ArAlive(she) ? "she is down" : !same ? "another gun in her hands" : !target || !ArAlive(target) ? "no target" : hot > 0.85f ? "near its overheat" :
         g_arHoldStop ? "no clear shot" : g_arHoldUp && now - g_arHoldUp > g_arBurst ? "a burst" : now - g_arHoldAsk > 1.3 ? "her AI stopped" : now - g_arHoldAt > 7 ? "too long" : NULL;
