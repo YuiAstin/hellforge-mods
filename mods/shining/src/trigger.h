@@ -156,7 +156,9 @@ static void TrigFrame(uint32_t she, double now)
         return;
     }
     if (g_arHoldGun || now < g_arHoldRest || now - aiAt < 0.6) return;
-    int builds = ArBuildUp(gun, &hot);
+    float ca, cb, cc;
+    int charges = ArCharges(gun, &ca, &cb, &cc), builds = charges ? charges : ArBuildUp(gun, &hot);
+    if (charges) hot = 0;
     float most = 3 + 57.3f * 0.6f / (reach > 3 ? reach : 3);
     int why = !clear ? 1 : !near_ ? 2 : deg > most ? 3 : 0;
     whyN[why]++;

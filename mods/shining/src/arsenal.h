@@ -284,14 +284,37 @@ static int ArPressed(uint32_t e)
 }
 static double g_arBurst = 2;            /* how long the held gun fires once it is up */
 static int g_arHoldStop;                /* trigger.h: her line of fire is no longer good */
+/* Guns that charge while the trigger is held and fire when it is let go (HfWeaponCharge): the Railgun, Epoch, Accelerator,
+ * Purifier, Loyalist; the Arc Thrower and the Meltagun go off by themselves at full charge (+0xB8). Held past the overcharge
+ * (+0x30) the ones with +0xB9 blow up in her hands. `goal` is when to let go: full charge (+0x18) plus a little, kept 0.3 s
+ * short of the overcharge, else the first level (+0) plus a little (the Epoch: full at 2.5 s, gone at 2.6). Returns 0 for any
+ * other gun, 1 for one let go by hand, 2 for one that goes off by itself. Live: [WeaponCharges] +0x40, 0x28 each, +4 seconds. */
+static int ArCharges(uint32_t gun, float* now_, float* first, float* goal)
+{
+    uintptr_t m = (uintptr_t)hf_global_WeaponCharges(self), d, r, p;
+    uint32_t i;
+    float l1 = 0, l2 = 0, l3 = 0;
+    uint8_t flags[2] = {0};
+    HfFn_WeaponChargeRecord rec = hf_fn_WeaponChargeRecord(self);
+    *now_ = 0;
+    if (!gun || !m || !rec || !Lookup(m + 0x20, gun, 65536, &i) || i >= 65536 || !(d = Pointer(m + 0x38)) || !(d = Pointer(d + 8ull * i))) return 0;
+    if (!(r = (uintptr_t)rec((void*)d)) || !ReadAt(r, &l1, 4) || !ReadAt(r + 0x18, &l2, 4) || !ReadAt(r + 0x30, &l3, 4) || !ReadAt(r + 0xB8, flags, 2)) return 0;
+    if ((p = Pointer(m + 0x40))) ReadAt(p + 0x28ull * i + 4, now_, 4);
+    if (l2 < 0.05f || l2 > 6) return 0;
+    *first = l1;
+    *goal = l2 + 0.05f;
+    if (flags[1] && *goal > l3 - 0.3f) *goal = l1 + 0.1f < l3 - 0.3f ? l1 + 0.1f : l1;
+    return flags[0] ? 2 : 1;
+}
+static int g_arHoldCharge;              /* ArCharges' answer for the gun being held */
 static void ArReleaseDetour(uintptr_t wielders, uint32_t entity, uint32_t slot)
 {
     if (g_arOn && g_arMine && entity && entity == g_arShe && slot == 0 && g_now >= g_arHoldRest)
     {
         uint32_t gun = ArWielded(entity);
-        float hot;
+        float hot, a, b, c;
         if (gun && gun == g_arHoldGun) { g_arHoldAsk = g_now; return; }
-        if (gun && ArPressed(entity) && ArTargetOf(entity) && ArBuildUp(gun, &hot) && hot < 0.5f)
+        if (gun && ArPressed(entity) && ArTargetOf(entity) && ((g_arHoldCharge = ArCharges(gun, &a, &b, &c)) || (ArBuildUp(gun, &hot) && hot < 0.5f)))
         {
             g_arHoldGun = gun;
             g_arHoldAt = g_arHoldAsk = g_now;
@@ -348,6 +371,13 @@ static void ArHold(uint32_t she, double now)
     uint32_t target = ArTargetOf(she);
     int up = ArBuildUp(g_arHoldGun, &hot), same = ArWielded(she) == g_arHoldGun;
     if (up == 2 && !g_arHoldUp) g_arHoldUp = now;
+    float charge = 0, first = 0, goal = 0;
+    int kind = ArCharges(g_arHoldGun, &charge, &first, &goal);
+    static float most;
+    if (now - g_arHoldAt < 0.05) most = 0;
+    if (charge > most) most = charge;
+    if (kind == 1 && charge >= goal) { g_arHoldUp = now; g_arBurst = 0.3; Log("her finger: charged %.2f s (full at %.2f): let go", (double)charge, (double)goal); ArLetGo(she, now, "charged", 0); return; }
+    if (kind == 2 && most > 0.05f && charge < most * 0.5f) { most = charge; g_arHoldUp = now; g_arBurst = 1.5; }     /* it went off by itself: one more */
     const char* why = !she || !ArAlive(she) ? "she is down" : !same ? "another gun in her hands" : !target || !ArAlive(target) ? "no target" : hot > 0.85f ? "near its overheat" :
         g_arHoldStop ? "no clear shot" : g_arHoldUp && now - g_arHoldUp > g_arBurst ? "a burst" : now - g_arHoldAsk > 1.3 ? "her AI stopped" : now - g_arHoldAt > 7 ? "too long" : NULL;
     if (why) ArLetGo(she, now, why, hot);

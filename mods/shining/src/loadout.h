@@ -6,9 +6,8 @@
  * premium checks found they owned it"): premium.h, which holds for everything from a premium warbond too.
  * A support weapon or backpack is the
  * stratagem that brings it: bought once, it is hers to call and hers to wear, for the ship's price.
- * Support weapons fed from a backpack or thrown away after a shot are left out: she would have one magazine. So are the
- * ones fired by holding a charge: the Railgun stayed in her hands for most of a minute at Hulks without a shot (in the
- * game), and the Epoch works the same way. */
+ * Support weapons fed from a backpack or thrown away after a shot are left out: she would have one magazine.
+ * The ones fired by a charge (Railgun, Epoch, Quasar Cannon) came with her trigger finger (arsenal.h's ArCharges, ArBuildUp). */
 #ifndef LOADOUT_H
 #define LOADOUT_H
 typedef struct LoGun { int gun, medals; const char* model; const char* name; } LoGun;
@@ -32,7 +31,8 @@ static const struct { int type, gun; } kSupport[] = {
     {HF_STRATAGEM_APW1_ANTIMATERIEL_RIFLE, 10}, {HF_STRATAGEM_LAS98_LASER_CANNON, 11}, {HF_STRATAGEM_MG43_MACHINE_GUN, 9},
     {HF_STRATAGEM_M105_STALWART, 8}, {HF_STRATAGEM_MG206_HEAVY_MACHINE_GUN, 6}, {HF_STRATAGEM_MGX42_BULLET_STORM, 78}, {HF_STRATAGEM_GL21_GRENADE_LAUNCHER, 83},
     {HF_STRATAGEM_GL52_DEESCALATOR, 84}, {HF_STRATAGEM_FLAM40_FLAMETHROWER, 5}, {HF_STRATAGEM_TX41_STERILIZER, 76}, {HF_STRATAGEM_40K_MELTAGUN, 77},
-    {HF_STRATAGEM_ARC3_ARC_THROWER, 73}, {HF_STRATAGEM_S11_SPEARGUN, 85},
+    {HF_STRATAGEM_ARC3_ARC_THROWER, 73}, {HF_STRATAGEM_S11_SPEARGUN, 85}, {HF_STRATAGEM_RS422_RAILGUN, 4}, {HF_STRATAGEM_PLAS45_EPOCH, 91},
+    {HF_STRATAGEM_LAS99_QUASAR_CANNON, 7},
 };
 #define SUPS ((int)(sizeof kSupport / sizeof kSupport[0]))
 /* A backpack: its stratagem, and its place in arsenal.h's kArPacks */
