@@ -379,9 +379,21 @@ static void ArHold(uint32_t she, double now)
     static float most;
     if (now - g_arHoldAt < 0.05) most = 0;
     if (charge > most) most = charge;
-    /* charged: let go once the gun points at the target and the line is clear (g_arHoldStop), or when it may be held no longer */
-    if (kind == 1 && same && ArAlive(she) && (charge < goal || (g_arHoldStop && charge < g_arChargeMost)) && now - g_arHoldAt < 5) return;
-    if (kind == 1 && charge >= goal) { g_arHoldUp = now; g_arBurst = 0.3; Log("her finger: charged %.2f s (ready at %.2f, %.2f at most): let go, %s", (double)charge, (double)goal, (double)g_arChargeMost, g_arHoldStop ? "not on it" : "on it"); ArLetGo(she, now, "charged", 0); return; }
+    /* charged: let go once the gun points at the target; after a second more, at whatever it points at if that is near the
+     * target and no Helldiver or wall is in the way (g_arHoldStop 2); and always short of blowing up */
+    static double readyAt;
+    if (now - g_arHoldAt < 0.05) readyAt = 0;
+    if (kind == 1 && charge >= goal && !readyAt) readyAt = now;
+    if (kind == 1 && same && ArAlive(she) && now - g_arHoldAt < 7)
+    {
+        int go = readyAt && (!g_arHoldStop || (g_arHoldStop == 1 && now - readyAt > 1) || now - readyAt > 3 || charge >= g_arChargeMost);
+        if (!go) return;
+        g_arHoldUp = now;
+        g_arBurst = 0.3;
+        Log("her finger: charged %.2f s (ready at %.2f), waited %.1f s: let go, %s", (double)charge, (double)goal, now - readyAt, !g_arHoldStop ? "on it" : g_arHoldStop == 1 ? "near it" : "not on it");
+        ArLetGo(she, now, "charged", 0);
+        return;
+    }
     if (kind == 2 && most > 0.05f && charge < most * 0.5f) { most = charge; g_arHoldUp = now; g_arBurst = 1.5; }     /* it went off by itself: one more */
     const char* why = !she || !ArAlive(she) ? "she is down" : !same ? "another gun in her hands" : !target || !ArAlive(target) ? "no target" : hot > 0.85f ? "near its overheat" :
         g_arHoldStop ? "no clear shot" : g_arHoldUp && now - g_arHoldUp > g_arBurst ? "a burst" : now - g_arHoldAsk > 1.3 ? "her AI stopped" : now - g_arHoldAt > 7 ? "too long" : NULL;
