@@ -37,7 +37,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.1.27"
+#define VERSION "0.1.28"
 #define BUILD "25480438"
 
 #define KB_KEYS 4   /* her three skills, and her rifle's key (key_rifle) */
@@ -191,6 +191,23 @@ static void AnswerDamage(HfMod* mod, HfEvent event, void* user)
     HfDamageInfo* b = g_answerBlastDamage ? (HfDamageInfo*)hf->damage_row(g_answerBlastDamage) : NULL;
     if (b) { b->standard_damage = b->durable_damage = 0; b->demolition = b->stagger = b->push_force = 0; }
 }
+/* The sound source on a unit's root node. The API's "unit source" (+0x590) makes one with every call and it stays until the
+ * unit goes: one for every shot filled the unit's list, and after about 1000 the game closed. So one is made and kept, and
+ * another only once the game no longer knows it, as the game does for its own weapons (0x614A16). */
+static void* UnitSound(HfWwiseApi* api, uintptr_t world, uint64_t unit)
+{
+    static uintptr_t inWorld;
+    static uint64_t ofUnit;
+    static uint32_t source;
+    void* (*objectOf)(void*, uint32_t) = (void* (*)(void*, uint32_t))api->source_object;
+    void* o = ofUnit == unit && inWorld == world ? objectOf((void*)world, source) : NULL;
+    if (o && o != (void*)(intptr_t)-1) return o;
+    source = ((uint32_t (*)(void*, uint64_t, uint32_t))api->unit_source)((void*)world, unit, 0);
+    if (source == UINT32_MAX) { ofUnit = 0; return NULL; }
+    ofUnit = unit; inWorld = world;
+    o = objectOf((void*)world, source);
+    return o == (void*)(intptr_t)-1 ? NULL : o;
+}
 /* Alert's shot is heard: her rifle's own firing sound, posted at her as the game posts a weapon's shot (Hoshino's left
  * gun, this repo: the Wwise source on her unit's root node, else the world's default source). The rifle in her hands
  * when it is one of hers (its sounds are loaded), else her WA 2000's. Heard on this machine; the others play it when
@@ -224,9 +241,7 @@ static void RifleSound(uint32_t entity)
     if (d && ReadAt((uintptr_t)d + 0xC, &index, 4) && ReadAt((uintptr_t)d + 0x14, &flags, 4) && (flags & 1) && unitOf && api->unit_source && api->source_object)
     {
         uint64_t u = ((uint64_t (*)(uint32_t))unitOf)(index);
-        uint32_t src = u ? ((uint32_t (*)(void*, uint64_t, uint32_t))api->unit_source)((void*)world, u, 0) : UINT32_MAX;
-        if (src != UINT32_MAX) object = ((void* (*)(void*, uint32_t))api->source_object)((void*)world, src);
-        if (object == (void*)(intptr_t)-1) object = NULL;
+        if (u) object = UnitSound(api, world, u);
     }
     int at = object != NULL;
     if (!object)

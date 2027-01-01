@@ -20,7 +20,7 @@
 #include "hellforge_content.h"
 #include "hellforge_functions.h"
 
-#define VERSION "0.5.79"
+#define VERSION "0.5.80"
 #define BUILD "25480438"
 
 #include "kitbase/kb_core.h"
@@ -3842,6 +3842,23 @@ static int MuzzleLine(uint32_t unit, float at[3], float dir[3])
     for (int k = 0; k < 3; k++) { at[k] = m[12 + k]; dir[k] = (bd < 0 ? -1 : 1) * m[4 * best + k] / l; }
     return 1;
 }
+/* The sound source on a unit's root node. The API's "unit source" (+0x590) makes one with every call and it stays until the
+ * unit goes: one for every shot filled the unit's list, and after about 1000 the game closed. So one is made and kept, and
+ * another only once the game no longer knows it, as the game does for its own weapons (0x614A16). */
+static void* UnitSound(HfWwiseApi* api, uintptr_t world, uint64_t unit)
+{
+    static uintptr_t inWorld;
+    static uint64_t ofUnit;
+    static uint32_t source;
+    void* (*objectOf)(void*, uint32_t) = (void* (*)(void*, uint32_t))api->source_object;
+    void* o = ofUnit == unit && inWorld == world ? objectOf((void*)world, source) : NULL;
+    if (o && o != (void*)(intptr_t)-1) return o;
+    source = ((uint32_t (*)(void*, uint64_t, uint32_t))api->unit_source)((void*)world, unit, 0);
+    if (source == UINT32_MAX) { ofUnit = 0; return NULL; }
+    ofUnit = unit; inWorld = world;
+    o = objectOf((void*)world, source);
+    return o == (void*)(intptr_t)-1 ? NULL : o;
+}
 /* a sound at an entity, posted as the game posts a weapon's shot (HellForge's ability sounds, abilities.c): the Wwise
  * source on its unit's root node (the Wwise API +0x590; the unit from the scene graph's +0x748 by the descriptor's
  * +0xC index, while descriptor +0x14 bit 0 says it has one), its game object (+0x5A0, -1 when gone), posted with +0x338;
@@ -3862,9 +3879,7 @@ static void EntitySound(uint32_t entity, uint32_t event)
     if (d && ReadAt((uintptr_t)d + 0xC, &index, 4) && ReadAt((uintptr_t)d + 0x14, &flags, 4) && (flags & 1) && unitOf && api->unit_source && api->source_object)
     {
         uint64_t u = ((uint64_t (*)(uint32_t))unitOf)(index);
-        uint32_t src = u ? ((uint32_t (*)(void*, uint64_t, uint32_t))api->unit_source)((void*)world, u, 0) : UINT32_MAX;
-        if (src != UINT32_MAX) object = ((void* (*)(void*, uint32_t))api->source_object)((void*)world, src);
-        if (object == (void*)(intptr_t)-1) object = NULL;
+        if (u) object = UnitSound(api, world, u);
     }
     int at = object != NULL;
     if (!object)
