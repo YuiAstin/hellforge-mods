@@ -26,7 +26,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.11"
+#define VERSION "0.1.13"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -38,6 +38,7 @@
 #define TROOPER UINT64_C(0x75F7E96AF7DCD303)   /* cha_battlefront_seaf, the SEAF trooper */
 #define HINA_UNIT "yui/hina-boss/hina"
 #define HER_SIDE 16u   /* a side of her own: the enemies, the SEAF and the players' sentries all fight her */
+#define HER_SIZE 2u    /* as a Devastator's: what every lock-on weapon takes */
 static const HfSet kHealthSet[] = {{HF_FIELD(Health, health), HF_I32(2000)}, {0}};
 /* Every component of the trooper, one by one, and no base: the character kits take a copy of a SEAF for a friend, and so
  * would neither hit her nor count her as an enemy. 318, how it moves, is the flying Watcher's; 125, being pinged (up to
@@ -99,6 +100,21 @@ static void SetSide(uint32_t e, uint32_t mask)
     if (!g_setMask || !MaskOf(e, &was)) return;
     g_setMask(NULL, e, mask);
     if (g_syncPerceiver && pm && Lookup(pm + 0x30, e, 1u << 16, &i)) g_syncPerceiver(NULL, e);
+}
+/* Her size class, in her own health record (+0x28: 0 a soldier's, 1 to 3 the bigger enemies'). Lock-on weapons only take
+ * sizes they list, and the trooper's 0 is on none of them. Beaten she is nobody's target: 0 again. On every machine: each
+ * player's weapon looks for its targets there. */
+static void SetSize(const uint8_t* d, uint32_t size)
+{
+    HfFn_HealthSettings of = hf_fn_HealthSettings(self);
+    uint8_t* mine = of ? (uint8_t*)of((void*)d) : NULL;
+    uint8_t troopers[24] = {0};   /* entity 0, none: its type's record */
+    uint32_t was;
+    if (!mine || !ReadAt((uintptr_t)mine + 0x28, &was, 4) || was == size || was > 3) return;
+    memcpy(troopers, &(uint64_t){TROOPER}, 8);
+    if (of(troopers) == mine) { static int said; if (!said) Log("weapons cannot lock on to her: her health record is the trooper's"); said = 1; return; }
+    memcpy(mine + 0x28, &size, 4);
+    Log("her size class %u -> %u", was, size);
 }
 
 /* ---- she comes and goes (the machine that leads) ---- */
@@ -164,7 +180,7 @@ static void SheFrame(void)
     if (!Descriptor(g_boss.entity, d) || Quad(d) != g_res) { g_boss.entity = 0; Log("she is gone from the world"); FlyStop(); memset(&g_fight, 0, sizeof g_fight); g_volley.left = 0; return; }
     g_boss.unit = Word(d + 12);
     uint32_t side = g_den.on && g_fight.step == F_WON ? 0 : HER_SIDE;   /* beaten in the dungeon she stays: on no side, so nobody shoots at her */
-    if (g_now >= g_boss.check) { g_boss.check = g_now + 0.5; if (MaskOf(g_boss.entity, &m) && m != side) SetSide(g_boss.entity, side); }
+    if (g_now >= g_boss.check) { g_boss.check = g_now + 0.5; if (MaskOf(g_boss.entity, &m) && m != side) SetSide(g_boss.entity, side); SetSize(d, side ? HER_SIZE : 0); }
     LeadFrame();
     FightHealth();
 }

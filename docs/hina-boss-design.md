@@ -212,18 +212,28 @@ The dungeon is the mission of place 4 at difficulty 4 only; the other three of t
 places stay as they are because `planet_seed` fixes her planet's missions. In the dungeon Hina Boss 0.1.7 does not bring her in after the objectives.
 The game's minimap draws the palace's walls by itself.
 
-### Her gun's own sounds (Hina Boss 0.1.11; played alone, 2027-01-01)
+### Her gun's own sounds (Hina Boss 0.1.13; played alone, 2027-01-01)
 
 Yui's three recordings, in the game's sound engine at her gun (`src/sound.h`, the way Ascalon's clash plays): with direction and distance, under the
-game's volume sliders. Each is a 16 s burst, its steady middle extended by joining pieces where the waveform lines up (`tools/hina_gun_sounds.py`),
-and its own ending. The burst runs while rounds leave her gun; 0.11 s after the last it fades under the ending.
+game's volume sliders. Each is a 16 s burst, its steady middle repeated (`tools/hina_gun_sounds.py`), and its own ending. The burst runs from a volley's
+first round to its last, whether a round in between leaves her gun or not (0.1.11 cut out at each gap), then fades under the ending.
 
-- Recording 1 (the overdriven one): Ishbosheth and sprays of 100 rounds and more. 2 and 3 take turns for the rest, single head shots too.
+- Yui's picks: recording 1 for Ishbosheth, 2 for the 250-round spray; 3 for the rest, single head shots too.
 - The WAVs are not in this repository (`mods/hina-boss/sounds/` is ignored): whose they are has to be settled before a release. Without them the MG-43's sound
   plays. Settings: `gun_volume`, `gun_heard`.
-- Recorded from the game and matched against the files: up to 0.99 alike, Ishbosheth's 10 s unbroken, endings in place. As made they were 13 dB over the
+- Recorded from the game and matched against the files: up to 0.99 alike, Ishbosheth's 10 s and the spray's 12.5 s unbroken, endings in place. As made they were 13 dB over the
   MG-43 in the Great Hall; now about -18 dBFS against its -26.
 - Not heard by a person yet; not seen: co-op (each machine plays them for the rounds it shows).
+
+### Lock-on weapons (Hina Boss 0.1.13; played alone, 2027-01-01)
+
+Yui: "lock on weapon doesnt work on hina, probably because she still count as a seaf". She has been an entity type of her own since she could be
+fought, but her health record was a copy of the trooper's, size class (+0x28) included: 0, a soldier's, that no lock-on weapon lists. `SetSize` gives
+her own record class 2 (a Devastator's size) on every machine, and 0 again once she is beaten in the dungeon.
+
+- Seen: the P-33 in guided mode locks fully and holds on from 7 to 30 m. Closer than about 5 m, with her overhead, it hardly does.
+- The P-33's unguided mode locks nothing, whatever the enemy. The class is the mod's own; the guided mode was set by a bridge test snippet.
+- Not seen: a missile fired at her, other launchers, co-op, and what else in the game reads the size class.
 
 ### Pillars, and the crash in a long fight (Hina Boss 0.1.10; played alone, 2026-12-31)
 

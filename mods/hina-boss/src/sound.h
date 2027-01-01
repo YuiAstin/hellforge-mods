@@ -1,7 +1,8 @@
 /* Her gun's own sounds, in the game's sound engine: the WAVs of the mod's `sounds` folder (16 bit, mono) go into a bank built
  * here in memory, and play on a sound object of the mod's own that stays at her gun. Each machine plays them for the rounds
  * it shows. Three guns, each a long burst (`gun1_long.wav`: 16 s, its middle extended) and an ending (`gun1_end.wav`): the burst
- * runs while she fires, then its ending. Gun 1, the heavy one, is Ishbosheth's and the long sprays'; 2 and 3 take turns.
+ * runs from a volley's first round to its last, a round of it left out or not, then its ending. Gun 1, the heavy one, is
+ * Ishbosheth's, 2 the long spray's, 3 all the rest's.
  * A file missing: the MG-43's sound, as before. The bank's layout is Ascalon's (as_sound.h there); its bus is one the
  * game's effects run through, so the game's volume settings act on it. */
 #include <malloc.h>
@@ -16,7 +17,7 @@ static uint32_t (*s_sndPost)(uint32_t, uint64_t, uint32_t, void*, void*, uint32_
 static int (*s_sndAt)(uint64_t, const SndPlace*, int);
 static int (*s_sndLevel)(uint64_t, uint64_t, float);
 static void (*s_sndStop)(uint32_t, int, int);
-static struct { int state, gun, turn; uint32_t playing; double began, round, until; float long_[SND_GUNS]; } g_snd;   /* state: 0 not tried, 1 ready, -1 the MG-43's */
+static struct { int state, gun; uint32_t playing; double began, round, until; float long_[SND_GUNS]; } g_snd;   /* state: 0 not tried, 1 ready, -1 the MG-43's */
 typedef struct { uint8_t* p; size_t n, cap; int bad; } SndBuf;
 typedef struct { uint8_t* file; const uint8_t* pcm; uint32_t bytes, rate; } SndWav;
 static void SndPut(SndBuf* b, const void* x, size_t n)
@@ -169,22 +170,22 @@ static void SndBurst(void)
     g_snd.began = g_now;
     if (was) s_sndStop(was, 150, 4);
 }
-/* a round of hers left at `p`; heavy: of a long spray */
-static void SndRound(const float p[3], int heavy)
+/* a round of hers left at `p`; gun: the one of its volley */
+static void SndRound(const float p[3], int gun)
 {
     g_snd.round = g_now;
     SndMove(p);
-    if (g_snd.playing) return;
-    g_snd.gun = heavy ? 0 : 1 + (g_snd.turn++ & 1);
+    if (g_snd.playing && gun == g_snd.gun) return;
+    g_snd.gun = gun;
     SndBurst();
 }
-/* each frame: the sound stays at her gun (NULL: unknown now), goes on while she fires and ends once the rounds do */
-static void SndFrame(const float* p)
+/* each frame: the sound stays at her gun (NULL: unknown now), and ends once the volley has (firing: it goes on) */
+static void SndFrame(const float* p, int firing)
 {
     if (g_snd.state <= 0) return;
     if (p && (g_snd.playing || g_now < g_snd.until)) SndMove(p);
     if (!g_snd.playing) return;
-    if (g_now - g_snd.round > fmaxf(0.11f, 1.6f * g_volley.v.gap))
+    if (!firing && g_now - g_snd.round > 0.06)
     {
         s_sndStop(g_snd.playing, SND_FADE, 4);
         g_snd.playing = 0;

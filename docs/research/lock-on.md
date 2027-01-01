@@ -147,6 +147,9 @@ Range is not in this record: it comes from [0x3326520] (keyed by weapon entity, 
    stride 0x60: count +0x50, nodes +0x10[i]) or node 0x10.
 4. INSERT 0x916C10: projects the point to the **local camera** (world+0x20 vfunc +0xF8), rejects behind camera,
    needs screen distance < cone and world distance < range, adds/refreshes the 0x40-byte candidate + LOS ray.
+**Size class, seen in game (2027-01-01):** the category is Health +0x28, 0 to 3; soldiers (Helldiver, SEAF, bot infantry) are 0. The P-33's firing mode 0
+takes 1, 2, 3; its mode 1 (unguided) none. An entity copied from a SEAF is refused until its own record says 2; then it locks. The weapon's rows:
+bytes at record +0x40 per class, a row per mode 0x50/0x5C.. (bridge snippets `locks`, `lockgates`, `lockwatch`, `lockclass`).
 ### Select/update `0x917BF0` (called from 0x57311C) [P]
 Re-projects candidates whose ray result hits the candidate, picks one, assigns lock +0x0C/+0x10 when progress <= 0.01,
 grows progress, sets +0x08 at >= 1.0, drops the lock (0x7FFF / 0 / node 0x10) when progress <= 0.18 and out of view
