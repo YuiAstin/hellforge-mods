@@ -31,6 +31,45 @@ Marks: **[data]** read from the game's own tables or code. **[mod]** done by an 
 - **Guided weapons work:** Spear, W.A.S.P., Warrant and P-33 all fired and did damage, with lock-on off as above and each
   missile handed the trooper's own Behavior target. The Commando needs neither.
 
+### A SEAF medic with a player's loadout (Shining 0.34.0, tested in the game 2026-12-30)
+
+`InventoryComponentData` by slot: **+0x00 primary, +0x08 secondary, +0x10 support, +0x18 grenade, +0x20 backpack**. The live
+inventory record (InventoryManager, 0x30 bytes): +0 primary, +4 secondary, +8 support, **+0xC backpack**, +0x1C the slot in hand.
+
+- **Guard Dog crash (game.dll+0x5813E8).** The SDK's `HF_ENTITY_AXAR23_GUARD_DOG` (`DFC8B9519169B67A`) is a pack whose drone,
+  `125BA73B28DBB3E3`, does not exist; 0x87F0C0 spawns `DepositComponentData` +0x18 unchecked. **The real pack is `255EBC5767D7CEEC`**, drone
+  `A0FF2F9A0CA6992A`. With it the drone comes out and fires for her. Rover, K-9, Hot Dog and Dog Breath: the SDK's ids are right.
+- **Support weapon.** A medic runs behaviour 617, a specialist 618. Only 618's options (0x422650, table 0x2128550) have action **2331**
+  (0x11187C0: slot 3 in hand, one shot, the weapon dropped, slot 1 back), so a medic never uses slot 3 by itself. With slot 3 put in its hands by
+  `SwitchWeapon(inventory, entity, 3)` its ordinary fire action shoots it and its own reload refills it (Anti-Materiel Rifle, about 4 s).
+  **That call only changes which slot is used: the gun stays on the back.** The model moves with `game.dll+0x8C0E90 ([game+0x3326DC0], gun, 0 in
+  hand / 1 put away, 0.0f)` for each gun (state at its record +0x10). Neither call reaches the other machines.
+  Its grenade throw puts slot 1 back. Seen firing from slot 3: Anti-Materiel Rifle, MG-43, GL-21.
+- **Guns that build up (Laser Cannon and other heat guns with `HfWeaponHeat` +0x94 above 0, wind-up guns).** A SEAF's AI taps the
+  trigger for 0.25 s every 0.85 s (press 0x786BE0, release 0x786DF0: `(wielders [game+0x3326420], entity, slot)`; press byte at +0x58, 0x20
+  each; readiness at +0x68: 3 building up, 4 firing). The charge (WeaponHeats +0x50, 0x48 each, +0xC) needs about 0.55 s held, so
+  the tap never fired. Holding the release back while the AI keeps tapping makes it fire: a Hulk went 1800 to 1169 in one 2 s beam,
+  16% heat **[game]**. `MagazineRounds` gives a heat gun's heat, so 0 is cool, not empty.
+- **A throw** (grenade, stratagem ball) puts the gun away for about 2.5 s and brings it back by itself: do not touch the equipment meanwhile.
+- **Guns that charge and fire when let go** (`WeaponCharge`: Railgun, Epoch, Accelerator, Purifier, Loyalist). Live seconds: WeaponCharges
+  map +0x20, +0x40, 0x28 each, +4. In the safe mode the charge stops at full (+0x18), so a trigger point above it is never reached; a Railgun held
+  3.9 s did not blow up. Let go at 97% of full they all fire for the medic **[game]**; the Arc Thrower goes off by itself (+0xB8).
+  The Quasar Cannon is a heat gun (charge 100 at 33/s, 100 heat a shot, 6.66/s cooling): one shot took a Hulk from 1800 to 0 **[game]**.
+- **The medic's AI is slow on the trigger** (up to 8 s without a pull with a target in front of it), though it keeps the gun within 1 to 4
+  degrees of the target. Pulling the trigger for it works: press 0x786BE0 `(wielders, entity, 0)`, aim by `WeaponDegreesTo` 0x7582D0 **[game]**.
+- **Side 16 is invisible.** `PerceptionUpdate` (0x887760) passes over any entity whose faction mask is exactly 0x10, so nobody's eyes
+  gather it; it is only noticed when it hurts someone. Hina Boss 0.1.9 is on 16 (`HER_SIDE`): SEAF, sentries and enemies do not see her **[code; the
+  medic in the game]**. Writing the entry into the perceiver's list A as the game does (time +0x10, seen +0x30, memory +0x40, the
+  eye's bit +0x4C) made the medic turn, aim and fire **[game]**. The clock is `[game+0x3326348]` +0x18, in us.
+- **Enemy class:** `HealthSettings` +0x28: Scout Raider 0, Hulk 2; 1 and 3 seen on others. The specialist's rule asks for 2.
+- **Not the support range:** AiEnemy +0xBC / +0xC0 (specialists 20 / 75, medics 0 / 0) is the distance at which a SEAF alternates its
+  burst and pause timers (0xAA42D0).
+- **Shield Generator Pack.** Worn by a SEAF it stands at 150 and stays off: 0x650B90 lets a worn shield on only for a wearer in the Helldivers'
+  table (`[game+0x3326D20]` +0xF8). A hook answering 1 for that pack while it is not broken turns it on; absorbing, breaking and
+  the 12 s until it comes back are then the game's own. Live state (ShieldManager +0x58, 0x14 bytes): +0 asked, +1 on, +2 broken, +3 recharging, +4 health.
+- **Supply Pack.** The AI has no use for one. A box for a Helldiver is `game.dll+0x880E20 (-, -, helldiver)` after `NeedsAmmo`; what
+  is left is the deposit's live record (`[game+0x33265E8]` +0x50, 8 bytes each: count, drone network id).
+
 The rest of this section is the research from before the test.
 
 **Yes, any weapon can be assigned. Not every weapon will be used properly.**

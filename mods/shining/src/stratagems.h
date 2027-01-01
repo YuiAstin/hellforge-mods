@@ -63,6 +63,7 @@ static const char* StratName(int type)
 }
 static int StratIndex(int type) { for (int i = 0; i < NSTRAT; i++) if (kStrats[i].type == type) return i; return -1; }
 
+#include "loadout.h"
 #include "upgrades.h"
 
 /* Which of the game's stratagems she can use, from their settings rows (game thread, once the rows are there). */
@@ -109,6 +110,13 @@ static void LoadoutRead(void)
         for (int i = 0; i < SLOTS; i++) atomic_store(&g_pick[i], p[i] > 0 && StratIndex(p[i]) >= 0 ? p[i] : 0);
         atomic_store(&g_optResupply, rs != 0);
         atomic_store(&g_optReinforce, rf != 0);
+        int gun = -1, sup = 0, pack = 0;
+        if (fscanf(f, " primary %d support %d backpack %d", &gun, &sup, &pack) == 3)
+        {
+            atomic_store(&g_loGun, PrimIndex(gun) >= 0 ? gun : -1);
+            atomic_store(&g_loSup, SupIndex(sup) >= 0 ? sup : 0);
+            atomic_store(&g_loPack, PackIndex(pack) >= 0 ? pack : 0);
+        }
     }
     fclose(f);
 }
@@ -116,13 +124,22 @@ static void LoadoutWrite(void)
 {
     FILE* f = g_loadoutFile[0] ? fopen(g_loadoutFile, "w") : NULL;
     if (!f) { Log("her loadout could not be saved"); return; }
-    fprintf(f, "slots %d %d %d %d\nresupply %d\nreinforce %d\ncompanion %d\n", atomic_load(&g_pick[0]), atomic_load(&g_pick[1]), atomic_load(&g_pick[2]), atomic_load(&g_pick[3]), atomic_load(&g_optResupply),
-            atomic_load(&g_optReinforce), atomic_load(&g_optMode));
+    fprintf(f, "slots %d %d %d %d\nresupply %d\nreinforce %d\ncompanion %d\nprimary %d\nsupport %d\nbackpack %d\n", atomic_load(&g_pick[0]), atomic_load(&g_pick[1]), atomic_load(&g_pick[2]), atomic_load(&g_pick[3]), atomic_load(&g_optResupply),
+            atomic_load(&g_optReinforce), atomic_load(&g_optMode), atomic_load(&g_loGun), atomic_load(&g_loSup), atomic_load(&g_loPack));
     fclose(f);
     Log("her loadout: %s, %s, %s, %s; Resupply %s, Reinforce %s (saved)", StratName(atomic_load(&g_pick[0])), StratName(atomic_load(&g_pick[1])), StratName(atomic_load(&g_pick[2])),
         StratName(atomic_load(&g_pick[3])), atomic_load(&g_optResupply) ? "on" : "off", atomic_load(&g_optReinforce) ? "on" : "off");
 }
 
+/* Her picks from the screen, for her next drop: what is not hers yet counts as none. On the ship only, as her slots. */
+static void LoadoutPicks(void)
+{
+    if (g_loTest || g_inMission) return;
+    int g = PrimIndex(atomic_load(&g_loGun)), s = SupIndex(atomic_load(&g_loSup)), p = PackIndex(atomic_load(&g_loPack));
+    i_primary = g >= 0 && GunOwned(g) ? kPrimary[g].gun : -1;
+    i_support = s >= 0 && Owned(StratIndex(kSupport[s].type)) ? kSupport[s].gun : -1;
+    i_pack = p >= 0 && Owned(StratIndex(kPack[p].type)) ? kPack[p].pack : PACK_OWN;
+}
 /* A slot's stratagem changed (or the mission is new): its row's numbers, and nothing loaded yet. */
 /* The ship's own numbers (0.16.0; Yui: "her call-in times and stratagem cooldown need to be from the player's numbers
  * because they share the same ship"). From Yui's private dump (offsets only): the loadout screen's Cooldown, Call-in
@@ -949,7 +966,7 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
     const char* names[7] = {"Health", "A dart heals", "Armour rating", "Creed", "Auto Protect", "Creed Field", "Her stratagems"};
     char vals[7][64];
     int owned = 0, all = 0;
-    for (int i = 0; i < NSTRAT; i++) if (g_stGroup[i] != G_NONE) { all++; owned += g_own[i] != 0; }
+    for (int i = 0; i < NSTRAT; i++) if (g_stGroup[i] != G_NONE) { all++; owned += Owned(i); }
     snprintf(vals[0], 64, "%.0f", (double)hp);
     snprintf(vals[1], 64, "%.0f health", (double)dart);
     snprintf(vals[2], 64, "%.0f", (double)armor);
@@ -1027,6 +1044,111 @@ static void UpgradesPage(const HfDraw* d, const HfInput* in, int click, float x0
         d->text((bx0 + rx1 - 22) / 2, by0 + 40, "HOLD TO BUY", 11, HF_FACE_TITLE, HF_ALIGN_CENTRE, hot ? C_TEXT : C_DIM);
     }
 }
+/* On a tile that is premium and not the player's, where its price would stand */
+static void PremTag(const HfDraw* d, float tx, float y, int hot)
+{
+    HfColour c = hot ? C_GOLD : C_DIM;
+    d->rect(tx + 6, y + 6, tx + 76, y + 26, HF_RGBA(20, 20, 24, 235), c, 1);
+    d->text(tx + 41, y + 16, "PREMIUM", 12, HF_FACE_TITLE, HF_ALIGN_CENTRE, c);
+}
+/* The LOADOUT page (0.34.0): three slots, primary, support weapon and backpack, and what fits the one picked, as the
+ * stratagems' page shows hers. Support weapons and backpacks have their stratagem's icon; a primary has its name. */
+static int g_loSlot;
+static float g_loScroll;
+static void LoadoutPage(const HfDraw* d, const HfInput* in, int click, int rclick, float x0, float x1, float y0, float y1)
+{
+    static const char* const heads[3] = {"PRIMARY", "SUPPORT WEAPON", "BACKPACK"};
+    static const char* const own[3] = {"Her own SMG", "None", "Her medic's pack"};
+    static const char* const notes[3] = {"what she fights with; her stim pistol stays", "she takes it in hand against medium and heavy enemies, and reloads it herself",
+                                         "a shield for her, boxes for the squad, or a drone"};
+    const HfColour line = HF_RGBA(80, 84, 104, 255), ink = HF_RGBA(20, 20, 24, 255);
+    const int fixed = g_inMission;
+    float sw = (x1 - x0 - 72 - 2 * 16) / 3;
+    int pickAt[3] = {PrimIndex(atomic_load(&g_loGun)), SupIndex(atomic_load(&g_loSup)), PackIndex(atomic_load(&g_loPack))};
+    for (int s = 0; s < 3; s++)
+    {
+        float sx = x0 + 36 + s * (sw + 16), sy = y0 + 88;
+        int hot = In(in, sx, sy, sx + sw, sy + 92), at = pickAt[s], strat = at < 0 || !s ? -1 : StratIndex(s == 1 ? kSupport[at].type : kPack[at].type);
+        int hers = at < 0 || (s ? Owned(strat) : GunOwned(at));
+        if (hot) HotMark(960 + s);
+        if (hot && click) { if (g_loSlot != s) g_loScroll = 0; g_loSlot = s; Sfx(SFX_CLICK); }
+        if (hot && rclick && !fixed) atomic_store(!s ? &g_loGun : s == 1 ? &g_loSup : &g_loPack, s ? 0 : -1);
+        d->rect(sx, sy, sx + sw, sy + 92, hot ? C_HOT : C_ROW, s == g_loSlot ? C_GOLD : line, s == g_loSlot ? 3 : 1);
+        if (strat >= 0) IconAt(d, strat, sx + 10, sy + 10, 72, HF_RGBA(255, 255, 255, 255));
+        else
+        {
+            d->rect(sx + 10, sy + 10, sx + 82, sy + 82, HF_RGBA(26, 28, 40, 255), line, 1);
+            d->text(sx + 46, sy + 46, at >= 0 ? kPrimary[at].model : "-", at >= 0 ? 13 : 30, HF_FACE_TITLE, HF_ALIGN_CENTRE, at >= 0 ? C_GOLD : C_DIM);
+        }
+        d->clip_push(sx + 8, sy, sx + sw - 8, sy + 92);
+        d->text(sx + 94, sy + 20, heads[s], 14, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
+        d->text(sx + 94, sy + 45, at < 0 ? own[s] : strat >= 0 ? kStrats[strat].name : kPrimary[at].name, 20, HF_FACE_TITLE, HF_ALIGN_LEFT, at >= 0 ? C_TEXT : C_DIM);
+        d->text(sx + 94, sy + 72, hers ? "" : PremShut(s ? ITEM_STRAT + strat : ITEM_GUN + at) ? "premium, not yours: she drops without it" : "not bought yet: she drops without it", 16, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+        d->clip_pop();
+    }
+    const int s = g_loSlot, count = !s ? PRIMS : s == 1 ? SUPS : PACKS;
+    float gx0 = x0 + 36, gx1 = x1 - 36 - 12, gy0 = y0 + 200, gy1 = y1 - 50, tw = 150, th = 124;
+    int cols = (int)((gx1 - gx0) / tw), col = 0, shown = 0;
+    float gap = cols > 1 ? ((gx1 - gx0) - cols * tw) / (cols - 1) : 0, y = gy0 - g_loScroll;
+    d->clip_push(gx0 - 4, gy0, gx1 + 16, gy1);
+    float w = d->text(gx0, y + 22, heads[s], 22, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
+    d->text(gx0 + w + 16, y + 23, notes[s], 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
+    y += 46;
+    for (int k = -1; k < count; k++)
+    {
+        int strat = k < 0 || !s ? -1 : StratIndex(s == 1 ? kSupport[k].type : kPack[k].type);
+        const char* name = k < 0 ? own[s] : strat >= 0 ? kStrats[strat].name : !s ? kPrimary[k].name : "?";
+        if (k < 0 ? g_menuFind[0] != 0 : !Matches(name, g_menuFind) && !(!s && Matches(kPrimary[k].model, g_menuFind))) continue;
+        int item = !s ? ITEM_GUN + k : ITEM_STRAT + strat, locked = k >= 0 && !(!s ? GunOwned(k) : Owned(strat)), on = k == pickAt[s];
+        float tx = gx0 + col * (tw + gap);
+        int hot = In(in, tx, y, tx + tw, y + th - 8) && In(in, gx0, gy0, gx1, gy1);
+        if (hot) HotMark(k < 0 ? 970 + s : item);
+        int premium = locked && PremShut(item);     /* the player does not own it: nothing to buy here */
+        float held = locked && !premium ? Hold(in, item, hot) : 0;
+        if (hot && click && (premium || (!locked && fixed))) Sfx(SFX_REFUSE);
+        else if (hot && click && !locked)
+        {
+            Sfx(SFX_CLICK);
+            if (!s) atomic_store(&g_loGun, k < 0 ? -1 : kPrimary[k].gun);
+            else atomic_store(s == 1 ? &g_loSup : &g_loPack, k < 0 ? 0 : s == 1 ? kSupport[k].type : kPack[k].type);
+        }
+        if (y + th > gy0 && y < gy1)
+        {
+            d->rect(tx, y, tx + tw, y + th - 8, hot ? C_HOT : C_ROW, on ? C_GOLD : 0, on ? 2 : 0);
+            if (strat >= 0) IconAt(d, strat, tx + (tw - 64) / 2, y + 8, 64, locked ? HF_RGBA(255, 255, 255, 80) : HF_RGBA(255, 255, 255, 255));
+            else if (k >= 0) d->text(tx + tw / 2, y + 58, kPrimary[k].model, strlen(kPrimary[k].model) > 8 ? 17 : 23, HF_FACE_TITLE, HF_ALIGN_CENTRE, locked ? C_DIM : C_GOLD);
+            else d->text(tx + tw / 2, y + 48, "-", 34, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_DIM);
+            NameAt(d, name, tx + tw / 2, y + 86, tw - 10, 13, locked ? C_DIM : C_TEXT);
+            if (premium) PremTag(d, tx, y, hot);
+            else if (locked)
+            {
+                int cost[CUR_N];
+                LeftOf(item, cost);
+                float cw = CostAt(d, 0, 0, cost, 13, C_GOLD, 0);
+                d->rect(tx + 6, y + 6, tx + 12 + cw + 6, y + 26, HF_RGBA(20, 20, 24, 235), C_GOLD, 1);
+                CostAt(d, tx + 12, y + 16, cost, 13, C_GOLD, 1);
+                if (held > 0) d->rect(tx + 2, y + th - 16, tx + 2 + (tw - 4) * held, y + th - 10, C_GOLD, 0, 0);
+                else if (hot) d->text(tx + tw / 2, y + 34, "HOLD TO BUY", 12, HF_FACE_TITLE, HF_ALIGN_CENTRE, C_GOLD);
+            }
+            if (on) { d->rect(tx + tw - 30, y + 6, tx + tw - 6, y + 30, C_GOLD, 0, 0); HfPoint tick[3] = {{tx + tw - 24, y + 18}, {tx + tw - 19, y + 23}, {tx + tw - 11, y + 12}}; d->lines(tick, 3, ink, 3, 0); }
+        }
+        shown++;
+        if (++col == cols) { col = 0; y += th; }
+    }
+    if (col) y += th;
+    d->clip_pop();
+    if (!shown) { char none[96]; snprintf(none, sizeof none, "nothing here is named \"%s\"", g_menuFind); d->text(gx0, gy0 + 70, none, 19, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM); }
+    float all = y + g_loScroll - gy0, most = all - (gy1 - gy0);
+    if (In(in, x0, gy0, x1, gy1)) g_loScroll -= in->wheel * th;
+    if (g_loScroll > most) g_loScroll = most;
+    if (g_loScroll < 0) g_loScroll = 0;
+    if (most > 0)
+    {
+        float bar = (gy1 - gy0) * (gy1 - gy0) / all, by = gy0 + (gy1 - gy0 - bar) * g_loScroll / most;
+        d->rect(x1 - 36 - 6, gy0, x1 - 36, gy1, HF_RGBA(30, 32, 46, 255), 0, 0);
+        d->rect(x1 - 36 - 6, by, x1 - 36, by + bar, C_GOLD, 0, 0);
+    }
+}
 static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
 {
     static const char* const heads[3] = {"OFFENSIVE", "DEFENSIVE", "SUPPLY"};
@@ -1050,7 +1172,7 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         uint32_t vk = in->keys[k];
         size_t n = strlen(g_menuFind);
         char c = (vk >= 'A' && vk <= 'Z') ? (char)(vk + 32) : (vk >= '0' && vk <= '9') ? (char)vk : vk == VK_SPACE ? ' ' : vk == VK_OEM_MINUS ? '-' : vk == VK_OEM_2 ? '/' : 0;
-        if (vk == VK_TAB) { g_menuTab = !g_menuTab; g_menuArm = -1; }
+        if (vk == VK_TAB) { g_menuTab = (g_menuTab + 1) % 3; g_menuArm = -1; }
         else if (vk == VK_BACK && n) g_menuFind[n - 1] = 0;
         else if (vk == VK_DELETE) g_menuFind[0] = 0;
         else if (c && n + 1 < sizeof g_menuFind && !(c == ' ' && !n)) { g_menuFind[n] = c; g_menuFind[n + 1] = 0; g_menuScroll = 0; }
@@ -1106,18 +1228,19 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
             if (hot && click) { g_menuFind[0] = 0; click = 0; }
         }
     }
-    /* the two pages */
-    for (int t = 0; t < 2; t++)   /* 0.30.0: the second page also with upgrades = 0 (everything at its highest): her sheet and her skills with their icons */
+    /* the three pages */
+    for (int t = 0; t < 3; t++)   /* 0.30.0: the second page also with upgrades = 0 (everything at its highest): her sheet and her skills with their icons */
     {
-        const char* const tabs[2] = {"STRATAGEMS", UpOn() ? "UPGRADES" : "HER SHEET"};
-        float tx0 = x0 + 470 + t * 176, ty0 = y0 + 24;
+        const char* const tabs[3] = {"STRATAGEMS", "LOADOUT", UpOn() ? "UPGRADES" : "HER SHEET"};
+        float tx0 = x0 + 440 + t * 176, ty0 = y0 + 24;
         int hot = In(in, tx0, ty0, tx0 + 164, ty0 + 40);
         if (hot) HotMark(900 + t);
         if (hot && click) { g_menuTab = t; g_menuArm = -1; click = 0; Sfx(SFX_TAB); }
         d->rect(tx0, ty0, tx0 + 164, ty0 + 40, g_menuTab == t ? C_GOLD : hot ? C_HOT : C_ROW, C_GOLD, 1);
         d->text(tx0 + 82, ty0 + 20, tabs[t], 18, HF_FACE_TITLE, HF_ALIGN_CENTRE, g_menuTab == t ? HF_RGBA(20, 20, 24, 255) : C_TEXT);
     }
-    if (g_menuTab == 1) { UpgradesPage(d, in, click, x0, x1, y0, y1); goto foot; }
+    if (g_menuTab == 2) { UpgradesPage(d, in, click, x0, x1, y0, y1); goto foot; }
+    if (g_menuTab == 1) { LoadoutPage(d, in, click, rclick, x0, x1, y0, y1); goto foot; }
     /* her four slots */
     float sw = (x1 - x0 - 72 - 3 * 16) / 4;
     for (int s = 0; s < SLOTS; s++)
@@ -1133,7 +1256,7 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
         snprintf(line, sizeof line, "SLOT %d", s + 1);
         d->text(sx + 94, sy + 20, line, 14, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD);
         d->text(sx + 94, sy + 45, type ? StratName(type) : "Empty", 20, HF_FACE_TITLE, HF_ALIGN_LEFT, type ? C_TEXT : C_DIM);
-        if (type && !Owned(StratIndex(type))) snprintf(line, sizeof line, "not bought yet: she does not call it");
+        if (type && !Owned(StratIndex(type))) snprintf(line, sizeof line, PremShut(ITEM_STRAT + StratIndex(type)) ? "premium, not yours: not called" : "not bought yet: she does not call it");
         else if (type && wait == -2) snprintf(line, sizeof line, "loading");
         else if (type && wait == -3) snprintf(line, sizeof line, "used up this mission");
         else if (type && wait == -4) snprintf(line, sizeof line, "its package cannot be loaded");
@@ -1162,8 +1285,9 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
             float tx = gx0 + col * (tw + gap);
             int at = SlotOf(kStrats[i].type), hot = In(in, tx, y, tx + tw, y + th - 8) && In(in, gx0, gy0, gx1, gy1), locked = !Owned(i);
             if (hot) HotMark(ITEM_STRAT + i);
-            float held = locked ? Hold(in, ITEM_STRAT + i, hot) : 0;
-            if (hot && click && !locked && fixed) Sfx(SFX_REFUSE);
+            int premium = locked && PremShut(ITEM_STRAT + i);
+            float held = locked && !premium ? Hold(in, ITEM_STRAT + i, hot) : 0;
+            if (hot && click && (premium || (!locked && fixed))) Sfx(SFX_REFUSE);
             else if (hot && click && !locked)
             {
                 Sfx(SFX_CLICK);
@@ -1176,7 +1300,8 @@ static int MenuDraw(void* user, const HfDraw* d, const HfInput* in, float dt)
                 d->rect(tx, y, tx + tw, y + th - 8, hot ? C_HOT : C_ROW, at >= 0 ? C_GOLD : 0, at >= 0 ? 2 : 0);
                 IconAt(d, i, tx + (tw - 64) / 2, y + 8, 64, locked ? HF_RGBA(255, 255, 255, 80) : HF_RGBA(255, 255, 255, 255));
                 NameAt(d, kStrats[i].name, tx + tw / 2, y + 86, tw - 10, 13, g_stBlocked[i] ? HF_RGBA(255, 120, 90, 255) : locked ? C_DIM : C_TEXT);
-                if (locked)
+                if (premium) PremTag(d, tx, y, hot);
+                else if (locked)
                 {
                     int cost[CUR_N];
                     LeftOf(ITEM_STRAT + i, cost);
@@ -1229,6 +1354,8 @@ foot:
         static char say[140];
         if (atomic_exchange(&g_upSaid, 0)) { AcquireSRWLockShared(&g_upLock); memcpy(say, g_upSay, sizeof say); ReleaseSRWLockShared(&g_upLock); sayFor = 7; }
         if (sayFor > 0) { sayFor -= dt; d->text(x0 + 36, y1 - 18, say, 17, HF_FACE_TITLE, HF_ALIGN_LEFT, C_GOLD); }
+        else if (fixed && g_menuTab == 1) d->text(x0 + 36, y1 - 18, "Her loadout is fixed for this mission: change it on your ship.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_GOLD);
+        else if (g_menuTab == 1) d->text(x0 + 36, y1 - 18, "Click a slot, then what goes in it. Right-click empties a slot. She drops with it next time. In co-op the host's picks are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
         else if (fixed && g_menuTab == 0) d->text(x0 + 36, y1 - 18, "Her stratagems are fixed for this mission: change them on your ship.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_GOLD);
         else d->text(x0 + 36, y1 - 18, "Click a slot, then a stratagem. Right-click empties a slot. Tab changes page, Esc closes and saves. In co-op the host's picks are used.", 15, HF_FACE_BODY, HF_ALIGN_LEFT, C_DIM);
         if (UpOn())
