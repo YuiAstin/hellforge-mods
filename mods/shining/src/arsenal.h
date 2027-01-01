@@ -289,7 +289,7 @@ static int g_arHoldStop;                /* trigger.h: her line of fire is no lon
  * (+0x30) the ones with +0xB9 blow up in her hands. The charge stops at full (+0x18) unless the gun is in
  * its unsafe mode (0x73C8F0), so `goal`, when to let go, is just under full: the Railgun held 3.9 s in the game did not blow up. Returns 0 for any
  * other gun, 1 for one let go by hand, 2 for one that goes off by itself. Live: [WeaponCharges] +0x40, 0x28 each, +4 seconds. */
-static float g_arChargeMost;            /* the longest it may be held, s: 0.5 s short of blowing up (0.3 for the Epoch's short window) */
+static float g_arChargeMost;            /* the longest it may be held, s: 0.5 s short of blowing up */
 static int ArCharges(uint32_t gun, float* now_, float* first, float* goal)
 {
     uintptr_t m = (uintptr_t)hf_global_WeaponCharges(self), d, r, p;

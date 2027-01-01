@@ -44,13 +44,17 @@ inventory record (InventoryManager, 0x30 bytes): +0 primary, +4 secondary, +8 su
   `SwitchWeapon(inventory, entity, 3)` its ordinary fire action shoots it and its own reload refills it (Anti-Materiel Rifle, about 4 s).
   **That call only changes which slot is used: the gun stays on the back.** The model moves with `game.dll+0x8C0E90 ([game+0x3326DC0], gun, 0 in
   hand / 1 put away, 0.0f)` for each gun (state at its record +0x10). Neither call reaches the other machines.
-  Its grenade throw puts slot 1 back. Seen firing from slot 3: Anti-Materiel Rifle, MG-43, GL-21. Not the Railgun (a charge weapon).
+  Its grenade throw puts slot 1 back. Seen firing from slot 3: Anti-Materiel Rifle, MG-43, GL-21.
 - **Guns that build up (Laser Cannon and other heat guns with `HfWeaponHeat` +0x94 above 0, wind-up guns).** A SEAF's AI taps the
   trigger for 0.25 s every 0.85 s (press 0x786BE0, release 0x786DF0: `(wielders [game+0x3326420], entity, slot)`; press byte at +0x58, 0x20
   each; readiness at +0x68: 3 building up, 4 firing). The charge (WeaponHeats +0x50, 0x48 each, +0xC) needs about 0.55 s held, so
   the tap never fired. Holding the release back while the AI keeps tapping makes it fire: a Hulk went 1800 to 1169 in one 2 s beam,
   16% heat **[game]**. `MagazineRounds` gives a heat gun's heat, so 0 is cool, not empty.
 - **A throw** (grenade, stratagem ball) puts the gun away for about 2.5 s and brings it back by itself: do not touch the equipment meanwhile.
+- **Guns that charge and fire when let go** (`WeaponCharge`: Railgun, Epoch, Accelerator, Purifier, Loyalist). Live seconds: WeaponCharges
+  map +0x20, +0x40, 0x28 each, +4. In the safe mode the charge stops at full (+0x18), so a trigger point above it is never reached; a Railgun held
+  3.9 s did not blow up. Let go at 97% of full they all fire for the medic **[game]**; the Arc Thrower goes off by itself (+0xB8).
+  The Quasar Cannon is a heat gun (charge 100 at 33/s, 100 heat a shot, 6.66/s cooling): one shot took a Hulk from 1800 to 0 **[game]**.
 - **The medic's AI is slow on the trigger** (up to 8 s without a pull with a target in front of it), though it keeps the gun within 1 to 4
   degrees of the target. Pulling the trigger for it works: press 0x786BE0 `(wielders, entity, 0)`, aim by `WeaponDegreesTo` 0x7582D0 **[game]**.
 - **Side 16 is invisible.** `PerceptionUpdate` (0x887760) passes over any entity whose faction mask is exactly 0x10, so nobody's eyes
