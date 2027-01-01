@@ -218,6 +218,8 @@ Yui's three recordings, in the game's sound engine at her gun (`src/sound.h`, th
 game's volume sliders. Each is a 16 s burst, its steady middle repeated (`tools/hina_gun_sounds.py`), and its own ending. The burst runs from a volley's
 first round to its last, whether a round in between leaves her gun or not (0.1.11 cut out at each gap), then fades under the ending.
 
+- Recordings 1 and 2 open with a rising whoosh (to 0.45 s) and have a tone at 1.6 s: only 0.61 to 1.39 s, nine shots, is repeated. To 0.1.13 the
+  repeat began at 0.25 s and brought the whoosh back every 1.5 s (Yui heard it).
 - Yui's picks: recording 1 for Ishbosheth, 2 for the 250-round spray; 3 for the rest, single head shots too.
 - The WAVs are not in this repository (`mods/hina-boss/sounds/` is ignored): whose they are has to be settled before a release. Without them the MG-43's sound
   plays. Settings: `gun_volume`, `gun_heard`.

@@ -1,12 +1,12 @@
 """Hina's gun: a long burst and its ending out of each recording. The long one is the recording's own start, then its steady middle repeated,
-LONG s in all; the ending is its last shots and the echo.
+LONG s in all (1 and 2 open with a rising whoosh, to 0.45 s, and a tone comes at 1.6 s: the loop keeps clear of both); the ending is its last shots and the echo.
   python3 hina_gun_sounds.py <recording 1> <2> <3>      writes sounds/ here (needs ffmpeg and numpy)."""
 import numpy as np, subprocess, wave, sys, os
 def load(i):
     f=sys.argv[i]; d=subprocess.run(['ffmpeg','-v','error','-i',f,'-ac','1','-f','f32le','-ar','22050','-'],capture_output=True).stdout
     return np.frombuffer(d,'<f4').astype(float)
 FS=22050; LONG=16.0; XF=int(.018*FS)
-SET={1:dict(loop=(.245,1.800),match=.64,end=1.86,rms=.40),2:dict(loop=(.245,1.800),match=.57,end=1.86,rms=.27),3:dict(cut=.055,loop=(0.2636,1.8210),match=0.54,end=1.995,rms=.27)}
+SET={1:dict(loop=(.6113,1.3894),match=.87,end=1.86,rms=.40),2:dict(loop=(.6113,1.3894),match=.83,end=1.86,rms=.27),3:dict(cut=.055,loop=(0.2636,1.8210),match=0.54,end=1.995,rms=.27)}
 def extend(x,s,rng=None):
     """the recording to the end of its loop, then the loop again and again, joined over XF where the waveform lines up"""
     a,b=int(s['loop'][0]*FS),int(s['loop'][1]*FS); t=np.linspace(0,1,XF); w1,w0=np.sin(t*np.pi/2)**2,np.cos(t*np.pi/2)**2
