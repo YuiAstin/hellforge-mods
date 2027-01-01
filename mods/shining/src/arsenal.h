@@ -287,7 +287,7 @@ static int g_arHoldStop;                /* trigger.h: her line of fire is no lon
 /* Guns that charge while the trigger is held and fire when it is let go (HfWeaponCharge): the Railgun, Epoch, Accelerator,
  * Purifier, Loyalist; the Arc Thrower and the Meltagun go off by themselves at full charge (+0xB8). Held past the overcharge
  * (+0x30) the ones with +0xB9 blow up in her hands. The charge stops at full (+0x18) unless the gun is in
- * its unsafe mode (0x73C8F0), so `goal`, when to let go, is just under full, and 0.3 s short of the overcharge at the least. Returns 0 for any
+ * its unsafe mode (0x73C8F0), so `goal`, when to let go, is just under full: the Railgun held 3.9 s in the game did not blow up. Returns 0 for any
  * other gun, 1 for one let go by hand, 2 for one that goes off by itself. Live: [WeaponCharges] +0x40, 0x28 each, +4 seconds. */
 static float g_arChargeMost;            /* the longest it may be held, s: 0.5 s short of blowing up (0.3 for the Epoch's short window) */
 static int ArCharges(uint32_t gun, float* now_, float* first, float* goal)
@@ -304,8 +304,7 @@ static int ArCharges(uint32_t gun, float* now_, float* first, float* goal)
     if (l2 < 0.05f || l2 > 6) return 0;
     *first = l1;
     *goal = l2 * 0.97f;
-    if (flags[1] && *goal > l3 - 0.3f) *goal = l1 + 0.1f < l3 - 0.3f ? l1 + 0.1f : l1;
-    g_arChargeMost = flags[1] ? (l3 - 0.5f > *goal ? l3 - 0.5f : *goal) : *goal + 2;
+    g_arChargeMost = flags[1] && l3 - 0.5f > l2 ? l3 - 0.5f : l2 + 2;
     if (g_arChargeMost > *goal + 2) g_arChargeMost = *goal + 2;
     return flags[0] ? 2 : 1;
 }
