@@ -456,6 +456,10 @@ static void ArSupport(uint32_t she, double now)
     uint32_t hi;
     int heatGun = carries && hf_global_WeaponHeats(self) && Lookup((uintptr_t)hf_global_WeaponHeats(self) + 0x28, item[2], 65536, &hi);
     int32_t left = carries && !heatGun && rounds && weapons ? rounds(weapons, item[2]) : -1;
+    /* overheated (the Quasar Cannon after every shot, 15 s): her primary until it is cool */
+    uint8_t cooling = 0;
+    uintptr_t hp;
+    if (heatGun && hi < 65536 && (hp = Pointer((uintptr_t)hf_global_WeaponHeats(self) + 0x58))) ReadAt(hp + 12ull * hi + 8, &cooling, 1);
     if (target != lastTarget) { lastTarget = target; if (target) Log("her target: entity %u, class %u, %d health", target, kind, ArHealth(target)); }
     if (left > 0) loaded = 1;
     if (sel != 3 || left != 0 || !loaded) emptyAt = now;
@@ -498,7 +502,7 @@ static void ArSupport(uint32_t she, double now)
         }
     }
     if (sel == 2) handsAt = now + 1.2;
-    uint32_t want = g_arWield ? (uint32_t)g_arWield : !g_arMine ? (uint32_t)atomic_load(&g_arHeld) : carries && !spent && target && big && ArAlive(target) ? 3u : 1u;
+    uint32_t want = g_arWield ? (uint32_t)g_arWield : !g_arMine ? (uint32_t)atomic_load(&g_arHeld) : carries && !spent && cooling != 1 && target && big && ArAlive(target) ? 3u : 1u;
     if (sel == 2 || (sel != 1 && sel != 3) || want == sel || (want == 3 && !carries)) { if (want == sel) { since = now; if (g_arMine) atomic_store(&g_arHeld, (int)sel); } return; }
     if (now - since < (want == 3 ? 0.7 : 1.5)) return;      /* no flicker between the two */
     since = now;
