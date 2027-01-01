@@ -10,3 +10,6 @@ __pycache__/
 .idea/
 *.user
 *.bak
+
+# recordings that are not ours to publish
+mods/hina-boss/sounds/

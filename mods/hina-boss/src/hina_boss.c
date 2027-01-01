@@ -5,6 +5,7 @@
  *   net.h      what the lobby's copies tell each other: read it first for co-op
  *   guard.h    what the game may not do to her        volley.h   her rounds, played alike on every machine
  *   gun.h      the gun in her hands                   flight.h   how she moves
+ *   sound.h    its sounds
  *   parts.h    her head, body and limbs: what a hit is worth
  *   fight.h    the fight itself (the host's)          lobby.h    her state shared and followed
  *   planet.h   Gehenna, and when she comes            reward.h   what a win pays      bar.h  her health
@@ -25,7 +26,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.10"
+#define VERSION "0.1.11"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"

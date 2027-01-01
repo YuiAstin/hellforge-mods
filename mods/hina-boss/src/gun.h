@@ -6,6 +6,7 @@
 #include "arms.h"
 #include "wings.h"
 #include "run.h"
+#include "sound.h"
 
 #define GUN_UNIT "yui/hina-boss/gun"
 #define GUN_SWING 85.0f
@@ -86,6 +87,8 @@ static void GunFired(const float at[3], const float d[3])
 {
     if (!g_hold.on) return;
     GunPoint(d);
+    int own = SndReady();
+    if (own) { SndRound(at, g_volley.v.shape == V_ISH || g_volley.v.volleys >= 100); g_gunFx.single = g_gunFx.start = 0; }
     if (g_now - g_hold.heardAt < 0.045) return;
     g_hold.heardAt = g_now;
     g_hold.kick = 1;
@@ -195,6 +198,7 @@ static void HeldFrame(float dt)
     float hold[12], a[9];
     if (g_boss.entity && Descriptor(g_boss.entity, d)) unit = Word(d + 12);
     KbGunFxFrame(&g_gunFx, g_boss.entity, 0.2f);
+    SndFrame(g_hold.on ? g_hold.grip : NULL);
     if (!kb_offReady || !unit || !KbOffLive(unit)) { g_hold.on = 0; if (g_hold.shown) GunHide(); return; }
     KbGunFxReady(&g_gunFx, HF_ENTITY_MG43_MACHINE_GUN);
     if (!model) model = hf->resource_hash(GUN_UNIT);
@@ -221,5 +225,6 @@ static void HeldForget(void)
     memset(&g_arms, 0, sizeof g_arms);
     memset(&g_run, 0, sizeof g_run);
     WingsForget();
+    SndQuiet();
     g_gunFx.looping = g_gunFx.shots = g_gunFx.heard = g_gunFx.flashed = 0;
 }

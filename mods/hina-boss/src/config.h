@@ -3,7 +3,7 @@ static int c_passes = 3, c_enemies = 16, c_shots = 5, c_ap = 10, c_damage = 90, 
 static int c_dodgeHits = 5;
 static int c_wings = 1, c_wingAxis = 1;
 static float c_wingLength = 0.35f, c_wingStiff = 60, c_wingDamp = 7, c_wingFall = 0.5f, c_wingCone = 35;
-static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share = 1, c_at2 = 90, c_at3 = 50, c_win = 25, c_rpm = 1200, c_speed = 200, c_drop = 14, c_arc = 30,
+static float c_hp = 40000, c_shield = 40000, c_rate = 300, c_wait = 300, c_share = 1, c_at2 = 90, c_at3 = 50, c_win = 25, c_rpm = 1200, c_gunVolume = 1, c_gunHeard = 250, c_speed = 200, c_drop = 14, c_arc = 30,
              c_sweepS = 1.2f, c_spread = 2, c_idle = 10, c_far = 8, c_dash = 26, c_rest, c_ishS = 10, c_ishCd = 30, c_ishCone = 30, c_ishRounds = 60, c_ishSwings = 2.5f, c_ishHealth = 20, c_ishDamage = 572,
              c_ishFollow = 3, c_skyRange = 4, c_skyCd = 15, c_skySpeed = 14, c_skyChase = 4, c_skyWind = 0.35f, c_skyReach = 3, c_skyUp = 13, c_skyHealth = 20, c_skyLeast = 25,
              c_skyWait = 10, c_spraySpread = 4, c_tired0 = 4, c_tired1 = 8, c_smokeCd = 20, c_hide = 1, c_behind = 7, c_pause = 0.8f, c_prone = 0.75f, c_ambush = 14, c_llCd = 60,
@@ -19,7 +19,7 @@ static const struct { const char* name; float* f; int* i; float lo, hi; } kConfi
     {"head_bonus", &c_headBonus, NULL, 0, 10}, {"head_health", NULL, &c_headHealth, 0, 1000000}, {"limb_health", NULL, &c_limbHealth, 0, 1000000}, {"limb_share", &c_limbShare, NULL, 0, 10},
     {"shield_wait", &c_wait, NULL, 0, 3600}, {"enemy_share", &c_share, NULL, 0, 1}, {"phase2_at", &c_at2, NULL, 0, 100}, {"phase3_at", &c_at3, NULL, 0, 100},
     {"win_at", &c_win, NULL, 0, 99}, {"gun_damage", NULL, &c_damage, 0, 5000}, {"gun_durable", NULL, &c_durable, 0, 5000}, {"gun_ap", NULL, &c_ap, 0, 10},
-    {"gun_rpm", &c_rpm, NULL, 60, 6000}, {"gun_speed", &c_speed, NULL, 10, 2000}, {"drop_from", &c_drop, NULL, 0, 60}, {"sweep_passes", NULL, &c_passes, 1, 10},
+    {"gun_volume", &c_gunVolume, NULL, 0, 4}, {"gun_heard", &c_gunHeard, NULL, 20, 1000}, {"gun_rpm", &c_rpm, NULL, 60, 6000}, {"gun_speed", &c_speed, NULL, 10, 2000}, {"drop_from", &c_drop, NULL, 0, 60}, {"sweep_passes", NULL, &c_passes, 1, 10},
     {"sweep_arc", &c_arc, NULL, 1, 180}, {"sweep_seconds", &c_sweepS, NULL, 0.2f, 10}, {"sweep_enemies", NULL, &c_enemies, 0, 16}, {"burst_shots", NULL, &c_shots, 1, 200},
     {"burst_spread", &c_spread, NULL, 0, 45}, {"burst_idle", &c_idle, NULL, 0, 120}, {"dodge_hits", NULL, &c_dodgeHits, 0, 1000}, {"dodge_far", &c_far, NULL, 1, 30}, {"dodge_speed", &c_dash, NULL, 5, 60},
     {"dodge_rest", &c_rest, NULL, 0, 60}, {"ish_seconds", &c_ishS, NULL, 1, 30}, {"ish_cooldown", &c_ishCd, NULL, 0, 600}, {"ish_cone", &c_ishCone, NULL, 1, 90},

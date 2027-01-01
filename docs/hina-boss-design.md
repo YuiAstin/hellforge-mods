@@ -212,6 +212,19 @@ The dungeon is the mission of place 4 at difficulty 4 only; the other three of t
 places stay as they are because `planet_seed` fixes her planet's missions. In the dungeon Hina Boss 0.1.7 does not bring her in after the objectives.
 The game's minimap draws the palace's walls by itself.
 
+### Her gun's own sounds (Hina Boss 0.1.11; played alone, 2027-01-01)
+
+Yui's three recordings, in the game's sound engine at her gun (`src/sound.h`, the way Ascalon's clash plays): with direction and distance, under the
+game's volume sliders. Each is a 16 s burst, its steady middle extended by joining pieces where the waveform lines up (`tools/hina_gun_sounds.py`),
+and its own ending. The burst runs while rounds leave her gun; 0.11 s after the last it fades under the ending.
+
+- Recording 1 (the overdriven one): Ishbosheth and sprays of 100 rounds and more. 2 and 3 take turns for the rest, single head shots too.
+- The WAVs are not in this repository (`mods/hina-boss/sounds/` is ignored): whose they are has to be settled before a release. Without them the MG-43's sound
+  plays. Settings: `gun_volume`, `gun_heard`.
+- Recorded from the game and matched against the files: up to 0.99 alike, Ishbosheth's 10 s unbroken, endings in place. As made they were 13 dB over the
+  MG-43 in the Great Hall; now about -18 dBFS against its -26.
+- Not heard by a person yet; not seen: co-op (each machine plays them for the rounds it shows).
+
 ### Pillars, and the crash in a long fight (Hina Boss 0.1.10; played alone, 2026-12-31)
 
 Yui: "crashed while fighting, also noticed hina got blocked by the pillars because the point she picked didnt have clear LoS to the player".
