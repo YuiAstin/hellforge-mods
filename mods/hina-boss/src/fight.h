@@ -406,7 +406,7 @@ static void FightFrame(uint32_t unit, const float p[3], const float* t, float er
         if (!t || g_fly.state == FLY_GLIDE || (err > 12 && t0 < 15)) return;
         if (!FindLine(unit, p, t, 1)) return;
         Log("Ishbosheth");
-        g_fight.firing = VolleyStart(V_ISH, (int)(c_ishS * c_ishRounds), 2 * c_ishCone, (int)fmaxf(1, c_ishS * c_ishSwings), 1 / c_ishRounds);
+        g_fight.firing = VolleyStart(V_ISH, (int)(c_ishS * c_ishRounds), 2 * c_ishCone, 1, 1 / c_ishRounds);
         FlyState(FLY_SHOOT);
         return;
     case F_IDLE:

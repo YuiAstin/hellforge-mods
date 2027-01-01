@@ -26,7 +26,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.18"
+#define VERSION "0.1.19"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -37,7 +37,9 @@
 
 #define TROOPER UINT64_C(0x75F7E96AF7DCD303)   /* cha_battlefront_seaf, the SEAF trooper */
 #define HINA_UNIT "yui/hina-boss/hina"
-#define HER_SIDE 16u   /* a side of her own: the enemies, the SEAF and the players' sentries all fight her */
+/* The Illuminate's side, who are never on her planet: the bots, the SEAF and the players' sentries fight her, and the game's
+ * own seekers take her. On 16, which no one is on, she was free for all too, but the game's eyes pass over that one side. */
+#define HER_SIDE 8u
 #define HER_SIZE 2u    /* as a Devastator's: what every lock-on weapon takes */
 static const HfSet kHealthSet[] = {{HF_FIELD(Health, health), HF_I32(2000)}, {0}};
 /* Every component of the trooper, one by one, and no base: the character kits take a copy of a SEAF for a friend, and so
@@ -242,6 +244,13 @@ static float OnceARound(const HfDamageEvent* d, float amount)
     memcpy(last[n].way, g_hitWay.way, sizeof last[n].way);
     return amount;
 }
+/* has it eyes of its own: a sentry, a guard dog, a seeker. A Helldiver and what they hold have none */
+static int HasEyes(uint32_t e)
+{
+    uintptr_t pm = Pointer(game + 0x3326548);
+    uint32_t i;
+    return pm && Lookup(pm + 0x30, e, 1u << 16, &i);
+}
 static int Broken(int limb) { return g_lead ? g_fight.limb[limb] <= 0 : (g_state.broken >> limb) & 1; }
 static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
 {
@@ -266,7 +275,7 @@ static void OnDamagePre(HfMod* mod, const HfEventInfo* info, void* user)
     if (mine && HitAny(&h))
     {
         static double at;
-        uint32_t hit = d->kind != 2 && g_now != at;   /* one a frame: a shotgun's pellets are one hit. Burning (2) is none */
+        uint32_t hit = d->kind != 2 && g_now != at && !HasEyes(dealer);   /* one a frame: a shotgun's pellets are one hit. Burning (2) is none, nor is a sentry's: under one she would dodge without end */
         if (hit) at = g_now;
         h.hits = hit;
         if (g_lead) FightHurt(&h, 1);

@@ -73,11 +73,15 @@ static void VolleyDir(const Volley* p, int n, const float from[3], const float t
 {
     float f[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]}, flat = sqrtf(f[0] * f[0] + f[1] * f[1]), x = 0, y = 0;
     if (flat < 0.1f) { f[0] = 0; f[1] = 0.1f; flat = 0.1f; }
-    if (p->shape == V_SWEEP || p->shape == V_ISH)   /* her gun swings from side to side */
+    if (p->shape == V_ISH && n >= 0)   /* all over the fan at once, a round for each third of it in turn, as her playable kit's; n < 0: its middle, where her gun stays */
+    {
+        x = p->width * (((float)(n % 3) + Roll()) / 3 - 0.5f);
+        y = (Roll() - 0.5f) * 3;
+    }
+    else if (p->shape == V_SWEEP)   /* her gun swings from side to side */
     {
         float w = fmodf((p->volleys > 1 ? (float)n / (float)(p->volleys - 1) : 0) * p->passes, 2);
         x = p->width * ((w > 1 ? 2 - w : w) - 0.5f);
-        if (p->shape == V_ISH) { x += (Roll() - 0.5f) * 3; y = (Roll() - 0.5f) * 3; }
     }
     else if (p->shape == V_BURST) { x = (Roll() * 2 - 1) * p->width; y = (Roll() * 2 - 1) * p->width; }
     float yaw = -x * 0.01745329f, pitch = atan2f(f[2], flat) + y * 0.01745329f, c = cosf(yaw), s = sinf(yaw);
@@ -93,7 +97,7 @@ static int VolleyFirst(float out[3])
     to[2] += 1.0f;
     if (!GunFrom(to, from)) return 0;
     uint32_t rng = g_volley.rng;   /* looked at, not drawn: every machine must draw the same */
-    VolleyDir(&g_volley.v, 0, from, to, out);
+    VolleyDir(&g_volley.v, g_volley.v.shape == V_ISH ? -1 : 0, from, to, out);
     g_volley.rng = rng;
     return 1;
 }
@@ -143,12 +147,13 @@ static void VolleyFrame(void)
         int held = GunFrom(to, from);
         for (int k = 0; k < p->each; k++)
         {
-            float v[3];
+            float v[3], gun[3];   /* the round's way, and her gun's */
             VolleyDir(p, g_volley.n, from, to, v);
-            if (held == 1) GunMuzzle(v, from);
+            if (p->shape == V_ISH) VolleyDir(p, -1, from, to, gun); else memcpy(gun, v, sizeof gun);
+            if (held == 1) GunMuzzle(gun, from);
             float ahead = held ? 0 : 0.6f, at[3] = {from[0] + ahead * v[0], from[1] + ahead * v[1], from[2] + ahead * v[2]};
-            VolleyOff(v);
-            if (RoundFire(at, v)) GunFired(at, v);
+            VolleyOff(gun);
+            if (RoundFire(at, v)) GunFired(at, gun);
         }
         g_volley.n++;
         g_volley.left--;

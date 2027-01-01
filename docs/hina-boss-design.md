@@ -16,7 +16,7 @@ what is where); the numbers are in `hina-boss.ini`. Her model is a pack of its o
 | Ping | can be pinged as an enemy, up to 300 m | built, played |
 | Enemies | their damage counts in full; none spawn while she is out | built |
 | Gun | the playable Hina's machine gun and stats, but armour penetration 10; always in her hands, no reload, unlimited ammo | built: her own model's gun, held in both hands, with the MG-43's bullets, firing sound and muzzle flash (`src/gun.h`) |
-| Side | an enemy to every character kit, and never an ally for their shields and buffs | built: her entity has no base, because the kits spare any copy of a SEAF |
+| Side | an enemy to every character kit, and never an ally for their shields and buffs; the game's sentries and seekers go for her | built: her entity has no base, because the kits spare any copy of a SEAF. She is on the Illuminate's side (8), who are never on her planet: on 16, which no one uses, the game's own eyes passed her over (to 0.1.18) |
 | Movement | does not move while shooting | built |
 | Cover | every spot she picks has a clear line to her target, 0.4 m to either side as well, and a clear way there. Hidden from her as she is about to fire, she moves for a line, at most twice for a Helldiver; then she fires at the cover | built, played alone (0.1.10) |
 
@@ -38,7 +38,7 @@ She comes once a mission, and also if players leave optional objectives undone. 
 |---|---|---|
 | Opening | floats down, then sweeps the field 3 times in a 30 degree arc for each target she sees, enemies before Helldivers, to clear the field | built |
 | Burst (repeats) | 5 shots with spread, then 10 s idle (5 from phase 2 on) | built |
-| Dodge (while idle) | every 5 hits by players her hurt box is off and she moves very fast in a direction with no obstacle; she faces that way in a ninja's run, arms and gun swept back (0.1.8; since 0.1.16 whenever she goes fast, so in Skybound's rush too) | built. A shotgun blast is one hit, burning is none. Hits during a move count towards the dodge after it |
+| Dodge (while idle) | every 5 hits by players her hurt box is off and she moves very fast in a direction with no obstacle; she faces that way in a ninja's run, arms and gun swept back (0.1.8; since 0.1.16 whenever she goes fast, so in Skybound's rush too) | built. A shotgun blast is one hit, burning is none, nor are a sentry's, a guard dog's or a seeker's (0.1.19). Hits during a move count towards the dodge after it |
 
 ## Phase 2: 90% health
 
@@ -74,7 +74,8 @@ Her arms are bent by code to hold the gun wherever it points (`src/arms.h`), up 
 - Both hands keep their places on the gun. The chest takes 35% of its turn and the head 70%.
 - Each shot kicks the gun back 3 cm.
 - A round leaves along the barrel. The log gives, for each volley, how far the gun was off its rounds a frame earlier.
-- Ishbosheth's fan is her gun swinging from side to side, not rounds spread round a still gun.
+- Ishbosheth fills its fan at once: a round for each third of it in turn, 30 degrees to each side, while her gun stays on her aim (0.1.19), as her
+  playable kit's. Before, the gun swung from side to side, which Yui had not asked for.
 - The trooper's own weapon is hidden and its headlamp is off, which lit up her smoke.
 - `test/arms_test.c` checks the reach, the bone lengths and the hands over the whole range.
 
