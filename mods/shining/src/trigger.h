@@ -8,12 +8,11 @@
 #define TRIGGER_H
 static int g_trigOk = -1;
 static const char* g_trigWhy = "";
-static float TrigReach(uint32_t gun)     /* the farthest it is worth firing, m: guns.h's longest range, 70 at most */
+static float TrigReach(uint32_t gun)     /* the farthest it is worth firing, m */
 {
     uint8_t d[24];
-    uint64_t r = Descriptor(gun, d) ? Quad(d) : 0;
-    for (int i = 0; i < GUNS; i++) if (r && kGuns[i].resource == r) return kGuns[i].max < 70 ? kGuns[i].max : 70;
-    return 40;
+    const char* n = Descriptor(gun, d) ? ArGunName(Quad(d)) : "";
+    return strstr(n, "FLAM") || strstr(n, "TX-41") ? 18.f : strstr(n, "Meltagun") ? 25.f : strstr(n, "ARC") ? 35.f : 65.f;
 }
 /* 1 clear; 0 not. *deg: how far the gun points off the target */
 static int TrigClear(uint32_t gun, uint32_t target, float* deg, float* reach)

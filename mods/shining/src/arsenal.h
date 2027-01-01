@@ -389,7 +389,8 @@ static void ArHold(uint32_t she, double now)
         if (!go) return;
         g_arHoldUp = now;
         g_arBurst = 0.3;
-        Log("her finger: charged %.2f s (ready at %.2f), waited %.1f s: let go, %s", (double)charge, (double)goal, now - readyAt, !g_arHoldStop ? "on it" : g_arHoldStop == 1 ? "near it" : "not on it");
+        static double toldAt;
+        if (now >= toldAt) toldAt = now + 10, Log("her finger: charged %.2f s (ready at %.2f), waited %.1f s: let go, %s", (double)charge, (double)goal, now - readyAt, !g_arHoldStop ? "on it" : g_arHoldStop == 1 ? "near it" : "not on it");
         ArLetGo(she, now, "charged", 0);
         return;
     }

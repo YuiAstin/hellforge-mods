@@ -1,5 +1,17 @@
 # Changelog
 
+## 2027-01-01: Shining 0.34.0 (for HellForge 0.5)
+
+### Shining 0.34.0
+
+- New: her loadout. A LOADOUT page in Companion options (F6) picks her primary, support weapon and backpack for her next drop.
+- Support weapons: she takes it in hand against medium and heavy enemies and goes back to her primary for small ones. The Laser Cannon, Quasar Cannon, Railgun, Epoch, Arc Thrower, Anti-Materiel Rifle, MG-43 and GL-21 among others. She holds the trigger of weapons that charge or build up, and uses her primary while a Quasar Cannon cools down.
+- Backpacks: a Shield Generator Pack shields her, a Guard Dog or another drone fights beside her, and a Supply Pack has her hand a box to a Helldiver who is low on ammunition.
+- With `upgrades = 1` her primaries are bought for medals at the prices of their warbond pages; a support weapon or backpack is hers once its stratagem is.
+- Gear and stratagems from a premium warbond, the Superstore or an edition are hers only if you own them. They say PREMIUM on her pages until you do.
+- She sees bosses added by other mods that she could not see before, and counts a boss as a big target.
+- Co-op is built in and not yet tested with other players.
+
 ## 2026-12-27: Shining 0.33.0 (first release, for HellForge 0.5)
 
 ### Shining 0.33.0 (first release)
