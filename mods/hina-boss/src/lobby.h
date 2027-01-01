@@ -159,5 +159,5 @@ static void OnMessage(HfMod* mod, const HfEventInfo* info, void* user)
         Tell(HF_TO_HOST, M_THROWN, &r, sizeof r);
     }
 }
-/* does she run (run.h)? Who leads her knows; the others go by her speed, which the rush of Skybound shares */
-static int RunWanted(int fast) { return g_fly.on ? g_fly.state == FLY_DASH : fast && g_state.step != F_SKY && g_state.step != F_THROW; }
+/* does she run (run.h)? Who leads her knows; the others go by her speed, lower in Skybound, where she only ever rushes or stands */
+static int RunWanted(float v) { return g_fly.on ? RunsNow() : v > (g_state.step == F_SKY ? RUN_SKY : RUN_FROM) && v < 60; }   /* faster is a blink */

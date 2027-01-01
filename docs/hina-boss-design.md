@@ -38,7 +38,7 @@ She comes once a mission, and also if players leave optional objectives undone. 
 |---|---|---|
 | Opening | floats down, then sweeps the field 3 times in a 30 degree arc for each target she sees, enemies before Helldivers, to clear the field | built |
 | Burst (repeats) | 5 shots with spread, then 10 s idle | built |
-| Dodge (while idle) | every 5 hits by players her hurt box is off and she moves very fast in a direction with no obstacle; she faces that way in a ninja's run, arms and gun swept back (0.1.8) | built. A shotgun blast is one hit, burning is none. Hits during a move count towards the dodge after it |
+| Dodge (while idle) | every 5 hits by players her hurt box is off and she moves very fast in a direction with no obstacle; she faces that way in a ninja's run, arms and gun swept back (0.1.8; since 0.1.16 whenever she goes fast, so in Skybound's rush too) | built. A shotgun blast is one hit, burning is none. Hits during a move count towards the dodge after it |
 
 ## Phase 2: 90% health
 
@@ -291,6 +291,12 @@ objective here was the Objective Test probe's "Run 100 metres"; without it done 
 Works: 13 of the Rokoko clips put on her skeleton (`tools/hina_mocap.py`) keep her proportions. Proposed, not decided: Regular_Medium waiting in the hall, Rise_01
 intro, BigFrontKick for Skybound, GiantEnergyBlast for Ishbosheth, MagicExplosion for a phase change, KnockOut_Loser when beaten. To do: write them as clips
 of `animations/hina.json`, and have `src/arms.h` let go of her upper body while one plays.
+
+### Her bar (0.1.16; seen in game in all three styles, 2027-01-01)
+
+Yui: "ask agy for some healthbar graphics this one looks plain". Antigravity made three frames on flat green and two fillings with its image model;
+`tools/hina_bar.py` cuts them out, lengthens the plain rails so the ends keep their shape, and writes `mods/hina-boss/bar/*.rgba` (the originals are
+on the PC in `claude-tools/hina-bar`). `bar_style`: 1 wings and horns, 2 military plates, 3 violet crystals, 0 the plain boxes. Yui has not picked yet.
 
 ### The dodge's run (0.1.8; Yui: "naruto style running, we could use that for her dodges")
 

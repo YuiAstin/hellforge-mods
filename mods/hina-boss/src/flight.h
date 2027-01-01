@@ -8,6 +8,8 @@
 #define FLY_TURN 3.5f      /* radians a second */
 enum { FLY_GLIDE, FLY_HOLD, FLY_SHOOT, FLY_DASH, FLY_LUNGE };
 static struct { int on, state; double since, last; float spot[3], z, yaw, v[2]; } g_fly;
+/* she runs whenever she goes fast: her dodge, and the rush of Skybound till she stands before them */
+static int RunsNow(void) { return g_fly.state == FLY_DASH || (g_fly.state == FLY_LUNGE && g_fly.v[0] * g_fly.v[0] + g_fly.v[1] * g_fly.v[1] > 9); }
 static struct { unsigned asked, blind, hidden; } g_spots;   /* spots looked for; none that sees them; fired at one behind cover */
 static volatile LONG g_flying, g_flyBlink;   /* g_flyBlink 1: her next step is a jump to g_flyTo */
 static volatile float g_flyV[2], g_flyZ, g_flyTo[2];
