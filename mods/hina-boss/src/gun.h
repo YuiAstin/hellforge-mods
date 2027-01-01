@@ -4,7 +4,7 @@
 #include "kitbase/kb_offhand.h"
 #include "kitbase/kb_gunfx.h"
 #include "arms.h"
-#include "wings.h"
+#include "swing.h"
 #include "run.h"
 #include "sound.h"
 
@@ -187,6 +187,7 @@ static int HeldArms(uint32_t unit, float dt, Xf* attach)
         QTurn(attach->q, kGunHold + 3, g_hold.held);
     }
     ArmsWrite(unit, &spine, g);
+    SwingFrame(unit, &g[J_HEAD], &g[J_CHEST], g_hold.scale, dt);
     return 1;
 }
 static void HeldFrame(float dt)
@@ -204,7 +205,6 @@ static void HeldFrame(float dt)
     if (!model) model = hf->resource_hash(GUN_UNIT);
     RunFrame(unit, dt);
     if (!HeldArms(unit, dt, &attach)) { g_hold.on = 0; return; }
-    WingsFrame(unit, dt);
     g_hold.on = 0;
     memcpy(hold, kGunHold, sizeof hold);
     QRows(attach.q, g_hold.joint);
@@ -224,7 +224,7 @@ static void HeldForget(void)
     memset(&g_hold, 0, sizeof g_hold);
     memset(&g_arms, 0, sizeof g_arms);
     memset(&g_run, 0, sizeof g_run);
-    WingsForget();
+    SwingForget();
     SndQuiet();
     g_gunFx.looping = g_gunFx.shots = g_gunFx.heard = g_gunFx.flashed = 0;
 }

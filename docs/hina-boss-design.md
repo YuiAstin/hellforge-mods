@@ -79,18 +79,22 @@ Her arms are bent by code to hold the gun wherever it points (`src/arms.h`), up 
 - The trooper's own weapon is hidden and its headlamp is off, which lit up her smoke.
 - `test/arms_test.c` checks the reach, the bone lengths and the hands over the whole range.
 
-## Her wings
+## Her hair and wings
 
-Her wings swing by themselves (`src/wings.h`, 0.1.6): two joints of her model, `support` and `support_mg`, which no
-animation moves. One wing is skinned to each. A wing trails when she dashes and settles when she stops, and turns no
-further than `wing_cone` from rest. The numbers are in `hina-boss.ini` (`wing_axis`, `wing_length`, `wing_stiff`,
-`wing_damp`, `wing_fall`, `wing_cone`; `wings = 0` turns it off).
+Her hair and wings swing by themselves (`src/swing.h`, 0.1.20): 20 joints in strands (ponytail, two side tails, the long
+hair in two halves, two front locks, the ahoge, two wings). Each joint is a rod on a spring, late when she moves and blown
+back by her speed; it turns no further than its cone, hair hangs when she nods and stays off her back. The numbers are in
+`hina-boss.ini` (`hair_*`, `wing_*`; `hair = 0` or `wings = 0` turns one off).
 
-- It is the mod's own spring, not the game's jiggle bones: the SEAF trooper she is built on has none. They can be added
-  (2027-01-02, `docs/research/jiggle-bones.md`), but for her the spring does the same with less.
+- The joints are the SEAF skeleton's 16 face joints and the first four of its cape: her model has no use for them.
+  `tools/hina_hair.py` moves them into her hair and wings in the finished pack, weights the vertices and writes
+  `src/swing_rest.h`. **Run it again after every new Blender export**; its output stays on the PC like the pack.
+- The mod writes all 20 each frame, swinging or not: left alone they would play the trooper's face. So the new pack needs
+  mod 0.1.20 or newer. The new mod with the old pack does no harm, nothing of her is weighted to them there.
+- It is the mod's own spring, not the game's jiggle bones (`docs/research/jiggle-bones.md`).
 - Looks only, so every machine swings its own.
-- `test/wings_test.c` checks the spring by itself. In game the two joints were seen to turn while she fought; the
-  wings themselves are not skinned to them yet.
+- `test/swing_test.c` checks one joint. In game (2027-01-02, two minutes of phase 1): hair streams behind her in a dash and
+  settles, no tearing, no crash. A wing claw can still show through the long hair. Later phases were not looked at.
 
 ## Co-op
 

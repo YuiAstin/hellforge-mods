@@ -1,0 +1,23 @@
+/* Written by tools/hina_hair.py with the model pack: where each strand of her hair and wings hangs. */
+static const SwingJoint kSwing[] = {   /* joint, hangs from, the one before it, its parent in the skeleton, its place and the next one's, as its root sees them, kind */
+    {"upper_lip", "head", -1, "head", {0.3042f, 0.0000f, 0.2271f}, {0.1631f, 0.0000f, 0.3660f}, SW_HAIR},
+    {"eye_l", "head", 0, "head", {0.1631f, 0.0000f, 0.3660f}, {-0.0379f, 0.0000f, 0.4844f}, SW_HAIR},
+    {"eye_r", "head", 1, "head", {-0.0379f, 0.0000f, 0.4844f}, {-0.2887f, 0.0000f, 0.5823f}, SW_HAIR},
+    {"eyelid_upper_l", "head", -1, "head", {0.2740f, 0.0500f, 0.2569f}, {0.0330f, 0.1900f, 0.3749f}, SW_HAIR},
+    {"eyelid_lower_l", "head", 3, "head", {0.0330f, 0.1900f, 0.3749f}, {-0.2687f, 0.2400f, 0.5825f}, SW_HAIR},
+    {"eyelid_upper_r", "head", -1, "head", {0.2740f, -0.0500f, 0.2569f}, {0.0330f, -0.1900f, 0.3749f}, SW_HAIR},
+    {"eyelid_lower_r", "head", 5, "head", {0.0330f, -0.1900f, 0.3749f}, {-0.2687f, -0.2400f, 0.5825f}, SW_HAIR},
+    {"eyebrow_l", "head", -1, "head", {0.0548f, 0.1700f, 0.1551f}, {-0.1859f, 0.2100f, 0.2432f}, SW_HAIR},
+    {"cheek_l", "head", 7, "head", {-0.1859f, 0.2100f, 0.2432f}, {-0.4269f, 0.3200f, 0.3612f}, SW_HAIR},
+    {"mouth_corner_l", "head", 8, "head", {-0.4269f, 0.3200f, 0.3612f}, {-0.7076f, 0.3100f, 0.4489f}, SW_HAIR},
+    {"eyebrow_r", "head", -1, "head", {0.0548f, -0.1700f, 0.1551f}, {-0.1859f, -0.2100f, 0.2432f}, SW_HAIR},
+    {"cheek_r", "head", 10, "head", {-0.1859f, -0.2100f, 0.2432f}, {-0.4269f, -0.3200f, 0.3612f}, SW_HAIR},
+    {"mouth_corner_r", "head", 11, "head", {-0.4269f, -0.3200f, 0.3612f}, {-0.7076f, -0.3100f, 0.4489f}, SW_HAIR},
+    {"jaw", "head", -1, "head", {0.3248f, 0.0000f, 0.1473f}, {0.3865f, 0.0000f, -0.0522f}, SW_AHOGE},
+    {"tongue", "head", -1, "jaw", {0.0563f, 0.1500f, -0.0349f}, {-0.2633f, 0.1800f, -0.0775f}, SW_FRONT},
+    {"lower_lip", "head", -1, "jaw", {0.0563f, -0.1500f, -0.0349f}, {-0.2633f, -0.1800f, -0.0775f}, SW_FRONT},
+    {"cape1", "chest", -1, "chest", {-0.2092f, -0.0200f, -0.1370f}, {-0.2499f, -0.2700f, -0.6502f}, SW_WING},
+    {"cape2", "chest", 16, "cape1", {-0.2499f, -0.2700f, -0.6502f}, {-0.1398f, -0.6200f, -0.4736f}, SW_WING},
+    {"cape3", "chest", -1, "cape2", {-0.2092f, 0.0200f, -0.1370f}, {-0.2499f, 0.2700f, -0.6502f}, SW_WING},
+    {"cape4", "chest", 18, "cape3", {-0.2499f, 0.2700f, -0.6502f}, {-0.1398f, 0.6200f, -0.4736f}, SW_WING},
+};

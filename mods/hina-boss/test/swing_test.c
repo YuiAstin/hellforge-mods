@@ -1,22 +1,24 @@
-/* The wings' spring by itself: it settles a little below rest, trails a dash and comes back, and never leaves its cone.
- * cc -O2 -o wings_test test/wings_test.c -lm && ./wings_test */
+/* One joint of her hair by itself: it settles at rest, trails a dash and comes back, and never leaves its cone.
+ * cc -O2 -o swing_test test/swing_test.c -lm && ./swing_test */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
-static float c_wingStiff = 60, c_wingDamp = 7, c_wingFall = 0.5f, c_wingCone = 35, c_wingLength = 0.35f;
-#define WINGS_STEP_ONLY
-#include "../src/wings.h"
+#define SWING_STEP_ONLY
+#include "../src/swing.h"
+static const float kLength = 0.27f, c_wingCone = 35;
 int main(void)
 {
-    float o[3] = {0, 0, 10}, r[3] = {1, 0, 0}, tip[3] = {c_wingLength, 0, 10}, vel[3] = {0, 0, 0}, len = c_wingLength, worst = 1, most = 0;
+    float o[3] = {0, 0, 10}, r[3] = {1, 0, 0}, tip[3] = {kLength, 0, 10}, vel[3] = {0, 0, 0}, len = kLength, worst = 1, most = 0;
     int bad = 0;
+    const SwingKind w = {70, 5, 1.2f, 0, 35, 2, 0};
+    const float fwd[3] = {0, 1, 0}, push[3] = {0, 0, 0};
     for (int f = 0; f < 600; f++)   /* 10 s at 60 a second, 2 steps a frame; a dash of 26 m/s from 3.0 s to 3.3 s */
     {
         float t = f / 60.0f;
-        if (t >= 3 && t < 3.3f) o[1] += 26 / 60.0f;
-        for (int s = 0; s < 2; s++) WingStep(tip, vel, o, r, len, 1 / 120.0f);
+        float vo[3] = {0, t >= 3 && t < 3.3f ? 26 : 0, 0};
+        for (int s = 0; s < 2; s++) { o[1] += vo[1] / 120; SwingStep(&w, tip, vel, o, vo, r, fwd, push, len, 1 / 120.0f); }
         float d[3] = {tip[0] - o[0], tip[1] - o[1], tip[2] - o[2]}, n = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), c = d[0] / n;
         if (!(n == n) || fabsf(n - len) > 1e-3f) bad++;
         if (c < worst) worst = c;
