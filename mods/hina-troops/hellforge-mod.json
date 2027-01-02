@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "yui.hina-troops",
+  "name": "Hina Troops",
+  "version": "0.1.0",
+  "description": "Test build, local only: Hina's Sukeban, one with a Defender and one with an MG-43, on her side. In a mission: Ctrl+Alt+J an SMG girl ahead, Ctrl+Alt+K an HMG one, Ctrl+Alt+L takes them away. Needs the Hina Boss mod and the Hina Troops model packs.",
+  "gameplay": true,
+  "code": { "dll": "hina_troops.dll", "sdk": 17 }
+}

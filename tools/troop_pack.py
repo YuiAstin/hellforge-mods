@@ -57,6 +57,8 @@ def main(src, npz, name, dst, obj=None):
     for o in bones: f = o + r(o + 12); assert r(f) == 1; pack(f + 4, ta - f, len(table))
     nt, nf = struct.unpack_from('<II', s.d, 4); ents = [struct.unpack_from('<7Q6I', s.d, 0x48 + nt * 32 + 80 * i) for i in range(nf)]; tu, tm = H('unit'), H('material')
     mat = [e for e in ents if e[1] == tm][0]; tex = [e for e in ents if e[1] == H('texture')]; M = bytearray(s.d[mat[2]:mat[2] + mat[7]]); u = bytes(s.u)
+    # the trooper's own bones and state machine in place of Hina's: his motions (the troops mod puts her lengths back each frame)
+    rig = struct.pack('<Q', H('yui/hina-boss/rig')); print('her rig is named %d times, at %s' % (u.count(rig), [i for i in range(0, len(u) - 8, 8) if u[i:i + 8] == rig])); assert u.count(rig) == 2; assert u[8:16] == rig == u[32:40]; u = u[:8] + struct.pack('<Q', 0x7A3637CD33A54E4C) + u[16:32] + struct.pack('<Q', 0x75F7E96AF7DCD303) + u[40:]   # (read from the trooper's unit, 2027-01-02)
     c = u.count(struct.pack('<Q', mat[0])); u = u.replace(struct.pack('<Q', mat[0]), struct.pack('<Q', H('yui/hina-troops/m_' + name)))
     for e in tex:
         fmt = struct.unpack_from('<I', s.d, e[2] + s.d[e[2]:e[2] + e[7]].index(b'DX10') + 44)[0]; to = {71: name + '_albedo', 77: 'mask', 83: 'normal'}[fmt]; o = bytes(M).index(struct.pack('<Q', e[0])); struct.pack_into('<Q', M, o, H('yui/hina-troops/' + to))

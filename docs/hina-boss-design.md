@@ -332,6 +332,9 @@ Helldivers. The missions stay bot missions underneath, which brings the fortress
   `tools/troop_mesh.py` (FBX to arrays) and `tools/troop_pack.py` (on the PC) move them onto her joints in a copy of her unit: her skeleton, hit boxes
   and animations serve them. Read back and posed outside the game; not seen in it yet. Packs stay on the PC (`claude-tools/hina-troops`).
 - **Tank:** Toramaru (Sketchfab, VuckyZ, CC BY-NC-SA 4.0), rigged: hull, turret, barrel, wheels.
+- **How they fight (Yui):** as the SEAF do. `mods/hina-troops` 0.1.0: the trooper's AI and state machine; the SMG girl has an SMG-37 Defender, the HMG girl an
+  MG-43, both entities of their own in our gun models (`tools/troop_data.py`). The trooper's clips hold each joint's place as well as its turn, and his
+  bones are longer, so the mod puts the chibi lengths back every frame and keeps the turns (`Pose`). Data builds with HellForge's command line; not run in the game yet.
 - To find out, in this order: who shoots whom (HellForge's roster code has 8 as the bots' side, `HER_SIDE` is 8), her place in a stronghold, how many troops.
 - What others than players do to her has to count for less: in the last test they did all of it (`enemy_share`).
 

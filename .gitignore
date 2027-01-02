@@ -13,3 +13,6 @@ __pycache__/
 
 # recordings that are not ours to publish
 mods/hina-boss/sounds/
+# made from third-party models: on the PC only
+mods/hina-troops/models/
+mods/hina-troops/textures/
