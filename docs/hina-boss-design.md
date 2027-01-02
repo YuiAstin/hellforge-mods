@@ -272,9 +272,15 @@ like the yard, and always fix the player to spawning inside the dungeon".
 ### She waits in the Great Hall (Hina Boss 0.1.9, dungeon 0.5.0; played alone, 2026-12-31)
 
 The dungeon's host calls Hina Boss's `hina_boss_den(spot, box, wake)` every frame (`src/den.h`): she stands at the south end of the hall, wakes when a
-Helldiver comes in or a player hurts her, and keeps every spot, dodge and strike inside the hall. Beaten, she comes down and stays there on no side,
+Helldiver comes in or a player hurts her, and keeps every spot, dodge and strike inside the hall. Until 0.1.20 she stayed there beaten, on no side,
 so the chasers and she leave each other alone. Then the objective is done and the way back begins; the chasers start 8 s later. If she cannot come,
 the way back begins on entering, as before.
+
+0.1.21 (2027-01-02), as Yui asked:
+
+- Beaten, in the dungeon and outside it: 0.4 s, then a leap 9 m back from the nearest Helldiver in 0.75 s (`WonFrame`), a smoke going off where she lands, and half a second later she is gone. The bar says DEFEATED for 5 s.
+- The whole hall is hers (dungeon 0.6.1 with this or newer; an older Hina Boss keeps the room between the arcades). She passes the arcades by the middle of an arch only (`src/den.h`, `DenNext`): the masonry over the columns stops no ray, so rays alone would send her through it. Glides and Skybound's rush both go round by an arch; dodges stay on one side.
+- `test/den_test.c`: 200,000 ways through the hall, none stuck, 19 brushing a column. In game, five minutes: she hovered and shot in an aisle and crossed the arches; the win as above, then the way back began. Skybound through an arch and the leap in co-op were not seen.
 
 - Gehenna's falling fire reaches the hall and hurt her while she waited: only players' hits count until she is awake.
 - The ground is looked for once when she comes down: far from the players it has no body, and she sank with her own bob.

@@ -125,6 +125,8 @@ static void FightHealth(void)
     if (pct > c_win) return;
     g_volley.left = 0;
     Tell(HF_TO_ALL, M_STOP, NULL, 0);
+    g_den.won = 1;
+    g_fight.gone = g_fight.out = 0;
     FightStep(F_WON);
     Log("WON: %.0f damage, %.0f of it by players; %u sweeps, %u bursts, %u Ishbosheths, %u Skybounds (%u landed), %u blinks, %u ambushes, %u Lock & Loads, %u dodges (%u hits dodged)", (double)g_fight.lost,
         (double)g_fight.byPlayers, g_fight.sweeps, g_fight.bursts, g_fight.ishes, g_fight.skies, g_fight.landed, g_fight.blinks, g_fight.ambushes, g_fight.lls, g_fight.dodges, g_fight.dodged);
@@ -177,7 +179,7 @@ static int Dodge(const float p[3], const float* t, uint32_t unit)
     for (int i = 0; i < 8; i++)
     {
         float a = ahead + side * kWays[i] * 0.01745329f, to[3] = {p[0] + cosf(a) * (c_far + 1), p[1] + sinf(a) * (c_far + 1), chest[2]};
-        if (!DenHas(to) || !Clear(chest, to, unit, 0)) continue;
+        if (!DenHas(to) || !DenWay(p, to) || !Clear(chest, to, unit, 0)) continue;
         g_fight.dash[0] = cosf(a) * c_dash;
         g_fight.dash[1] = sinf(a) * c_dash;
         g_fight.dodgeUntil = g_now + c_far / c_dash;
@@ -239,9 +241,11 @@ static void SkyFrame(uint32_t unit, const float p[3], const float* t)
         int there = dist < 1.8f && fabsf(p[2] - to[2]) < 1.5f, late = t0 > c_skyChase;
         if (!g_fight.skyAt)
         {
-            float v = there || late || dist <= 1.2f ? 0 : fminf(c_skySpeed, 2 + 6 * dist);
-            g_fight.dash[0] = v ? dx / dist * v : 0;
-            g_fight.dash[1] = v ? dy / dist * v : 0;
+            float v = there || late || dist <= 1.2f ? 0 : fminf(c_skySpeed, 2 + 6 * dist), way[2], left;
+            if (DenNext(p, to, way)) { dx = way[0] - p[0]; dy = way[1] - p[1]; }   /* by an arch of the hall */
+            left = fmaxf(0.01f, sqrtf(dx * dx + dy * dy));
+            g_fight.dash[0] = v ? dx / left * v : 0;
+            g_fight.dash[1] = v ? dy / left * v : 0;
             if (there || late) g_fight.skyAt = g_now + (late ? 0 : c_skyWind);
             return;
         }
@@ -329,6 +333,40 @@ static int FindLine(uint32_t unit, const float p[3], const float* t, int most)
     FlySpot(p, t, unit, g_target);
     FlyState(FLY_GLIDE);
     return 0;
+}
+/* Beaten: she leaps back from them, a smoke going off where she lands, and is gone in it (g_fight.out, for hina_boss.c) */
+#define LEAP_FAR 9.0f
+#define LEAP_S 0.75f
+#define LEAP_UP 1.5f
+static void WonFrame(uint32_t unit, const float p[3], const float* t)
+{
+    static const float kWays[] = {0, 25, -25, 50, -50, 75, -75, 100, -100};
+    double t0 = g_now - g_fight.since;
+    if (g_fight.gone)
+    {
+        if (g_fly.state != FLY_LEAP && t0 >= 0.5) g_fight.out = 1;
+        return;
+    }
+    if (g_fly.state != FLY_HOLD) FlyState(FLY_HOLD);
+    if (t0 < 0.4) return;
+    float away = t ? atan2f(p[1] - t[1], p[0] - t[0]) : g_fly.yaw - 1.5707963f, chest[3] = {p[0], p[1], p[2] + 0.8f}, dist = 0, a = away;
+    for (int i = 0; i < 18 && dist <= 0; i++)   /* straight back first; then half as dist */
+    {
+        float f = i < 9 ? LEAP_FAR : LEAP_FAR / 2, to[3];
+        a = away + kWays[i % 9] * 0.01745329f;
+        to[0] = p[0] + cosf(a) * (f + 1); to[1] = p[1] + sinf(a) * (f + 1); to[2] = chest[2];
+        if (DenHas(to) && DenWay(p, to) && Clear(chest, to, unit, 0)) dist = f;
+    }
+    float land[3] = {p[0] + cosf(a) * dist, p[1] + sinf(a) * dist, p[2]};
+    g_fight.dash[0] = cosf(a) * dist / LEAP_S;
+    g_fight.dash[1] = sinf(a) * dist / LEAP_S;
+    g_fight.leapFrom = g_fly.z;
+    g_fight.leapTo = land[2] = GroundZ(land, p[2], 1.5f, unit);
+    Smoke(land);
+    g_fight.gone = 1;
+    g_fight.since = g_now;
+    FlyState(FLY_LEAP);
+    Log("beaten: she leaps %.1f m back, %.0f degrees off straight, into her smoke", (double)dist, (double)fabsf(remainderf(a - away, 6.2831853f)) * 57.29578);
 }
 /* what she does next, each frame */
 static void FightFrame(uint32_t unit, const float p[3], const float* t, float err)
@@ -452,9 +490,7 @@ static void FightFrame(uint32_t unit, const float p[3], const float* t, float er
         return;
     case F_WAIT: return;
     case F_WON:
-        /* down to the floor, where she stays. Looked for once she has stopped, and only once: far from the players the ground has no body */
-        if (g_den.on && !g_den.down && g_fly.state == FLY_HOLD) { g_den.down = 1; g_fly.spot[2] = GroundZ(p, p[2], 1.5f, unit); }
-        if (g_fly.state != FLY_HOLD) FlyState(FLY_HOLD);
+        WonFrame(unit, p, t);
         return;
     }
 }
@@ -478,19 +514,35 @@ static void LeadFrame(void)
         FlyState(FLY_HOLD);
     }
     if ((g_now >= g_fight.retarget && g_volley.left <= 0) || !g_target || !Alive(g_target)) { g_target = PickTarget(p); g_fight.retarget = g_now + 2; }
-    if (g_fight.step == F_WAIT || (g_fight.step == F_WON && g_den.on)) g_target = 0;
+    if (g_fight.step == F_WAIT) g_target = 0;
+    if (g_fight.step == F_WON) g_target = AnyPlayer(p, 200, 1);
     if (g_target && PosOf(g_target, at)) t = at;
     float dt = fminf((float)(g_now - g_fly.last), 0.1f), want[2] = {0, 0}, dx = g_fly.spot[0] - p[0], dy = g_fly.spot[1] - p[1], left = sqrtf(dx * dx + dy * dy);
     g_fly.last = g_now;
     if (g_fly.state == FLY_GLIDE)
     {
-        if (left < 0.5f || g_now - g_fly.since > 7) FlyState(FLY_HOLD);
-        else { float v = fminf(FLY_SPEED, 0.4f + 1.6f * left); want[0] = dx / left * v; want[1] = dy / left * v; }
+        float way[2];
+        int turn = DenNext(p, g_fly.spot, way);   /* by an arch of the hall */
+        if ((left < 0.5f && !turn) || g_now - g_fly.since > (g_den.on ? 14 : 7)) FlyState(FLY_HOLD);
+        else
+        {
+            dx = way[0] - p[0]; dy = way[1] - p[1];
+            left = fmaxf(0.01f, sqrtf(dx * dx + dy * dy));
+            float v = fminf(FLY_SPEED, (turn ? 2.0f : 0.4f) + 1.6f * left);
+            want[0] = dx / left * v; want[1] = dy / left * v;
+        }
     }
     float ax = want[0] - g_fly.v[0], ay = want[1] - g_fly.v[1], a = sqrtf(ax * ax + ay * ay), step = FLY_ACCEL * dt * (g_fly.state == FLY_GLIDE ? 1 : 2);
     if (a > step && a > 0) { ax *= step / a; ay *= step / a; }
     g_fly.v[0] += ax; g_fly.v[1] += ay;
     if (g_fly.state == FLY_LUNGE) memcpy(g_fly.v, g_fight.dash, sizeof g_fly.v);
+    if (g_fly.state == FLY_LEAP)   /* an arc down to the ground */
+    {
+        float u = fminf(1, (float)(g_now - g_fly.since) / LEAP_S);
+        for (int i = 0; i < 2; i++) g_fly.v[i] = u < 1 ? g_fight.dash[i] : 0;
+        g_fly.z = g_fly.spot[2] = g_fight.leapFrom + (g_fight.leapTo - g_fight.leapFrom) * u * u + 4 * LEAP_UP * u * (1 - u);
+        if (u >= 1) { memcpy(g_fly.spot, p, 8); FlyState(FLY_HOLD); g_fight.since = g_now; }
+    }
     if (g_fly.state == FLY_DASH)
     {
         int over = g_now >= g_fight.dodgeUntil;
@@ -511,7 +563,7 @@ static void LeadFrame(void)
         }
     }
     static float bob;   /* a slow bob, held while she shoots */
-    if (g_fight.step == F_WAIT || (g_fight.step == F_WON && g_den.on)) bob = 0;   /* she stands */
+    if (g_fight.step == F_WAIT || g_fight.step == F_WON) bob = 0;
     else if (g_fly.state != FLY_SHOOT) bob = 0.12f * sinf((float)fmod(g_now * 1.8, 6.2831853));
     g_flyV[0] = g_fly.v[0]; g_flyV[1] = g_fly.v[1];
     g_flyZ = g_fly.z + bob;

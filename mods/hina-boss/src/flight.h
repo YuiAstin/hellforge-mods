@@ -6,7 +6,7 @@
 #define FLY_SPEED 6.0f
 #define FLY_ACCEL 7.0f
 #define FLY_TURN 3.5f      /* radians a second */
-enum { FLY_GLIDE, FLY_HOLD, FLY_SHOOT, FLY_DASH, FLY_LUNGE };
+enum { FLY_GLIDE, FLY_HOLD, FLY_SHOOT, FLY_DASH, FLY_LUNGE, FLY_LEAP };
 static struct { int on, state; double since, last; float spot[3], z, yaw, v[2]; } g_fly;
 /* she runs whenever she goes fast: her dodge, and the rush of Skybound till she stands before them */
 static int RunsNow(void) { return g_fly.state == FLY_DASH || (g_fly.state == FLY_LUNGE && g_fly.v[0] * g_fly.v[0] + g_fly.v[1] * g_fly.v[1] > 9); }
@@ -99,10 +99,10 @@ static void FlySpot(const float p[3], const float t[3], uint32_t unit, uint32_t 
         float turn = (0.5f + 0.35f * (float)(i / 2) + 0.4f * (float)rand() / RAND_MAX) * (i & 1 ? -side : side), r = (i < 8 ? 14 : 8) + 8.0f * (float)rand() / RAND_MAX;
         float s[3] = {t[0] + cosf(base + turn) * r, t[1] + sinf(base + turn) * r, t[2]};
         DenHold(s);
-        s[2] = fmaxf(GroundZ(s, t[2], 12, unit) + FLY_UP, t[2] + 2.5f);
+        s[2] = fmaxf(GroundZ(s, t[2], g_den.on ? 6 : 12, unit) + FLY_UP, t[2] + 2.5f);   /* (the hall's aisles have a roof at 9.5 m) */
         float there[3] = {s[0], s[1], s[2] + 0.8f};
         if (i == 0) memcpy(g_fly.spot, s, sizeof s);
-        if (!ClearWide(chest, there, 0.6f, unit, 0)) continue;
+        if (DenWay(p, s) && !ClearWide(chest, there, 0.6f, unit, 0)) continue;   /* (else she goes round by an arch) */
         if (Sees(s, t, unit, target)) { memcpy(g_fly.spot, s, sizeof s); return; }
         memcpy(reach, s, sizeof s);
         reached = 1;

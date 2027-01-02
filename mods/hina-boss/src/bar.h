@@ -6,6 +6,7 @@ typedef struct { uint8_t* file; uint32_t w, h; float box[4]; HfImage* image; } B
 static BarPic g_barPic[3];   /* frame, health, shield: read by the game's thread, made into pictures by the one that draws */
 static atomic_int g_barRead;
 static int g_barScreen, g_barOpen;
+static State g_barWon;   /* a win stays up a little longer than she does */
 static int BarRead(const char* name, BarPic* b)
 {
     char path[MAX_PATH];
@@ -58,7 +59,7 @@ static void BarPart(const HfDraw* d, float x, float y, float from, float to, con
 }
 static int BarDraw(void* user, const HfDraw* d, const HfInput* input, float dt)
 {
-    const State s = g_state;
+    const State s = g_state.phase ? g_state : g_barWon;
     if (input->closing || !s.phase) return !input->closing;
     const int pics = BarPics(d);
     float x = d->width / 2 - BAR_W / 2, y = 128, all = s.hpMax + s.shieldMax, hp = fmaxf(0, s.hp / all), sum = fminf(1, fmaxf(hp, (s.hp + s.shield) / all));
@@ -95,8 +96,9 @@ static void BarInit(const HfApi* api, HfMod* mod)
 static void BarFrame(void)
 {
     static double won;
-    if (!g_state.won) won = g_now;   /* (she stays in the dungeon after a win: the bar does not) */
-    int want = g_barScreen && g_state.phase && g_inMission && g_state.step != F_WAIT && g_now - won < 6;
+    if (g_state.won) { if (!g_barWon.won) won = g_now; g_barWon = g_state; }
+    else if (g_state.phase || !g_inMission || g_now - won > 5) memset(&g_barWon, 0, sizeof g_barWon);
+    int want = g_barScreen && g_inMission && (g_barWon.won ? g_now - won < 5 : g_state.phase && g_state.step != F_WAIT);
     if (want == g_barOpen) return;
     g_barOpen = want;
     if (want) BarLoad();

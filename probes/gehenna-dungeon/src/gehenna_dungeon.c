@@ -19,7 +19,7 @@
 #include "hellforge_functions.h"
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
-#define VERSION "0.6.0"
+#define VERSION "0.6.1"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -333,10 +333,19 @@ static int AnyIn(float x0, float y0, float x1, float y1)
 /* Hina, who waits in the Great Hall (Hina Boss, hina_boss_den): -1 she cannot come, 0 not there yet, 1 waiting, 2 fighting, 3 beaten */
 static int Hina(int wake)
 {
-    static const float spot[3] = {0, 57, 0.3f}, box[4] = {-13, 53, 13, 87};   /* the south end; between the arcades */
+    static const float spot[3] = {0, 57, 0.3f};   /* the south end */
+    /* her room: between the arcades; from wall to wall if her mod knows to keep off their columns (Hina Boss 0.1.21) */
+    static float box[4] = {-13, 53, 13, 87};
+    static const float wide[4] = {-24.5f, 51.7f, 24.5f, 87.7f}, rows[2][6] = {{-15, 53, 6.6667f, 6, 1.9f, 1.35f}, {15, 53, 6.6667f, 6, 1.9f, 1.35f}};
     static int (*den)(const float*, const float*, int);
     HMODULE m = den ? NULL : GetModuleHandleA("hina_boss.dll");
-    if (m) den = (int (*)(const float*, const float*, int))(void*)GetProcAddress(m, "hina_boss_den");
+    if (m)
+    {
+        int (*row)(const float (*)[6], int) = (int (*)(const float (*)[6], int))(void*)GetProcAddress(m, "hina_boss_den_rows");
+        den = (int (*)(const float*, const float*, int))(void*)GetProcAddress(m, "hina_boss_den");
+        if (den && row && row(rows, 2)) memcpy(box, wide, sizeof box);
+        Log("Hina's room: %s", box[0] == wide[0] ? "the whole hall, through its arches" : "between the arcades (an older Hina Boss)");
+    }
     return den ? den(spot, box, wake) : -1;
 }
 static void WayFrame(void)

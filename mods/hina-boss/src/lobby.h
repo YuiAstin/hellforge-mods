@@ -94,7 +94,7 @@ static void FollowFrame(void)
     g_boss.entity = here ? e : 0;
     g_boss.unit = here ? Word(d + 12) : 0;
     if (!s.won) g_saw = 1;
-    else if (g_saw) Won();   /* not for who joins after it */
+    else { g_den.won = 1; if (g_saw) Won(); }   /* not for who joins after it */
     if (g_boss.entity) { g_target = g_follow.have ? EntityOfNet(g_follow.p.target) : 0; FollowPose(); }
     if (HitAny(&g_hitOut) && g_now >= g_hitAt)
     {

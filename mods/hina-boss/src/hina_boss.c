@@ -26,7 +26,7 @@
 #include "hellforge_globals.h"
 #include "hellforge_net.h"
 
-#define VERSION "0.1.20"
+#define VERSION "0.1.21"
 #define BUILD "25480438"
 #include "kitbase/kb_core.h"
 #include "kitbase/kb_player.h"
@@ -71,6 +71,8 @@ static struct
     double since, last, hurtAt, retarget, dodgeUntil, dodgeReady, ishReady, skyReady, skyAt, askedAt, smokeReady, llReady, llUntil, skipUntil;
     uint32_t todo[32], skip, victim, hits;   /* hits: players', since her last dodge */
     unsigned dodges, dodged, bursts, sweeps, ishes, skies, landed, blinks, ambushes, lls;
+    int out;                  /* beaten, and gone in her smoke */
+    float leapFrom, leapTo;
 } g_fight;
 #include "config.h"
 #include "players.h"
@@ -181,7 +183,7 @@ static void SheFrame(void)
     if (!g_boss.entity) return;
     if (!Descriptor(g_boss.entity, d) || Quad(d) != g_res) { g_boss.entity = 0; Log("she is gone from the world"); FlyStop(); memset(&g_fight, 0, sizeof g_fight); g_volley.left = 0; return; }
     g_boss.unit = Word(d + 12);
-    uint32_t side = g_den.on && g_fight.step == F_WON ? 0 : HER_SIDE;   /* beaten in the dungeon she stays: on no side, so nobody shoots at her */
+    uint32_t side = g_fight.step == F_WON ? 0 : HER_SIDE;   /* beaten she is on no side, so nobody shoots at her */
     if (g_now >= g_boss.check) { g_boss.check = g_now + 0.5; if (MaskOf(g_boss.entity, &m) && m != side) SetSide(g_boss.entity, side); SetSize(d, side ? HER_SIZE : 0); }
     LeadFrame();
     FightHealth();
@@ -194,7 +196,9 @@ HF_MOD_EXPORT int hina_boss_den(const float* spot, const float* box, int wake)
     g_den.on = 1;
     memcpy(g_den.spot, spot, sizeof g_den.spot);
     memcpy(g_den.box, box, sizeof g_den.box);
-    if (g_boss.entity && g_fight.step == F_WON) g_den.won = 1;
+    memcpy(g_den.row, g_denRow, sizeof g_den.row);
+    g_den.rows = g_denRowN;
+    if (g_fight.step == F_WON && g_boss.entity) return 2;   /* till she is gone */
     if (g_den.won) return 3;
     if (!g_boss.entity)
     {
@@ -210,6 +214,15 @@ HF_MOD_EXPORT int hina_boss_den(const float* spot, const float* box, int wake)
     }
     if (g_fight.step != F_WAIT) return 2;
     if (wake) FightWake("a Helldiver came in");
+    return 1;
+}
+/* The hall's rows of columns, 6 numbers each: the line's x, the first arch's middle and the step to the next (y), how many, how
+ * far off an arch's middle she may pass, how far off the line that counts. Called once, before hina_boss_den */
+HF_MOD_EXPORT int hina_boss_den_rows(const float (*rows)[6], int n)
+{
+    if (!rows || n < 0 || n > 4) return 0;
+    g_denRowN = n;
+    for (int i = 0; i < n; i++) g_denRow[i] = (DenRow){rows[i][0], rows[i][1], rows[i][2], rows[i][4], rows[i][5], (int)rows[i][3]};
     return 1;
 }
 #include "planet.h"
@@ -355,7 +368,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         {
             ComeFrame();
             SheFrame();
-            if (g_fight.step == F_WON && !g_den.on && g_boss.entity && g_now - g_fight.since > 4) Leave("beaten");
+            if (g_fight.step == F_WON && g_boss.entity && (g_fight.out || g_now - g_fight.since > 4)) Leave("beaten");
         }
         else FollowFrame();
         RoundFrame();

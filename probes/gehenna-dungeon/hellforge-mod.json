@@ -2,7 +2,7 @@
   "format": 1,
   "id": "yui.gehenna-dungeon",
   "name": "Gehenna Dungeon (rough version)",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "A test of Hina's own mission: one mission on Gehenna, always the same one at difficulty 4, is the dungeon, built out of our own palace walls. Drop in the Great Court, go round to the Great Hall, then get back to the court for the shuttle with bots behind you. Other missions are left alone. Needs Hina Boss, which puts Gehenna on the map; she does not come by herself in this mission. Co-op: everyone needs it (not tested yet).",
   "gameplay": true,
   "code": {
