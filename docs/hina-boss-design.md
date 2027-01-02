@@ -322,3 +322,16 @@ decides when. Others than the leader go by her speed (over 14 m/s, not during Sk
 - A looped clip shows its time 0, which is always the rest pose, once a turn: she flashed upright. So the clip is 12 turns long, 3.84 s.
 - Measured in game (her head over her hips, 60 times a second, seven takes): in 0.05 s, out in 0.1 s, steady between. A dodge is 0.3 s long.
 - Not tested: co-op with players.
+
+## Her faction (planned, Yui 2027-01-02)
+
+The dungeon waits. On Gehenna she holds a bot stronghold; her troops fight the Illuminate (Shete and Siemnot of the same sector are theirs) and the
+Helldivers. The missions stay bot missions underneath, which brings the fortresses. Only on her planet.
+
+- **Troops:** two Sukeban (aplaybox, by 白糕汤姆一世; SMG and HMG), rounded up by Hina. Their Bip001 skeleton is within 4 cm of hers, so
+  `tools/troop_mesh.py` (FBX to arrays) and `tools/troop_pack.py` (on the PC) move them onto her joints in a copy of her unit: her skeleton, hit boxes
+  and animations serve them. Read back and posed outside the game; not seen in it yet. Packs stay on the PC (`claude-tools/hina-troops`).
+- **Tank:** Toramaru (Sketchfab, VuckyZ, CC BY-NC-SA 4.0), rigged: hull, turret, barrel, wheels.
+- To find out, in this order: who shoots whom (HellForge's roster code has 8 as the bots' side, `HER_SIDE` is 8), her place in a stronghold, how many troops.
+- What others than players do to her has to count for less: in the last test they did all of it (`enemy_share`).
+
